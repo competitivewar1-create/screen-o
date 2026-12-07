@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -7,46 +8,264 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.data.HandwritingRepository
-import com.example.data.PlaceholderHandwritingRepository
+import com.example.data.DrawingHistoryRepository
+import com.example.data.DrawingSerializer
+import com.example.data.LocalDrawingHistoryRepository
+import com.example.data.local.PanDrawDatabase
+import com.example.model.AppDestination
+import com.example.model.AppThemeMode
+import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
-import com.example.model.HandwritingCandidate
-import com.example.model.HandwritingInkStyle
-import com.example.model.HandwritingMode
 import com.example.model.OverlayPhoto
 import com.example.model.PanDrawUiState
-import com.example.model.RecognitionUiState
+import com.example.model.SavedDrawingSummary
 import com.example.model.ShapeType
+import com.example.model.TextDraftState
 import com.example.ui.theme.ChalkWhite
 import com.example.ui.theme.InkBlack
+import com.example.util.ImageUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 
 class PanDrawViewModel(
-    private val handwritingRepository: HandwritingRepository = PlaceholderHandwritingRepository(),
+    private val historyRepository: DrawingHistoryRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PanDrawUiState())
     val uiState: StateFlow<PanDrawUiState> = _uiState.asStateFlow()
 
-    private var nextId = 1L
+    val drawingHistory: StateFlow<List<SavedDrawingSummary>> =
+        historyRepository?.drawingHistory?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        ) ?: MutableStateFlow(emptyList())
+
+    private var nextElementId = 1L
+    private var nextLayerId = 2L
     private var viewportSize = IntSize.Zero
     private var eraseBatchUndoPushed = false
-    private var lastRecognizedStrokeIds: Set<Long> = emptySet()
 
     companion object {
         const val MIN_ZOOM = 0.20f
         const val MAX_ZOOM = 8.0f
         private const val MAX_UNDO_STEPS = 60
+        private const val GRID_SNAP_STEP = 24f
+
+        fun factory(context: Context): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val db = PanDrawDatabase.getInstance(appContext)
+                    val repo = LocalDrawingHistoryRepository(appContext, db.savedDrawingDao())
+                    return PanDrawViewModel(repo) as T
+                }
+            }
+    }
+
+    fun openNewWhiteboard(importedPhoto: Bitmap? = null) {
+        nextElementId = 1L
+        nextLayerId = 2L
+        val currentOverlayActive = _uiState.value.isOverlayActive
+        val currentThemeMode = _uiState.value.themeMode
+        _uiState.value = PanDrawUiState(
+            currentDestination = AppDestination.WHITEBOARD,
+            themeMode = currentThemeMode,
+            hasInitializedViewport = viewportSize.width > 0 && viewportSize.height > 0,
+            panOffset = viewportCenter(),
+            isOverlayActive = currentOverlayActive
+        )
+        if (importedPhoto != null) {
+            setOverlayPhoto(importedPhoto)
+        }
+    }
+
+    fun openExistingWhiteboard() {
+        _uiState.update { it.copy(currentDestination = AppDestination.WHITEBOARD) }
+    }
+
+    fun navigateToHome() {
+        _uiState.update {
+            it.copy(
+                currentDestination = AppDestination.HOME,
+                pendingTextDraft = null,
+                activeElement = null,
+                eraserCursorWorld = null
+            )
+        }
+    }
+
+    fun openSavedDrawing(id: Long, onResult: (Boolean) -> Unit = {}) {
+        val repo = historyRepository
+        if (repo == null) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val entity = repo.loadDrawing(id)
+            if (entity == null) {
+                onResult(false)
+                return@launch
+            }
+            val payload = runCatching { DrawingSerializer.decode(entity.payloadJson) }.getOrNull()
+            if (payload == null) {
+                onResult(false)
+                return@launch
+            }
+            val loadedBitmap = payload.photoPath?.let { repo.loadBitmapFromPath(it) }
+            val loadedPhoto = loadedBitmap?.let { bmp ->
+                val targetWidth = if (viewportSize.width > 0) {
+                    (viewportSize.width * 0.85f).coerceIn(320f, 1200f)
+                } else {
+                    800f
+                }
+                val aspect = bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
+                OverlayPhoto(
+                    bitmap = bmp,
+                    imageBitmap = bmp.asImageBitmap(),
+                    worldWidth = targetWidth,
+                    worldHeight = targetWidth * aspect,
+                    opacity = payload.photoOpacity,
+                    isVisible = true,
+                    localPath = payload.photoPath
+                )
+            }
+
+            nextElementId = (payload.elements.maxOfOrNull { it.id } ?: 0L) + 1L
+            nextLayerId = (payload.layers.maxOfOrNull { it.id } ?: 1L) + 1L
+
+            val isDarkBoard = payload.canvasStyle == CanvasStyle.BLUEPRINT ||
+                payload.canvasStyle == CanvasStyle.DARK_BOARD
+
+            _uiState.update { current ->
+                current.copy(
+                    currentDestination = AppDestination.WHITEBOARD,
+                    currentDrawingId = entity.id,
+                    currentDrawingTitle = entity.title,
+                    layers = payload.layers,
+                    activeLayerId = payload.activeLayerId,
+                    elements = payload.elements,
+                    activeElement = null,
+                    undoStack = emptyList(),
+                    redoStack = emptyList(),
+                    canvasStyle = payload.canvasStyle,
+                    selectedColor = if (isDarkBoard) ChalkWhite else InkBlack,
+                    overlayPhoto = loadedPhoto,
+                    isCanvasLocked = false,
+                    isDrawingVisible = true,
+                    isToolbarMinimized = false,
+                    isUiHidden = false,
+                    hasInteracted = true,
+                    pendingTextDraft = null,
+                    eraserCursorWorld = null
+                )
+            }
+            fitContentToViewport()
+            onResult(true)
+        }
+    }
+
+    fun saveCurrentDrawing(
+        title: String,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val repo = historyRepository
+        if (repo == null) {
+            onResult(false)
+            return
+        }
+        val snapshot = _uiState.value
+        val cleanTitle = title.trim().ifBlank { "Untitled Sketch" }
+        _uiState.update { it.copy(isSavingHistory = true) }
+
+        viewModelScope.launch {
+            try {
+                var persistedPhotoPath = snapshot.overlayPhoto?.localPath
+                if (snapshot.overlayPhoto != null && persistedPhotoPath == null) {
+                    persistedPhotoPath = repo.persistOverlayPhotoBitmap(snapshot.overlayPhoto.bitmap)
+                }
+
+                val thumbnail = withContext(Dispatchers.Default) {
+                    ImageUtils.renderThumbnailBitmap(
+                        viewportWidth = viewportWidth,
+                        viewportHeight = viewportHeight,
+                        zoom = snapshot.zoom,
+                        panOffset = snapshot.panOffset,
+                        canvasStyle = snapshot.canvasStyle,
+                        overlayPhoto = snapshot.overlayPhoto,
+                        layers = snapshot.layers,
+                        elements = snapshot.elements
+                    )
+                }
+
+                val jsonPayload = withContext(Dispatchers.Default) {
+                    DrawingSerializer.encode(
+                        canvasStyle = snapshot.canvasStyle,
+                        layers = snapshot.layers,
+                        activeLayerId = snapshot.activeLayerId,
+                        elements = snapshot.elements,
+                        photoPath = persistedPhotoPath,
+                        photoOpacity = snapshot.overlayPhoto?.opacity ?: 1f
+                    )
+                }
+
+                val savedId = repo.saveDrawing(
+                    existingId = snapshot.currentDrawingId,
+                    title = cleanTitle,
+                    canvasStyle = snapshot.canvasStyle,
+                    elementCount = snapshot.elements.size,
+                    payloadJson = jsonPayload,
+                    thumbnailBitmap = thumbnail
+                )
+                thumbnail.recycle()
+
+                _uiState.update { current ->
+                    current.copy(
+                        currentDrawingId = savedId,
+                        currentDrawingTitle = cleanTitle,
+                        overlayPhoto = current.overlayPhoto?.copy(localPath = persistedPhotoPath),
+                        isSavingHistory = false
+                    )
+                }
+                onResult(true)
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isSavingHistory = false) }
+                onResult(false)
+            }
+        }
+    }
+
+    fun deleteSavedDrawing(id: Long) {
+        val repo = historyRepository ?: return
+        viewModelScope.launch {
+            repo.deleteDrawing(id)
+            _uiState.update { state ->
+                if (state.currentDrawingId == id) {
+                    state.copy(currentDrawingId = null)
+                } else {
+                    state
+                }
+            }
+        }
     }
 
     fun onViewportSized(size: IntSize) {
@@ -82,22 +301,47 @@ class PanDrawViewModel(
         }
     }
 
-    fun selectHandwritingInkStyle(style: HandwritingInkStyle) {
-        _uiState.update {
-            it.copy(
-                handwritingInkStyle = style,
-                activeTool = DrawingTool.HANDWRITE
+    fun setThemeMode(mode: AppThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun toggleShapeFilled() {
+        _uiState.update { it.copy(shapeFilled = !it.shapeFilled) }
+    }
+
+    fun toggleShapeAspectLocked() {
+        _uiState.update { it.copy(shapeAspectLocked = !it.shapeAspectLocked) }
+    }
+
+    fun toggleDashedStroke() {
+        _uiState.update { it.copy(dashedStroke = !it.dashedStroke) }
+    }
+
+    fun toggleSnapToGrid() {
+        _uiState.update { it.copy(snapToGrid = !it.snapToGrid) }
+    }
+
+    fun toggleMinimap() {
+        _uiState.update { it.copy(showMinimap = !it.showMinimap) }
+    }
+
+    fun toggleCanvasLocked() {
+        _uiState.update { state ->
+            val nextLocked = !state.isCanvasLocked
+            state.copy(
+                isCanvasLocked = nextLocked,
+                activeElement = if (nextLocked) null else state.activeElement,
+                eraserCursorWorld = if (nextLocked) null else state.eraserCursorWorld
             )
         }
     }
 
-    fun selectHandwritingMode(mode: HandwritingMode) {
-        _uiState.update {
-            it.copy(
-                handwritingMode = mode,
-                activeTool = DrawingTool.HANDWRITE
-            )
-        }
+    fun toggleDrawingVisible() {
+        _uiState.update { it.copy(isDrawingVisible = !it.isDrawingVisible) }
+    }
+
+    fun toggleToolbarMinimized() {
+        _uiState.update { it.copy(isToolbarMinimized = !it.isToolbarMinimized) }
     }
 
     fun selectColor(color: Color) {
@@ -107,18 +351,32 @@ class PanDrawViewModel(
             } else {
                 state.activeTool
             }
-            state.copy(selectedColor = color, activeTool = nextTool)
+            val updatedRecents = (listOf(color) + state.recentColors.filter { it != color }).take(6)
+            state.copy(
+                selectedColor = color,
+                activeTool = nextTool,
+                recentColors = updatedRecents
+            )
         }
+    }
+
+    fun updateInkOpacity(opacity: Float) {
+        _uiState.update { it.copy(inkOpacity = opacity.coerceIn(0.15f, 1f)) }
+    }
+
+    fun updateHighlighterOpacity(opacity: Float) {
+        _uiState.update { it.copy(highlighterOpacity = opacity.coerceIn(0.15f, 0.85f)) }
     }
 
     fun updateStrokeWidth(width: Float) {
         _uiState.update { state ->
             when (state.activeTool) {
-                DrawingTool.PEN, DrawingTool.PAN -> state.copy(penWidth = width.coerceIn(2f, 40f))
-                DrawingTool.HANDWRITE -> state.copy(handwriteWidth = width.coerceIn(2f, 24f))
-                DrawingTool.HIGHLIGHTER -> state.copy(highlighterWidth = width.coerceIn(10f, 72f))
-                DrawingTool.SHAPE -> state.copy(shapeWidth = width.coerceIn(2f, 32f))
-                DrawingTool.ERASER -> state.copy(eraserWidth = width.coerceIn(12f, 84f))
+                DrawingTool.PEN, DrawingTool.PAN -> state.copy(penWidth = width.coerceIn(2f, 44f))
+                DrawingTool.CALLIGRAPHY -> state.copy(calligraphyWidth = width.coerceIn(3f, 44f))
+                DrawingTool.HIGHLIGHTER -> state.copy(highlighterWidth = width.coerceIn(10f, 76f))
+                DrawingTool.SHAPE -> state.copy(shapeWidth = width.coerceIn(2f, 36f))
+                DrawingTool.TEXT -> state.copy(textFontSize = width.coerceIn(14f, 72f))
+                DrawingTool.ERASER -> state.copy(eraserWidth = width.coerceIn(12f, 88f))
             }
         }
     }
@@ -133,6 +391,181 @@ class PanDrawViewModel(
                 else -> state.selectedColor
             }
             state.copy(canvasStyle = style, selectedColor = adjustedColor)
+        }
+    }
+
+    // Text annotation operations
+    fun openTextDraftAt(worldPoint: Offset, onLockedAttempt: () -> Unit = {}) {
+        val state = _uiState.value
+        val activeLayer = state.activeLayer
+        if (state.isCanvasLocked || activeLayer == null || activeLayer.isLocked || !activeLayer.isVisible) {
+            onLockedAttempt()
+            return
+        }
+
+        val unlockedVisibleLayerIds = state.layers
+            .filter { it.isVisible && !it.isLocked }
+            .map { it.id }
+            .toSet()
+
+        val hitText = state.elements
+            .asReversed()
+            .filterIsInstance<DrawingElement.TextElement>()
+            .firstOrNull { el ->
+                el.layerId in unlockedVisibleLayerIds && hitsTextBounds(el, worldPoint, 20f / state.zoom)
+            }
+
+        val draft = if (hitText != null) {
+            TextDraftState(
+                worldPosition = hitText.position,
+                editingElementId = hitText.id,
+                initialText = hitText.text,
+                initialFontSize = hitText.fontSizeWorld,
+                initialHasBackdrop = hitText.hasBackdrop
+            )
+        } else {
+            TextDraftState(
+                worldPosition = worldPoint,
+                editingElementId = null,
+                initialText = "",
+                initialFontSize = state.textFontSize,
+                initialHasBackdrop = true
+            )
+        }
+        _uiState.update { it.copy(pendingTextDraft = draft, hasInteracted = true) }
+    }
+
+    fun commitTextDraft(text: String, fontSize: Float, hasBackdrop: Boolean) {
+        val trimmed = text.trim()
+        _uiState.update { state ->
+            val draft = state.pendingTextDraft ?: return@update state
+            val clampedSize = fontSize.coerceIn(14f, 72f)
+            if (draft.editingElementId != null) {
+                val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+                val updatedElements = if (trimmed.isEmpty()) {
+                    state.elements.filterNot { it.id == draft.editingElementId }
+                } else {
+                    state.elements.map { el ->
+                        if (el.id == draft.editingElementId && el is DrawingElement.TextElement) {
+                            el.copy(
+                                text = trimmed,
+                                fontSizeWorld = clampedSize,
+                                colorArgb = state.selectedColor.toArgb(),
+                                alpha = state.inkOpacity,
+                                hasBackdrop = hasBackdrop
+                            )
+                        } else {
+                            el
+                        }
+                    }
+                }
+                state.copy(
+                    elements = updatedElements,
+                    undoStack = nextUndo,
+                    redoStack = emptyList(),
+                    pendingTextDraft = null,
+                    textFontSize = clampedSize
+                )
+            } else if (trimmed.isNotEmpty()) {
+                val layerId = state.activeLayer?.id ?: state.activeLayerId
+                val element = DrawingElement.TextElement(
+                    id = nextElementId++,
+                    layerId = layerId,
+                    text = trimmed,
+                    position = draft.worldPosition,
+                    fontSizeWorld = clampedSize,
+                    colorArgb = state.selectedColor.toArgb(),
+                    alpha = state.inkOpacity,
+                    hasBackdrop = hasBackdrop
+                )
+                val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+                state.copy(
+                    elements = state.elements + element,
+                    undoStack = nextUndo,
+                    redoStack = emptyList(),
+                    pendingTextDraft = null,
+                    textFontSize = clampedSize,
+                    isDrawingVisible = true
+                )
+            } else {
+                state.copy(pendingTextDraft = null)
+            }
+        }
+    }
+
+    fun dismissTextDraft() {
+        _uiState.update { it.copy(pendingTextDraft = null) }
+    }
+
+    // Layer operations
+    fun addLayer() {
+        _uiState.update { state ->
+            val newId = nextLayerId++
+            val newLayer = CanvasLayer(id = newId, name = "Layer ${state.layers.size + 1}")
+            state.copy(
+                layers = state.layers + newLayer,
+                activeLayerId = newId
+            )
+        }
+    }
+
+    fun selectLayer(layerId: Long) {
+        _uiState.update { state ->
+            if (state.layers.any { it.id == layerId }) {
+                state.copy(activeLayerId = layerId)
+            } else {
+                state
+            }
+        }
+    }
+
+    fun toggleLayerVisibility(layerId: Long) {
+        _uiState.update { state ->
+            state.copy(
+                layers = state.layers.map {
+                    if (it.id == layerId) it.copy(isVisible = !it.isVisible) else it
+                }
+            )
+        }
+    }
+
+    fun toggleLayerLock(layerId: Long) {
+        _uiState.update { state ->
+            state.copy(
+                layers = state.layers.map {
+                    if (it.id == layerId) it.copy(isLocked = !it.isLocked) else it
+                }
+            )
+        }
+    }
+
+    fun updateLayerOpacity(layerId: Long, opacity: Float) {
+        _uiState.update { state ->
+            state.copy(
+                layers = state.layers.map {
+                    if (it.id == layerId) it.copy(opacity = opacity.coerceIn(0.1f, 1f)) else it
+                }
+            )
+        }
+    }
+
+    fun deleteLayer(layerId: Long) {
+        _uiState.update { state ->
+            if (state.layers.size <= 1) return@update state
+            val remainingLayers = state.layers.filterNot { it.id == layerId }
+            val nextActiveId = if (state.activeLayerId == layerId) {
+                remainingLayers.last().id
+            } else {
+                state.activeLayerId
+            }
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+            state.copy(
+                layers = remainingLayers,
+                activeLayerId = nextActiveId,
+                elements = state.elements.filterNot { it.layerId == layerId },
+                undoStack = nextUndo,
+                redoStack = emptyList()
+            )
         }
     }
 
@@ -159,22 +592,90 @@ class PanDrawViewModel(
     }
 
     fun zoomByStep(factor: Float) {
-        val center = if (viewportSize.width > 0 && viewportSize.height > 0) {
-            Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-        } else {
-            Offset.Zero
-        }
+        val center = viewportCenter()
         panAndZoom(center, Offset.Zero, factor)
+    }
+
+    fun zoomTo(targetZoom: Float) {
+        val clamped = targetZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val current = _uiState.value.zoom
+        if (current <= 0f) return
+        panAndZoom(viewportCenter(), Offset.Zero, clamped / current)
     }
 
     fun resetView() {
         _uiState.update { state ->
-            val center = if (viewportSize.width > 0 && viewportSize.height > 0) {
-                Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-            } else {
-                Offset.Zero
+            state.copy(zoom = 1f, panOffset = viewportCenter())
+        }
+    }
+
+    fun fitContentToViewport() {
+        val state = _uiState.value
+        val visibleLayerIds = state.layers.filter { it.isVisible }.map { it.id }.toSet()
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+
+        state.overlayPhoto?.takeIf { it.isVisible }?.let { photo ->
+            minX = min(minX, -photo.worldWidth / 2f)
+            minY = min(minY, -photo.worldHeight / 2f)
+            maxX = max(maxX, photo.worldWidth / 2f)
+            maxY = max(maxY, photo.worldHeight / 2f)
+        }
+
+        for (el in state.elements) {
+            if (el.layerId !in visibleLayerIds) continue
+            val pad = el.strokeWidth
+            when (el) {
+                is DrawingElement.InkStroke -> {
+                    for (pt in el.points) {
+                        minX = min(minX, pt.x - pad)
+                        minY = min(minY, pt.y - pad)
+                        maxX = max(maxX, pt.x + pad)
+                        maxY = max(maxY, pt.y + pad)
+                    }
+                }
+                is DrawingElement.ShapeElement -> {
+                    minX = min(minX, min(el.start.x, el.end.x) - pad)
+                    minY = min(minY, min(el.start.y, el.end.y) - pad)
+                    maxX = max(maxX, max(el.start.x, el.end.x) + pad)
+                    maxY = max(maxY, max(el.start.y, el.end.y) + pad)
+                }
+                is DrawingElement.TextElement -> {
+                    val lines = el.text.lines()
+                    val estW = (lines.maxOfOrNull { it.length } ?: 6) * el.fontSizeWorld * 0.65f
+                    val estH = lines.size * el.fontSizeWorld * 1.25f
+                    minX = min(minX, el.position.x - 24f)
+                    minY = min(minY, el.position.y - el.fontSizeWorld - 24f)
+                    maxX = max(maxX, el.position.x + estW + 24f)
+                    maxY = max(maxY, el.position.y + estH + 24f)
+                }
             }
-            state.copy(zoom = 1f, panOffset = center)
+        }
+
+        if (!minX.isFinite() || viewportSize.width <= 0 || viewportSize.height <= 0) {
+            resetView()
+            return
+        }
+
+        val worldW = (maxX - minX).coerceAtLeast(80f)
+        val worldH = (maxY - minY).coerceAtLeast(80f)
+        val usableW = viewportSize.width * 0.82f
+        val usableH = viewportSize.height * 0.70f
+        val newZoom = min(usableW / worldW, usableH / worldH).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val worldCenter = Offset((minX + maxX) / 2f, (minY + maxY) / 2f)
+        val screenCenter = viewportCenter()
+        val newPan = screenCenter - worldCenter * newZoom
+
+        _uiState.update { it.copy(zoom = newZoom, panOffset = newPan) }
+    }
+
+    private fun viewportCenter(): Offset {
+        return if (viewportSize.width > 0 && viewportSize.height > 0) {
+            Offset(viewportSize.width / 2f, viewportSize.height / 2f)
+        } else {
+            Offset.Zero
         }
     }
 
@@ -190,18 +691,15 @@ class PanDrawViewModel(
             imageBitmap = bitmap.asImageBitmap(),
             worldWidth = targetWidth,
             worldHeight = targetWidth * aspect,
-            opacity = 1f
+            opacity = 1f,
+            isVisible = true,
+            localPath = null
         )
         _uiState.update { state ->
-            val center = if (viewportSize.width > 0 && viewportSize.height > 0) {
-                Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-            } else {
-                state.panOffset
-            }
             state.copy(
                 overlayPhoto = photo,
                 zoom = 1f,
-                panOffset = center,
+                panOffset = viewportCenter(),
                 hasInteracted = true
             )
         }
@@ -214,66 +712,98 @@ class PanDrawViewModel(
         }
     }
 
+    fun togglePhotoVisibility() {
+        _uiState.update { state ->
+            val photo = state.overlayPhoto ?: return@update state
+            state.copy(overlayPhoto = photo.copy(isVisible = !photo.isVisible))
+        }
+    }
+
     fun clearOverlayPhoto() {
         _uiState.update { it.copy(overlayPhoto = null) }
     }
 
-    fun startStrokeOrErase(worldPoint: Offset) {
+    private fun maybeSnap(point: Offset, snap: Boolean): Offset {
+        if (!snap) return point
+        return Offset(
+            x = round(point.x / GRID_SNAP_STEP) * GRID_SNAP_STEP,
+            y = round(point.y / GRID_SNAP_STEP) * GRID_SNAP_STEP
+        )
+    }
+
+    fun startStrokeOrErase(worldPoint: Offset, onLockedLayerAttempt: () -> Unit = {}) {
         val state = _uiState.value
+        if (state.isCanvasLocked && state.activeTool != DrawingTool.PAN) {
+            onLockedLayerAttempt()
+            return
+        }
+        val activeLayer = state.activeLayer
+        if (state.activeTool != DrawingTool.PAN && (activeLayer == null || activeLayer.isLocked || !activeLayer.isVisible)) {
+            onLockedLayerAttempt()
+            return
+        }
+
+        val layerId = activeLayer?.id ?: state.activeLayerId
         when (state.activeTool) {
             DrawingTool.PAN -> Unit
+            DrawingTool.TEXT -> openTextDraftAt(worldPoint, onLockedLayerAttempt)
             DrawingTool.PEN -> {
                 val stroke = DrawingElement.InkStroke(
-                    id = nextId++,
+                    id = nextElementId++,
+                    layerId = layerId,
                     points = listOf(worldPoint),
                     colorArgb = state.selectedColor.toArgb(),
                     strokeWidth = state.penWidth,
-                    alpha = 1f,
+                    alpha = state.inkOpacity,
                     isHighlighter = false,
-                    inkStyle = HandwritingInkStyle.SMOOTH_PEN
+                    isCalligraphy = false,
+                    isDashed = state.dashedStroke
                 )
-                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true) }
+                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
             }
-            DrawingTool.HANDWRITE -> {
-                val effectiveWidth = when (state.handwritingInkStyle) {
-                    HandwritingInkStyle.FINE_LINER -> (state.handwriteWidth * 0.7f).coerceAtLeast(2f)
-                    HandwritingInkStyle.BRUSH_INK -> (state.handwriteWidth * 1.8f).coerceAtLeast(6f)
-                    else -> state.handwriteWidth
-                }
+            DrawingTool.CALLIGRAPHY -> {
                 val stroke = DrawingElement.InkStroke(
-                    id = nextId++,
+                    id = nextElementId++,
+                    layerId = layerId,
                     points = listOf(worldPoint),
                     colorArgb = state.selectedColor.toArgb(),
-                    strokeWidth = effectiveWidth,
-                    alpha = 1f,
+                    strokeWidth = state.calligraphyWidth,
+                    alpha = state.inkOpacity,
                     isHighlighter = false,
-                    inkStyle = state.handwritingInkStyle
+                    isCalligraphy = true,
+                    isDashed = false
                 )
-                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true) }
+                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
             }
             DrawingTool.HIGHLIGHTER -> {
                 val stroke = DrawingElement.InkStroke(
-                    id = nextId++,
+                    id = nextElementId++,
+                    layerId = layerId,
                     points = listOf(worldPoint),
                     colorArgb = state.selectedColor.toArgb(),
                     strokeWidth = state.highlighterWidth,
-                    alpha = 0.38f,
+                    alpha = state.highlighterOpacity,
                     isHighlighter = true,
-                    inkStyle = HandwritingInkStyle.SMOOTH_PEN
+                    isCalligraphy = false,
+                    isDashed = false
                 )
-                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true) }
+                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
             }
             DrawingTool.SHAPE -> {
+                val startPt = maybeSnap(worldPoint, state.snapToGrid)
                 val shape = DrawingElement.ShapeElement(
-                    id = nextId++,
+                    id = nextElementId++,
+                    layerId = layerId,
                     shapeType = state.activeShape,
-                    start = worldPoint,
-                    end = worldPoint,
+                    start = startPt,
+                    end = startPt,
                     colorArgb = state.selectedColor.toArgb(),
                     strokeWidth = state.shapeWidth,
-                    alpha = 1f
+                    alpha = state.inkOpacity,
+                    isFilled = state.shapeFilled,
+                    isDashed = state.dashedStroke
                 )
-                _uiState.update { it.copy(activeElement = shape, hasInteracted = true) }
+                _uiState.update { it.copy(activeElement = shape, hasInteracted = true, isDrawingVisible = true) }
             }
             DrawingTool.ERASER -> {
                 eraseBatchUndoPushed = false
@@ -282,23 +812,59 @@ class PanDrawViewModel(
         }
     }
 
+    private fun constrainShapeEnd(
+        start: Offset,
+        rawEnd: Offset,
+        shapeType: ShapeType,
+        aspectLocked: Boolean,
+    ): Offset {
+        if (!aspectLocked || (shapeType != ShapeType.RECTANGLE && shapeType != ShapeType.OVAL)) {
+            return rawEnd
+        }
+        val dx = rawEnd.x - start.x
+        val dy = rawEnd.y - start.y
+        val side = max(abs(dx), abs(dy))
+        val sx = if (dx >= 0f) 1f else -1f
+        val sy = if (dy >= 0f) 1f else -1f
+        return Offset(start.x + sx * side, start.y + sy * side)
+    }
+
     fun updateStrokeOrErase(worldPoint: Offset) {
+        updateStrokeBatch(listOf(worldPoint))
+    }
+
+    fun updateStrokeBatch(worldPoints: List<Offset>) {
+        if (worldPoints.isEmpty()) return
         val state = _uiState.value
+        if (state.isCanvasLocked) return
         if (state.activeTool == DrawingTool.ERASER) {
-            eraseAt(worldPoint)
+            eraseAtPoints(worldPoints)
             return
         }
         val active = state.activeElement ?: return
         val updated: DrawingElement = when (active) {
             is DrawingElement.InkStroke -> {
-                val last = active.points.lastOrNull()
-                if (last != null && (worldPoint - last).getDistance() < 1.5f / state.zoom) {
-                    return
+                val minStep = 1.1f / state.zoom
+                val mutablePoints = active.points.toMutableList()
+                var last = mutablePoints.lastOrNull()
+                for (pt in worldPoints) {
+                    if (last == null || (pt - last).getDistance() >= minStep) {
+                        mutablePoints.add(pt)
+                        last = pt
+                    }
                 }
-                active.copy(points = active.points + worldPoint)
+                if (mutablePoints.size == active.points.size) return
+                active.copy(points = mutablePoints)
             }
             is DrawingElement.ShapeElement -> {
-                active.copy(end = worldPoint)
+                val snapped = maybeSnap(worldPoints.last(), state.snapToGrid)
+                val endPt = constrainShapeEnd(
+                    start = active.start,
+                    rawEnd = snapped,
+                    shapeType = active.shapeType,
+                    aspectLocked = state.shapeAspectLocked
+                )
+                active.copy(end = endPt)
             }
             is DrawingElement.TextElement -> active
         }
@@ -316,7 +882,7 @@ class PanDrawViewModel(
         val shouldCommit = when (active) {
             is DrawingElement.InkStroke -> active.points.isNotEmpty()
             is DrawingElement.ShapeElement -> (active.end - active.start).getDistance() > 3f / state.zoom
-            is DrawingElement.TextElement -> false
+            is DrawingElement.TextElement -> true
         }
         if (shouldCommit) {
             _uiState.update { current ->
@@ -338,93 +904,49 @@ class PanDrawViewModel(
         _uiState.update { it.copy(activeElement = null, eraserCursorWorld = null) }
     }
 
-    fun recognizeCurrentInk(emptyPromptMessage: String) {
+    fun stylusEraseStart(worldPoint: Offset, onLockedLayerAttempt: () -> Unit = {}) {
         val state = _uiState.value
-        val inkStrokes = state.elements.filterIsInstance<DrawingElement.InkStroke>()
-            .filter { !it.isHighlighter }
-        if (inkStrokes.isEmpty()) {
-            _uiState.update { it.copy(recognitionUiState = RecognitionUiState.Error(emptyPromptMessage)) }
+        val activeLayer = state.activeLayer
+        if (state.isCanvasLocked || activeLayer == null || activeLayer.isLocked || !activeLayer.isVisible) {
+            onLockedLayerAttempt()
             return
         }
-
-        // Compute anchor at top-left of recent ink strokes
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        for (stroke in inkStrokes) {
-            for (pt in stroke.points) {
-                minX = min(minX, pt.x)
-                minY = min(minY, pt.y)
-            }
-        }
-        val anchor = if (minX.isFinite() && minY.isFinite()) Offset(minX, minY + 32f) else Offset.Zero
-        lastRecognizedStrokeIds = inkStrokes.map { it.id }.toSet()
-
-        _uiState.update { it.copy(recognitionUiState = RecognitionUiState.Recognizing) }
-        viewModelScope.launch {
-            try {
-                val result = handwritingRepository.recognizeHandwriting(
-                    inkBitmap = null,
-                    strokes = inkStrokes,
-                    mode = state.handwritingMode
-                )
-                _uiState.update {
-                    it.copy(
-                        recognitionUiState = RecognitionUiState.Success(
-                            result = result,
-                            targetWorldAnchor = anchor
-                        )
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        recognitionUiState = RecognitionUiState.Error(
-                            e.localizedMessage ?: "Handwriting recognition failed"
-                        )
-                    )
-                }
-            }
-        }
+        eraseBatchUndoPushed = false
+        eraseAtPoints(listOf(worldPoint))
     }
 
-    fun applyRecognitionCandidate(candidate: HandwritingCandidate, replaceInk: Boolean = true) {
-        _uiState.update { state ->
-            val successState = state.recognitionUiState as? RecognitionUiState.Success ?: return@update state
-            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
-            val baseElements = if (replaceInk && lastRecognizedStrokeIds.isNotEmpty()) {
-                state.elements.filterNot { it.id in lastRecognizedStrokeIds }
-            } else {
-                state.elements
-            }
-            val textElement = DrawingElement.TextElement(
-                id = nextId++,
-                text = candidate.text,
-                position = successState.targetWorldAnchor,
-                fontSizeWorld = (26f / state.zoom).coerceIn(18f, 44f),
-                colorArgb = state.selectedColor.toArgb()
-            )
-            state.copy(
-                elements = baseElements + textElement,
-                undoStack = nextUndo,
-                redoStack = emptyList(),
-                recognitionUiState = RecognitionUiState.Idle
-            )
-        }
-        lastRecognizedStrokeIds = emptySet()
+    fun stylusEraseMove(worldPoints: List<Offset>) {
+        if (_uiState.value.isCanvasLocked || worldPoints.isEmpty()) return
+        eraseAtPoints(worldPoints)
     }
 
-    fun dismissRecognition() {
-        _uiState.update { it.copy(recognitionUiState = RecognitionUiState.Idle) }
+    fun stylusEraseFinish() {
+        eraseBatchUndoPushed = false
+        _uiState.update { it.copy(eraserCursorWorld = null) }
     }
 
     private fun eraseAt(worldPoint: Offset) {
+        eraseAtPoints(listOf(worldPoint))
+    }
+
+    private fun eraseAtPoints(worldPoints: List<Offset>) {
+        if (worldPoints.isEmpty()) return
         _uiState.update { state ->
+            val unlockedVisibleLayerIds = state.layers
+                .filter { it.isVisible && !it.isLocked }
+                .map { it.id }
+                .toSet()
+
             val baseRadius = state.eraserWidth / 2f + (8f / state.zoom)
             val remaining = state.elements.filterNot { element ->
-                hitsElement(element, worldPoint, baseRadius + element.strokeWidth / 2f)
+                element.layerId in unlockedVisibleLayerIds &&
+                    worldPoints.any { pt ->
+                        hitsElement(element, pt, baseRadius + element.strokeWidth / 2f)
+                    }
             }
+            val lastCursor = worldPoints.last()
             if (remaining.size == state.elements.size) {
-                state.copy(eraserCursorWorld = worldPoint, hasInteracted = true)
+                state.copy(eraserCursorWorld = lastCursor, hasInteracted = true)
             } else {
                 val nextUndo = if (!eraseBatchUndoPushed) {
                     eraseBatchUndoPushed = true
@@ -436,11 +958,27 @@ class PanDrawViewModel(
                     elements = remaining,
                     undoStack = nextUndo,
                     redoStack = emptyList(),
-                    eraserCursorWorld = worldPoint,
+                    eraserCursorWorld = lastCursor,
                     hasInteracted = true
                 )
             }
         }
+    }
+
+    private fun hitsTextBounds(
+        element: DrawingElement.TextElement,
+        p: Offset,
+        threshold: Float,
+    ): Boolean {
+        val lines = element.text.lines()
+        val maxLen = lines.maxOfOrNull { it.length } ?: 1
+        val estWidth = max(48f, maxLen * element.fontSizeWorld * 0.65f)
+        val lineH = element.fontSizeWorld * 1.25f
+        val left = element.position.x - threshold
+        val right = element.position.x + estWidth + threshold
+        val top = element.position.y - element.fontSizeWorld - threshold
+        val bottom = element.position.y + (lines.size - 1) * lineH + element.fontSizeWorld * 0.4f + threshold
+        return p.x in left..right && p.y in top..bottom
     }
 
     private fun hitsElement(element: DrawingElement, p: Offset, threshold: Float): Boolean {
@@ -458,12 +996,16 @@ class PanDrawViewModel(
                 val s = element.start
                 val e = element.end
                 when (element.shapeType) {
-                    ShapeType.LINE, ShapeType.ARROW -> distanceToSegment(p, s, e) <= threshold
+                    ShapeType.LINE, ShapeType.ARROW, ShapeType.DOUBLE_ARROW ->
+                        distanceToSegment(p, s, e) <= threshold
                     ShapeType.RECTANGLE -> {
                         val left = min(s.x, e.x)
                         val right = max(s.x, e.x)
                         val top = min(s.y, e.y)
                         val bottom = max(s.y, e.y)
+                        if (element.isFilled && p.x in left..right && p.y in top..bottom) {
+                            return true
+                        }
                         val tl = Offset(left, top)
                         val tr = Offset(right, top)
                         val br = Offset(right, bottom)
@@ -476,27 +1018,18 @@ class PanDrawViewModel(
                     ShapeType.OVAL -> {
                         val cx = (s.x + e.x) / 2f
                         val cy = (s.y + e.y) / 2f
-                        val rx = max(1f, kotlin.math.abs(e.x - s.x) / 2f)
-                        val ry = max(1f, kotlin.math.abs(e.y - s.y) / 2f)
+                        val rx = max(1f, abs(e.x - s.x) / 2f)
+                        val ry = max(1f, abs(e.y - s.y) / 2f)
                         val normX = (p.x - cx) / rx
                         val normY = (p.y - cy) / ry
                         val d = hypot(normX, normY)
-                        val approxDist = kotlin.math.abs(d - 1f) * min(rx, ry)
+                        if (element.isFilled && d <= 1f) return true
+                        val approxDist = abs(d - 1f) * min(rx, ry)
                         approxDist <= threshold
                     }
                 }
             }
-            is DrawingElement.TextElement -> {
-                val lines = element.text.lines()
-                val longest = lines.maxOfOrNull { it.length } ?: 6
-                val width = longest * element.fontSizeWorld * 0.58f
-                val height = lines.size * element.fontSizeWorld * 1.25f
-                val left = element.position.x - threshold
-                val top = element.position.y - element.fontSizeWorld - threshold
-                val right = element.position.x + width + threshold
-                val bottom = element.position.y + height + threshold
-                p.x in left..right && p.y in top..bottom
-            }
+            is DrawingElement.TextElement -> hitsTextBounds(element, p, threshold)
         }
     }
 
@@ -533,6 +1066,21 @@ class PanDrawViewModel(
         }
     }
 
+    fun clearActiveLayer() {
+        _uiState.update { state ->
+            val layerId = state.activeLayerId
+            val hasLayerElements = state.elements.any { it.layerId == layerId }
+            if (!hasLayerElements) return@update state
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+            state.copy(
+                elements = state.elements.filterNot { it.layerId == layerId },
+                activeElement = null,
+                undoStack = nextUndo,
+                redoStack = emptyList()
+            )
+        }
+    }
+
     fun clearAllInk() {
         _uiState.update { state ->
             if (state.elements.isEmpty()) return@update state
@@ -541,8 +1089,7 @@ class PanDrawViewModel(
                 elements = emptyList(),
                 activeElement = null,
                 undoStack = nextUndo,
-                redoStack = emptyList(),
-                recognitionUiState = RecognitionUiState.Idle
+                redoStack = emptyList()
             )
         }
     }

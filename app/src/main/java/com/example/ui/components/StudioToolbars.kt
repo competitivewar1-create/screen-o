@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,17 +13,22 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,31 +36,46 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Circle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
@@ -61,44 +84,57 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AppThemeMode
+import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
+import com.example.model.DrawingElement
 import com.example.model.DrawingTool
-import com.example.model.HandwritingCandidate
-import com.example.model.HandwritingInkStyle
-import com.example.model.HandwritingMode
-import com.example.model.RecognitionUiState
+import com.example.model.OverlayPhoto
 import com.example.model.ShapeType
+import com.example.model.TextDraftState
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.InkSwatchPalette
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class ActivePopover {
@@ -106,9 +142,9 @@ enum class ActivePopover {
     STROKE_SIZE,
     COLOR_PALETTE,
     SHAPES,
-    HANDWRITING_OPTIONS,
-    CANVAS_STYLE,
-    PHOTO_OVERLAY,
+    STUDIO_GRID,
+    LAYERS,
+    ZOOM_PRESETS,
     EXPORT,
 }
 
@@ -117,44 +153,59 @@ fun TopStudioBar(
     canUndo: Boolean,
     canRedo: Boolean,
     hasPhoto: Boolean,
+    layerCount: Int,
     zoom: Float,
     isExporting: Boolean,
-    isOverlayActive: Boolean,
+    isSavingHistory: Boolean,
+    onNavigateHome: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onImportPhoto: () -> Unit,
-    onTogglePhotoPanel: () -> Unit,
-    onToggleCanvasStyle: () -> Unit,
-    onResetView: () -> Unit,
-    onToggleOverlay: (Boolean) -> Unit,
+    onToggleLayers: () -> Unit,
+    onToggleStudioGrid: () -> Unit,
+    onToggleZoomPresets: () -> Unit,
+    onSaveHistoryRequest: () -> Unit,
     onToggleExport: () -> Unit,
     onClearRequest: () -> Unit,
     onHideUi: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
+        val isWide = maxWidth >= 600.dp
+        val scrollModifier = if (isWide) {
+            Modifier.fillMaxWidth()
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        }
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = scrollModifier,
+            horizontalArrangement = if (isWide) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left cluster: Canvas Style + Photo Import / Layers
+            // Left cluster: Back + Studio & Grid + Photo Import + Layers
             StudioPillSurface {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 2.dp)
                 ) {
                     StudioIconButton(
-                        icon = Icons.Default.GridOn,
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Home",
+                        onClick = onNavigateHome,
+                        testTag = "back_home_button"
+                    )
+                    StudioIconButton(
+                        icon = Icons.Default.Tune,
                         contentDescription = stringResource(R.string.action_canvas_style),
-                        onClick = onToggleCanvasStyle,
-                        testTag = "canvas_style_button"
+                        onClick = onToggleStudioGrid,
+                        testTag = "studio_grid_button"
                     )
                     StudioIconButton(
                         icon = Icons.Default.AddPhotoAlternate,
@@ -162,15 +213,17 @@ fun TopStudioBar(
                         onClick = onImportPhoto,
                         testTag = "import_photo_button"
                     )
-                    if (hasPhoto) {
-                        StudioIconButton(
-                            icon = Icons.Default.Layers,
-                            contentDescription = stringResource(R.string.action_photo_layers),
-                            onClick = onTogglePhotoPanel,
-                            tint = MaterialTheme.colorScheme.primary,
-                            testTag = "photo_layers_button"
-                        )
-                    }
+                    StudioIconButton(
+                        icon = Icons.Default.Layers,
+                        contentDescription = stringResource(R.string.action_layers),
+                        onClick = onToggleLayers,
+                        tint = if (hasPhoto || layerCount > 1) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        testTag = "layers_button"
+                    )
                 }
             }
 
@@ -197,10 +250,10 @@ fun TopStudioBar(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onResetView)
+                            .clickable(onClick = onToggleZoomPresets)
                             .minimumInteractiveComponentSize()
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                            .testTag("zoom_reset_button"),
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("zoom_presets_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -212,21 +265,34 @@ fun TopStudioBar(
                 }
             }
 
-            // Right cluster: Export + Clear + Focus Mode
+            // Right cluster: Save + Export + Clear + Focus Mode
             StudioPillSurface {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 2.dp)
                 ) {
+                    if (isSavingHistory) {
+                        Box(
+                            modifier = Modifier.size(48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        StudioIconButton(
+                            icon = Icons.Default.Save,
+                            contentDescription = stringResource(R.string.action_save_history),
+                            onClick = onSaveHistoryRequest,
+                            testTag = "save_history_button"
+                        )
+                    }
+
                     if (isExporting) {
                         Box(
                             modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     } else {
                         StudioIconButton(
@@ -251,172 +317,6 @@ fun TopStudioBar(
                 }
             }
         }
-
-        // Second strip: Mode Quick Toggle (Draw | Write | Pan) + Over App Toggle Switch
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Segmented quick mode toggle pill
-            StudioPillSurface {
-                Row(
-                    modifier = Modifier.padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Draw-Over-Apps toggle switch right on the quick toggle bar
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { onToggleOverlay(!isOverlayActive) }
-                            .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)
-                            .testTag("overlay_toggle_row")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PictureInPictureAlt,
-                            contentDescription = null,
-                            tint = if (isOverlayActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.overlay_toggle_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Switch(
-                            checked = isOverlayActive,
-                            onCheckedChange = onToggleOverlay,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.testTag("overlay_toggle_switch")
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ModeToggleAndRecognizeStrip(
-    activeTool: DrawingTool,
-    onSelectMode: (DrawingTool) -> Unit,
-    onRecognizeInk: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .padding(horizontal = 12.dp)
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        StudioPillSurface {
-            Row(
-                modifier = Modifier.padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ModeSegmentButton(
-                    icon = Icons.Default.Edit,
-                    label = stringResource(R.string.mode_draw),
-                    selected = activeTool == DrawingTool.PEN || activeTool == DrawingTool.HIGHLIGHTER || activeTool == DrawingTool.SHAPE,
-                    onClick = { onSelectMode(DrawingTool.PEN) },
-                    testTag = "mode_toggle_draw"
-                )
-                ModeSegmentButton(
-                    icon = Icons.Default.Draw,
-                    label = stringResource(R.string.mode_handwrite),
-                    selected = activeTool == DrawingTool.HANDWRITE,
-                    onClick = { onSelectMode(DrawingTool.HANDWRITE) },
-                    testTag = "mode_toggle_handwrite"
-                )
-                ModeSegmentButton(
-                    icon = Icons.Default.PanTool,
-                    label = stringResource(R.string.mode_pan),
-                    selected = activeTool == DrawingTool.PAN,
-                    onClick = { onSelectMode(DrawingTool.PAN) },
-                    testTag = "mode_toggle_pan"
-                )
-            }
-        }
-
-        // Quick Smart Handwriting Recognize Action Pill
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(24.dp))
-                .clickable(onClick = onRecognizeInk)
-                .testTag("recognize_ink_pill")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = stringResource(R.string.action_recognize_handwriting),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModeSegmentButton(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    testTag: String,
-) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-            )
-        }
     }
 }
 
@@ -425,170 +325,439 @@ fun BottomStudioDock(
     activeTool: DrawingTool,
     activeShape: ShapeType,
     selectedColor: Color,
+    inkOpacity: Float,
+    highlighterOpacity: Float,
     activeStrokeWidth: Float,
+    isToolbarMinimized: Boolean,
+    isCanvasLocked: Boolean,
+    isDrawingVisible: Boolean,
+    isTabletLayout: Boolean,
     activePopover: ActivePopover,
     onSelectTool: (DrawingTool) -> Unit,
+    onSelectShape: (ShapeType) -> Unit,
     onTogglePopover: (ActivePopover) -> Unit,
+    onToggleMinimize: () -> Unit,
+    onToggleCanvasLock: () -> Unit,
+    onToggleDrawingVisible: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
+    onDockDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val effectiveAlpha = if (activeTool == DrawingTool.HIGHLIGHTER) highlighterOpacity else inkOpacity
+
     StudioPillSurface(
         modifier = modifier
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .widthIn(max = 680.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .widthIn(max = if (isTabletLayout) 1040.dp else 780.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ToolChipButton(
-                icon = Icons.Default.PanTool,
-                label = stringResource(R.string.tool_pan),
-                selected = activeTool == DrawingTool.PAN,
-                onClick = { onSelectTool(DrawingTool.PAN) },
-                testTag = "tool_pan_button"
-            )
-            ToolChipButton(
-                icon = Icons.Default.Edit,
-                label = stringResource(R.string.tool_pen),
-                selected = activeTool == DrawingTool.PEN,
-                onClick = { onSelectTool(DrawingTool.PEN) },
-                testTag = "tool_pen_button"
-            )
-            ToolChipButton(
-                icon = Icons.Default.Draw,
-                label = stringResource(R.string.tool_handwrite),
-                selected = activeTool == DrawingTool.HANDWRITE || activePopover == ActivePopover.HANDWRITING_OPTIONS,
-                onClick = {
-                    if (activeTool != DrawingTool.HANDWRITE) {
-                        onSelectTool(DrawingTool.HANDWRITE)
-                    } else {
-                        onTogglePopover(ActivePopover.HANDWRITING_OPTIONS)
-                    }
-                },
-                testTag = "tool_handwrite_button"
-            )
-            ToolChipButton(
-                icon = Icons.Default.Brush,
-                label = stringResource(R.string.tool_highlighter),
-                selected = activeTool == DrawingTool.HIGHLIGHTER,
-                onClick = { onSelectTool(DrawingTool.HIGHLIGHTER) },
-                testTag = "tool_highlighter_button"
-            )
-            ToolChipButton(
-                icon = shapeIcon(activeShape),
-                label = stringResource(R.string.tool_shape),
-                selected = activeTool == DrawingTool.SHAPE || activePopover == ActivePopover.SHAPES,
-                onClick = {
-                    if (activeTool != DrawingTool.SHAPE) {
-                        onSelectTool(DrawingTool.SHAPE)
-                    } else {
-                        onTogglePopover(ActivePopover.SHAPES)
-                    }
-                },
-                testTag = "tool_shape_button"
-            )
-            ToolChipButton(
-                icon = Icons.Default.AutoFixHigh,
-                label = stringResource(R.string.tool_eraser),
-                selected = activeTool == DrawingTool.ERASER,
-                onClick = { onSelectTool(DrawingTool.ERASER) },
-                testTag = "tool_eraser_button"
-            )
-
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .width(1.dp)
-                    .height(28.dp)
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-            )
-
-            // Color swatch button
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(CircleShape)
-                    .clickable { onTogglePopover(ActivePopover.COLOR_PALETTE) }
-                    .padding(6.dp)
-                    .testTag("color_picker_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(selectedColor)
-                        .border(
-                            width = if (activePopover == ActivePopover.COLOR_PALETTE) 3.dp else 2.dp,
-                            color = if (activePopover == ActivePopover.COLOR_PALETTE) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outline
-                            },
-                            shape = CircleShape
-                        )
-                )
-            }
-
-            // Stroke size button
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        if (activePopover == ActivePopover.STROKE_SIZE) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        }
-                    )
-                    .clickable { onTogglePopover(ActivePopover.STROKE_SIZE) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("stroke_width_button"),
-                contentAlignment = Alignment.Center
-            ) {
+        AnimatedContent(
+            targetState = isToolbarMinimized,
+            label = "dock_minimize_anim"
+        ) { minimized ->
+            if (minimized) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    val dotSize = ((activeStrokeWidth / 4f).coerceIn(5f, 18f)).dp
+                    DragHandlePill(onDrag = onDockDrag)
+                    StudioIconButton(
+                        icon = if (isCanvasLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = stringResource(R.string.action_toggle_canvas_lock),
+                        onClick = onToggleCanvasLock,
+                        tint = if (isCanvasLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        testTag = "minimized_lock_button"
+                    )
+                    StudioIconButton(
+                        icon = if (isDrawingVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = stringResource(R.string.action_toggle_ink_visibility),
+                        onClick = onToggleDrawingVisible,
+                        tint = if (!isDrawingVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        testTag = "minimized_visibility_button"
+                    )
+                    StudioIconButton(
+                        icon = Icons.Default.OpenInFull,
+                        contentDescription = stringResource(R.string.action_expand_toolbar),
+                        onClick = onToggleMinimize,
+                        tint = MaterialTheme.colorScheme.primary,
+                        testTag = "expand_toolbar_button"
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DragHandlePill(onDrag = onDockDrag)
+
+                    ToolChipButton(
+                        icon = Icons.Default.PanTool,
+                        label = stringResource(R.string.tool_pan),
+                        selected = activeTool == DrawingTool.PAN,
+                        onClick = { onSelectTool(DrawingTool.PAN) },
+                        testTag = "tool_pan_button"
+                    )
+                    ToolChipButton(
+                        icon = Icons.Default.Edit,
+                        label = stringResource(R.string.tool_pen),
+                        selected = activeTool == DrawingTool.PEN,
+                        onClick = { onSelectTool(DrawingTool.PEN) },
+                        testTag = "tool_pen_button"
+                    )
+                    ToolChipButton(
+                        icon = Icons.Default.Draw,
+                        label = stringResource(R.string.tool_calligraphy),
+                        selected = activeTool == DrawingTool.CALLIGRAPHY,
+                        onClick = { onSelectTool(DrawingTool.CALLIGRAPHY) },
+                        testTag = "tool_calligraphy_button"
+                    )
+                    ToolChipButton(
+                        icon = Icons.Default.Brush,
+                        label = stringResource(R.string.tool_highlighter),
+                        selected = activeTool == DrawingTool.HIGHLIGHTER,
+                        onClick = { onSelectTool(DrawingTool.HIGHLIGHTER) },
+                        testTag = "tool_highlighter_button"
+                    )
+                    if (isTabletLayout) {
+                        ToolChipButton(
+                            icon = Icons.Outlined.HorizontalRule,
+                            label = stringResource(R.string.shape_line),
+                            selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.LINE,
+                            onClick = { onSelectShape(ShapeType.LINE) },
+                            testTag = "tablet_shape_line_button"
+                        )
+                        ToolChipButton(
+                            icon = Icons.Default.CropSquare,
+                            label = stringResource(R.string.shape_rect),
+                            selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.RECTANGLE,
+                            onClick = { onSelectShape(ShapeType.RECTANGLE) },
+                            testTag = "tablet_shape_rect_button"
+                        )
+                        ToolChipButton(
+                            icon = Icons.Default.Circle,
+                            label = stringResource(R.string.shape_oval),
+                            selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.OVAL,
+                            onClick = { onSelectShape(ShapeType.OVAL) },
+                            testTag = "tablet_shape_oval_button"
+                        )
+                        ToolChipButton(
+                            icon = Icons.Default.NorthEast,
+                            label = stringResource(R.string.shape_arrow),
+                            selected = activeTool == DrawingTool.SHAPE &&
+                                (activeShape == ShapeType.ARROW || activeShape == ShapeType.DOUBLE_ARROW),
+                            onClick = { onSelectShape(ShapeType.ARROW) },
+                            testTag = "tablet_shape_arrow_button"
+                        )
+                        StudioIconButton(
+                            icon = Icons.Default.Tune,
+                            contentDescription = "Shape fill & 1:1 options",
+                            onClick = { onTogglePopover(ActivePopover.SHAPES) },
+                            tint = if (activePopover == ActivePopover.SHAPES) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            testTag = "tool_shape_options_button"
+                        )
+                    } else {
+                        ToolChipButton(
+                            icon = shapeIcon(activeShape),
+                            label = stringResource(R.string.tool_shape),
+                            selected = activeTool == DrawingTool.SHAPE || activePopover == ActivePopover.SHAPES,
+                            onClick = {
+                                if (activeTool != DrawingTool.SHAPE) {
+                                    onSelectTool(DrawingTool.SHAPE)
+                                } else {
+                                    onTogglePopover(ActivePopover.SHAPES)
+                                }
+                            },
+                            testTag = "tool_shape_button"
+                        )
+                    }
+                    ToolChipButton(
+                        icon = Icons.Default.TextFields,
+                        label = stringResource(R.string.tool_text),
+                        selected = activeTool == DrawingTool.TEXT,
+                        onClick = { onSelectTool(DrawingTool.TEXT) },
+                        testTag = "tool_text_button"
+                    )
+                    ToolChipButton(
+                        icon = Icons.Default.AutoFixHigh,
+                        label = stringResource(R.string.tool_eraser),
+                        selected = activeTool == DrawingTool.ERASER,
+                        onClick = { onSelectTool(DrawingTool.ERASER) },
+                        testTag = "tool_eraser_button"
+                    )
+
+                    VerticalPillDivider()
+
+                    // Color swatch button
                     Box(
                         modifier = Modifier
-                            .size(dotSize)
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
+                            .clickable { onTogglePopover(ActivePopover.COLOR_PALETTE) }
+                            .padding(6.dp)
+                            .testTag("color_picker_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(selectedColor.copy(alpha = effectiveAlpha))
+                                .border(
+                                    width = if (activePopover == ActivePopover.COLOR_PALETTE) 3.dp else 2.dp,
+                                    color = if (activePopover == ActivePopover.COLOR_PALETTE) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+
+                    // Stroke size & Opacity button
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
-                                if (activeTool == DrawingTool.ERASER) {
-                                    MaterialTheme.colorScheme.primary
+                                if (activePopover == ActivePopover.STROKE_SIZE) {
+                                    MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    selectedColor
+                                    Color.Transparent
                                 }
                             )
-                            .border(0.8.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            .clickable { onTogglePopover(ActivePopover.STROKE_SIZE) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("stroke_width_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val dotSize = ((activeStrokeWidth / 4f).coerceIn(5f, 18f)).dp
+                            Box(
+                                modifier = Modifier
+                                    .size(dotSize)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (activeTool == DrawingTool.ERASER) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            selectedColor.copy(alpha = effectiveAlpha)
+                                        }
+                                    )
+                                    .border(0.8.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            )
+                            Text(
+                                text = "${activeStrokeWidth.roundToInt()}px",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    VerticalPillDivider()
+
+                    StudioIconButton(
+                        icon = if (isCanvasLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = stringResource(R.string.action_toggle_canvas_lock),
+                        onClick = onToggleCanvasLock,
+                        tint = if (isCanvasLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        testTag = "lock_drawing_button"
                     )
-                    Text(
-                        text = "${activeStrokeWidth.roundToInt()}px",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                    StudioIconButton(
+                        icon = if (isDrawingVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = stringResource(R.string.action_toggle_ink_visibility),
+                        onClick = onToggleDrawingVisible,
+                        tint = if (!isDrawingVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        testTag = "toggle_ink_visibility_button"
+                    )
+
+                    StudioIconButton(
+                        icon = Icons.Default.ZoomOut,
+                        contentDescription = stringResource(R.string.action_zoom_out),
+                        onClick = onZoomOut,
+                        testTag = "zoom_out_button"
+                    )
+                    StudioIconButton(
+                        icon = Icons.Default.ZoomIn,
+                        contentDescription = stringResource(R.string.action_zoom_in),
+                        onClick = onZoomIn,
+                        testTag = "zoom_in_button"
+                    )
+                    StudioIconButton(
+                        icon = Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.action_minimize_toolbar),
+                        onClick = onToggleMinimize,
+                        testTag = "minimize_toolbar_button"
                     )
                 }
             }
+        }
+    }
+}
 
-            StudioIconButton(
-                icon = Icons.Default.ZoomOut,
-                contentDescription = stringResource(R.string.action_zoom_out),
-                onClick = onZoomOut,
-                testTag = "zoom_out_button"
-            )
-            StudioIconButton(
-                icon = Icons.Default.ZoomIn,
-                contentDescription = stringResource(R.string.action_zoom_in),
-                onClick = onZoomIn,
-                testTag = "zoom_in_button"
+@Composable
+private fun DragHandlePill(
+    onDrag: (Offset) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount)
+                }
+            }
+            .padding(horizontal = 4.dp)
+            .testTag("drag_toolbar_handle"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.DragIndicator,
+            contentDescription = "Drag floating toolbar",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun VerticalPillDivider() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .width(1.dp)
+            .height(28.dp)
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    )
+}
+
+@Composable
+fun CanvasMinimap(
+    elements: List<DrawingElement>,
+    overlayPhoto: OverlayPhoto?,
+    zoom: Float,
+    panOffset: Offset,
+    viewportSize: IntSize,
+    onFitContent: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = modifier
+            .size(width = 104.dp, height = 74.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onFitContent)
+            .testTag("canvas_minimap")
+    ) {
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val inkDotColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+            if (viewportSize.width <= 0 || viewportSize.height <= 0) return@Canvas
+            val viewLeft = -panOffset.x / zoom
+            val viewTop = -panOffset.y / zoom
+            val viewRight = (viewportSize.width - panOffset.x) / zoom
+            val viewBottom = (viewportSize.height - panOffset.y) / zoom
+
+            var minX = viewLeft
+            var minY = viewTop
+            var maxX = viewRight
+            var maxY = viewBottom
+
+            overlayPhoto?.let { photo ->
+                minX = min(minX, -photo.worldWidth / 2f)
+                minY = min(minY, -photo.worldHeight / 2f)
+                maxX = max(maxX, photo.worldWidth / 2f)
+                maxY = max(maxY, photo.worldHeight / 2f)
+            }
+            for (el in elements) {
+                when (el) {
+                    is DrawingElement.InkStroke -> {
+                        el.points.firstOrNull()?.let {
+                            minX = min(minX, it.x); minY = min(minY, it.y)
+                            maxX = max(maxX, it.x); maxY = max(maxY, it.y)
+                        }
+                        el.points.lastOrNull()?.let {
+                            minX = min(minX, it.x); minY = min(minY, it.y)
+                            maxX = max(maxX, it.x); maxY = max(maxY, it.y)
+                        }
+                    }
+                    is DrawingElement.ShapeElement -> {
+                        minX = min(minX, min(el.start.x, el.end.x))
+                        minY = min(minY, min(el.start.y, el.end.y))
+                        maxX = max(maxX, max(el.start.x, el.end.x))
+                        maxY = max(maxY, max(el.start.y, el.end.y))
+                    }
+                    is DrawingElement.TextElement -> {
+                        minX = min(minX, el.position.x)
+                        minY = min(minY, el.position.y - el.fontSizeWorld)
+                        maxX = max(maxX, el.position.x + 120f)
+                        maxY = max(maxY, el.position.y + 40f)
+                    }
+                }
+            }
+
+            val worldW = (maxX - minX).coerceAtLeast(100f)
+            val worldH = (maxY - minY).coerceAtLeast(100f)
+            val scale = min(size.width / worldW, size.height / worldH)
+            val dx = (size.width - worldW * scale) / 2f - minX * scale
+            val dy = (size.height - worldH * scale) / 2f - minY * scale
+
+            overlayPhoto?.let { photo ->
+                drawRect(
+                    color = inkDotColor.copy(alpha = 0.22f),
+                    topLeft = Offset(-photo.worldWidth / 2f * scale + dx, -photo.worldHeight / 2f * scale + dy),
+                    size = Size(photo.worldWidth * scale, photo.worldHeight * scale)
+                )
+            }
+
+            for (el in elements) {
+                when (el) {
+                    is DrawingElement.InkStroke -> {
+                        for (i in el.points.indices step 3) {
+                            val pt = el.points[i]
+                            drawCircle(
+                                color = Color(el.colorArgb),
+                                radius = 1.6f,
+                                center = Offset(pt.x * scale + dx, pt.y * scale + dy)
+                            )
+                        }
+                    }
+                    is DrawingElement.ShapeElement -> {
+                        drawLine(
+                            color = Color(el.colorArgb),
+                            start = Offset(el.start.x * scale + dx, el.start.y * scale + dy),
+                            end = Offset(el.end.x * scale + dx, el.end.y * scale + dy),
+                            strokeWidth = 1.6f
+                        )
+                    }
+                    is DrawingElement.TextElement -> {
+                        drawCircle(
+                            color = Color(el.colorArgb),
+                            radius = 2.6f,
+                            center = Offset(el.position.x * scale + dx, el.position.y * scale + dy)
+                        )
+                    }
+                }
+            }
+
+            drawRect(
+                color = primaryColor,
+                topLeft = Offset(viewLeft * scale + dx, viewTop * scale + dy),
+                size = Size((viewRight - viewLeft) * scale, (viewBottom - viewTop) * scale),
+                style = Stroke(width = 2.2f)
             )
         }
     }
@@ -597,6 +766,7 @@ fun BottomStudioDock(
 @Composable
 fun StudioPopoverContainer(
     visible: Boolean,
+    maxPopoverHeight: Dp = 440.dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -617,9 +787,14 @@ fun StudioPopoverContainer(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .widthIn(max = 440.dp)
+                .widthIn(max = 460.dp)
         ) {
-            Box(modifier = Modifier.padding(16.dp)) {
+            Box(
+                modifier = Modifier
+                    .heightIn(max = maxPopoverHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
+            ) {
                 content()
             }
         }
@@ -627,23 +802,35 @@ fun StudioPopoverContainer(
 }
 
 @Composable
-fun HandwritingOptionsPopoverContent(
-    inkStyle: HandwritingInkStyle,
-    recognitionMode: HandwritingMode,
-    onSelectInkStyle: (HandwritingInkStyle) -> Unit,
-    onSelectRecognitionMode: (HandwritingMode) -> Unit,
-    onRecognizeClick: () -> Unit,
+fun StudioGridPopoverContent(
+    themeMode: AppThemeMode,
+    currentStyle: CanvasStyle,
+    snapToGrid: Boolean,
+    dashedStroke: Boolean,
+    showMinimap: Boolean,
+    isOverlayActive: Boolean,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectStyle: (CanvasStyle) -> Unit,
+    onToggleSnap: () -> Unit,
+    onToggleDashed: () -> Unit,
+    onToggleMinimap: () -> Unit,
+    onToggleOverlay: (Boolean) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = stringResource(R.string.handwriting_options_title),
+            text = stringResource(R.string.theme_label),
             style = MaterialTheme.typography.titleMedium
         )
+        ThemeModeSegmentedRow(
+            themeMode = themeMode,
+            onSelectThemeMode = onSelectThemeMode
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
         Text(
-            text = stringResource(R.string.handwriting_style_label),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = stringResource(R.string.action_canvas_style),
+            style = MaterialTheme.typography.titleMedium
         )
         Row(
             modifier = Modifier
@@ -652,239 +839,965 @@ fun HandwritingOptionsPopoverContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val styles = listOf(
-                HandwritingInkStyle.SMOOTH_PEN to stringResource(R.string.ink_style_smooth),
-                HandwritingInkStyle.FOUNTAIN_NIB to stringResource(R.string.ink_style_fountain),
-                HandwritingInkStyle.FINE_LINER to stringResource(R.string.ink_style_fineliner),
-                HandwritingInkStyle.BRUSH_INK to stringResource(R.string.ink_style_brush),
+                CanvasStyle.DARK_BOARD to stringResource(R.string.canvas_dark),
+                CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint),
+                CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
+                CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
+                CanvasStyle.PAPER to stringResource(R.string.canvas_paper)
             )
             styles.forEach { (style, label) ->
-                FilterChip(
-                    selected = inkStyle == style,
-                    onClick = { onSelectInkStyle(style) },
-                    label = { Text(label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                val isSelected = currentStyle == style
+                val previewBg = when (style) {
+                    CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
+                    CanvasStyle.DARK_BOARD -> CanvasDarkBg
+                    else -> CanvasPaperBg
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                     ),
-                    modifier = Modifier.testTag("ink_style_${style.name.lowercase()}")
-                )
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { onSelectStyle(style) }
+                        .testTag("canvas_style_${style.name.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(previewBg)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
 
-        Text(
-            text = stringResource(R.string.recognition_mode_label),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+        ProToggleRow(
+            icon = Icons.Default.GridOn,
+            label = stringResource(R.string.pro_snap_grid),
+            checked = snapToGrid,
+            onToggle = onToggleSnap,
+            testTag = "snap_grid_switch"
         )
+        ProToggleRow(
+            icon = Icons.Outlined.HorizontalRule,
+            label = stringResource(R.string.pro_dashed_stroke),
+            checked = dashedStroke,
+            onToggle = onToggleDashed,
+            testTag = "dashed_stroke_switch"
+        )
+        ProToggleRow(
+            icon = Icons.Default.FitScreen,
+            label = stringResource(R.string.pro_minimap),
+            checked = showMinimap,
+            onToggle = onToggleMinimap,
+            testTag = "minimap_switch"
+        )
+        ProToggleRow(
+            icon = Icons.Default.PictureInPictureAlt,
+            label = stringResource(R.string.pro_over_app),
+            checked = isOverlayActive,
+            onToggle = { onToggleOverlay(!isOverlayActive) },
+            testTag = "overlay_switch"
+        )
+    }
+}
+
+@Composable
+private fun ProToggleRow(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val modes = listOf(
-                HandwritingMode.STANDARD_TEXT to stringResource(R.string.rec_mode_text),
-                HandwritingMode.CURSIVE to stringResource(R.string.rec_mode_cursive),
-                HandwritingMode.MATH_FORMULA to stringResource(R.string.rec_mode_math),
-                HandwritingMode.FORMATTED_NOTE to stringResource(R.string.rec_mode_note),
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
             )
-            modes.forEach { (mode, label) ->
-                FilterChip(
-                    selected = recognitionMode == mode,
-                    onClick = { onSelectRecognitionMode(mode) },
-                    label = { Text(label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    modifier = Modifier.testTag("rec_mode_${mode.name.lowercase()}")
-                )
+            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+@Composable
+fun LayersPopoverContent(
+    layers: List<CanvasLayer>,
+    activeLayerId: Long,
+    overlayPhoto: OverlayPhoto?,
+    onAddLayer: () -> Unit,
+    onSelectLayer: (Long) -> Unit,
+    onToggleLayerVisibility: (Long) -> Unit,
+    onToggleLayerLock: (Long) -> Unit,
+    onUpdateLayerOpacity: (Long, Float) -> Unit,
+    onDeleteLayer: (Long) -> Unit,
+    onPhotoOpacityChange: (Float) -> Unit,
+    onTogglePhotoVisibility: () -> Unit,
+    onCenterPhoto: () -> Unit,
+    onReplacePhoto: () -> Unit,
+    onClearPhoto: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.action_layers),
+                style = MaterialTheme.typography.titleMedium
+            )
+            OutlinedButton(
+                onClick = onAddLayer,
+                modifier = Modifier.testTag("add_layer_button")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("New Layer")
             }
         }
 
-        Button(
-            onClick = onRecognizeClick,
-            modifier = Modifier.fillMaxWidth().testTag("popover_recognize_button")
-        ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.action_recognize_handwriting))
+        layers.asReversed().forEach { layer ->
+            val isActive = layer.id == activeLayerId
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                },
+                border = BorderStroke(
+                    width = if (isActive) 1.5.dp else 1.dp,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onSelectLayer(layer.id) }
+                    .testTag("layer_row_${layer.id}")
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = layer.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onToggleLayerVisibility(layer.id) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (layer.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = "Toggle layer visibility",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleLayerLock(layer.id) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (layer.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                    contentDescription = "Lock or unlock layer",
+                                    tint = if (layer.isLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (layers.size > 1) {
+                                IconButton(
+                                    onClick = { onDeleteLayer(layer.id) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete layer",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (isActive) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Opacity ${(layer.opacity * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = layer.opacity,
+                                onValueChange = { onUpdateLayerOpacity(layer.id, it) },
+                                valueRange = 0.1f..1f,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (overlayPhoto != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Background Screenshot / Photo",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                IconButton(onClick = onTogglePhotoVisibility, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = if (overlayPhoto.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = "Toggle photo visibility",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "${(overlayPhoto.opacity * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Slider(
+                    value = overlayPhoto.opacity,
+                    onValueChange = onPhotoOpacityChange,
+                    valueRange = 0.1f..1f,
+                    modifier = Modifier.weight(1f).testTag("photo_opacity_slider")
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCenterPhoto,
+                    modifier = Modifier.weight(1f).testTag("center_photo_button")
+                ) {
+                    Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.photo_fit_view))
+                }
+                OutlinedButton(
+                    onClick = onReplacePhoto,
+                    modifier = Modifier.weight(1f).testTag("replace_photo_button")
+                ) {
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Swap")
+                }
+            }
+            TextButton(
+                onClick = onClearPhoto,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.align(Alignment.End).testTag("clear_photo_button")
+            ) {
+                Text(stringResource(R.string.action_clear_photo))
+            }
         }
     }
 }
 
 @Composable
-fun RecognitionCandidatesCard(
-    uiState: RecognitionUiState,
-    onApplyCandidate: (HandwritingCandidate) -> Unit,
-    onCopyCandidate: (HandwritingCandidate) -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
+fun ColorPalettePopoverContent(
+    selectedColor: Color,
+    inkOpacity: Float,
+    recentColors: List<Color>,
+    onSelectColor: (Color) -> Unit,
+    onOpacityChange: (Float) -> Unit,
 ) {
-    AnimatedVisibility(
-        visible = uiState !is RecognitionUiState.Idle,
-        modifier = modifier,
-        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 4 }),
-        exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 4 })
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-            tonalElevation = 8.dp,
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-            modifier = Modifier
-                .padding(horizontal = 14.dp)
-                .widthIn(max = 520.dp)
+    val hsv = remember(selectedColor) {
+        val arr = FloatArray(3)
+        android.graphics.Color.colorToHSV(
+            android.graphics.Color.argb(
+                255,
+                (selectedColor.red * 255).toInt(),
+                (selectedColor.green * 255).toInt(),
+                (selectedColor.blue * 255).toInt()
+            ),
+            arr
+        )
+        arr
+    }
+    var hue by remember(selectedColor) { mutableFloatStateOf(hsv[0]) }
+    var saturation by remember(selectedColor) { mutableFloatStateOf(hsv[1].coerceAtLeast(0.15f)) }
+    var valueBrightness by remember(selectedColor) { mutableFloatStateOf(hsv[2].coerceAtLeast(0.25f)) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val hexLabel = String.format("#%06X", selectedColor.toArgb() and 0xFFFFFF)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Text(
+                text = stringResource(R.string.action_color_palette),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Text(
+                    text = hexLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 24.dp)
+                        .clip(CircleShape)
+                        .background(selectedColor.copy(alpha = inkOpacity))
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                )
+            }
+        }
+
+        // Curated Swatches
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            InkSwatchPalette.forEachIndexed { index, swatch ->
+                val isSelected = swatch == selectedColor
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(swatch)
+                        .border(
+                            width = if (isSelected) 3.dp else 1.5.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            shape = CircleShape
+                        )
+                        .clickable { onSelectColor(swatch) }
+                        .testTag("color_swatch_$index"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        val checkTint = if (
+                            swatch.red * 0.299f + swatch.green * 0.587f + swatch.blue * 0.114f > 0.6f
+                        ) Color.Black else Color.White
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = checkTint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Custom Hue Spectrum Slider
+        Text("Custom Hue", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Red,
+                            Color.Yellow,
+                            Color.Green,
+                            Color.Cyan,
+                            Color.Blue,
+                            Color.Magenta,
+                            Color.Red
+                        )
+                    )
+                )
+        )
+        Slider(
+            value = hue,
+            onValueChange = { newHue ->
+                hue = newHue
+                val c = Color(android.graphics.Color.HSVToColor(floatArrayOf(newHue, saturation, valueBrightness)))
+                onSelectColor(c)
+            },
+            valueRange = 0f..360f,
+            modifier = Modifier.testTag("custom_hue_slider")
+        )
+
+        // Custom Saturation & Brightness Sliders
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Saturation", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${(saturation * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            value = saturation,
+            onValueChange = { newSat ->
+                saturation = newSat
+                val c = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, newSat, valueBrightness)))
+                onSelectColor(c)
+            },
+            valueRange = 0f..1f,
+            modifier = Modifier.testTag("custom_saturation_slider")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Brightness", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${(valueBrightness * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            value = valueBrightness,
+            onValueChange = { newVal ->
+                valueBrightness = newVal
+                val c = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, newVal)))
+                onSelectColor(c)
+            },
+            valueRange = 0.1f..1f,
+            modifier = Modifier.testTag("custom_brightness_slider")
+        )
+
+        // Ink Opacity Slider
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Ink Opacity", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${(inkOpacity * 100f).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            value = inkOpacity,
+            onValueChange = onOpacityChange,
+            valueRange = 0.15f..1f,
+            modifier = Modifier.testTag("ink_opacity_slider")
+        )
+
+        if (recentColors.isNotEmpty()) {
+            Text("Recent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                recentColors.forEach { recent ->
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(recent)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                            .clickable { onSelectColor(recent) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StrokeWidthPopoverContent(
+    activeTool: DrawingTool,
+    strokeWidth: Float,
+    selectedColor: Color,
+    inkOpacity: Float,
+    highlighterOpacity: Float,
+    dashedStroke: Boolean,
+    onWidthChange: (Float) -> Unit,
+    onHighlighterOpacityChange: (Float) -> Unit,
+    onToggleDashed: () -> Unit,
+) {
+    val range = when (activeTool) {
+        DrawingTool.HIGHLIGHTER -> 10f..76f
+        DrawingTool.ERASER -> 12f..88f
+        DrawingTool.SHAPE -> 2f..36f
+        DrawingTool.TEXT -> 14f..72f
+        else -> 2f..44f
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (activeTool == DrawingTool.TEXT) "Text Size" else stringResource(R.string.action_stroke_size),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = "${strokeWidth.roundToInt()} px",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.75f)
+                    .height((strokeWidth / 2f).coerceIn(2f, 28f).dp)
+                    .clip(CircleShape)
+                    .background(
+                        when (activeTool) {
+                            DrawingTool.ERASER -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            DrawingTool.HIGHLIGHTER -> selectedColor.copy(alpha = highlighterOpacity)
+                            else -> selectedColor.copy(alpha = inkOpacity)
+                        }
+                    )
+            )
+        }
+
+        Slider(
+            value = strokeWidth.coerceIn(range.start, range.endInclusive),
+            onValueChange = onWidthChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary
+            ),
+            modifier = Modifier.testTag("stroke_width_slider")
+        )
+
+        if (activeTool == DrawingTool.HIGHLIGHTER) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Highlighter Opacity",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "${(highlighterOpacity * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = highlighterOpacity,
+                onValueChange = onHighlighterOpacityChange,
+                valueRange = 0.15f..0.85f,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.secondary,
+                    activeTrackColor = MaterialTheme.colorScheme.secondary
+                ),
+                modifier = Modifier.testTag("highlighter_opacity_slider")
+            )
+        }
+
+        if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.SHAPE) {
+            ProToggleRow(
+                icon = Icons.Outlined.HorizontalRule,
+                label = stringResource(R.string.pro_dashed_stroke),
+                checked = dashedStroke,
+                onToggle = onToggleDashed,
+                testTag = "stroke_popover_dashed_switch"
+            )
+        }
+    }
+}
+
+@Composable
+fun ShapesPopoverContent(
+    activeShape: ShapeType,
+    shapeFilled: Boolean,
+    shapeAspectLocked: Boolean,
+    onSelectShape: (ShapeType) -> Unit,
+    onToggleFilled: () -> Unit,
+    onToggleAspectLocked: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.tool_shape),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ShapeType.entries.forEach { shape ->
+                val label = when (shape) {
+                    ShapeType.LINE -> stringResource(R.string.shape_line)
+                    ShapeType.ARROW -> stringResource(R.string.shape_arrow)
+                    ShapeType.DOUBLE_ARROW -> stringResource(R.string.shape_double_arrow)
+                    ShapeType.RECTANGLE -> stringResource(R.string.shape_rect)
+                    ShapeType.OVAL -> stringResource(R.string.shape_oval)
+                }
+                ToolChipButton(
+                    icon = shapeIcon(shape),
+                    label = label,
+                    selected = activeShape == shape,
+                    onClick = { onSelectShape(shape) },
+                    testTag = "shape_${shape.name.lowercase()}"
+                )
+            }
+        }
+        ProToggleRow(
+            icon = Icons.Default.CropSquare,
+            label = stringResource(R.string.shape_fill_toggle),
+            checked = shapeFilled,
+            onToggle = onToggleFilled,
+            testTag = "shape_fill_switch"
+        )
+        ProToggleRow(
+            icon = Icons.Default.AspectRatio,
+            label = stringResource(R.string.shape_aspect_lock),
+            checked = shapeAspectLocked,
+            onToggle = onToggleAspectLocked,
+            testTag = "shape_aspect_lock_switch"
+        )
+    }
+}
+
+@Composable
+fun ZoomPresetsPopoverContent(
+    currentZoom: Float,
+    onSelectZoom: (Float) -> Unit,
+    onResetView: () -> Unit,
+    onFitContent: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Viewport Zoom", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "${(currentZoom * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(0.5f to "50%", 1f to "100%", 2f to "200%", 4f to "400%").forEach { (z, label) ->
+                OutlinedButton(
+                    onClick = { onSelectZoom(z) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(label, maxLines = 1)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onResetView,
+                modifier = Modifier.weight(1f).testTag("reset_view_button")
+            ) {
+                Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.action_reset_view))
+            }
+            Button(
+                onClick = onFitContent,
+                modifier = Modifier.weight(1f).testTag("fit_content_button")
+            ) {
+                Icon(Icons.Default.FitScreen, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Fit Art")
+            }
+        }
+    }
+}
+
+@Composable
+fun ExportPopoverContent(
+    onSaveViewport: () -> Unit,
+    onSaveFullArtwork: () -> Unit,
+    onSaveTransparent: () -> Unit,
+    onSaveToHistory: () -> Unit,
+    onShareDrawing: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.action_export),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Button(
+            onClick = onSaveToHistory,
+            modifier = Modifier.fillMaxWidth().testTag("export_save_history_button")
+        ) {
+            Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_save_history))
+        }
+        OutlinedButton(
+            onClick = onSaveViewport,
+            modifier = Modifier.fillMaxWidth().testTag("save_viewport_button")
+        ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Save Current View (PNG)")
+        }
+        OutlinedButton(
+            onClick = onSaveFullArtwork,
+            modifier = Modifier.fillMaxWidth().testTag("save_full_button")
+        ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Save Full Artwork Bounds (PNG)")
+        }
+        OutlinedButton(
+            onClick = onSaveTransparent,
+            modifier = Modifier.fillMaxWidth().testTag("save_transparent_button")
+        ) {
+            Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Save Transparent Ink PNG")
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+        OutlinedButton(
+            onClick = onShareDrawing,
+            modifier = Modifier.fillMaxWidth().testTag("share_drawing_button")
+        ) {
+            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_share_drawing))
+        }
+    }
+}
+
+@Composable
+fun TextAnnotationDialog(
+    draft: TextDraftState,
+    onConfirm: (text: String, fontSize: Float, hasBackdrop: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember(draft) { mutableStateOf(draft.initialText) }
+    var fontSize by remember(draft) { mutableFloatStateOf(draft.initialFontSize) }
+    var hasBackdrop by remember(draft) { mutableStateOf(draft.initialHasBackdrop) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.text_dialog_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text(stringResource(R.string.text_dialog_hint)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("text_annotation_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Font Size", style = MaterialTheme.typography.labelLarge)
+                    Text("${fontSize.roundToInt()} px", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                Slider(
+                    value = fontSize,
+                    onValueChange = { fontSize = it },
+                    valueRange = 14f..72f,
+                    modifier = Modifier.testTag("text_font_size_slider")
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.TextFields,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = stringResource(R.string.recognition_results_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("dismiss_recognition_button")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
-                }
-
-                when (uiState) {
-                    RecognitionUiState.Idle -> Unit
-                    RecognitionUiState.Recognizing -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text("Analyzing handwriting strokes...", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    is RecognitionUiState.Error -> {
-                        Text(
-                            text = uiState.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    is RecognitionUiState.Success -> {
-                        uiState.result.notice?.let { notice ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = notice,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            uiState.result.candidates.forEachIndexed { index, candidate ->
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable { onApplyCandidate(candidate) }
-                                        .testTag("candidate_option_$index")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = candidate.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                Text(
-                                                    text = "${candidate.confidencePercent}%",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            Text(
-                                                text = candidate.text,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = { onCopyCandidate(candidate) },
-                                                modifier = Modifier.testTag("copy_candidate_$index")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ContentCopy,
-                                                    contentDescription = stringResource(R.string.recognition_copy_action),
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            TextButton(
-                                                onClick = { onApplyCandidate(candidate) },
-                                                modifier = Modifier.testTag("apply_candidate_$index")
-                                            ) {
-                                                Text(stringResource(R.string.recognition_insert_action))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        text = stringResource(R.string.text_dialog_bg_pill),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Switch(
+                        checked = hasBackdrop,
+                        onCheckedChange = { hasBackdrop = it },
+                        modifier = Modifier.testTag("text_backdrop_switch")
+                    )
                 }
             }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(text, fontSize, hasBackdrop) },
+                modifier = Modifier.testTag("confirm_text_annotation_button")
+            ) {
+                Text(if (draft.editingElementId != null) "Update" else stringResource(R.string.text_dialog_add))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_text_annotation_button")
+            ) {
+                Text(stringResource(R.string.clear_dialog_cancel))
+            }
         }
-    }
+    )
+}
+
+@Composable
+fun SaveDrawingDialog(
+    initialTitle: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.save_dialog_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text(stringResource(R.string.save_dialog_hint)) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_drawing_title_input")
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(title) },
+                modifier = Modifier.testTag("confirm_save_drawing_button")
+            ) {
+                Text(stringResource(R.string.save_dialog_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_save_drawing_button")
+            ) {
+                Text(stringResource(R.string.clear_dialog_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+fun ClearCanvasConfirmDialog(
+    activeLayerName: String,
+    onClearLayer: () -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.clear_dialog_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.clear_dialog_message),
+                style = MaterialTheme.typography.bodyLarge
+            )
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = onClearLayer,
+                    modifier = Modifier.testTag("clear_layer_button")
+                ) {
+                    Text("Clear $activeLayerName")
+                }
+                Button(
+                    onClick = onClearAll,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_clear_button")
+                ) {
+                    Text(stringResource(R.string.clear_dialog_confirm))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_clear_button")
+            ) {
+                Text(stringResource(R.string.clear_dialog_cancel))
+            }
+        }
+    )
 }
 
 @Composable
@@ -918,375 +1831,6 @@ fun OverlayPermissionDialog(
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_overlay_permission_button")
-            ) {
-                Text(stringResource(R.string.clear_dialog_cancel))
-            }
-        }
-    )
-}
-
-@Composable
-fun StrokeWidthPopoverContent(
-    activeTool: DrawingTool,
-    strokeWidth: Float,
-    selectedColor: Color,
-    onWidthChange: (Float) -> Unit,
-) {
-    val range = when (activeTool) {
-        DrawingTool.HIGHLIGHTER -> 10f..72f
-        DrawingTool.ERASER -> 12f..84f
-        DrawingTool.SHAPE -> 2f..32f
-        DrawingTool.HANDWRITE -> 2f..24f
-        else -> 2f..40f
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.action_stroke_size),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = "${strokeWidth.roundToInt()} px",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.75f)
-                    .height((strokeWidth / 2f).coerceIn(2f, 28f).dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (activeTool == DrawingTool.ERASER) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        } else if (activeTool == DrawingTool.HIGHLIGHTER) {
-                            selectedColor.copy(alpha = 0.45f)
-                        } else {
-                            selectedColor
-                        }
-                    )
-            )
-        }
-
-        Slider(
-            value = strokeWidth.coerceIn(range.start, range.endInclusive),
-            onValueChange = onWidthChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier.testTag("stroke_width_slider")
-        )
-    }
-}
-
-@Composable
-fun ColorPalettePopoverContent(
-    selectedColor: Color,
-    onSelectColor: (Color) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = stringResource(R.string.action_color_palette),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            InkSwatchPalette.forEachIndexed { index, swatch ->
-                val isSelected = swatch == selectedColor
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(swatch)
-                        .border(
-                            width = if (isSelected) 3.dp else 1.5.dp,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.outline
-                            },
-                            shape = CircleShape
-                        )
-                        .clickable { onSelectColor(swatch) }
-                        .testTag("color_swatch_$index"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSelected) {
-                        val checkTint = if (
-                            swatch.red * 0.299f + swatch.green * 0.587f + swatch.blue * 0.114f > 0.6f
-                        ) {
-                            Color.Black
-                        } else {
-                            Color.White
-                        }
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = checkTint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ShapesPopoverContent(
-    activeShape: ShapeType,
-    onSelectShape: (ShapeType) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.tool_shape),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ShapeType.entries.forEach { shape ->
-                val label = when (shape) {
-                    ShapeType.LINE -> stringResource(R.string.shape_line)
-                    ShapeType.ARROW -> stringResource(R.string.shape_arrow)
-                    ShapeType.RECTANGLE -> stringResource(R.string.shape_rect)
-                    ShapeType.OVAL -> stringResource(R.string.shape_oval)
-                }
-                ToolChipButton(
-                    icon = shapeIcon(shape),
-                    label = label,
-                    selected = activeShape == shape,
-                    onClick = { onSelectShape(shape) },
-                    modifier = Modifier.weight(1f),
-                    testTag = "shape_${shape.name.lowercase()}"
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CanvasStylePopoverContent(
-    currentStyle: CanvasStyle,
-    onSelectStyle: (CanvasStyle) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.action_canvas_style),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val styles = listOf(
-                CanvasStyle.PAPER to stringResource(R.string.canvas_paper),
-                CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
-                CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
-                CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint),
-                CanvasStyle.DARK_BOARD to "Dark"
-            )
-            styles.forEach { (style, label) ->
-                val isSelected = currentStyle == style
-                val previewBg = when (style) {
-                    CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
-                    CanvasStyle.DARK_BOARD -> CanvasDarkBg
-                    else -> CanvasPaperBg
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clickable { onSelectStyle(style) }
-                        .testTag("canvas_style_${style.name.lowercase()}")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(previewBg)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                        )
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun PhotoOverlayPopoverContent(
-    opacity: Float,
-    onOpacityChange: (Float) -> Unit,
-    onCenterPhoto: () -> Unit,
-    onReplacePhoto: () -> Unit,
-    onClearPhoto: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.photo_opacity_label),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = "${(opacity * 100f).roundToInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        Slider(
-            value = opacity,
-            onValueChange = onOpacityChange,
-            valueRange = 0.1f..1f,
-            modifier = Modifier.testTag("photo_opacity_slider")
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = onCenterPhoto,
-                modifier = Modifier.weight(1f).testTag("center_photo_button")
-            ) {
-                Icon(Icons.Default.CenterFocusStrong, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.photo_fit_view))
-            }
-            OutlinedButton(
-                onClick = onReplacePhoto,
-                modifier = Modifier.weight(1f).testTag("replace_photo_button")
-            ) {
-                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Swap")
-            }
-        }
-
-        TextButton(
-            onClick = onClearPhoto,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.align(Alignment.End).testTag("clear_photo_button")
-        ) {
-            Text(stringResource(R.string.action_clear_photo))
-        }
-    }
-}
-
-@Composable
-fun ExportPopoverContent(
-    onSaveViewport: () -> Unit,
-    onSaveFullArtwork: () -> Unit,
-    onShareDrawing: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.action_export),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Button(
-            onClick = onSaveViewport,
-            modifier = Modifier.fillMaxWidth().testTag("save_viewport_button")
-        ) {
-            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Save Current View (PNG)")
-        }
-        OutlinedButton(
-            onClick = onSaveFullArtwork,
-            modifier = Modifier.fillMaxWidth().testTag("save_full_button")
-        ) {
-            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Save Full Canvas Bounds (PNG)")
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-        OutlinedButton(
-            onClick = onShareDrawing,
-            modifier = Modifier.fillMaxWidth().testTag("share_drawing_button")
-        ) {
-            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.action_share_drawing))
-        }
-    }
-}
-
-@Composable
-fun ClearCanvasConfirmDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.clear_dialog_title),
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.clear_dialog_message),
-                style = MaterialTheme.typography.bodyLarge
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.testTag("confirm_clear_button")
-            ) {
-                Text(stringResource(R.string.clear_dialog_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("cancel_clear_button")
             ) {
                 Text(stringResource(R.string.clear_dialog_cancel))
             }
@@ -1336,6 +1880,69 @@ fun StudioIconButton(
 }
 
 @Composable
+fun ThemeModeSegmentedRow(
+    themeMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = listOf(
+        Triple(AppThemeMode.DARK, Icons.Default.DarkMode, stringResource(R.string.theme_dark)),
+        Triple(AppThemeMode.LIGHT, Icons.Default.LightMode, stringResource(R.string.theme_light)),
+        Triple(AppThemeMode.SYSTEM, Icons.Default.BrightnessAuto, stringResource(R.string.theme_system)),
+    )
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (mode, icon, label) ->
+            val selected = themeMode == mode
+            val bgColor by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                label = "theme_btn_bg"
+            )
+            val fgColor by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                label = "theme_btn_fg"
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = bgColor,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onSelectThemeMode(mode) }
+                    .testTag("theme_${mode.name.lowercase()}_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = fgColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = fgColor,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun ToolChipButton(
     icon: ImageVector,
     label: String,
@@ -1344,12 +1951,29 @@ fun ToolChipButton(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    val bgColor = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-    val fgColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "tool_bg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        label = "tool_fg"
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (selected) 4.dp else 0.dp,
+        label = "tool_elev"
+    )
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = bgColor,
+        tonalElevation = elevation,
+        shadowElevation = elevation,
+        border = if (selected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f))
+        } else {
+            null
+        },
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(18.dp))
@@ -1370,10 +1994,17 @@ fun ToolChipButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                 ),
                 color = fgColor,
                 maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .width(16.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) fgColor else Color.Transparent)
             )
         }
     }
@@ -1383,6 +2014,7 @@ private fun shapeIcon(shape: ShapeType): ImageVector {
     return when (shape) {
         ShapeType.LINE -> Icons.Outlined.HorizontalRule
         ShapeType.ARROW -> Icons.Default.NorthEast
+        ShapeType.DOUBLE_ARROW -> Icons.Default.CompareArrows
         ShapeType.RECTANGLE -> Icons.Default.CropSquare
         ShapeType.OVAL -> Icons.Default.Circle
     }

@@ -1,7 +1,6 @@
 package com.example.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -16,14 +15,16 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = Color(0xFF1F0600),
     primaryContainer = StudioVermilionContainerDark,
     onPrimaryContainer = Color(0xFFFFDAD1),
-    secondary = DraftingSlateLight,
-    onSecondary = Color(0xFF0F172A),
+    secondary = StudioCyanAccent,
+    onSecondary = Color(0xFF051D29),
+    secondaryContainer = Color(0xFF123244),
+    onSecondaryContainer = Color(0xFFC9EDFF),
     background = ObsidianTable,
     onBackground = ChalkWhite,
     surface = ObsidianSurface,
     onSurface = ChalkWhite,
     surfaceVariant = ObsidianContainer,
-    onSurfaceVariant = Color(0xFFB3BCCF),
+    onSurfaceVariant = Color(0xFFA8B3C7),
     outline = ObsidianOutline,
 )
 
@@ -32,8 +33,10 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = StudioVermilionContainerLight,
     onPrimaryContainer = Color(0xFF3E0900),
-    secondary = DraftingSlate,
+    secondary = Color(0xFF0284C7),
     onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF0C4A6E),
     background = WarmPaper,
     onBackground = InkBlack,
     surface = WarmPaperSurface,
@@ -45,7 +48,7 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun PanDrawTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {

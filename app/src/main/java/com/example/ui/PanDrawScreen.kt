@@ -1,14 +1,6 @@
 package com.example.ui
 
-import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -22,20 +14,26 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -44,8 +42,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,118 +49,70 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
-import com.example.model.RecognitionUiState
-import com.example.overlay.ScreenDrawOverlayService
+import com.example.model.AppThemeMode
+import com.example.model.DrawingTool
+import com.example.model.ShapeType
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
 import com.example.ui.components.BottomStudioDock
-import com.example.ui.components.CanvasStylePopoverContent
+import com.example.ui.components.CanvasMinimap
 import com.example.ui.components.ClearCanvasConfirmDialog
 import com.example.ui.components.ColorPalettePopoverContent
 import com.example.ui.components.ExportPopoverContent
-import com.example.ui.components.HandwritingOptionsPopoverContent
-import com.example.ui.components.ModeToggleAndRecognizeStrip
-import com.example.ui.components.OverlayPermissionDialog
-import com.example.ui.components.PhotoOverlayPopoverContent
-import com.example.ui.components.RecognitionCandidatesCard
+import com.example.ui.components.LayersPopoverContent
+import com.example.ui.components.SaveDrawingDialog
 import com.example.ui.components.ShapesPopoverContent
 import com.example.ui.components.StrokeWidthPopoverContent
+import com.example.ui.components.StudioGridPopoverContent
 import com.example.ui.components.StudioIconButton
 import com.example.ui.components.StudioPillSurface
 import com.example.ui.components.StudioPopoverContainer
+import com.example.ui.components.TextAnnotationDialog
 import com.example.ui.components.TopStudioBar
+import com.example.ui.components.ZoomPresetsPopoverContent
 import com.example.util.ImageUtils
 import com.example.viewmodel.PanDrawViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+import androidx.compose.foundation.background
 
 @Composable
 fun PanDrawScreen(
-    viewModel: PanDrawViewModel = viewModel(),
+    viewModel: PanDrawViewModel,
+    snackbarHostState: SnackbarHostState,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleOverlay: (Boolean) -> Unit,
+    onNavigateHome: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val overlayRunning by ScreenDrawOverlayService.isRunning.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val density = LocalDensity.current
 
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
     var showClearDialog by remember { mutableStateOf(false) }
-    var showOverlayPermissionDialog by remember { mutableStateOf(false) }
-    var awaitingOverlaySettingsReturn by remember { mutableStateOf(false) }
+    var showSaveDialog by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1080, 1920)) }
+    var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
 
     val savedMsg = stringResource(R.string.export_saved_message)
+    val historySavedMsg = stringResource(R.string.history_saved_message)
     val exportErrMsg = stringResource(R.string.export_error_message)
     val photoErrMsg = stringResource(R.string.photo_load_error)
-    val emptyInkMsg = stringResource(R.string.recognition_empty_prompt)
-    val copiedToast = stringResource(R.string.recognition_copied_toast)
-    val overlayStartedMsg = stringResource(R.string.overlay_started_message)
-    val overlayStoppedMsg = stringResource(R.string.overlay_stopped_message)
-
-    LaunchedEffect(overlayRunning) {
-        viewModel.setOverlayActive(overlayRunning)
-    }
-
-    fun startOverlayServiceWithNotificationCheck(launchAfterPermission: () -> Unit) {
-        if (!Settings.canDrawOverlays(context)) {
-            showOverlayPermissionDialog = true
-            return
-        }
-        ScreenDrawOverlayService.start(context)
-        scope.launch { snackbarHostState.showSnackbar(overlayStartedMsg) }
-        launchAfterPermission()
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        startOverlayServiceWithNotificationCheck {}
-    }
-
-    fun requestStartOverlay() {
-        if (!Settings.canDrawOverlays(context)) {
-            showOverlayPermissionDialog = true
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            startOverlayServiceWithNotificationCheck {}
-        }
-    }
-
-    // Resume observer: automatically activate overlay if user just granted Display Over Other Apps in Settings
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && awaitingOverlaySettingsReturn) {
-                awaitingOverlaySettingsReturn = false
-                if (Settings.canDrawOverlays(context)) {
-                    requestStartOverlay()
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val lockedToastMsg = stringResource(R.string.layer_locked_toast)
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -181,15 +129,14 @@ fun PanDrawScreen(
         }
     }
 
-    BackHandler(
-        enabled = activePopover != ActivePopover.NONE ||
-            uiState.isUiHidden ||
-            uiState.recognitionUiState !is RecognitionUiState.Idle
-    ) {
+    BackHandler {
         when {
-            uiState.recognitionUiState !is RecognitionUiState.Idle -> viewModel.dismissRecognition()
+            uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
+            showClearDialog -> showClearDialog = false
+            showSaveDialog -> showSaveDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
             uiState.isUiHidden -> viewModel.toggleUiHidden()
+            else -> onNavigateHome()
         }
     }
 
@@ -197,7 +144,7 @@ fun PanDrawScreen(
         activePopover = if (activePopover == target) ActivePopover.NONE else target
     }
 
-    fun exportPng(fullBounds: Boolean) {
+    fun exportPng(fullBounds: Boolean, transparentBackground: Boolean = false) {
         activePopover = ActivePopover.NONE
         viewModel.setExporting(true)
         scope.launch {
@@ -209,8 +156,10 @@ fun PanDrawScreen(
                     panOffset = uiState.panOffset,
                     canvasStyle = uiState.canvasStyle,
                     overlayPhoto = uiState.overlayPhoto,
+                    layers = uiState.layers,
                     elements = uiState.elements,
-                    exportFullBounds = fullBounds
+                    exportFullBounds = fullBounds,
+                    transparentBackground = transparentBackground
                 )
             }
             val saved = ImageUtils.saveBitmapToGallery(context, bitmap)
@@ -232,6 +181,7 @@ fun PanDrawScreen(
                     panOffset = uiState.panOffset,
                     canvasStyle = uiState.canvasStyle,
                     overlayPhoto = uiState.overlayPhoto,
+                    layers = uiState.layers,
                     elements = uiState.elements,
                     exportFullBounds = uiState.elements.isNotEmpty() || uiState.overlayPhoto != null
                 )
@@ -257,13 +207,19 @@ fun PanDrawScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp)
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 88.dp)
             )
         }
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isTabletLayout = maxWidth >= 720.dp
+            val maxPopoverHeight = (maxHeight * 0.56f).coerceIn(220.dp, 440.dp)
+            val maxXPx = with(density) { (maxWidth * 0.36f).toPx() }
+            val maxYPx = with(density) { (maxHeight * 0.65f).toPx() }
+
             // 1. Full-bleed infinite pan & draw canvas
             PanDrawCanvas(
+                layers = uiState.layers,
                 elements = uiState.elements,
                 activeElement = uiState.activeElement,
                 activeTool = uiState.activeTool,
@@ -271,6 +227,8 @@ fun PanDrawScreen(
                 zoom = uiState.zoom,
                 panOffset = uiState.panOffset,
                 overlayPhoto = uiState.overlayPhoto,
+                isDrawingVisible = uiState.isDrawingVisible,
+                isCanvasLocked = uiState.isCanvasLocked,
                 eraserWidth = uiState.eraserWidth,
                 eraserCursorWorld = uiState.eraserCursorWorld,
                 onViewportSized = { size ->
@@ -282,11 +240,34 @@ fun PanDrawScreen(
                     if (activePopover != ActivePopover.NONE) {
                         activePopover = ActivePopover.NONE
                     }
-                    viewModel.startStrokeOrErase(pt)
+                    viewModel.startStrokeOrErase(pt) {
+                        scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
+                    }
                 },
-                onUpdateStroke = viewModel::updateStrokeOrErase,
+                onUpdateStrokeBatch = viewModel::updateStrokeBatch,
                 onFinishStroke = viewModel::finishStrokeOrErase,
-                onCancelStroke = viewModel::cancelActiveStroke
+                onCancelStroke = viewModel::cancelActiveStroke,
+                onStylusEraseStart = { pt ->
+                    if (activePopover != ActivePopover.NONE) {
+                        activePopover = ActivePopover.NONE
+                    }
+                    viewModel.stylusEraseStart(pt) {
+                        scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
+                    }
+                },
+                onStylusEraseMove = viewModel::stylusEraseMove,
+                onStylusEraseFinish = viewModel::stylusEraseFinish,
+                onTapText = { pt ->
+                    if (activePopover != ActivePopover.NONE) {
+                        activePopover = ActivePopover.NONE
+                    }
+                    viewModel.openTextDraftAt(pt) {
+                        scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
+                    }
+                },
+                onLockedAttempt = {
+                    scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
+                }
             )
 
             // Scrim to dismiss open popovers
@@ -335,7 +316,7 @@ fun PanDrawScreen(
                 }
             }
 
-            // 3. Top Floating Toolbar + Over App Toggle
+            // 3. Top Floating Toolbar
             AnimatedVisibility(
                 visible = !uiState.isUiHidden,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
@@ -343,14 +324,17 @@ fun PanDrawScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
             ) {
                 TopStudioBar(
                     canUndo = uiState.canUndo,
                     canRedo = uiState.canRedo,
                     hasPhoto = uiState.overlayPhoto != null,
+                    layerCount = uiState.layers.size,
                     zoom = uiState.zoom,
                     isExporting = uiState.isExporting,
-                    isOverlayActive = uiState.isOverlayActive,
+                    isSavingHistory = uiState.isSavingHistory,
+                    onNavigateHome = onNavigateHome,
                     onUndo = viewModel::undo,
                     onRedo = viewModel::redo,
                     onImportPhoto = {
@@ -359,17 +343,12 @@ fun PanDrawScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    onTogglePhotoPanel = { togglePopover(ActivePopover.PHOTO_OVERLAY) },
-                    onToggleCanvasStyle = { togglePopover(ActivePopover.CANVAS_STYLE) },
-                    onResetView = viewModel::resetView,
-                    onToggleOverlay = { enable ->
+                    onToggleLayers = { togglePopover(ActivePopover.LAYERS) },
+                    onToggleStudioGrid = { togglePopover(ActivePopover.STUDIO_GRID) },
+                    onToggleZoomPresets = { togglePopover(ActivePopover.ZOOM_PRESETS) },
+                    onSaveHistoryRequest = {
                         activePopover = ActivePopover.NONE
-                        if (enable) {
-                            requestStartOverlay()
-                        } else {
-                            ScreenDrawOverlayService.stop(context)
-                            scope.launch { snackbarHostState.showSnackbar(overlayStoppedMsg) }
-                        }
+                        showSaveDialog = true
                     },
                     onToggleExport = { togglePopover(ActivePopover.EXPORT) },
                     onClearRequest = {
@@ -383,7 +362,128 @@ fun PanDrawScreen(
                 )
             }
 
-            // 4. Focus Mode Restore Pill
+            // 4. Status badges (Active Tool / Locked / Ink Hidden) below top bar on left
+            val activeToolSummary = when (uiState.activeTool) {
+                DrawingTool.PAN -> stringResource(R.string.tool_pan)
+                DrawingTool.PEN -> "${stringResource(R.string.tool_pen)} • ${uiState.penWidth.roundToInt()}px"
+                DrawingTool.CALLIGRAPHY -> "${stringResource(R.string.tool_calligraphy)} • ${uiState.calligraphyWidth.roundToInt()}px"
+                DrawingTool.HIGHLIGHTER -> "${stringResource(R.string.tool_highlighter)} • ${(uiState.highlighterOpacity * 100f).roundToInt()}%"
+                DrawingTool.SHAPE -> {
+                    val shapeName = when (uiState.activeShape) {
+                        ShapeType.LINE -> stringResource(R.string.shape_line)
+                        ShapeType.ARROW -> stringResource(R.string.shape_arrow)
+                        ShapeType.DOUBLE_ARROW -> stringResource(R.string.shape_double_arrow)
+                        ShapeType.RECTANGLE -> stringResource(R.string.shape_rect)
+                        ShapeType.OVAL -> stringResource(R.string.shape_oval)
+                    }
+                    "$shapeName • ${uiState.shapeWidth.roundToInt()}px"
+                }
+                DrawingTool.TEXT -> "${stringResource(R.string.tool_text)} • ${uiState.textFontSize.roundToInt()}px"
+                DrawingTool.ERASER -> "${stringResource(R.string.tool_eraser)} • ${uiState.eraserWidth.roundToInt()}px"
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(top = 68.dp, start = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AnimatedVisibility(visible = !uiState.isUiHidden && activePopover == ActivePopover.NONE) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.testTag("active_tool_status_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (uiState.activeTool == DrawingTool.ERASER || uiState.activeTool == DrawingTool.PAN) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            uiState.selectedColor
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = activeToolSummary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+                AnimatedVisibility(visible = uiState.isCanvasLocked && !uiState.isUiHidden) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                        modifier = Modifier
+                            .clickable { viewModel.toggleCanvasLocked() }
+                            .testTag("locked_status_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text("Locked (Tap to Unlock)", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                AnimatedVisibility(visible = !uiState.isDrawingVisible && !uiState.isUiHidden) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                        modifier = Modifier
+                            .clickable { viewModel.toggleDrawingVisible() }
+                            .testTag("hidden_ink_status_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text("Ink Hidden", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            // 5. Corner Minimap (below top bar on right when content exists)
+            AnimatedVisibility(
+                visible = uiState.showMinimap &&
+                    !uiState.isUiHidden &&
+                    activePopover == ActivePopover.NONE &&
+                    (uiState.elements.isNotEmpty() || uiState.overlayPhoto != null),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 68.dp, end = 12.dp)
+            ) {
+                CanvasMinimap(
+                    elements = uiState.elements,
+                    overlayPhoto = uiState.overlayPhoto,
+                    zoom = uiState.zoom,
+                    panOffset = uiState.panOffset,
+                    viewportSize = canvasSize,
+                    onFitContent = viewModel::fitContentToViewport
+                )
+            }
+
+            // 6. Focus Mode Restore Pill
             AnimatedVisibility(
                 visible = uiState.isUiHidden,
                 enter = fadeIn(),
@@ -403,54 +503,95 @@ fun PanDrawScreen(
                 }
             }
 
-            // 5. Top-anchored popovers
-            val isTopPopover = activePopover == ActivePopover.CANVAS_STYLE ||
-                activePopover == ActivePopover.PHOTO_OVERLAY ||
+            // 7. Top-anchored popovers
+            val isTopPopover = activePopover == ActivePopover.STUDIO_GRID ||
+                activePopover == ActivePopover.LAYERS ||
+                activePopover == ActivePopover.ZOOM_PRESETS ||
                 activePopover == ActivePopover.EXPORT
             StudioPopoverContainer(
                 visible = isTopPopover && !uiState.isUiHidden,
+                maxPopoverHeight = maxPopoverHeight,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 112.dp)
+                    .displayCutoutPadding()
+                    .padding(top = 68.dp)
             ) {
                 when (activePopover) {
-                    ActivePopover.CANVAS_STYLE -> CanvasStylePopoverContent(
+                    ActivePopover.STUDIO_GRID -> StudioGridPopoverContent(
+                        themeMode = uiState.themeMode,
                         currentStyle = uiState.canvasStyle,
-                        onSelectStyle = { style ->
-                            viewModel.selectCanvasStyle(style)
+                        snapToGrid = uiState.snapToGrid,
+                        dashedStroke = uiState.dashedStroke,
+                        showMinimap = uiState.showMinimap,
+                        isOverlayActive = uiState.isOverlayActive,
+                        onSelectThemeMode = onSelectThemeMode,
+                        onSelectStyle = viewModel::selectCanvasStyle,
+                        onToggleSnap = viewModel::toggleSnapToGrid,
+                        onToggleDashed = viewModel::toggleDashedStroke,
+                        onToggleMinimap = viewModel::toggleMinimap,
+                        onToggleOverlay = { enable ->
+                            activePopover = ActivePopover.NONE
+                            onToggleOverlay(enable)
                         }
                     )
-                    ActivePopover.PHOTO_OVERLAY -> uiState.overlayPhoto?.let { photo ->
-                        PhotoOverlayPopoverContent(
-                            opacity = photo.opacity,
-                            onOpacityChange = viewModel::updatePhotoOpacity,
-                            onCenterPhoto = {
-                                viewModel.resetView()
-                                activePopover = ActivePopover.NONE
-                            },
-                            onReplacePhoto = {
-                                activePopover = ActivePopover.NONE
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            onClearPhoto = {
-                                viewModel.clearOverlayPhoto()
-                                activePopover = ActivePopover.NONE
-                            }
-                        )
-                    }
+                    ActivePopover.LAYERS -> LayersPopoverContent(
+                        layers = uiState.layers,
+                        activeLayerId = uiState.activeLayerId,
+                        overlayPhoto = uiState.overlayPhoto,
+                        onAddLayer = viewModel::addLayer,
+                        onSelectLayer = viewModel::selectLayer,
+                        onToggleLayerVisibility = viewModel::toggleLayerVisibility,
+                        onToggleLayerLock = viewModel::toggleLayerLock,
+                        onUpdateLayerOpacity = viewModel::updateLayerOpacity,
+                        onDeleteLayer = viewModel::deleteLayer,
+                        onPhotoOpacityChange = viewModel::updatePhotoOpacity,
+                        onTogglePhotoVisibility = viewModel::togglePhotoVisibility,
+                        onCenterPhoto = {
+                            viewModel.resetView()
+                            activePopover = ActivePopover.NONE
+                        },
+                        onReplacePhoto = {
+                            activePopover = ActivePopover.NONE
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onClearPhoto = {
+                            viewModel.clearOverlayPhoto()
+                            activePopover = ActivePopover.NONE
+                        }
+                    )
+                    ActivePopover.ZOOM_PRESETS -> ZoomPresetsPopoverContent(
+                        currentZoom = uiState.zoom,
+                        onSelectZoom = { z ->
+                            viewModel.zoomTo(z)
+                            activePopover = ActivePopover.NONE
+                        },
+                        onResetView = {
+                            viewModel.resetView()
+                            activePopover = ActivePopover.NONE
+                        },
+                        onFitContent = {
+                            viewModel.fitContentToViewport()
+                            activePopover = ActivePopover.NONE
+                        }
+                    )
                     ActivePopover.EXPORT -> ExportPopoverContent(
-                        onSaveViewport = { exportPng(fullBounds = false) },
-                        onSaveFullArtwork = { exportPng(fullBounds = true) },
+                        onSaveViewport = { exportPng(fullBounds = false, transparentBackground = false) },
+                        onSaveFullArtwork = { exportPng(fullBounds = true, transparentBackground = false) },
+                        onSaveTransparent = { exportPng(fullBounds = true, transparentBackground = true) },
+                        onSaveToHistory = {
+                            activePopover = ActivePopover.NONE
+                            showSaveDialog = true
+                        },
                         onShareDrawing = { shareDrawing() }
                     )
                     else -> Unit
                 }
             }
 
-            // 6. Bottom Mode Toggle + Popovers + Studio Dock + Recognition Candidates
+            // 8. Draggable + Minimizable Bottom Dock + Bottom-anchored Popovers
             AnimatedVisibility(
                 visible = !uiState.isUiHidden,
                 enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
@@ -458,121 +599,140 @@ fun PanDrawScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
+                    .displayCutoutPadding()
+                    .offset {
+                        IntOffset(
+                            dockDragOffset.x.roundToInt(),
+                            dockDragOffset.y.roundToInt()
+                        )
+                    }
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    RecognitionCandidatesCard(
-                        uiState = uiState.recognitionUiState,
-                        onApplyCandidate = { candidate ->
-                            viewModel.applyRecognitionCandidate(candidate, replaceInk = true)
-                        },
-                        onCopyCandidate = { candidate ->
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("PanDraw Text", candidate.text))
-                            scope.launch { snackbarHostState.showSnackbar(copiedToast) }
-                        },
-                        onDismiss = viewModel::dismissRecognition
-                    )
-
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val isBottomPopover = activePopover == ActivePopover.STROKE_SIZE ||
                         activePopover == ActivePopover.COLOR_PALETTE ||
-                        activePopover == ActivePopover.SHAPES ||
-                        activePopover == ActivePopover.HANDWRITING_OPTIONS
+                        activePopover == ActivePopover.SHAPES
 
                     StudioPopoverContainer(
-                        visible = isBottomPopover,
-                        modifier = Modifier.padding(bottom = 2.dp)
+                        visible = isBottomPopover && !uiState.isToolbarMinimized,
+                        maxPopoverHeight = maxPopoverHeight,
+                        modifier = Modifier.padding(bottom = 4.dp)
                     ) {
                         when (activePopover) {
                             ActivePopover.STROKE_SIZE -> StrokeWidthPopoverContent(
                                 activeTool = uiState.activeTool,
                                 strokeWidth = uiState.activeStrokeWidth,
                                 selectedColor = uiState.selectedColor,
-                                onWidthChange = viewModel::updateStrokeWidth
+                                inkOpacity = uiState.inkOpacity,
+                                highlighterOpacity = uiState.highlighterOpacity,
+                                dashedStroke = uiState.dashedStroke,
+                                onWidthChange = viewModel::updateStrokeWidth,
+                                onHighlighterOpacityChange = viewModel::updateHighlighterOpacity,
+                                onToggleDashed = viewModel::toggleDashedStroke
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,
-                                onSelectColor = { color ->
-                                    viewModel.selectColor(color)
-                                    activePopover = ActivePopover.NONE
-                                }
+                                inkOpacity = uiState.inkOpacity,
+                                recentColors = uiState.recentColors,
+                                onSelectColor = viewModel::selectColor,
+                                onOpacityChange = viewModel::updateInkOpacity
                             )
                             ActivePopover.SHAPES -> ShapesPopoverContent(
                                 activeShape = uiState.activeShape,
+                                shapeFilled = uiState.shapeFilled,
+                                shapeAspectLocked = uiState.shapeAspectLocked,
                                 onSelectShape = { shape ->
                                     viewModel.selectShape(shape)
                                     activePopover = ActivePopover.NONE
-                                }
-                            )
-                            ActivePopover.HANDWRITING_OPTIONS -> HandwritingOptionsPopoverContent(
-                                inkStyle = uiState.handwritingInkStyle,
-                                recognitionMode = uiState.handwritingMode,
-                                onSelectInkStyle = viewModel::selectHandwritingInkStyle,
-                                onSelectRecognitionMode = viewModel::selectHandwritingMode,
-                                onRecognizeClick = {
-                                    activePopover = ActivePopover.NONE
-                                    viewModel.recognizeCurrentInk(emptyInkMsg)
-                                }
+                                },
+                                onToggleFilled = viewModel::toggleShapeFilled,
+                                onToggleAspectLocked = viewModel::toggleShapeAspectLocked
                             )
                             else -> Unit
                         }
                     }
 
-                    ModeToggleAndRecognizeStrip(
-                        activeTool = uiState.activeTool,
-                        onSelectMode = { modeTool ->
-                            activePopover = ActivePopover.NONE
-                            viewModel.selectTool(modeTool)
-                        },
-                        onRecognizeInk = {
-                            activePopover = ActivePopover.NONE
-                            viewModel.recognizeCurrentInk(emptyInkMsg)
-                        }
-                    )
-
                     BottomStudioDock(
                         activeTool = uiState.activeTool,
                         activeShape = uiState.activeShape,
                         selectedColor = uiState.selectedColor,
+                        inkOpacity = uiState.inkOpacity,
+                        highlighterOpacity = uiState.highlighterOpacity,
                         activeStrokeWidth = uiState.activeStrokeWidth,
+                        isToolbarMinimized = uiState.isToolbarMinimized,
+                        isCanvasLocked = uiState.isCanvasLocked,
+                        isDrawingVisible = uiState.isDrawingVisible,
+                        isTabletLayout = isTabletLayout,
                         activePopover = activePopover,
                         onSelectTool = { tool ->
                             activePopover = ActivePopover.NONE
                             viewModel.selectTool(tool)
                         },
+                        onSelectShape = { shape ->
+                            activePopover = ActivePopover.NONE
+                            viewModel.selectShape(shape)
+                        },
                         onTogglePopover = ::togglePopover,
+                        onToggleMinimize = {
+                            activePopover = ActivePopover.NONE
+                            viewModel.toggleToolbarMinimized()
+                        },
+                        onToggleCanvasLock = viewModel::toggleCanvasLocked,
+                        onToggleDrawingVisible = viewModel::toggleDrawingVisible,
                         onZoomIn = { viewModel.zoomByStep(1.35f) },
-                        onZoomOut = { viewModel.zoomByStep(1f / 1.35f) }
+                        onZoomOut = { viewModel.zoomByStep(1f / 1.35f) },
+                        onDockDrag = { delta ->
+                            dockDragOffset = Offset(
+                                x = (dockDragOffset.x + delta.x).coerceIn(-maxXPx, maxXPx),
+                                y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
+                            )
+                        }
                     )
                 }
             }
         }
     }
 
+    uiState.pendingTextDraft?.let { draft ->
+        TextAnnotationDialog(
+            draft = draft,
+            onConfirm = { text, fontSize, hasBackdrop ->
+                viewModel.commitTextDraft(text, fontSize, hasBackdrop)
+            },
+            onDismiss = viewModel::dismissTextDraft
+        )
+    }
+
+    if (showSaveDialog) {
+        SaveDrawingDialog(
+            initialTitle = uiState.currentDrawingTitle,
+            onConfirm = { title ->
+                showSaveDialog = false
+                viewModel.saveCurrentDrawing(
+                    title = title,
+                    viewportWidth = canvasSize.width,
+                    viewportHeight = canvasSize.height
+                ) { ok ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(if (ok) historySavedMsg else exportErrMsg)
+                    }
+                }
+            },
+            onDismiss = { showSaveDialog = false }
+        )
+    }
+
     if (showClearDialog) {
         ClearCanvasConfirmDialog(
-            onConfirm = {
+            activeLayerName = uiState.activeLayer?.name ?: "Layer",
+            onClearLayer = {
+                viewModel.clearActiveLayer()
+                showClearDialog = false
+            },
+            onClearAll = {
                 viewModel.clearAllInk()
                 showClearDialog = false
             },
             onDismiss = { showClearDialog = false }
-        )
-    }
-
-    if (showOverlayPermissionDialog) {
-        OverlayPermissionDialog(
-            onGrantSettings = {
-                showOverlayPermissionDialog = false
-                awaitingOverlaySettingsReturn = true
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
-                context.startActivity(intent)
-            },
-            onDismiss = { showOverlayPermissionDialog = false }
         )
     }
 }
