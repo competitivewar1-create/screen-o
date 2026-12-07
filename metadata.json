@@ -1,0 +1,6 @@
+{
+  "name": "PanDraw",
+  "description": "Infinite pan-and-zoom drawing canvas with photo overlay, smooth ink strokes, shapes, and instant PNG export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
