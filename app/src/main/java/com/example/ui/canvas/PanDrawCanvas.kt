@@ -55,6 +55,8 @@ import com.example.ui.theme.CanvasGridDotLight
 import com.example.ui.theme.CanvasGridLineLight
 import com.example.ui.theme.CanvasGridMajorLight
 import com.example.ui.theme.CanvasPaperBg
+import com.example.ui.theme.CanvasRuledLine
+import com.example.ui.theme.CanvasRuledMargin
 import com.example.ui.theme.StudioVermilion
 import kotlin.math.PI
 import kotlin.math.abs
@@ -264,7 +266,7 @@ fun PanDrawCanvas(
             }
     ) {
         val bgColor = when (canvasStyle) {
-            CanvasStyle.PAPER, CanvasStyle.DOT_GRID, CanvasStyle.DRAFT_GRID -> CanvasPaperBg
+            CanvasStyle.PAPER, CanvasStyle.DOT_GRID, CanvasStyle.DRAFT_GRID, CanvasStyle.RULED -> CanvasPaperBg
             CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
             CanvasStyle.DARK_BOARD -> CanvasDarkBg
         }
@@ -408,6 +410,30 @@ private fun DrawScope.drawWorldGrid(
                     strokeWidth = if (isMajor) majorStroke else minorStroke
                 )
                 y += step
+            }
+        }
+
+        CanvasStyle.RULED -> {
+            val lineStroke = (1.3f / zoom).coerceIn(0.8f, 2.2f)
+            val marginStroke = (1.8f / zoom).coerceIn(1f, 3f)
+            var y = startY
+            while (y <= endY) {
+                drawLine(
+                    color = CanvasRuledLine,
+                    start = Offset(viewLeft, y),
+                    end = Offset(viewRight, y),
+                    strokeWidth = lineStroke
+                )
+                y += step
+            }
+            val marginX = -320f
+            if (marginX in viewLeft..viewRight) {
+                drawLine(
+                    color = CanvasRuledMargin,
+                    start = Offset(marginX, viewTop),
+                    end = Offset(marginX, viewBottom),
+                    strokeWidth = marginStroke
+                )
             }
         }
 

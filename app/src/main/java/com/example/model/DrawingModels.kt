@@ -10,6 +10,15 @@ import com.example.ui.theme.ChalkWhite
 enum class AppDestination {
     HOME,
     WHITEBOARD,
+    PDF_EDITOR,
+    NOTEBOOK_EDITOR,
+}
+
+enum class HomeTab {
+    STUDIO,
+    PDF_STUDIO,
+    NOTEBOOKS,
+    STUDY_TIMER,
 }
 
 enum class AppThemeMode {
@@ -41,6 +50,7 @@ enum class CanvasStyle {
     BLUEPRINT,
     DOT_GRID,
     DRAFT_GRID,
+    RULED,
     PAPER,
 }
 
@@ -125,9 +135,11 @@ data class SavedDrawingSummary(
 
 data class PanDrawUiState(
     val currentDestination: AppDestination = AppDestination.HOME,
+    val activeHomeTab: HomeTab = HomeTab.STUDIO,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val currentDrawingId: Long? = null,
     val currentDrawingTitle: String = "Untitled Sketch",
+    val lastAutoSavedAt: Long? = null,
     val layers: List<CanvasLayer> = listOf(CanvasLayer(id = 1L, name = "Layer 1")),
     val activeLayerId: Long = 1L,
     val elements: List<DrawingElement> = emptyList(),
@@ -185,3 +197,72 @@ data class PanDrawUiState(
 
     val defaultColorArgb: Int get() = selectedColor.toArgb()
 }
+
+data class WhiteboardDraftSummary(
+    val title: String,
+    val elementCount: Int,
+    val updatedAt: Long,
+    val hasPhoto: Boolean,
+)
+
+data class NotebookSummary(
+    val id: Long,
+    val title: String,
+    val subject: String,
+    val coverColorArgb: Int,
+    val pageCount: Int,
+    val updatedAt: Long,
+)
+
+data class NotebookPageData(
+    val id: Long,
+    val notebookId: Long,
+    val pageIndex: Int,
+    val canvasStyle: CanvasStyle,
+    val payloadJson: String,
+    val updatedAt: Long,
+)
+
+data class PdfDocumentSummary(
+    val id: Long,
+    val title: String,
+    val filePath: String,
+    val pageCount: Int,
+    val lastOpenedPage: Int,
+    val updatedAt: Long,
+)
+
+enum class TimerPhase {
+    FOCUS,
+    BREAK,
+}
+
+data class StudySessionRecord(
+    val id: Long,
+    val label: String,
+    val durationMinutes: Int,
+    val completedAt: Long,
+    val dayKey: String,
+)
+
+data class DailyStudyBucket(
+    val dayKey: String,
+    val dayLabel: String,
+    val totalMinutes: Int,
+    val sessionCount: Int,
+)
+
+data class StudyTimerUiState(
+    val phase: TimerPhase = TimerPhase.FOCUS,
+    val isRunning: Boolean = false,
+    val studyDurationMinutes: Int = 25,
+    val breakDurationMinutes: Int = 5,
+    val remainingMillis: Long = 25 * 60 * 1000L,
+    val totalPhaseMillis: Long = 25 * 60 * 1000L,
+    val sessionLabel: String = "Deep Study",
+    val todayMinutes: Int = 0,
+    val todaySessions: Int = 0,
+    val streakDays: Int = 0,
+    val weeklyBuckets: List<DailyStudyBucket> = emptyList(),
+    val recentSessions: List<StudySessionRecord> = emptyList(),
+)

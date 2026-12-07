@@ -3,4 +3,7 @@
     <cache-path
         name="exported_drawings"
         path="drawings/" />
+    <cache-path
+        name="exported_pdfs"
+        path="pdfs/" />
 </paths>

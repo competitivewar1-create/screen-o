@@ -4,14 +4,87 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [SavedDrawingEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [
+        SavedDrawingEntity::class,
+        NotebookEntity::class,
+        NotebookPageEntity::class,
+        PdfDocumentEntity::class,
+        StudySessionEntity::class,
+    ],
+    version = 2,
+    exportSchema = false
+)
 abstract class PanDrawDatabase : RoomDatabase() {
     abstract fun savedDrawingDao(): SavedDrawingDao
+    abstract fun notebookDao(): NotebookDao
+    abstract fun pdfDocumentDao(): PdfDocumentDao
+    abstract fun studySessionDao(): StudySessionDao
 
     companion object {
         @Volatile
         private var INSTANCE: PanDrawDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notebooks` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `subject` TEXT NOT NULL,
+                        `coverColorArgb` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notebook_pages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `notebookId` INTEGER NOT NULL,
+                        `pageIndex` INTEGER NOT NULL,
+                        `canvasStyleName` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`notebookId`) REFERENCES `notebooks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notebook_pages_notebookId` ON `notebook_pages` (`notebookId`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pdf_documents` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `filePath` TEXT NOT NULL,
+                        `pageCount` INTEGER NOT NULL,
+                        `lastOpenedPage` INTEGER NOT NULL,
+                        `annotationsMapJson` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `durationMinutes` INTEGER NOT NULL,
+                        `completedAt` INTEGER NOT NULL,
+                        `dayKey` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): PanDrawDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -19,7 +92,10 @@ abstract class PanDrawDatabase : RoomDatabase() {
                     context.applicationContext,
                     PanDrawDatabase::class.java,
                     "pandraw_history.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

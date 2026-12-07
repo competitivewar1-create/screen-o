@@ -7,8 +7,11 @@ import com.example.data.local.SavedDrawingDao
 import com.example.data.local.SavedDrawingEntity
 import com.example.model.CanvasStyle
 import com.example.model.SavedDrawingSummary
+import com.example.model.WhiteboardDraftSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -16,6 +19,7 @@ import java.io.FileOutputStream
 
 interface DrawingHistoryRepository {
     val drawingHistory: Flow<List<SavedDrawingSummary>>
+    val autoSaveDraftSummary: Flow<WhiteboardDraftSummary?>
     suspend fun loadDrawing(id: Long): SavedDrawingEntity?
     suspend fun saveDrawing(
         existingId: Long?,
@@ -28,12 +32,21 @@ interface DrawingHistoryRepository {
     suspend fun persistOverlayPhotoBitmap(bitmap: Bitmap): String?
     suspend fun loadBitmapFromPath(path: String): Bitmap?
     suspend fun deleteDrawing(id: Long)
+    suspend fun saveWhiteboardDraft(draft: SerializedWhiteboardDraft)
+    suspend fun loadWhiteboardDraft(): SerializedWhiteboardDraft?
+    suspend fun clearWhiteboardDraft()
+    fun refreshDraftSummary()
 }
 
 class LocalDrawingHistoryRepository(
     private val context: Context,
     private val dao: SavedDrawingDao,
 ) : DrawingHistoryRepository {
+
+    private val draftFile = File(context.filesDir, "autosave_whiteboard_draft.json")
+    private val draftPrefs = context.getSharedPreferences("pandraw_autosave_prefs", Context.MODE_PRIVATE)
+    private val _autoSaveDraftSummary = MutableStateFlow(readDraftSummaryFromPrefs())
+    override val autoSaveDraftSummary: Flow<WhiteboardDraftSummary?> = _autoSaveDraftSummary.asStateFlow()
 
     override val drawingHistory: Flow<List<SavedDrawingSummary>> = dao.observeAll().map { entities ->
         entities.map { entity ->
@@ -116,5 +129,60 @@ class LocalDrawingHistoryRepository(
             runCatching { File(path).delete() }
         }
         dao.deleteById(id)
+    }
+
+    override suspend fun saveWhiteboardDraft(draft: SerializedWhiteboardDraft) = withContext(Dispatchers.IO) {
+        try {
+            val json = DrawingSerializer.encodeDraft(draft)
+            draftFile.writeText(json)
+            val summary = WhiteboardDraftSummary(
+                title = draft.title,
+                elementCount = draft.elements.size,
+                updatedAt = draft.updatedAt,
+                hasPhoto = !draft.photoPath.isNullOrBlank()
+            )
+            draftPrefs.edit()
+                .putString("title", summary.title)
+                .putInt("count", summary.elementCount)
+                .putLong("updatedAt", summary.updatedAt)
+                .putBoolean("hasPhoto", summary.hasPhoto)
+                .apply()
+            _autoSaveDraftSummary.value = summary
+        } catch (_: Exception) {
+        }
+    }
+
+    override suspend fun loadWhiteboardDraft(): SerializedWhiteboardDraft? = withContext(Dispatchers.IO) {
+        try {
+            if (!draftFile.exists()) return@withContext null
+            DrawingSerializer.decodeDraft(draftFile.readText())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override suspend fun clearWhiteboardDraft() = withContext(Dispatchers.IO) {
+        runCatching { draftFile.delete() }
+        draftPrefs.edit().clear().apply()
+        _autoSaveDraftSummary.value = null
+    }
+
+    override fun refreshDraftSummary() {
+        _autoSaveDraftSummary.value = readDraftSummaryFromPrefs()
+    }
+
+    private fun readDraftSummaryFromPrefs(): WhiteboardDraftSummary? {
+        if (!draftFile.exists()) return null
+        val updatedAt = draftPrefs.getLong("updatedAt", 0L)
+        if (updatedAt <= 0L) return null
+        val count = draftPrefs.getInt("count", 0)
+        val hasPhoto = draftPrefs.getBoolean("hasPhoto", false)
+        if (count == 0 && !hasPhoto) return null
+        return WhiteboardDraftSummary(
+            title = draftPrefs.getString("title", "Untitled Sketch") ?: "Untitled Sketch",
+            elementCount = count,
+            updatedAt = updatedAt,
+            hasPhoto = hasPhoto
+        )
     }
 }

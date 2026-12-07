@@ -1,0 +1,103 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "notebooks")
+data class NotebookEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val subject: String,
+    val coverColorArgb: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "notebook_pages",
+    foreignKeys = [
+        ForeignKey(
+            entity = NotebookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["notebookId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("notebookId")]
+)
+data class NotebookPageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val notebookId: Long,
+    val pageIndex: Int,
+    val canvasStyleName: String,
+    val payloadJson: String,
+    val updatedAt: Long,
+)
+
+data class NotebookWithCount(
+    val id: Long,
+    val title: String,
+    val subject: String,
+    val coverColorArgb: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val pageCount: Int,
+)
+
+@Dao
+interface NotebookDao {
+
+    @Query(
+        """
+        SELECT n.*, COUNT(p.id) AS pageCount
+        FROM notebooks n
+        LEFT JOIN notebook_pages p ON n.id = p.notebookId
+        GROUP BY n.id
+        ORDER BY n.updatedAt DESC
+        """
+    )
+    fun observeNotebooksWithCount(): Flow<List<NotebookWithCount>>
+
+    @Query("SELECT * FROM notebooks WHERE id = :id LIMIT 1")
+    suspend fun getNotebookById(id: Long): NotebookEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNotebook(entity: NotebookEntity): Long
+
+    @Query("UPDATE notebooks SET title = :title, subject = :subject, coverColorArgb = :coverColorArgb, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateNotebookMeta(
+        id: Long,
+        title: String,
+        subject: String,
+        coverColorArgb: Int,
+        updatedAt: Long,
+    )
+
+    @Query("UPDATE notebooks SET updatedAt = :updatedAt WHERE id = :id")
+    suspend fun touchNotebook(id: Long, updatedAt: Long)
+
+    @Query("DELETE FROM notebooks WHERE id = :id")
+    suspend fun deleteNotebookById(id: Long)
+
+    @Query("SELECT * FROM notebook_pages WHERE notebookId = :notebookId ORDER BY pageIndex ASC")
+    suspend fun getPagesForNotebook(notebookId: Long): List<NotebookPageEntity>
+
+    @Query("SELECT * FROM notebook_pages WHERE notebookId = :notebookId ORDER BY pageIndex ASC")
+    fun observePagesForNotebook(notebookId: Long): Flow<List<NotebookPageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPage(page: NotebookPageEntity): Long
+
+    @Query("DELETE FROM notebook_pages WHERE id = :pageId")
+    suspend fun deletePageById(pageId: Long)
+
+    @Query("UPDATE notebook_pages SET pageIndex = :newIndex WHERE id = :pageId")
+    suspend fun updatePageIndex(pageId: Long, newIndex: Int)
+}

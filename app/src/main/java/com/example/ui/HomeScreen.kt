@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -32,21 +33,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,7 +79,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppThemeMode
+import com.example.model.HomeTab
 import com.example.model.SavedDrawingSummary
+import com.example.model.WhiteboardDraftSummary
 import com.example.ui.components.ThemeModeSegmentedRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -75,123 +89,437 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
+private data class NavTabMeta(
+    val tab: HomeTab,
+    val labelRes: Int,
+    val icon: ImageVector,
+)
+
+private val homeNavTabs = listOf(
+    NavTabMeta(HomeTab.STUDIO, R.string.tab_studio, Icons.Default.Draw),
+    NavTabMeta(HomeTab.PDF_STUDIO, R.string.tab_pdf_studio, Icons.Default.PictureAsPdf),
+    NavTabMeta(HomeTab.NOTEBOOKS, R.string.tab_notebooks, Icons.AutoMirrored.Filled.MenuBook),
+    NavTabMeta(HomeTab.STUDY_TIMER, R.string.tab_study_timer, Icons.Default.Timer),
+)
+
 @Composable
 fun HomeScreen(
+    activeTab: HomeTab,
     themeMode: AppThemeMode,
     isOverlayActive: Boolean,
     drawingHistory: List<SavedDrawingSummary>,
+    autoSaveDraft: WhiteboardDraftSummary?,
+    studyTodayMinutes: Int,
+    isTimerRunning: Boolean,
     snackbarHostState: SnackbarHostState,
+    onSelectTab: (HomeTab) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
     onOpenWhiteboard: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
+    onResumeDraft: () -> Unit,
+    onDiscardDraft: () -> Unit,
     onOpenSavedDrawing: (Long) -> Unit,
     onDeleteSavedDrawing: (Long) -> Unit,
+    pdfContent: @Composable () -> Unit,
+    notebooksContent: @Composable () -> Unit,
+    timerContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val isTwoPane = maxWidth >= 680.dp
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 720.dp
 
-            if (isTwoPane) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(0.46f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (!useNavRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 4.dp
                     ) {
-                        HomeHeader(isOverlayActive = isOverlayActive)
-                        ThemeModeSegmentedRow(
-                            themeMode = themeMode,
-                            onSelectThemeMode = onSelectThemeMode
-                        )
-                        HomeActionStack(
-                            isOverlayActive = isOverlayActive,
-                            onToggleOverlay = onToggleOverlay,
-                            onOpenWhiteboard = onOpenWhiteboard,
-                            onAnnotateScreenshot = onAnnotateScreenshot
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(0.54f)
-                            .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        HistorySectionHeader(count = drawingHistory.size)
-                        HistoryListContent(
-                            drawingHistory = drawingHistory,
-                            onOpenSavedDrawing = onOpenSavedDrawing,
-                            onDeleteSavedDrawing = onDeleteSavedDrawing,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 600.dp)
-                        .align(Alignment.TopCenter),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item {
-                        HomeHeader(isOverlayActive = isOverlayActive)
-                    }
-                    item {
-                        ThemeModeSegmentedRow(
-                            themeMode = themeMode,
-                            onSelectThemeMode = onSelectThemeMode
-                        )
-                    }
-                    item {
-                        HomeActionStack(
-                            isOverlayActive = isOverlayActive,
-                            onToggleOverlay = onToggleOverlay,
-                            onOpenWhiteboard = onOpenWhiteboard,
-                            onAnnotateScreenshot = onAnnotateScreenshot
-                        )
-                    }
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        HistorySectionHeader(count = drawingHistory.size)
-                    }
-                    if (drawingHistory.isEmpty()) {
-                        item {
-                            EmptyHistoryCard()
-                        }
-                    } else {
-                        items(
-                            items = drawingHistory,
-                            key = { it.id }
-                        ) { summary ->
-                            SavedDrawingCard(
-                                summary = summary,
-                                onOpen = { onOpenSavedDrawing(summary.id) },
-                                onDelete = { onDeleteSavedDrawing(summary.id) }
+                        homeNavTabs.forEach { meta ->
+                            val label = stringResource(meta.labelRes)
+                            NavigationBarItem(
+                                selected = activeTab == meta.tab,
+                                onClick = { onSelectTab(meta.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = meta.icon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag("nav_tab_${meta.tab.name.lowercase()}")
                             )
                         }
                     }
                 }
             }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        header = {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Draw,
+                                    contentDescription = stringResource(R.string.app_name),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(10.dp).size(22.dp)
+                                )
+                            }
+                        }
+                    ) {
+                        Spacer(Modifier.height(8.dp))
+                        homeNavTabs.forEach { meta ->
+                            val label = stringResource(meta.labelRes)
+                            NavigationRailItem(
+                                selected = activeTab == meta.tab,
+                                onClick = { onSelectTab(meta.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = meta.icon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier
+                                    .padding(vertical = 4.dp)
+                                    .testTag("nav_tab_${meta.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Crossfade(
+                        targetState = activeTab,
+                        label = "home_tab_crossfade"
+                    ) { tab ->
+                        when (tab) {
+                            HomeTab.STUDIO -> StudioDashboardContent(
+                                themeMode = themeMode,
+                                isOverlayActive = isOverlayActive,
+                                drawingHistory = drawingHistory,
+                                autoSaveDraft = autoSaveDraft,
+                                studyTodayMinutes = studyTodayMinutes,
+                                isTimerRunning = isTimerRunning,
+                                onSelectThemeMode = onSelectThemeMode,
+                                onToggleOverlay = onToggleOverlay,
+                                onOpenWhiteboard = onOpenWhiteboard,
+                                onAnnotateScreenshot = onAnnotateScreenshot,
+                                onResumeDraft = onResumeDraft,
+                                onDiscardDraft = onDiscardDraft,
+                                onOpenSavedDrawing = onOpenSavedDrawing,
+                                onDeleteSavedDrawing = onDeleteSavedDrawing,
+                                onOpenStudyTimer = { onSelectTab(HomeTab.STUDY_TIMER) }
+                            )
+                            HomeTab.PDF_STUDIO -> pdfContent()
+                            HomeTab.NOTEBOOKS -> notebooksContent()
+                            HomeTab.STUDY_TIMER -> timerContent()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioDashboardContent(
+    themeMode: AppThemeMode,
+    isOverlayActive: Boolean,
+    drawingHistory: List<SavedDrawingSummary>,
+    autoSaveDraft: WhiteboardDraftSummary?,
+    studyTodayMinutes: Int,
+    isTimerRunning: Boolean,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleOverlay: (Boolean) -> Unit,
+    onOpenWhiteboard: () -> Unit,
+    onAnnotateScreenshot: () -> Unit,
+    onResumeDraft: () -> Unit,
+    onDiscardDraft: () -> Unit,
+    onOpenSavedDrawing: (Long) -> Unit,
+    onDeleteSavedDrawing: (Long) -> Unit,
+    onOpenStudyTimer: () -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTwoPane = maxWidth >= 680.dp
+
+        if (isTwoPane) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.46f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    HomeHeader(isOverlayActive = isOverlayActive)
+                    if (autoSaveDraft != null) {
+                        ResumeDraftCard(
+                            draft = autoSaveDraft,
+                            onResume = onResumeDraft,
+                            onDiscard = onDiscardDraft
+                        )
+                    }
+                    ThemeModeSegmentedRow(
+                        themeMode = themeMode,
+                        onSelectThemeMode = onSelectThemeMode
+                    )
+                    HomeActionStack(
+                        isOverlayActive = isOverlayActive,
+                        onToggleOverlay = onToggleOverlay,
+                        onOpenWhiteboard = onOpenWhiteboard,
+                        onAnnotateScreenshot = onAnnotateScreenshot
+                    )
+                    StudyFocusShortcutCard(
+                        todayMinutes = studyTodayMinutes,
+                        isTimerRunning = isTimerRunning,
+                        onClick = onOpenStudyTimer
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(0.54f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HistorySectionHeader(count = drawingHistory.size)
+                    HistoryListContent(
+                        drawingHistory = drawingHistory,
+                        onOpenSavedDrawing = onOpenSavedDrawing,
+                        onDeleteSavedDrawing = onDeleteSavedDrawing,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp)
+                    .align(Alignment.TopCenter),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
+                    HomeHeader(isOverlayActive = isOverlayActive)
+                }
+                if (autoSaveDraft != null) {
+                    item {
+                        ResumeDraftCard(
+                            draft = autoSaveDraft,
+                            onResume = onResumeDraft,
+                            onDiscard = onDiscardDraft
+                        )
+                    }
+                }
+                item {
+                    ThemeModeSegmentedRow(
+                        themeMode = themeMode,
+                        onSelectThemeMode = onSelectThemeMode
+                    )
+                }
+                item {
+                    HomeActionStack(
+                        isOverlayActive = isOverlayActive,
+                        onToggleOverlay = onToggleOverlay,
+                        onOpenWhiteboard = onOpenWhiteboard,
+                        onAnnotateScreenshot = onAnnotateScreenshot
+                    )
+                }
+                item {
+                    StudyFocusShortcutCard(
+                        todayMinutes = studyTodayMinutes,
+                        isTimerRunning = isTimerRunning,
+                        onClick = onOpenStudyTimer
+                    )
+                }
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    HistorySectionHeader(count = drawingHistory.size)
+                }
+                if (drawingHistory.isEmpty()) {
+                    item {
+                        EmptyHistoryCard()
+                    }
+                } else {
+                    items(
+                        items = drawingHistory,
+                        key = { it.id }
+                    ) { summary ->
+                        SavedDrawingCard(
+                            summary = summary,
+                            onOpen = { onOpenSavedDrawing(summary.id) },
+                            onDelete = { onDeleteSavedDrawing(summary.id) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeDraftCard(
+    draft: WhiteboardDraftSummary,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val formattedDate = remember(draft.updatedAt) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(draft.updatedAt))
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("resume_draft_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Restore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.autosave_resume_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${draft.title} • ${draft.elementCount} items • $formattedDate",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Button(
+                onClick = onResume,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("resume_draft_button")
+            ) {
+                Text("Resume")
+            }
+            IconButton(
+                onClick = onDiscard,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("discard_draft_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Discard auto-saved draft",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyFocusShortcutCard(
+    todayMinutes: Int,
+    isTimerRunning: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isTimerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("studio_study_chip")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Timer,
+                    contentDescription = stringResource(R.string.tab_study_timer),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Today's Study Focus",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (isTimerRunning) "Timer running • Tap to open" else "$todayMinutes min logged today",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(
+                text = "${todayMinutes}m",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

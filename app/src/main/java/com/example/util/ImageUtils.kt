@@ -33,6 +33,8 @@ import com.example.ui.theme.CanvasGridDotLight
 import com.example.ui.theme.CanvasGridLineLight
 import com.example.ui.theme.CanvasGridMajorLight
 import com.example.ui.theme.CanvasPaperBg
+import com.example.ui.theme.CanvasRuledLine
+import com.example.ui.theme.CanvasRuledMargin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -222,7 +224,7 @@ object ImageUtils {
 
         if (!transparentBackground) {
             val bgColor = when (canvasStyle) {
-                CanvasStyle.PAPER, CanvasStyle.DOT_GRID, CanvasStyle.DRAFT_GRID -> CanvasPaperBg.toArgb()
+                CanvasStyle.PAPER, CanvasStyle.DOT_GRID, CanvasStyle.DRAFT_GRID, CanvasStyle.RULED -> CanvasPaperBg.toArgb()
                 CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
                 CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
             }
@@ -338,11 +340,31 @@ object ImageUtils {
                 }
             }
 
+            CanvasStyle.RULED -> {
+                val linePaint = Paint().apply {
+                    color = CanvasRuledLine.toArgb()
+                    strokeWidth = (1.3f / zoom).coerceIn(0.8f, 2.2f)
+                }
+                val marginPaint = Paint().apply {
+                    color = CanvasRuledMargin.toArgb()
+                    strokeWidth = (1.8f / zoom).coerceIn(1f, 3f)
+                }
+                var y = startY
+                while (y <= endY) {
+                    canvas.drawLine(viewLeft, y, viewRight, y, linePaint)
+                    y += step
+                }
+                val marginX = -320f
+                if (marginX in viewLeft..viewRight) {
+                    canvas.drawLine(marginX, viewTop, marginX, viewBottom, marginPaint)
+                }
+            }
+
             CanvasStyle.PAPER -> Unit
         }
     }
 
-    private fun drawElementToAndroidCanvas(canvas: Canvas, element: DrawingElement, layerOpacity: Float) {
+    internal fun drawElementToAndroidCanvas(canvas: Canvas, element: DrawingElement, layerOpacity: Float) {
         val elementAlpha = when (element) {
             is DrawingElement.InkStroke -> element.alpha
             is DrawingElement.ShapeElement -> element.alpha

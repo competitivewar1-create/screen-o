@@ -1,0 +1,656 @@
+package com.example.viewmodel
+
+import android.content.Context
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.DrawingSerializer
+import com.example.data.LocalStudySuiteRepository
+import com.example.data.StudySuiteRepository
+import com.example.data.local.PanDrawDatabase
+import com.example.model.CanvasLayer
+import com.example.model.CanvasStyle
+import com.example.model.DrawingElement
+import com.example.model.DrawingTool
+import com.example.model.NotebookPageData
+import com.example.model.NotebookSummary
+import com.example.model.ShapeType
+import com.example.model.TextDraftState
+import com.example.ui.theme.ChalkWhite
+import com.example.ui.theme.InkBlack
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class NotebookEditorUiState(
+    val notebookId: Long? = null,
+    val title: String = "Notebook",
+    val subject: String = "General",
+    val pages: List<NotebookPageData> = emptyList(),
+    val activePageIndex: Int = 0,
+    val canvasStyle: CanvasStyle = CanvasStyle.RULED,
+    val layers: List<CanvasLayer> = listOf(CanvasLayer(id = 1L, name = "Page Notes")),
+    val activeLayerId: Long = 1L,
+    val elements: List<DrawingElement> = emptyList(),
+    val activeElement: DrawingElement? = null,
+    val undoStack: List<List<DrawingElement>> = emptyList(),
+    val redoStack: List<List<DrawingElement>> = emptyList(),
+    val activeTool: DrawingTool = DrawingTool.PEN,
+    val activeShape: ShapeType = ShapeType.ARROW,
+    val shapeFilled: Boolean = false,
+    val shapeAspectLocked: Boolean = false,
+    val dashedStroke: Boolean = false,
+    val snapToGrid: Boolean = false,
+    val selectedColor: Color = InkBlack,
+    val inkOpacity: Float = 1f,
+    val highlighterOpacity: Float = 0.36f,
+    val recentColors: List<Color> = emptyList(),
+    val penWidth: Float = 5f,
+    val calligraphyWidth: Float = 9f,
+    val highlighterWidth: Float = 26f,
+    val shapeWidth: Float = 5f,
+    val eraserWidth: Float = 28f,
+    val textFontSize: Float = 28f,
+    val zoom: Float = 1f,
+    val panOffset: Offset = Offset.Zero,
+    val hasInitializedViewport: Boolean = false,
+    val eraserCursorWorld: Offset? = null,
+    val pendingTextDraft: TextDraftState? = null,
+    val lastSavedAt: Long? = null,
+) {
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+    val activePage: NotebookPageData? get() = pages.getOrNull(activePageIndex)
+    val activeStrokeWidth: Float
+        get() = when (activeTool) {
+            DrawingTool.PEN, DrawingTool.PAN -> penWidth
+            DrawingTool.CALLIGRAPHY -> calligraphyWidth
+            DrawingTool.HIGHLIGHTER -> highlighterWidth
+            DrawingTool.SHAPE -> shapeWidth
+            DrawingTool.ERASER -> eraserWidth
+            DrawingTool.TEXT -> textFontSize
+        }
+}
+
+class NotebookViewModel(
+    private val repository: StudySuiteRepository? = null,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(NotebookEditorUiState())
+    val uiState: StateFlow<NotebookEditorUiState> = _uiState.asStateFlow()
+
+    val notebooks: StateFlow<List<NotebookSummary>> =
+        repository?.notebooks?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        ) ?: MutableStateFlow(emptyList())
+
+    private var nextElementId = 1L
+    private var viewportSize = IntSize.Zero
+    private var eraseBatchUndoPushed = false
+    private var autoSaveJob: Job? = null
+
+    companion object {
+        private const val MAX_UNDO = 60
+        private const val MIN_ZOOM = 0.25f
+        private const val MAX_ZOOM = 8.0f
+
+        fun factory(context: Context): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val appContext = context.applicationContext
+                    val db = PanDrawDatabase.getInstance(appContext)
+                    val repo = LocalStudySuiteRepository(
+                        appContext,
+                        db.notebookDao(),
+                        db.pdfDocumentDao(),
+                        db.studySessionDao()
+                    )
+                    return NotebookViewModel(repo) as T
+                }
+            }
+    }
+
+    fun createNotebook(
+        title: String,
+        subject: String,
+        coverColorArgb: Int,
+        defaultStyle: CanvasStyle,
+        onCreated: (Long) -> Unit,
+    ) {
+        val repo = repository ?: return
+        viewModelScope.launch {
+            val id = repo.createNotebook(title, subject, coverColorArgb, defaultStyle)
+            openNotebook(id)
+            onCreated(id)
+        }
+    }
+
+    fun renameNotebook(id: Long, title: String, subject: String, coverColorArgb: Int) {
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.renameNotebook(id, title, subject, coverColorArgb)
+            if (_uiState.value.notebookId == id) {
+                _uiState.update {
+                    it.copy(
+                        title = title.trim().ifBlank { "Untitled Notebook" },
+                        subject = subject.trim().ifBlank { "General Notes" }
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteNotebook(id: Long) {
+        val repo = repository ?: return
+        viewModelScope.launch {
+            repo.deleteNotebook(id)
+        }
+    }
+
+    fun openNotebook(id: Long, onOpened: (Boolean) -> Unit = {}) {
+        val repo = repository ?: return onOpened(false)
+        viewModelScope.launch {
+            val nb = repo.getNotebook(id) ?: return@launch onOpened(false)
+            val pages = repo.getPagesForNotebook(id)
+            if (pages.isEmpty()) {
+                val created = repo.addPageToNotebook(id, CanvasStyle.RULED)
+                loadPageIntoState(nb.id, nb.title, nb.subject, listOf(created), 0)
+            } else {
+                loadPageIntoState(nb.id, nb.title, nb.subject, pages, 0)
+            }
+            onOpened(true)
+        }
+    }
+
+    private fun loadPageIntoState(
+        notebookId: Long,
+        title: String,
+        subject: String,
+        pages: List<NotebookPageData>,
+        pageIndex: Int,
+    ) {
+        val page = pages.getOrNull(pageIndex) ?: return
+        val decoded = runCatching { DrawingSerializer.decode(page.payloadJson) }.getOrNull()
+        val elements = decoded?.elements.orEmpty()
+        nextElementId = (elements.maxOfOrNull { it.id } ?: 0L) + 1L
+        val style = page.canvasStyle
+        val isDark = style == CanvasStyle.DARK_BOARD || style == CanvasStyle.BLUEPRINT
+        val center = if (viewportSize.width > 0) Offset(viewportSize.width / 2f, viewportSize.height / 2f) else Offset.Zero
+
+        _uiState.update { current ->
+            current.copy(
+                notebookId = notebookId,
+                title = title,
+                subject = subject,
+                pages = pages,
+                activePageIndex = pageIndex,
+                canvasStyle = style,
+                layers = decoded?.layers ?: listOf(CanvasLayer(1L, "Page Notes")),
+                activeLayerId = decoded?.activeLayerId ?: 1L,
+                elements = elements,
+                activeElement = null,
+                undoStack = emptyList(),
+                redoStack = emptyList(),
+                selectedColor = if (isDark) ChalkWhite else InkBlack,
+                zoom = 1f,
+                panOffset = center,
+                hasInitializedViewport = viewportSize.width > 0,
+                eraserCursorWorld = null,
+                pendingTextDraft = null
+            )
+        }
+    }
+
+    fun selectPage(index: Int) {
+        val state = _uiState.value
+        if (index !in state.pages.indices || index == state.activePageIndex) return
+        val updatedPages = snapshotCurrentPageIntoList(state)
+        flushSavePageSync(updatedPages.getOrNull(state.activePageIndex))
+        loadPageIntoState(
+            notebookId = state.notebookId ?: return,
+            title = state.title,
+            subject = state.subject,
+            pages = updatedPages,
+            pageIndex = index
+        )
+    }
+
+    fun addPage() {
+        val repo = repository ?: return
+        val state = _uiState.value
+        val nbId = state.notebookId ?: return
+        val updatedPages = snapshotCurrentPageIntoList(state)
+        flushSavePageSync(updatedPages.getOrNull(state.activePageIndex))
+        viewModelScope.launch {
+            val newPage = repo.addPageToNotebook(nbId, state.canvasStyle)
+            val allPages = updatedPages + newPage
+            loadPageIntoState(nbId, state.title, state.subject, allPages, allPages.lastIndex)
+        }
+    }
+
+    fun deleteCurrentPage() {
+        val repo = repository ?: return
+        val state = _uiState.value
+        val nbId = state.notebookId ?: return
+        val activePage = state.activePage ?: return
+        if (state.pages.size <= 1) return
+        viewModelScope.launch {
+            repo.deletePageFromNotebook(nbId, activePage.id)
+            val remaining = repo.getPagesForNotebook(nbId)
+            val nextIdx = state.activePageIndex.coerceIn(0, remaining.lastIndex)
+            loadPageIntoState(nbId, state.title, state.subject, remaining, nextIdx)
+        }
+    }
+
+    fun changePageBackground(style: CanvasStyle) {
+        _uiState.update { state ->
+            val wasDark = state.canvasStyle == CanvasStyle.BLUEPRINT || state.canvasStyle == CanvasStyle.DARK_BOARD
+            val isNowDark = style == CanvasStyle.BLUEPRINT || style == CanvasStyle.DARK_BOARD
+            val adjustedColor = when {
+                !wasDark && isNowDark && state.selectedColor == InkBlack -> ChalkWhite
+                wasDark && !isNowDark && state.selectedColor == ChalkWhite -> InkBlack
+                else -> state.selectedColor
+            }
+            val updatedPages = state.pages.mapIndexed { idx, p ->
+                if (idx == state.activePageIndex) p.copy(canvasStyle = style) else p
+            }
+            state.copy(canvasStyle = style, selectedColor = adjustedColor, pages = updatedPages)
+        }
+        flushSaveNow()
+    }
+
+    private fun snapshotCurrentPageIntoList(state: NotebookEditorUiState): List<NotebookPageData> {
+        val activePage = state.activePage ?: return state.pages
+        val json = DrawingSerializer.encode(
+            canvasStyle = state.canvasStyle,
+            layers = state.layers,
+            activeLayerId = state.activeLayerId,
+            elements = state.elements,
+            photoPath = null,
+            photoOpacity = 1f
+        )
+        val updated = activePage.copy(
+            canvasStyle = state.canvasStyle,
+            payloadJson = json,
+            updatedAt = System.currentTimeMillis()
+        )
+        return state.pages.mapIndexed { idx, p -> if (idx == state.activePageIndex) updated else p }
+    }
+
+    private fun scheduleAutoSave() {
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            delay(500L)
+            persistActivePage()
+        }
+    }
+
+    fun flushSaveNow() {
+        autoSaveJob?.cancel()
+        viewModelScope.launch { persistActivePage() }
+    }
+
+    private fun flushSavePageSync(page: NotebookPageData?) {
+        val repo = repository ?: return
+        if (page == null) return
+        viewModelScope.launch {
+            repo.saveNotebookPage(page)
+        }
+    }
+
+    private suspend fun persistActivePage() {
+        val repo = repository ?: return
+        val state = _uiState.value
+        val updatedPages = snapshotCurrentPageIntoList(state)
+        val page = updatedPages.getOrNull(state.activePageIndex) ?: return
+        repo.saveNotebookPage(page)
+        _uiState.update { it.copy(pages = updatedPages, lastSavedAt = page.updatedAt) }
+    }
+
+    fun onViewportSized(size: IntSize) {
+        if (size.width <= 0 || size.height <= 0) return
+        val prev = viewportSize
+        viewportSize = size
+        _uiState.update { state ->
+            if (!state.hasInitializedViewport) {
+                state.copy(panOffset = Offset(size.width / 2f, size.height / 2f), hasInitializedViewport = true)
+            } else if (prev.width > 0 && prev != size) {
+                state.copy(panOffset = state.panOffset + Offset((size.width - prev.width) / 2f, (size.height - prev.height) / 2f))
+            } else state
+        }
+    }
+
+    fun panAndZoom(centroid: Offset, panDelta: Offset, zoomFactor: Float) {
+        _uiState.update { state ->
+            val oldZoom = state.zoom
+            val newZoom = (oldZoom * zoomFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+            val ratio = newZoom / oldZoom
+            val newPan = centroid + panDelta - (centroid - state.panOffset) * ratio
+            state.copy(zoom = newZoom, panOffset = newPan)
+        }
+    }
+
+    fun zoomByStep(factor: Float) {
+        val center = if (viewportSize.width > 0) Offset(viewportSize.width / 2f, viewportSize.height / 2f) else Offset.Zero
+        panAndZoom(center, Offset.Zero, factor)
+    }
+
+    fun resetView() {
+        val center = if (viewportSize.width > 0) Offset(viewportSize.width / 2f, viewportSize.height / 2f) else Offset.Zero
+        _uiState.update { it.copy(zoom = 1f, panOffset = center) }
+    }
+
+    fun selectTool(tool: DrawingTool) {
+        _uiState.update { it.copy(activeTool = tool, eraserCursorWorld = null) }
+    }
+
+    fun selectShape(shape: ShapeType) {
+        _uiState.update { it.copy(activeTool = DrawingTool.SHAPE, activeShape = shape) }
+    }
+
+    fun toggleShapeFilled() = _uiState.update { it.copy(shapeFilled = !it.shapeFilled) }
+    fun toggleShapeAspectLocked() = _uiState.update { it.copy(shapeAspectLocked = !it.shapeAspectLocked) }
+    fun toggleDashedStroke() = _uiState.update { it.copy(dashedStroke = !it.dashedStroke) }
+    fun toggleSnapToGrid() = _uiState.update { it.copy(snapToGrid = !it.snapToGrid) }
+
+    fun selectColor(color: Color) {
+        _uiState.update { state ->
+            val nextTool = if (state.activeTool == DrawingTool.PAN || state.activeTool == DrawingTool.ERASER) DrawingTool.PEN else state.activeTool
+            val recents = (listOf(color) + state.recentColors.filter { it != color }).take(6)
+            state.copy(selectedColor = color, activeTool = nextTool, recentColors = recents)
+        }
+    }
+
+    fun updateInkOpacity(opacity: Float) = _uiState.update { it.copy(inkOpacity = opacity.coerceIn(0.15f, 1f)) }
+    fun updateHighlighterOpacity(opacity: Float) = _uiState.update { it.copy(highlighterOpacity = opacity.coerceIn(0.15f, 0.85f)) }
+
+    fun updateStrokeWidth(width: Float) {
+        _uiState.update { state ->
+            when (state.activeTool) {
+                DrawingTool.PEN, DrawingTool.PAN -> state.copy(penWidth = width.coerceIn(2f, 44f))
+                DrawingTool.CALLIGRAPHY -> state.copy(calligraphyWidth = width.coerceIn(3f, 44f))
+                DrawingTool.HIGHLIGHTER -> state.copy(highlighterWidth = width.coerceIn(10f, 76f))
+                DrawingTool.SHAPE -> state.copy(shapeWidth = width.coerceIn(2f, 36f))
+                DrawingTool.TEXT -> state.copy(textFontSize = width.coerceIn(14f, 72f))
+                DrawingTool.ERASER -> state.copy(eraserWidth = width.coerceIn(12f, 88f))
+            }
+        }
+    }
+
+    fun startStrokeOrErase(worldPoint: Offset) {
+        val state = _uiState.value
+        val layerId = state.activeLayerId
+        when (state.activeTool) {
+            DrawingTool.PAN -> Unit
+            DrawingTool.TEXT -> openTextDraftAt(worldPoint)
+            DrawingTool.PEN -> _uiState.update {
+                it.copy(
+                    activeElement = DrawingElement.InkStroke(
+                        id = nextElementId++,
+                        layerId = layerId,
+                        points = listOf(worldPoint),
+                        colorArgb = state.selectedColor.toArgb(),
+                        strokeWidth = state.penWidth,
+                        alpha = state.inkOpacity,
+                        isDashed = state.dashedStroke
+                    )
+                )
+            }
+            DrawingTool.CALLIGRAPHY -> _uiState.update {
+                it.copy(
+                    activeElement = DrawingElement.InkStroke(
+                        id = nextElementId++,
+                        layerId = layerId,
+                        points = listOf(worldPoint),
+                        colorArgb = state.selectedColor.toArgb(),
+                        strokeWidth = state.calligraphyWidth,
+                        alpha = state.inkOpacity,
+                        isCalligraphy = true
+                    )
+                )
+            }
+            DrawingTool.HIGHLIGHTER -> _uiState.update {
+                it.copy(
+                    activeElement = DrawingElement.InkStroke(
+                        id = nextElementId++,
+                        layerId = layerId,
+                        points = listOf(worldPoint),
+                        colorArgb = state.selectedColor.toArgb(),
+                        strokeWidth = state.highlighterWidth,
+                        alpha = state.highlighterOpacity,
+                        isHighlighter = true
+                    )
+                )
+            }
+            DrawingTool.SHAPE -> {
+                val startPt = DrawingGeometry.maybeSnap(worldPoint, state.snapToGrid)
+                _uiState.update {
+                    it.copy(
+                        activeElement = DrawingElement.ShapeElement(
+                            id = nextElementId++,
+                            layerId = layerId,
+                            shapeType = state.activeShape,
+                            start = startPt,
+                            end = startPt,
+                            colorArgb = state.selectedColor.toArgb(),
+                            strokeWidth = state.shapeWidth,
+                            alpha = state.inkOpacity,
+                            isFilled = state.shapeFilled,
+                            isDashed = state.dashedStroke
+                        )
+                    )
+                }
+            }
+            DrawingTool.ERASER -> {
+                eraseBatchUndoPushed = false
+                eraseAtPoints(listOf(worldPoint))
+            }
+        }
+    }
+
+    fun updateStrokeBatch(worldPoints: List<Offset>) {
+        if (worldPoints.isEmpty()) return
+        val state = _uiState.value
+        if (state.activeTool == DrawingTool.ERASER) {
+            eraseAtPoints(worldPoints)
+            return
+        }
+        val active = state.activeElement ?: return
+        val updated = when (active) {
+            is DrawingElement.InkStroke -> {
+                val minStep = 1.1f / state.zoom
+                val mutable = active.points.toMutableList()
+                var last = mutable.lastOrNull()
+                for (pt in worldPoints) {
+                    if (last == null || (pt - last).getDistance() >= minStep) {
+                        mutable.add(pt)
+                        last = pt
+                    }
+                }
+                if (mutable.size == active.points.size) return
+                active.copy(points = mutable)
+            }
+            is DrawingElement.ShapeElement -> {
+                val snapped = DrawingGeometry.maybeSnap(worldPoints.last(), state.snapToGrid)
+                val endPt = DrawingGeometry.constrainShapeEnd(active.start, snapped, active.shapeType, state.shapeAspectLocked)
+                active.copy(end = endPt)
+            }
+            is DrawingElement.TextElement -> active
+        }
+        _uiState.update { it.copy(activeElement = updated) }
+    }
+
+    fun finishStrokeOrErase() {
+        val state = _uiState.value
+        if (state.activeTool == DrawingTool.ERASER) {
+            val erased = eraseBatchUndoPushed
+            eraseBatchUndoPushed = false
+            _uiState.update { it.copy(eraserCursorWorld = null) }
+            if (erased) scheduleAutoSave()
+            return
+        }
+        val active = state.activeElement ?: return
+        val shouldCommit = when (active) {
+            is DrawingElement.InkStroke -> active.points.isNotEmpty()
+            is DrawingElement.ShapeElement -> (active.end - active.start).getDistance() > 3f / state.zoom
+            is DrawingElement.TextElement -> true
+        }
+        if (shouldCommit) {
+            _uiState.update { current ->
+                current.copy(
+                    elements = current.elements + active,
+                    activeElement = null,
+                    undoStack = (current.undoStack + listOf(current.elements)).takeLast(MAX_UNDO),
+                    redoStack = emptyList()
+                )
+            }
+            scheduleAutoSave()
+        } else {
+            _uiState.update { it.copy(activeElement = null) }
+        }
+    }
+
+    fun cancelActiveStroke() {
+        eraseBatchUndoPushed = false
+        _uiState.update { it.copy(activeElement = null, eraserCursorWorld = null) }
+    }
+
+    fun stylusEraseStart(worldPoint: Offset) {
+        eraseBatchUndoPushed = false
+        eraseAtPoints(listOf(worldPoint))
+    }
+
+    fun stylusEraseMove(worldPoints: List<Offset>) {
+        if (worldPoints.isEmpty()) return
+        eraseAtPoints(worldPoints)
+    }
+
+    fun stylusEraseFinish() {
+        val erased = eraseBatchUndoPushed
+        eraseBatchUndoPushed = false
+        _uiState.update { it.copy(eraserCursorWorld = null) }
+        if (erased) scheduleAutoSave()
+    }
+
+    private fun eraseAtPoints(worldPoints: List<Offset>) {
+        _uiState.update { state ->
+            val baseRadius = state.eraserWidth / 2f + (8f / state.zoom)
+            val remaining = state.elements.filterNot { el ->
+                worldPoints.any { pt -> DrawingGeometry.hitsElement(el, pt, baseRadius + el.strokeWidth / 2f) }
+            }
+            val lastCursor = worldPoints.last()
+            if (remaining.size == state.elements.size) {
+                state.copy(eraserCursorWorld = lastCursor)
+            } else {
+                val nextUndo = if (!eraseBatchUndoPushed) {
+                    eraseBatchUndoPushed = true
+                    (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO)
+                } else state.undoStack
+                state.copy(
+                    elements = remaining,
+                    undoStack = nextUndo,
+                    redoStack = emptyList(),
+                    eraserCursorWorld = lastCursor
+                )
+            }
+        }
+    }
+
+    fun openTextDraftAt(worldPoint: Offset) {
+        val state = _uiState.value
+        val hit = state.elements.asReversed().filterIsInstance<DrawingElement.TextElement>()
+            .firstOrNull { DrawingGeometry.hitsTextBounds(it, worldPoint, 20f / state.zoom) }
+        val draft = if (hit != null) {
+            TextDraftState(hit.position, hit.id, hit.text, hit.fontSizeWorld, hit.hasBackdrop)
+        } else {
+            TextDraftState(worldPoint, null, "", state.textFontSize, true)
+        }
+        _uiState.update { it.copy(pendingTextDraft = draft) }
+    }
+
+    fun commitTextDraft(text: String, fontSize: Float, hasBackdrop: Boolean) {
+        val trimmed = text.trim()
+        val state = _uiState.value
+        val draft = state.pendingTextDraft ?: return
+        val clamped = fontSize.coerceIn(14f, 72f)
+        _uiState.update { cur ->
+            val nextUndo = (cur.undoStack + listOf(cur.elements)).takeLast(MAX_UNDO)
+            if (draft.editingElementId != null) {
+                val updated = if (trimmed.isEmpty()) cur.elements.filterNot { it.id == draft.editingElementId }
+                else cur.elements.map { el ->
+                    if (el.id == draft.editingElementId && el is DrawingElement.TextElement) {
+                        el.copy(text = trimmed, fontSizeWorld = clamped, colorArgb = cur.selectedColor.toArgb(), alpha = cur.inkOpacity, hasBackdrop = hasBackdrop)
+                    } else el
+                }
+                cur.copy(elements = updated, undoStack = nextUndo, redoStack = emptyList(), pendingTextDraft = null, textFontSize = clamped)
+            } else if (trimmed.isNotEmpty()) {
+                val el = DrawingElement.TextElement(
+                    id = nextElementId++,
+                    layerId = cur.activeLayerId,
+                    text = trimmed,
+                    position = draft.worldPosition,
+                    fontSizeWorld = clamped,
+                    colorArgb = cur.selectedColor.toArgb(),
+                    alpha = cur.inkOpacity,
+                    hasBackdrop = hasBackdrop
+                )
+                cur.copy(elements = cur.elements + el, undoStack = nextUndo, redoStack = emptyList(), pendingTextDraft = null, textFontSize = clamped)
+            } else {
+                cur.copy(pendingTextDraft = null)
+            }
+        }
+        scheduleAutoSave()
+    }
+
+    fun dismissTextDraft() = _uiState.update { it.copy(pendingTextDraft = null) }
+
+    fun undo() {
+        _uiState.update { state ->
+            if (state.undoStack.isEmpty()) return@update state
+            state.copy(
+                elements = state.undoStack.last(),
+                undoStack = state.undoStack.dropLast(1),
+                redoStack = (state.redoStack + listOf(state.elements)).takeLast(MAX_UNDO)
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun redo() {
+        _uiState.update { state ->
+            if (state.redoStack.isEmpty()) return@update state
+            state.copy(
+                elements = state.redoStack.last(),
+                undoStack = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO),
+                redoStack = state.redoStack.dropLast(1)
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun clearPageInk() {
+        _uiState.update { state ->
+            if (state.elements.isEmpty()) return@update state
+            state.copy(
+                elements = emptyList(),
+                activeElement = null,
+                undoStack = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO),
+                redoStack = emptyList()
+            )
+        }
+        scheduleAutoSave()
+    }
+}

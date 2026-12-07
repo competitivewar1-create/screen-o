@@ -1,0 +1,243 @@
+package com.example.util
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import com.example.model.DrawingElement
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.roundToInt
+
+data class PdfImportResult(
+    val title: String,
+    val localPath: String,
+    val pageCount: Int,
+)
+
+data class RenderedPdfPage(
+    val bitmap: Bitmap,
+    val intrinsicWidth: Int,
+    val intrinsicHeight: Int,
+)
+
+data class PdfExportResult(
+    val shareUri: Uri?,
+    val savedToDevice: Boolean,
+)
+
+object PdfUtils {
+
+    const val PDF_PAGE_WORLD_WIDTH = 1000f
+
+    suspend fun copyPdfToInternalStorage(context: Context, uri: Uri): PdfImportResult? =
+        withContext(Dispatchers.IO) {
+            var destFile: File? = null
+            try {
+                val resolver = context.contentResolver
+                val rawName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) cursor.getString(idx) else null
+                        } else null
+                    }
+                val cleanTitle = rawName
+                    ?.removeSuffix(".pdf")
+                    ?.removeSuffix(".PDF")
+                    ?.trim()
+                    ?.ifBlank { null }
+                    ?: "Imported PDF"
+
+                val pdfDir = File(context.filesDir, "pdfs").apply { mkdirs() }
+                destFile = File(pdfDir, "doc_${System.currentTimeMillis()}.pdf")
+
+                resolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: return@withContext null
+
+                val pageCount = ParcelFileDescriptor.open(destFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        renderer.pageCount
+                    }
+                }
+                if (pageCount <= 0) {
+                    destFile.delete()
+                    return@withContext null
+                }
+
+                PdfImportResult(
+                    title = cleanTitle,
+                    localPath = destFile.absolutePath,
+                    pageCount = pageCount
+                )
+            } catch (_: Exception) {
+                runCatching { destFile?.delete() }
+                null
+            }
+        }
+
+    suspend fun renderPdfPage(
+        filePath: String,
+        pageIndex: Int,
+        targetWidthPx: Int = 1400,
+    ): RenderedPdfPage? = withContext(Dispatchers.IO) {
+        try {
+            val file = File(filePath)
+            if (!file.exists()) return@withContext null
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
+                    renderer.openPage(pageIndex).use { page ->
+                        val w = targetWidthPx.coerceIn(600, 1800)
+                        val aspect = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
+                        val h = (w * aspect).roundToInt().coerceAtLeast(100)
+                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bitmap)
+                        canvas.drawColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        RenderedPdfPage(
+                            bitmap = bitmap,
+                            intrinsicWidth = page.width,
+                            intrinsicHeight = page.height
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun exportAnnotatedPdf(
+        context: Context,
+        title: String,
+        sourceFilePath: String,
+        annotationsByPage: Map<Int, List<DrawingElement>>,
+        saveToDownloads: Boolean = true,
+    ): PdfExportResult? = withContext(Dispatchers.IO) {
+        val srcFile = File(sourceFilePath)
+        if (!srcFile.exists()) return@withContext null
+        val pdfDocument = PdfDocument()
+        try {
+            ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    for (index in 0 until renderer.pageCount) {
+                        renderer.openPage(index).use { srcPage ->
+                            val pageW = srcPage.width.coerceAtLeast(120)
+                            val pageH = srcPage.height.coerceAtLeast(120)
+
+                            val renderW = (pageW * 2).coerceIn(720, 2048)
+                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val pageBmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                            Canvas(pageBmp).drawColor(Color.WHITE)
+                            srcPage.render(pageBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                            val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, index + 1).create()
+                            val outPage = pdfDocument.startPage(pageInfo)
+                            val outCanvas = outPage.canvas
+
+                            outCanvas.drawBitmap(
+                                pageBmp,
+                                Rect(0, 0, renderW, renderH),
+                                Rect(0, 0, pageW, pageH),
+                                null
+                            )
+                            pageBmp.recycle()
+
+                            val pageElements = annotationsByPage[index].orEmpty()
+                            if (pageElements.isNotEmpty()) {
+                                val scale = pageW.toFloat() / PDF_PAGE_WORLD_WIDTH
+                                outCanvas.save()
+                                outCanvas.translate(pageW / 2f, pageH / 2f)
+                                outCanvas.scale(scale, scale)
+                                for (element in pageElements) {
+                                    ImageUtils.drawElementToAndroidCanvas(outCanvas, element, 1f)
+                                }
+                                outCanvas.restore()
+                            }
+
+                            pdfDocument.finishPage(outPage)
+                        }
+                    }
+                }
+            }
+
+            val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .ifBlank { "PanDraw_PDF" }
+            val filename = "${safeName}_annotated_${System.currentTimeMillis()}.pdf"
+
+            val cacheDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+            val cacheFile = File(cacheDir, filename)
+            FileOutputStream(cacheFile).use { out ->
+                pdfDocument.writeTo(out)
+            }
+            val shareUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                cacheFile
+            )
+
+            var savedToDevice = false
+            if (saveToDownloads) {
+                savedToDevice = writePdfToDownloads(context, cacheFile, filename)
+            }
+
+            PdfExportResult(shareUri = shareUri, savedToDevice = savedToDevice)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    private fun writePdfToDownloads(context: Context, sourceFile: File, filename: String): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                    put(
+                        MediaStore.Downloads.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_DOWNLOADS}/PanDraw"
+                    )
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return false
+                resolver.openOutputStream(uri)?.use { out ->
+                    sourceFile.inputStream().use { input -> input.copyTo(out) }
+                } ?: return false
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } else {
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
+                    ?: context.filesDir
+                val outDir = File(dir, "PanDraw").apply { mkdirs() }
+                val dest = File(outDir, filename)
+                sourceFile.copyTo(dest, overwrite = true)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+}

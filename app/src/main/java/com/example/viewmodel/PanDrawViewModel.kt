@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.DrawingHistoryRepository
 import com.example.data.DrawingSerializer
 import com.example.data.LocalDrawingHistoryRepository
+import com.example.data.SerializedWhiteboardDraft
 import com.example.data.local.PanDrawDatabase
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
@@ -20,15 +21,19 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
+import com.example.model.HomeTab
 import com.example.model.OverlayPhoto
 import com.example.model.PanDrawUiState
 import com.example.model.SavedDrawingSummary
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
+import com.example.model.WhiteboardDraftSummary
 import com.example.ui.theme.ChalkWhite
 import com.example.ui.theme.InkBlack
 import com.example.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,10 +62,18 @@ class PanDrawViewModel(
             initialValue = emptyList()
         ) ?: MutableStateFlow(emptyList())
 
+    val autoSaveDraftSummary: StateFlow<WhiteboardDraftSummary?> =
+        historyRepository?.autoSaveDraftSummary?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null
+        ) ?: MutableStateFlow(null)
+
     private var nextElementId = 1L
     private var nextLayerId = 2L
     private var viewportSize = IntSize.Zero
     private var eraseBatchUndoPushed = false
+    private var autoSaveJob: Job? = null
 
     companion object {
         const val MIN_ZOOM = 0.20f
@@ -80,13 +93,23 @@ class PanDrawViewModel(
             }
     }
 
+    fun selectHomeTab(tab: HomeTab) {
+        _uiState.update { it.copy(activeHomeTab = tab) }
+    }
+
+    fun setDestination(destination: AppDestination) {
+        _uiState.update { it.copy(currentDestination = destination) }
+    }
+
     fun openNewWhiteboard(importedPhoto: Bitmap? = null) {
         nextElementId = 1L
         nextLayerId = 2L
         val currentOverlayActive = _uiState.value.isOverlayActive
         val currentThemeMode = _uiState.value.themeMode
+        val currentTab = _uiState.value.activeHomeTab
         _uiState.value = PanDrawUiState(
             currentDestination = AppDestination.WHITEBOARD,
+            activeHomeTab = currentTab,
             themeMode = currentThemeMode,
             hasInitializedViewport = viewportSize.width > 0 && viewportSize.height > 0,
             panOffset = viewportCenter(),
@@ -102,6 +125,7 @@ class PanDrawViewModel(
     }
 
     fun navigateToHome() {
+        flushAutoSaveNow()
         _uiState.update {
             it.copy(
                 currentDestination = AppDestination.HOME,
@@ -110,6 +134,128 @@ class PanDrawViewModel(
                 eraserCursorWorld = null
             )
         }
+    }
+
+    fun restoreAutoSavedDraft(onResult: (Boolean) -> Unit = {}) {
+        val repo = historyRepository
+        if (repo == null) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val draft = repo.loadWhiteboardDraft()
+            if (draft == null) {
+                onResult(false)
+                return@launch
+            }
+            val loadedBitmap = draft.photoPath?.let { repo.loadBitmapFromPath(it) }
+            val loadedPhoto = loadedBitmap?.let { bmp ->
+                val targetWidth = if (viewportSize.width > 0) {
+                    (viewportSize.width * 0.85f).coerceIn(320f, 1200f)
+                } else {
+                    800f
+                }
+                val aspect = bmp.height.toFloat() / bmp.width.toFloat().coerceAtLeast(1f)
+                OverlayPhoto(
+                    bitmap = bmp,
+                    imageBitmap = bmp.asImageBitmap(),
+                    worldWidth = targetWidth,
+                    worldHeight = targetWidth * aspect,
+                    opacity = draft.photoOpacity,
+                    isVisible = true,
+                    localPath = draft.photoPath
+                )
+            }
+            val maxId = (draft.elements.maxOfOrNull { it.id } ?: 0L)
+                .coerceAtLeast(draft.undoStack.flatten().maxOfOrNull { it.id } ?: 0L)
+            nextElementId = maxId + 1L
+            nextLayerId = (draft.layers.maxOfOrNull { it.id } ?: 1L) + 1L
+            val isDarkBoard = draft.canvasStyle == CanvasStyle.BLUEPRINT ||
+                draft.canvasStyle == CanvasStyle.DARK_BOARD
+
+            _uiState.update { current ->
+                current.copy(
+                    currentDestination = AppDestination.WHITEBOARD,
+                    currentDrawingId = draft.drawingId,
+                    currentDrawingTitle = draft.title,
+                    lastAutoSavedAt = draft.updatedAt,
+                    layers = draft.layers,
+                    activeLayerId = draft.activeLayerId,
+                    elements = draft.elements,
+                    activeElement = null,
+                    undoStack = draft.undoStack,
+                    redoStack = draft.redoStack,
+                    canvasStyle = draft.canvasStyle,
+                    selectedColor = if (isDarkBoard) ChalkWhite else InkBlack,
+                    overlayPhoto = loadedPhoto,
+                    isCanvasLocked = false,
+                    isDrawingVisible = true,
+                    isToolbarMinimized = false,
+                    isUiHidden = false,
+                    hasInteracted = true,
+                    pendingTextDraft = null,
+                    eraserCursorWorld = null
+                )
+            }
+            fitContentToViewport()
+            onResult(true)
+        }
+    }
+
+    fun discardAutoSavedDraft() {
+        viewModelScope.launch {
+            historyRepository?.clearWhiteboardDraft()
+        }
+    }
+
+    fun scheduleAutoSave() {
+        val repo = historyRepository ?: return
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            delay(650L)
+            persistDraftSnapshot(repo)
+        }
+    }
+
+    fun flushAutoSaveNow() {
+        val repo = historyRepository ?: return
+        autoSaveJob?.cancel()
+        viewModelScope.launch {
+            persistDraftSnapshot(repo)
+        }
+    }
+
+    private suspend fun persistDraftSnapshot(repo: DrawingHistoryRepository) {
+        val snapshot = _uiState.value
+        if (snapshot.elements.isEmpty() && snapshot.overlayPhoto == null) {
+            return
+        }
+        var persistedPhotoPath = snapshot.overlayPhoto?.localPath
+        if (snapshot.overlayPhoto != null && persistedPhotoPath == null) {
+            persistedPhotoPath = repo.persistOverlayPhotoBitmap(snapshot.overlayPhoto.bitmap)
+            if (persistedPhotoPath != null) {
+                _uiState.update { cur ->
+                    cur.copy(overlayPhoto = cur.overlayPhoto?.copy(localPath = persistedPhotoPath))
+                }
+            }
+        }
+        val now = System.currentTimeMillis()
+        repo.saveWhiteboardDraft(
+            SerializedWhiteboardDraft(
+                drawingId = snapshot.currentDrawingId,
+                title = snapshot.currentDrawingTitle,
+                canvasStyle = snapshot.canvasStyle,
+                layers = snapshot.layers,
+                activeLayerId = snapshot.activeLayerId,
+                elements = snapshot.elements,
+                undoStack = snapshot.undoStack,
+                redoStack = snapshot.redoStack,
+                photoPath = persistedPhotoPath,
+                photoOpacity = snapshot.overlayPhoto?.opacity ?: 1f,
+                updatedAt = now
+            )
+        )
+        _uiState.update { it.copy(lastAutoSavedAt = now) }
     }
 
     fun openSavedDrawing(id: Long, onResult: (Boolean) -> Unit = {}) {
@@ -491,6 +637,7 @@ class PanDrawViewModel(
                 state.copy(pendingTextDraft = null)
             }
         }
+        scheduleAutoSave()
     }
 
     fun dismissTextDraft() {
@@ -894,6 +1041,7 @@ class PanDrawViewModel(
                     redoStack = emptyList()
                 )
             }
+            scheduleAutoSave()
         } else {
             _uiState.update { it.copy(activeElement = null) }
         }
@@ -923,6 +1071,7 @@ class PanDrawViewModel(
     fun stylusEraseFinish() {
         eraseBatchUndoPushed = false
         _uiState.update { it.copy(eraserCursorWorld = null) }
+        scheduleAutoSave()
     }
 
     private fun eraseAt(worldPoint: Offset) {
@@ -1052,6 +1201,7 @@ class PanDrawViewModel(
                 redoStack = (state.redoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
             )
         }
+        scheduleAutoSave()
     }
 
     fun redo() {
@@ -1064,6 +1214,7 @@ class PanDrawViewModel(
                 redoStack = state.redoStack.dropLast(1)
             )
         }
+        scheduleAutoSave()
     }
 
     fun clearActiveLayer() {
@@ -1079,6 +1230,7 @@ class PanDrawViewModel(
                 redoStack = emptyList()
             )
         }
+        scheduleAutoSave()
     }
 
     fun clearAllInk() {
@@ -1092,6 +1244,7 @@ class PanDrawViewModel(
                 redoStack = emptyList()
             )
         }
+        scheduleAutoSave()
     }
 
     fun setExporting(exporting: Boolean) {

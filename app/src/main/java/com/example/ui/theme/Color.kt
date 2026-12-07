@@ -30,6 +30,8 @@ val CanvasPaperBg = Color(0xFFFCFBF8)
 val CanvasGridDotLight = Color(0xFFC5BFB3)
 val CanvasGridLineLight = Color(0xFFE4E0D6)
 val CanvasGridMajorLight = Color(0xFFD0CABD)
+val CanvasRuledLine = Color(0xFFD8E2EE)
+val CanvasRuledMargin = Color(0xFFF2B8B5)
 
 val CanvasBlueprintBg = Color(0xFF0E294B)
 val CanvasBlueprintMinor = Color(0x2867B7FF)

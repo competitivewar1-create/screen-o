@@ -100,6 +100,8 @@ class ScreenDrawOverlayService : Service() {
     private var lockToggleButton: TextView? = null
     private var toolButton: TextView? = null
     private var sizeButton: TextView? = null
+    private var barSizeButton: TextView? = null
+    private var toolScrollView: HorizontalScrollView? = null
     private var colorDotView: View? = null
     private var visibilityButton: ImageButton? = null
     private var textInputOverlay: LinearLayout? = null
@@ -110,6 +112,9 @@ class ScreenDrawOverlayService : Service() {
     private var activeTool = OverlayTool.PEN
     private val strokeSizesDp = floatArrayOf(3.5f, 7f, 13f)
     private var sizeIndex = 1
+    private val toolbarWidthModesDp = intArrayOf(220, 340, 480)
+    private var toolbarWidthModeIndex = 1
+    private var customScrollWidthPx: Int = -1
     private val inkPalette = intArrayOf(
         0xFFFF5A36.toInt(), // Studio Vermilion
         0xFF38BDF8.toInt(), // Electric Cyan
@@ -119,14 +124,27 @@ class ScreenDrawOverlayService : Service() {
         0xFF13161D.toInt(), // Ink Black
     )
     private var colorIndex = 0
+    private val overlayPrefs by lazy {
+        getSharedPreferences("pandraw_overlay_prefs", MODE_PRIVATE)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        toolbarWidthModeIndex = overlayPrefs.getInt("bar_size_idx", 1).coerceIn(0, toolbarWidthModesDp.lastIndex)
+        customScrollWidthPx = overlayPrefs.getInt("bar_custom_w", -1)
         startForegroundWithNotification()
-        attachOverlayViews()
+        val attached = attachOverlayViews()
+        if (!attached) {
+            stopSelf()
+            return
+        }
         _isRunning.value = true
     }
 
@@ -204,43 +222,53 @@ class ScreenDrawOverlayService : Service() {
         }
     }
 
-    private fun attachOverlayViews() {
-        val drawingView = OverlayDrawingCanvasView(
-            context = this,
-            onRequestTextAt = { x, y -> showTextEntryPopup(x, y) }
-        ).apply {
-            setStrokeColor(inkPalette[colorIndex])
-            setStrokeWidthDp(strokeSizesDp[sizeIndex])
-            setTool(activeTool)
-        }
+    private fun attachOverlayViews(): Boolean {
+        return try {
+            val drawingView = OverlayDrawingCanvasView(
+                context = this,
+                onRequestTextAt = { x, y -> showTextEntryPopup(x, y) }
+            ).apply {
+                setStrokeColor(inkPalette[colorIndex])
+                setStrokeWidthDp(strokeSizesDp[sizeIndex])
+                setTool(activeTool)
+            }
 
-        val dParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        )
-        canvasView = drawingView
-        canvasParams = dParams
-        windowManager.addView(drawingView, dParams)
+            val dParams = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            canvasView = drawingView
+            canvasParams = dParams
+            windowManager.addView(drawingView, dParams)
 
-        val pill = buildFloatingControlContainer()
-        val pParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = dp(84)
+            val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+            val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(320)
+            val savedX = overlayPrefs.getInt("pill_x", dp(12)).coerceIn(0, max(0, screenW - dp(80)))
+            val savedY = overlayPrefs.getInt("pill_y", dp(84)).coerceIn(0, max(0, screenH - dp(80)))
+
+            val pill = buildFloatingControlContainer()
+            val pParams = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = savedX
+                y = savedY
+            }
+            controlPill = pill
+            controlParams = pParams
+            windowManager.addView(pill, pParams)
+            true
+        } catch (_: Exception) {
+            false
         }
-        controlPill = pill
-        controlParams = pParams
-        windowManager.addView(pill, pParams)
     }
 
     private fun buildFloatingControlContainer(): LinearLayout {
@@ -305,16 +333,18 @@ class ScreenDrawOverlayService : Service() {
         updateLockAppearance()
         expanded.addView(lockBtn)
 
-        // Scrollable Tool Cluster for narrow screens
+        // Scrollable Tool Cluster (resizable width via preset chip or drag-resize grip)
+        val initialScrollWidth = resolveToolbarScrollWidthPx()
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                initialScrollWidth,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 marginStart = dp(6)
             }
         }
+        toolScrollView = scroll
         val toolRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -413,6 +443,28 @@ class ScreenDrawOverlayService : Service() {
             canvasView?.clearStrokes()
         })
 
+        // Cycle Toolbar Size (Compact / Medium / Wide)
+        val barSizeChip = TextView(this).apply {
+            setTextColor(0xFF94A3B8.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            contentDescription = "Resize floating toolbar"
+            setOnClickListener {
+                customScrollWidthPx = -1
+                toolbarWidthModeIndex = (toolbarWidthModeIndex + 1) % toolbarWidthModesDp.size
+                applyToolbarWidth(resolveToolbarScrollWidthPx())
+                overlayPrefs.edit()
+                    .putInt("bar_size_idx", toolbarWidthModeIndex)
+                    .putInt("bar_custom_w", -1)
+                    .apply()
+                updateBarSizeChip()
+            }
+        }
+        barSizeButton = barSizeChip
+        updateBarSizeChip()
+        toolRow.addView(barSizeChip)
+
         // Minimize Toolbar
         val minBtn = TextView(this).apply {
             text = "—"
@@ -432,6 +484,18 @@ class ScreenDrawOverlayService : Service() {
 
         scroll.addView(toolRow)
         expanded.addView(scroll)
+
+        // Interactive Right-Edge Drag-Resize Handle
+        val resizeHandle = TextView(this).apply {
+            text = "⇄"
+            setTextColor(0xBB94A3B8.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            contentDescription = "Drag horizontally to resize toolbar"
+        }
+        attachHorizontalResizeListener(resizeHandle)
+        expanded.addView(resizeHandle)
+
         expandedRow = expanded
         wrapper.addView(expanded)
         return wrapper
@@ -509,6 +573,38 @@ class ScreenDrawOverlayService : Service() {
             0 -> "S"
             1 -> "M"
             else -> "L"
+        }
+    }
+
+    private fun updateBarSizeChip() {
+        val chip = barSizeButton ?: return
+        chip.text = when {
+            customScrollWidthPx > 0 -> "↔"
+            toolbarWidthModeIndex == 0 -> "Bar:S"
+            toolbarWidthModeIndex == 1 -> "Bar:M"
+            else -> "Bar:L"
+        }
+    }
+
+    private fun resolveToolbarScrollWidthPx(): Int {
+        val maxScreenWidth = (resources.displayMetrics.widthPixels - dp(156)).coerceAtLeast(dp(120))
+        val target = if (customScrollWidthPx > 0) {
+            customScrollWidthPx
+        } else {
+            dp(toolbarWidthModesDp[toolbarWidthModeIndex])
+        }
+        return target.coerceIn(dp(120), maxScreenWidth)
+    }
+
+    private fun applyToolbarWidth(widthPx: Int) {
+        val scroll = toolScrollView ?: return
+        val lp = scroll.layoutParams as? LinearLayout.LayoutParams ?: return
+        lp.width = widthPx
+        scroll.layoutParams = lp
+        val pill = controlPill
+        val params = controlParams
+        if (pill != null && params != null) {
+            runCatching { windowManager.updateViewLayout(pill, params) }
         }
     }
 
@@ -631,15 +727,53 @@ class ScreenDrawOverlayService : Service() {
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (abs(dx) > 6 || abs(dy) > 6) {
                         moved = true
-                        params.x = initialX + dx
-                        params.y = initialY + dy
-                        windowManager.updateViewLayout(pill, params)
+                        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+                        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(320)
+                        params.x = (initialX + dx).coerceIn(0, max(0, screenW - dp(72)))
+                        params.y = (initialY + dy).coerceIn(0, max(0, screenH - dp(64)))
+                        runCatching { windowManager.updateViewLayout(pill, params) }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
                         onClick?.invoke()
+                    } else {
+                        overlayPrefs.edit()
+                            .putInt("pill_x", params.x)
+                            .putInt("pill_y", params.y)
+                            .apply()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun attachHorizontalResizeListener(handle: View) {
+        var initialWidth = 0
+        var initialTouchX = 0f
+        handle.setOnTouchListener { _, event ->
+            val scroll = toolScrollView ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialWidth = scroll.width.takeIf { it > 0 } ?: resolveToolbarScrollWidthPx()
+                    initialTouchX = event.rawX
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val maxW = (resources.displayMetrics.widthPixels - dp(156)).coerceAtLeast(dp(140))
+                    val nextW = (initialWidth + dx).coerceIn(dp(120), maxW)
+                    customScrollWidthPx = nextW
+                    applyToolbarWidth(nextW)
+                    updateBarSizeChip()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (customScrollWidthPx > 0) {
+                        overlayPrefs.edit().putInt("bar_custom_w", customScrollWidthPx).apply()
                     }
                     true
                 }

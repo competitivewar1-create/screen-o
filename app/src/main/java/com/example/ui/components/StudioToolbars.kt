@@ -843,6 +843,7 @@ fun StudioGridPopoverContent(
                 CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint),
                 CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
                 CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
+                CanvasStyle.RULED to stringResource(R.string.canvas_ruled),
                 CanvasStyle.PAPER to stringResource(R.string.canvas_paper)
             )
             styles.forEach { (style, label) ->
@@ -1803,6 +1804,7 @@ fun ClearCanvasConfirmDialog(
 @Composable
 fun OverlayPermissionDialog(
     onGrantSettings: () -> Unit,
+    onOpenAppInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -1814,17 +1816,38 @@ fun OverlayPermissionDialog(
             )
         },
         text = {
-            Text(
-                text = stringResource(R.string.overlay_permission_message),
-                style = MaterialTheme.typography.bodyLarge
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.overlay_permission_message),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.overlay_permission_restricted_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
         },
         confirmButton = {
-            Button(
-                onClick = onGrantSettings,
-                modifier = Modifier.testTag("grant_overlay_permission_button")
-            ) {
-                Text(stringResource(R.string.overlay_permission_grant))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onOpenAppInfo,
+                    modifier = Modifier.testTag("overlay_app_info_button")
+                ) {
+                    Text(stringResource(R.string.overlay_permission_app_info))
+                }
+                Button(
+                    onClick = onGrantSettings,
+                    modifier = Modifier.testTag("grant_overlay_permission_button")
+                ) {
+                    Text(stringResource(R.string.overlay_permission_grant))
+                }
             }
         },
         dismissButton = {
