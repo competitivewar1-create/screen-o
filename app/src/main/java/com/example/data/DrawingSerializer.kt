@@ -4,6 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
+import com.example.model.LinePattern
+import com.example.model.PenStyle
 import com.example.model.ShapeType
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -33,8 +35,8 @@ data class SerializedWhiteboardDraft(
 
 @JsonClass(generateAdapter = true)
 internal data class CanvasDocumentDto(
-    val version: Int = 1,
-    val canvasStyle: String = CanvasStyle.DARK_BOARD.name,
+    val version: Int = 2,
+    val canvasStyle: String = CanvasStyle.PAPER.name,
     val activeLayerId: Long = 1L,
     val photoPath: String? = null,
     val photoOpacity: Float = 1f,
@@ -64,6 +66,10 @@ internal data class ElementDto(
     val isHighlighter: Boolean = false,
     val isCalligraphy: Boolean = false,
     val isDashed: Boolean = false,
+    val penStyle: String? = null,
+    val linePattern: String? = null,
+    val isLaser: Boolean = false,
+    val isRainbow: Boolean = false,
     // Shape fields
     val shapeType: String? = null,
     val startX: Float? = null,
@@ -71,20 +77,22 @@ internal data class ElementDto(
     val endX: Float? = null,
     val endY: Float? = null,
     val isFilled: Boolean = false,
-    // Text fields
+    // Text & Sticker fields
     val text: String? = null,
     val posX: Float? = null,
     val posY: Float? = null,
     val fontSizeWorld: Float? = null,
     val hasBackdrop: Boolean = true,
+    val stickerGlyph: String? = null,
+    val stickerSize: Float? = null,
 )
 
 @JsonClass(generateAdapter = true)
 internal data class WhiteboardDraftDto(
-    val version: Int = 1,
+    val version: Int = 2,
     val drawingId: Long? = null,
     val title: String = "Untitled Sketch",
-    val canvasStyle: String = CanvasStyle.DARK_BOARD.name,
+    val canvasStyle: String = CanvasStyle.PAPER.name,
     val activeLayerId: Long = 1L,
     val photoPath: String? = null,
     val photoOpacity: Float = 1f,
@@ -116,64 +124,15 @@ object DrawingSerializer {
         photoOpacity: Float,
     ): String {
         val dto = CanvasDocumentDto(
-            version = 1,
+            version = 2,
             canvasStyle = canvasStyle.name,
             activeLayerId = activeLayerId,
             photoPath = photoPath,
             photoOpacity = photoOpacity,
             layers = layers.map { l ->
-                LayerDto(
-                    id = l.id,
-                    name = l.name,
-                    isVisible = l.isVisible,
-                    isLocked = l.isLocked,
-                    opacity = l.opacity
-                )
+                LayerDto(l.id, l.name, l.isVisible, l.isLocked, l.opacity)
             },
-            elements = elements.map { el ->
-                when (el) {
-                    is DrawingElement.InkStroke -> ElementDto(
-                        type = "ink",
-                        id = el.id,
-                        layerId = el.layerId,
-                        colorArgb = el.colorArgb,
-                        strokeWidth = el.strokeWidth,
-                        alpha = el.alpha,
-                        points = el.points.map { listOf(it.x, it.y) },
-                        isHighlighter = el.isHighlighter,
-                        isCalligraphy = el.isCalligraphy,
-                        isDashed = el.isDashed
-                    )
-                    is DrawingElement.ShapeElement -> ElementDto(
-                        type = "shape",
-                        id = el.id,
-                        layerId = el.layerId,
-                        colorArgb = el.colorArgb,
-                        strokeWidth = el.strokeWidth,
-                        alpha = el.alpha,
-                        shapeType = el.shapeType.name,
-                        startX = el.start.x,
-                        startY = el.start.y,
-                        endX = el.end.x,
-                        endY = el.end.y,
-                        isFilled = el.isFilled,
-                        isDashed = el.isDashed
-                    )
-                    is DrawingElement.TextElement -> ElementDto(
-                        type = "text",
-                        id = el.id,
-                        layerId = el.layerId,
-                        colorArgb = el.colorArgb,
-                        strokeWidth = el.strokeWidth,
-                        alpha = el.alpha,
-                        text = el.text,
-                        posX = el.position.x,
-                        posY = el.position.y,
-                        fontSizeWorld = el.fontSizeWorld,
-                        hasBackdrop = el.hasBackdrop
-                    )
-                }
-            }
+            elements = elements.map { it.toDto() }
         )
         return adapter.toJson(dto)
     }
@@ -181,60 +140,13 @@ object DrawingSerializer {
     fun decode(jsonString: String): SerializedCanvasPayload {
         val dto = adapter.fromJson(jsonString) ?: CanvasDocumentDto()
         val canvasStyle = runCatching { CanvasStyle.valueOf(dto.canvasStyle) }
-            .getOrDefault(CanvasStyle.DARK_BOARD)
+            .getOrDefault(CanvasStyle.PAPER)
 
         val layers = dto.layers.map { l ->
-            CanvasLayer(
-                id = l.id,
-                name = l.name,
-                isVisible = l.isVisible,
-                isLocked = l.isLocked,
-                opacity = l.opacity
-            )
+            CanvasLayer(l.id, l.name, l.isVisible, l.isLocked, l.opacity)
         }.ifEmpty { listOf(CanvasLayer(id = 1L, name = "Layer 1")) }
 
-        val elements = dto.elements.mapNotNull { el ->
-            when (el.type) {
-                "ink" -> DrawingElement.InkStroke(
-                    id = el.id,
-                    layerId = el.layerId,
-                    points = (el.points ?: emptyList()).mapNotNull { pair ->
-                        if (pair.size >= 2) Offset(pair[0], pair[1]) else null
-                    },
-                    colorArgb = el.colorArgb,
-                    strokeWidth = el.strokeWidth,
-                    alpha = el.alpha,
-                    isHighlighter = el.isHighlighter,
-                    isCalligraphy = el.isCalligraphy,
-                    isDashed = el.isDashed
-                )
-                "shape" -> DrawingElement.ShapeElement(
-                    id = el.id,
-                    layerId = el.layerId,
-                    shapeType = runCatching { ShapeType.valueOf(el.shapeType ?: "") }
-                        .getOrDefault(ShapeType.LINE),
-                    start = Offset(el.startX ?: 0f, el.startY ?: 0f),
-                    end = Offset(el.endX ?: 0f, el.endY ?: 0f),
-                    colorArgb = el.colorArgb,
-                    strokeWidth = el.strokeWidth,
-                    alpha = el.alpha,
-                    isFilled = el.isFilled,
-                    isDashed = el.isDashed
-                )
-                "text" -> DrawingElement.TextElement(
-                    id = el.id,
-                    layerId = el.layerId,
-                    text = el.text ?: "",
-                    position = Offset(el.posX ?: 0f, el.posY ?: 0f),
-                    fontSizeWorld = el.fontSizeWorld ?: 30f,
-                    colorArgb = el.colorArgb,
-                    strokeWidth = el.strokeWidth,
-                    alpha = el.alpha,
-                    hasBackdrop = el.hasBackdrop
-                )
-                else -> null
-            }
-        }
+        val elements = dto.elements.mapNotNull { it.toDomain() }
 
         return SerializedCanvasPayload(
             canvasStyle = canvasStyle,
@@ -248,7 +160,7 @@ object DrawingSerializer {
 
     fun encodeDraft(draft: SerializedWhiteboardDraft): String {
         val dto = WhiteboardDraftDto(
-            version = 1,
+            version = 2,
             drawingId = draft.drawingId,
             title = draft.title,
             canvasStyle = draft.canvasStyle.name,
@@ -259,8 +171,8 @@ object DrawingSerializer {
                 LayerDto(l.id, l.name, l.isVisible, l.isLocked, l.opacity)
             },
             elements = draft.elements.map { it.toDto() },
-            undoStack = draft.undoStack.takeLast(25).map { snapshot -> snapshot.map { it.toDto() } },
-            redoStack = draft.redoStack.takeLast(25).map { snapshot -> snapshot.map { it.toDto() } },
+            undoStack = draft.undoStack.takeLast(30).map { snapshot -> snapshot.map { it.toDto() } },
+            redoStack = draft.redoStack.takeLast(30).map { snapshot -> snapshot.map { it.toDto() } },
             updatedAt = draft.updatedAt
         )
         return draftAdapter.toJson(dto)
@@ -269,7 +181,7 @@ object DrawingSerializer {
     fun decodeDraft(jsonString: String): SerializedWhiteboardDraft? {
         val dto = runCatching { draftAdapter.fromJson(jsonString) }.getOrNull() ?: return null
         val canvasStyle = runCatching { CanvasStyle.valueOf(dto.canvasStyle) }
-            .getOrDefault(CanvasStyle.DARK_BOARD)
+            .getOrDefault(CanvasStyle.PAPER)
         val layers = dto.layers.map { l ->
             CanvasLayer(l.id, l.name, l.isVisible, l.isLocked, l.opacity)
         }.ifEmpty { listOf(CanvasLayer(id = 1L, name = "Layer 1")) }
@@ -317,7 +229,11 @@ object DrawingSerializer {
             points = points.map { listOf(it.x, it.y) },
             isHighlighter = isHighlighter,
             isCalligraphy = isCalligraphy,
-            isDashed = isDashed
+            isDashed = isDashed,
+            penStyle = penStyle.name,
+            linePattern = linePattern.name,
+            isLaser = isLaser,
+            isRainbow = isRainbow
         )
         is DrawingElement.ShapeElement -> ElementDto(
             type = "shape",
@@ -332,7 +248,8 @@ object DrawingSerializer {
             endX = end.x,
             endY = end.y,
             isFilled = isFilled,
-            isDashed = isDashed
+            isDashed = isDashed,
+            linePattern = linePattern.name
         )
         is DrawingElement.TextElement -> ElementDto(
             type = "text",
@@ -347,34 +264,60 @@ object DrawingSerializer {
             fontSizeWorld = fontSizeWorld,
             hasBackdrop = hasBackdrop
         )
+        is DrawingElement.StickerElement -> ElementDto(
+            type = "sticker",
+            id = id,
+            layerId = layerId,
+            colorArgb = colorArgb,
+            strokeWidth = strokeWidth,
+            posX = position.x,
+            posY = position.y,
+            stickerGlyph = glyph,
+            stickerSize = sizeWorld
+        )
     }
 
     private fun ElementDto.toDomain(): DrawingElement? = when (type) {
-        "ink" -> DrawingElement.InkStroke(
-            id = id,
-            layerId = layerId,
-            points = (points ?: emptyList()).mapNotNull { pair ->
-                if (pair.size >= 2) Offset(pair[0], pair[1]) else null
-            },
-            colorArgb = colorArgb,
-            strokeWidth = strokeWidth,
-            alpha = alpha,
-            isHighlighter = isHighlighter,
-            isCalligraphy = isCalligraphy,
-            isDashed = isDashed
-        )
-        "shape" -> DrawingElement.ShapeElement(
-            id = id,
-            layerId = layerId,
-            shapeType = runCatching { ShapeType.valueOf(shapeType ?: "") }.getOrDefault(ShapeType.LINE),
-            start = Offset(startX ?: 0f, startY ?: 0f),
-            end = Offset(endX ?: 0f, endY ?: 0f),
-            colorArgb = colorArgb,
-            strokeWidth = strokeWidth,
-            alpha = alpha,
-            isFilled = isFilled,
-            isDashed = isDashed
-        )
+        "ink" -> {
+            val resolvedPen = penStyle?.let { runCatching { PenStyle.valueOf(it) }.getOrNull() }
+                ?: if (isCalligraphy) PenStyle.CALLIGRAPHY else PenStyle.NORMAL
+            val resolvedPattern = linePattern?.let { runCatching { LinePattern.valueOf(it) }.getOrNull() }
+                ?: if (isDashed) LinePattern.DASHED else LinePattern.SOLID
+            DrawingElement.InkStroke(
+                id = id,
+                layerId = layerId,
+                points = (points ?: emptyList()).mapNotNull { pair ->
+                    if (pair.size >= 2) Offset(pair[0], pair[1]) else null
+                },
+                colorArgb = colorArgb,
+                strokeWidth = strokeWidth,
+                alpha = alpha,
+                isHighlighter = isHighlighter,
+                isCalligraphy = isCalligraphy || resolvedPen == PenStyle.CALLIGRAPHY,
+                isDashed = isDashed || resolvedPattern == LinePattern.DASHED,
+                penStyle = resolvedPen,
+                linePattern = resolvedPattern,
+                isLaser = isLaser,
+                isRainbow = isRainbow
+            )
+        }
+        "shape" -> {
+            val resolvedPattern = linePattern?.let { runCatching { LinePattern.valueOf(it) }.getOrNull() }
+                ?: if (isDashed) LinePattern.DASHED else LinePattern.SOLID
+            DrawingElement.ShapeElement(
+                id = id,
+                layerId = layerId,
+                shapeType = runCatching { ShapeType.valueOf(shapeType ?: "") }.getOrDefault(ShapeType.LINE),
+                start = Offset(startX ?: 0f, startY ?: 0f),
+                end = Offset(endX ?: 0f, endY ?: 0f),
+                colorArgb = colorArgb,
+                strokeWidth = strokeWidth,
+                alpha = alpha,
+                isFilled = isFilled,
+                isDashed = isDashed || resolvedPattern == LinePattern.DASHED,
+                linePattern = resolvedPattern
+            )
+        }
         "text" -> DrawingElement.TextElement(
             id = id,
             layerId = layerId,
@@ -385,6 +328,15 @@ object DrawingSerializer {
             strokeWidth = strokeWidth,
             alpha = alpha,
             hasBackdrop = hasBackdrop
+        )
+        "sticker" -> DrawingElement.StickerElement(
+            id = id,
+            layerId = layerId,
+            glyph = stickerGlyph ?: "⭐",
+            position = Offset(posX ?: 0f, posY ?: 0f),
+            sizeWorld = stickerSize ?: 56f,
+            colorArgb = colorArgb,
+            strokeWidth = strokeWidth
         )
         else -> null
     }

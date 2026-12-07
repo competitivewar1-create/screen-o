@@ -10,12 +10,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         SavedDrawingEntity::class,
+        NotebookFolderEntity::class,
         NotebookEntity::class,
         NotebookPageEntity::class,
         PdfDocumentEntity::class,
         StudySessionEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PanDrawDatabase : RoomDatabase() {
@@ -86,6 +87,23 @@ abstract class PanDrawDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notebook_folders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `colorArgb` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE `notebooks` ADD COLUMN `folderId` INTEGER DEFAULT NULL")
+            }
+        }
+
         fun getInstance(context: Context): PanDrawDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -93,7 +111,7 @@ abstract class PanDrawDatabase : RoomDatabase() {
                     PanDrawDatabase::class.java,
                     "pandraw_history.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

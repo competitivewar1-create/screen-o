@@ -2,36 +2,43 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Premium Dark Studio Palette
+// ScreenInk Signature Light Blue + White + Dark Teal Palette
+val TealPrimary = Color(0xFF0B6E7A)
+val TealPrimaryPressed = Color(0xFF07545E)
+val TealBright = Color(0xFF2CB1BC)
+val TealContainerLight = Color(0xFFD5F0F3)
+val TealContainerDark = Color(0xFF103F46)
+
+val LightBlueCanvasBg = Color(0xFFEBF4FB)
+val PureWhiteCard = Color(0xFFFFFFFF)
+val SoftBlueSurfaceVar = Color(0xFFDFEEF8)
+val SoftBlueOutline = Color(0xFFC5DCEB)
+
+val DeepOceanBg = Color(0xFF0D1B22)
+val DeepOceanSurface = Color(0xFF162933)
+val DeepOceanContainer = Color(0xFF1E3542)
+val DeepOceanOutline = Color(0xFF2D4B5A)
+
+// Legacy & Accent Palette
 val StudioVermilion = Color(0xFFFF5A36)
-val StudioVermilionLight = Color(0xFFFF6E4E)
-val StudioVermilionContainerLight = Color(0xFFFFE0D8)
-val StudioVermilionContainerDark = Color(0xFF4A190E)
-
+val StudioVermilionLight = Color(0xFFFF7A5C)
 val StudioCyanAccent = Color(0xFF38BDF8)
-val DraftingSlate = Color(0xFF1E293B)
-val DraftingSlateLight = Color(0xFF94A3B8)
+val GoldPremium = Color(0xFFF59E0B)
+val GoldPremiumBg = Color(0xFFFEF3C7)
 
-val WarmPaper = Color(0xFFF7F5F0)
-val WarmPaperSurface = Color(0xFFFCFAF6)
-val WarmPaperContainer = Color(0xFFEBE7DE)
-val WarmPaperOutline = Color(0xFFD0C9BC)
+val InkBlack = Color(0xFF102A3A)
+val ChalkWhite = Color(0xFFF4F9FC)
 
-val ObsidianTable = Color(0xFF0C0F16)
-val ObsidianSurface = Color(0xFF151A24)
-val ObsidianContainer = Color(0xFF1E2634)
-val ObsidianOutline = Color(0xFF2D374B)
-
-val InkBlack = Color(0xFF13161D)
-val ChalkWhite = Color(0xFFF3F6FA)
-
-// Canvas Background & Grid Tokens
+// Paper & Canvas Tokens
 val CanvasPaperBg = Color(0xFFFCFBF8)
-val CanvasGridDotLight = Color(0xFFC5BFB3)
-val CanvasGridLineLight = Color(0xFFE4E0D6)
-val CanvasGridMajorLight = Color(0xFFD0CABD)
-val CanvasRuledLine = Color(0xFFD8E2EE)
+val CanvasGridDotLight = Color(0xFFB5C7D6)
+val CanvasGridLineLight = Color(0xFFDFEAEE)
+val CanvasGridMajorLight = Color(0xFFC3D8E6)
+val CanvasRuledLine = Color(0xFFD0E1F0)
 val CanvasRuledMargin = Color(0xFFF2B8B5)
+val CanvasCornellLine = Color(0xFF9EC3DC)
+val CanvasMusicLine = Color(0xFF93A8B8)
+val CanvasIsoLine = Color(0xFFD3E4EE)
 
 val CanvasBlueprintBg = Color(0xFF0E294B)
 val CanvasBlueprintMinor = Color(0x2867B7FF)
@@ -41,15 +48,15 @@ val CanvasDarkBg = Color(0xFF11151E)
 val CanvasDarkMinor = Color(0xFF1E2534)
 val CanvasDarkMajor = Color(0xFF2C364B)
 
-// Curated Studio Ink Swatches
+// Curated Ink Swatches
 val InkSwatchPalette = listOf(
-    Color(0xFFF3F6FA), // Chalk White
-    Color(0xFFFF5A36), // Studio Vermilion
-    Color(0xFF38BDF8), // Electric Cyan
+    Color(0xFF102A3A), // Deep Ink
+    Color(0xFF0B6E7A), // Dark Teal
+    Color(0xFFFF5A36), // Coral Vermilion
+    Color(0xFF2563EB), // Cobalt Blue
     Color(0xFF10B981), // Emerald
-    Color(0xFFFBBF24), // Amber Gold
+    Color(0xFFF59E0B), // Amber Gold
     Color(0xFFA855F7), // Vivid Violet
     Color(0xFFEC4899), // Rose Pink
-    Color(0xFF2563EB), // Cobalt Blue
-    Color(0xFF13161D), // Obsidian Ink
+    Color(0xFFF4F9FC), // Chalk White
 )

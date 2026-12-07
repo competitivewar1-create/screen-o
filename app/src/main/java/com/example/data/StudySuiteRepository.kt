@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.example.data.local.NotebookDao
 import com.example.data.local.NotebookEntity
+import com.example.data.local.NotebookFolderEntity
 import com.example.data.local.NotebookPageEntity
 import com.example.data.local.PdfDocumentDao
 import com.example.data.local.PdfDocumentEntity
@@ -12,6 +13,7 @@ import com.example.data.local.StudySessionEntity
 import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
+import com.example.model.NotebookFolderSummary
 import com.example.model.NotebookPageData
 import com.example.model.NotebookSummary
 import com.example.model.PdfDocumentSummary
@@ -25,16 +27,31 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 interface StudySuiteRepository {
-    // Notebooks
+    // Folders & Notebooks
+    val folders: Flow<List<NotebookFolderSummary>>
     val notebooks: Flow<List<NotebookSummary>>
+    suspend fun createFolder(name: String, colorArgb: Int): Long
+    suspend fun deleteFolder(folderId: Long)
+    suspend fun moveNotebookToFolder(notebookId: Long, folderId: Long?)
     suspend fun getNotebook(id: Long): NotebookEntity?
-    suspend fun createNotebook(title: String, subject: String, coverColorArgb: Int, defaultStyle: CanvasStyle): Long
+    suspend fun createNotebook(
+        title: String,
+        subject: String,
+        coverColorArgb: Int,
+        defaultStyle: CanvasStyle,
+        folderId: Long? = null,
+    ): Long
     suspend fun renameNotebook(id: Long, title: String, subject: String, coverColorArgb: Int)
     suspend fun deleteNotebook(id: Long)
     suspend fun getPagesForNotebook(notebookId: Long): List<NotebookPageData>
     suspend fun addPageToNotebook(notebookId: Long, canvasStyle: CanvasStyle): NotebookPageData
     suspend fun deletePageFromNotebook(notebookId: Long, pageId: Long)
     suspend fun saveNotebookPage(page: NotebookPageData)
+    suspend fun exportNotebookAsPdf(
+        title: String,
+        pages: List<NotebookPageData>,
+        saveToDownloads: Boolean,
+    ): PdfExportResult?
 
     // PDF Studio
     val pdfDocuments: Flow<List<PdfDocumentSummary>>
@@ -65,11 +82,25 @@ class LocalStudySuiteRepository(
     private val studyDao: StudySessionDao,
 ) : StudySuiteRepository {
 
+    override val folders: Flow<List<NotebookFolderSummary>> =
+        notebookDao.observeFoldersWithCount().map { rows ->
+            rows.map { row ->
+                NotebookFolderSummary(
+                    id = row.id,
+                    name = row.name,
+                    colorArgb = row.colorArgb,
+                    notebookCount = row.notebookCount,
+                    updatedAt = row.updatedAt
+                )
+            }
+        }
+
     override val notebooks: Flow<List<NotebookSummary>> =
         notebookDao.observeNotebooksWithCount().map { rows ->
             rows.map { row ->
                 NotebookSummary(
                     id = row.id,
+                    folderId = row.folderId,
                     title = row.title,
                     subject = row.subject,
                     coverColorArgb = row.coverColorArgb,
@@ -77,6 +108,28 @@ class LocalStudySuiteRepository(
                     updatedAt = row.updatedAt
                 )
             }
+        }
+
+    override suspend fun createFolder(name: String, colorArgb: Int): Long = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        notebookDao.upsertFolder(
+            NotebookFolderEntity(
+                name = name.trim().ifBlank { "Folder" },
+                colorArgb = colorArgb,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    override suspend fun deleteFolder(folderId: Long) = withContext(Dispatchers.IO) {
+        notebookDao.clearFolderFromNotebooks(folderId)
+        notebookDao.deleteFolderById(folderId)
+    }
+
+    override suspend fun moveNotebookToFolder(notebookId: Long, folderId: Long?) =
+        withContext(Dispatchers.IO) {
+            notebookDao.moveNotebookToFolder(notebookId, folderId, System.currentTimeMillis())
         }
 
     override suspend fun getNotebook(id: Long): NotebookEntity? = withContext(Dispatchers.IO) {
@@ -88,6 +141,7 @@ class LocalStudySuiteRepository(
         subject: String,
         coverColorArgb: Int,
         defaultStyle: CanvasStyle,
+        folderId: Long?,
     ): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val id = notebookDao.upsertNotebook(
@@ -96,7 +150,8 @@ class LocalStudySuiteRepository(
                 subject = subject.trim().ifBlank { "General Notes" },
                 coverColorArgb = coverColorArgb,
                 createdAt = now,
-                updatedAt = now
+                updatedAt = now,
+                folderId = folderId
             )
         )
         val initialPayload = DrawingSerializer.encode(
@@ -207,29 +262,41 @@ class LocalStudySuiteRepository(
         notebookDao.touchNotebook(page.notebookId, now)
     }
 
-    override val pdfDocuments: Flow<List<PdfDocumentSummary>> = pdfDao.observeAll().map { entities ->
-        entities.map { entity ->
-            PdfDocumentSummary(
-                id = entity.id,
-                title = entity.title,
-                filePath = entity.filePath,
-                pageCount = entity.pageCount,
-                lastOpenedPage = entity.lastOpenedPage,
-                updatedAt = entity.updatedAt
-            )
+    override suspend fun exportNotebookAsPdf(
+        title: String,
+        pages: List<NotebookPageData>,
+        saveToDownloads: Boolean,
+    ): PdfExportResult? = PdfUtils.exportNotebookAsPdf(
+        context = context,
+        title = title,
+        pages = pages,
+        saveToDownloads = saveToDownloads
+    )
+
+    override val pdfDocuments: Flow<List<PdfDocumentSummary>> =
+        pdfDao.observeAll().map { list ->
+            list.map { e ->
+                PdfDocumentSummary(
+                    id = e.id,
+                    title = e.title,
+                    filePath = e.filePath,
+                    pageCount = e.pageCount,
+                    lastOpenedPage = e.lastOpenedPage,
+                    updatedAt = e.updatedAt
+                )
+            }
         }
-    }
 
     override suspend fun importPdf(uri: Uri): PdfDocumentEntity? = withContext(Dispatchers.IO) {
-        val imported = PdfUtils.copyPdfToInternalStorage(context, uri) ?: return@withContext null
+        val result = PdfUtils.copyPdfToInternalStorage(context, uri) ?: return@withContext null
         val now = System.currentTimeMillis()
         val id = pdfDao.upsert(
             PdfDocumentEntity(
-                title = imported.title,
-                filePath = imported.localPath,
-                pageCount = imported.pageCount,
+                title = result.title,
+                filePath = result.localPath,
+                pageCount = result.pageCount,
                 lastOpenedPage = 0,
-                annotationsMapJson = "{}",
+                annotationsMapJson = "",
                 createdAt = now,
                 updatedAt = now
             )
@@ -246,11 +313,11 @@ class LocalStudySuiteRepository(
         lastOpenedPage: Int,
         annotationsByPage: Map<Int, List<DrawingElement>>,
     ) = withContext(Dispatchers.IO) {
-        val encoded = DrawingSerializer.encodePdfAnnotations(annotationsByPage)
+        val json = DrawingSerializer.encodePdfAnnotations(annotationsByPage)
         pdfDao.updateAnnotations(
             id = id,
             pageIndex = lastOpenedPage,
-            annotationsJson = encoded,
+            annotationsJson = json,
             updatedAt = System.currentTimeMillis()
         )
     }
@@ -268,44 +335,42 @@ class LocalStudySuiteRepository(
         sourceFilePath: String,
         annotationsByPage: Map<Int, List<DrawingElement>>,
         saveToDownloads: Boolean,
-    ): PdfExportResult? {
-        return PdfUtils.exportAnnotatedPdf(
-            context = context,
-            title = title,
-            sourceFilePath = sourceFilePath,
-            annotationsByPage = annotationsByPage,
-            saveToDownloads = saveToDownloads
-        )
-    }
+    ): PdfExportResult? = PdfUtils.exportAnnotatedPdf(
+        context = context,
+        title = title,
+        sourceFilePath = sourceFilePath,
+        annotationsByPage = annotationsByPage,
+        saveToDownloads = saveToDownloads
+    )
 
-    override val studySessions: Flow<List<StudySessionRecord>> = studyDao.observeAll().map { entities ->
-        entities.map { entity ->
-            StudySessionRecord(
-                id = entity.id,
-                label = entity.label,
-                durationMinutes = entity.durationMinutes,
-                completedAt = entity.completedAt,
-                dayKey = entity.dayKey
-            )
+    override val studySessions: Flow<List<StudySessionRecord>> =
+        studyDao.observeAll().map { list ->
+            list.map { e ->
+                StudySessionRecord(
+                    id = e.id,
+                    label = e.label,
+                    durationMinutes = e.durationMinutes,
+                    completedAt = e.completedAt,
+                    dayKey = e.dayKey
+                )
+            }
         }
-    }
 
     override suspend fun recordStudySession(
         label: String,
         durationMinutes: Int,
         completedAt: Long,
         dayKey: String,
-    ) {
-        withContext(Dispatchers.IO) {
-            studyDao.insert(
-                StudySessionEntity(
-                    label = label.trim().ifBlank { "Focus Session" },
-                    durationMinutes = durationMinutes.coerceAtLeast(1),
-                    completedAt = completedAt,
-                    dayKey = dayKey
-                )
+    ) = withContext(Dispatchers.IO) {
+        studyDao.insert(
+            StudySessionEntity(
+                label = label.trim().ifBlank { "Focus Session" },
+                durationMinutes = durationMinutes.coerceAtLeast(1),
+                completedAt = completedAt,
+                dayKey = dayKey
             )
-        }
+        )
+        Unit
     }
 
     private fun NotebookPageEntity.toDomain(): NotebookPageData = NotebookPageData(

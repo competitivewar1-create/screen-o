@@ -35,16 +35,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +64,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -67,12 +74,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,9 +88,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppThemeMode
 import com.example.model.HomeTab
+import com.example.model.MascotId
 import com.example.model.SavedDrawingSummary
 import com.example.model.WhiteboardDraftSummary
+import com.example.ui.components.MascotAvatar
 import com.example.ui.components.ThemeModeSegmentedRow
+import com.example.ui.theme.GoldPremium
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -107,6 +118,8 @@ fun HomeScreen(
     activeTab: HomeTab,
     themeMode: AppThemeMode,
     isOverlayActive: Boolean,
+    isPremium: Boolean = false,
+    selectedMascot: MascotId = MascotId.TEAL_FOX,
     drawingHistory: List<SavedDrawingSummary>,
     autoSaveDraft: WhiteboardDraftSummary?,
     studyTodayMinutes: Int,
@@ -115,6 +128,13 @@ fun HomeScreen(
     onSelectTab: (HomeTab) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
+    onStartButtonClicked: () -> Unit = { onToggleOverlay(!isOverlayActive) },
+    onOpenFriendRoom: () -> Unit = {},
+    onOpenPersonalize: () -> Unit = {},
+    onOpenAllFeatures: () -> Unit = {},
+    onOpenPremium: () -> Unit = {},
+    onOpenRateDialog: () -> Unit = {},
+    onShareApp: () -> Unit = {},
     onOpenWhiteboard: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onResumeDraft: () -> Unit,
@@ -145,18 +165,9 @@ fun HomeScreen(
                             NavigationBarItem(
                                 selected = activeTab == meta.tab,
                                 onClick = { onSelectTab(meta.tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = meta.icon,
-                                        contentDescription = label
-                                    )
-                                },
+                                icon = { Icon(imageVector = meta.icon, contentDescription = label) },
                                 label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 },
                                 modifier = Modifier.testTag("nav_tab_${meta.tab.name.lowercase()}")
                             )
@@ -174,18 +185,11 @@ fun HomeScreen(
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                         header = {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Draw,
-                                    contentDescription = stringResource(R.string.app_name),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(10.dp).size(22.dp)
-                                )
-                            }
+                            MascotAvatar(
+                                mascot = selectedMascot,
+                                size = 44.dp,
+                                modifier = Modifier.padding(vertical = 8.dp).clickable { onOpenPersonalize() }
+                            )
                         }
                     ) {
                         Spacer(Modifier.height(8.dp))
@@ -194,18 +198,9 @@ fun HomeScreen(
                             NavigationRailItem(
                                 selected = activeTab == meta.tab,
                                 onClick = { onSelectTab(meta.tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = meta.icon,
-                                        contentDescription = label
-                                    )
-                                },
+                                icon = { Icon(imageVector = meta.icon, contentDescription = label) },
                                 label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 },
                                 modifier = Modifier
                                     .padding(vertical = 4.dp)
@@ -225,12 +220,21 @@ fun HomeScreen(
                             HomeTab.STUDIO -> StudioDashboardContent(
                                 themeMode = themeMode,
                                 isOverlayActive = isOverlayActive,
+                                isPremium = isPremium,
+                                selectedMascot = selectedMascot,
                                 drawingHistory = drawingHistory,
                                 autoSaveDraft = autoSaveDraft,
                                 studyTodayMinutes = studyTodayMinutes,
                                 isTimerRunning = isTimerRunning,
                                 onSelectThemeMode = onSelectThemeMode,
-                                onToggleOverlay = onToggleOverlay,
+                                onStartButtonClicked = onStartButtonClicked,
+                                onOpenFriendRoom = onOpenFriendRoom,
+                                onOpenNotebooks = { onSelectTab(HomeTab.NOTEBOOKS) },
+                                onOpenPersonalize = onOpenPersonalize,
+                                onOpenAllFeatures = onOpenAllFeatures,
+                                onOpenPremium = onOpenPremium,
+                                onOpenRateDialog = onOpenRateDialog,
+                                onShareApp = onShareApp,
                                 onOpenWhiteboard = onOpenWhiteboard,
                                 onAnnotateScreenshot = onAnnotateScreenshot,
                                 onResumeDraft = onResumeDraft,
@@ -254,12 +258,21 @@ fun HomeScreen(
 private fun StudioDashboardContent(
     themeMode: AppThemeMode,
     isOverlayActive: Boolean,
+    isPremium: Boolean,
+    selectedMascot: MascotId,
     drawingHistory: List<SavedDrawingSummary>,
     autoSaveDraft: WhiteboardDraftSummary?,
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
     onSelectThemeMode: (AppThemeMode) -> Unit,
-    onToggleOverlay: (Boolean) -> Unit,
+    onStartButtonClicked: () -> Unit,
+    onOpenFriendRoom: () -> Unit,
+    onOpenNotebooks: () -> Unit,
+    onOpenPersonalize: () -> Unit,
+    onOpenAllFeatures: () -> Unit,
+    onOpenPremium: () -> Unit,
+    onOpenRateDialog: () -> Unit,
+    onShareApp: () -> Unit,
     onOpenWhiteboard: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onResumeDraft: () -> Unit,
@@ -275,45 +288,39 @@ private fun StudioDashboardContent(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(0.46f)
+                        .weight(0.5f)
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    HomeHeader(isOverlayActive = isOverlayActive)
+                    HomeHeader(isOverlayActive = isOverlayActive, selectedMascot = selectedMascot, onMascotClick = onOpenPersonalize)
+                    ScreenInkHeroStartCard(isOverlayActive = isOverlayActive, onStartClicked = onStartButtonClicked)
                     if (autoSaveDraft != null) {
-                        ResumeDraftCard(
-                            draft = autoSaveDraft,
-                            onResume = onResumeDraft,
-                            onDiscard = onDiscardDraft
-                        )
+                        ResumeDraftCard(autoSaveDraft, onResumeDraft, onDiscardDraft)
                     }
-                    ThemeModeSegmentedRow(
-                        themeMode = themeMode,
-                        onSelectThemeMode = onSelectThemeMode
-                    )
-                    HomeActionStack(
-                        isOverlayActive = isOverlayActive,
-                        onToggleOverlay = onToggleOverlay,
+                    ScreenInkActionGrid(
+                        isPremium = isPremium,
+                        onOpenFriendRoom = onOpenFriendRoom,
+                        onOpenNotebooks = onOpenNotebooks,
+                        onOpenPersonalize = onOpenPersonalize,
+                        onOpenAllFeatures = onOpenAllFeatures,
+                        onOpenPremium = onOpenPremium,
+                        onOpenRateDialog = onOpenRateDialog,
+                        onShareApp = onShareApp,
                         onOpenWhiteboard = onOpenWhiteboard,
                         onAnnotateScreenshot = onAnnotateScreenshot
                     )
-                    StudyFocusShortcutCard(
-                        todayMinutes = studyTodayMinutes,
-                        isTimerRunning = isTimerRunning,
-                        onClick = onOpenStudyTimer
-                    )
+                    StudyFocusShortcutCard(studyTodayMinutes, isTimerRunning, onOpenStudyTimer)
+                    ThemeModeSegmentedRow(themeMode = themeMode, onSelectThemeMode = onSelectThemeMode)
                 }
 
                 Column(
-                    modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight(),
+                    modifier = Modifier.weight(0.5f).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     HistorySectionHeader(count = drawingHistory.size)
@@ -331,55 +338,53 @@ private fun StudioDashboardContent(
                     .fillMaxSize()
                     .widthIn(max = 600.dp)
                     .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item {
-                    HomeHeader(isOverlayActive = isOverlayActive)
-                }
-                if (autoSaveDraft != null) {
-                    item {
-                        ResumeDraftCard(
-                            draft = autoSaveDraft,
-                            onResume = onResumeDraft,
-                            onDiscard = onDiscardDraft
-                        )
-                    }
-                }
-                item {
-                    ThemeModeSegmentedRow(
-                        themeMode = themeMode,
-                        onSelectThemeMode = onSelectThemeMode
+                    HomeHeader(
+                        isOverlayActive = isOverlayActive,
+                        selectedMascot = selectedMascot,
+                        onMascotClick = onOpenPersonalize
                     )
                 }
                 item {
-                    HomeActionStack(
+                    ScreenInkHeroStartCard(
                         isOverlayActive = isOverlayActive,
-                        onToggleOverlay = onToggleOverlay,
+                        onStartClicked = onStartButtonClicked
+                    )
+                }
+                if (autoSaveDraft != null) {
+                    item { ResumeDraftCard(autoSaveDraft, onResumeDraft, onDiscardDraft) }
+                }
+                item {
+                    ScreenInkActionGrid(
+                        isPremium = isPremium,
+                        onOpenFriendRoom = onOpenFriendRoom,
+                        onOpenNotebooks = onOpenNotebooks,
+                        onOpenPersonalize = onOpenPersonalize,
+                        onOpenAllFeatures = onOpenAllFeatures,
+                        onOpenPremium = onOpenPremium,
+                        onOpenRateDialog = onOpenRateDialog,
+                        onShareApp = onShareApp,
                         onOpenWhiteboard = onOpenWhiteboard,
                         onAnnotateScreenshot = onAnnotateScreenshot
                     )
                 }
                 item {
-                    StudyFocusShortcutCard(
-                        todayMinutes = studyTodayMinutes,
-                        isTimerRunning = isTimerRunning,
-                        onClick = onOpenStudyTimer
-                    )
+                    StudyFocusShortcutCard(studyTodayMinutes, isTimerRunning, onOpenStudyTimer)
                 }
                 item {
-                    Spacer(Modifier.height(4.dp))
+                    ThemeModeSegmentedRow(themeMode = themeMode, onSelectThemeMode = onSelectThemeMode)
+                }
+                item {
+                    Spacer(Modifier.height(2.dp))
                     HistorySectionHeader(count = drawingHistory.size)
                 }
                 if (drawingHistory.isEmpty()) {
-                    item {
-                        EmptyHistoryCard()
-                    }
+                    item { EmptyHistoryCard() }
                 } else {
-                    items(
-                        items = drawingHistory,
-                        key = { it.id }
-                    ) { summary ->
+                    items(items = drawingHistory, key = { it.id }) { summary ->
                         SavedDrawingCard(
                             summary = summary,
                             onOpen = { onOpenSavedDrawing(summary.id) },
@@ -387,6 +392,300 @@ private fun StudioDashboardContent(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    isOverlayActive: Boolean,
+    selectedMascot: MascotId,
+    onMascotClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MascotAvatar(
+                mascot = selectedMascot,
+                size = 48.dp,
+                modifier = Modifier.clickable(onClick = onMascotClick).testTag("home_mascot_avatar")
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = stringResource(R.string.home_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = isOverlayActive, enter = fadeIn(), exit = fadeOut()) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Text(
+                        text = "LIVE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenInkHeroStartCard(
+    isOverlayActive: Boolean,
+    onStartClicked: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth().testTag("home_overlay_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Image(
+                painter = painterResource(R.drawable.img_onboarding_hero_1796660855567),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(18.dp))
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = stringResource(R.string.home_overlay_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isOverlayActive) R.string.home_overlay_desc_on else R.string.home_overlay_desc_off
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Button(
+                    onClick = onStartClicked,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isOverlayActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.height(48.dp).testTag("home_start_overlay_button")
+                ) {
+                    Icon(
+                        imageVector = if (isOverlayActive) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(if (isOverlayActive) R.string.home_stop_button else R.string.home_start_button),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenInkActionGrid(
+    isPremium: Boolean,
+    onOpenFriendRoom: () -> Unit,
+    onOpenNotebooks: () -> Unit,
+    onOpenPersonalize: () -> Unit,
+    onOpenAllFeatures: () -> Unit,
+    onOpenPremium: () -> Unit,
+    onOpenRateDialog: () -> Unit,
+    onShareApp: () -> Unit,
+    onOpenWhiteboard: () -> Unit,
+    onAnnotateScreenshot: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeMenuCard(
+                icon = Icons.Default.Groups,
+                title = stringResource(R.string.home_friend_title),
+                subtitle = "Real-time room",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenFriendRoom,
+                testTag = "home_friend_card",
+                modifier = Modifier.weight(1f)
+            )
+            HomeMenuCard(
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                title = stringResource(R.string.tab_notebooks),
+                subtitle = "Folders & PDF",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenNotebooks,
+                testTag = "home_notebook_card",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeMenuCard(
+                icon = Icons.Default.Palette,
+                title = stringResource(R.string.home_personalize_title),
+                subtitle = "Mascots & bar",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenPersonalize,
+                testTag = "home_personalize_card",
+                modifier = Modifier.weight(1f)
+            )
+            HomeMenuCard(
+                icon = Icons.Default.Apps,
+                title = stringResource(R.string.home_features_title),
+                subtitle = "Tools & tips",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenAllFeatures,
+                testTag = "home_all_features_card",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeMenuCard(
+                icon = Icons.Default.Draw,
+                title = stringResource(R.string.home_whiteboard_title),
+                subtitle = "Infinite canvas",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onOpenWhiteboard,
+                testTag = "home_whiteboard_card",
+                modifier = Modifier.weight(1f)
+            )
+            HomeMenuCard(
+                icon = Icons.Default.AddPhotoAlternate,
+                title = stringResource(R.string.home_screenshot_title),
+                subtitle = "Annotate image",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onAnnotateScreenshot,
+                testTag = "home_screenshot_card",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeMenuCard(
+                icon = Icons.Default.WorkspacePremium,
+                title = stringResource(R.string.home_premium_title),
+                subtitle = if (isPremium) "Pro Active" else "30 undo & nibs",
+                accent = GoldPremium,
+                onClick = onOpenPremium,
+                testTag = "home_premium_card",
+                modifier = Modifier.weight(1.2f)
+            )
+            HomeMenuCard(
+                icon = Icons.Default.Star,
+                title = stringResource(R.string.home_rate_title),
+                subtitle = "5★",
+                accent = GoldPremium,
+                onClick = onOpenRateDialog,
+                testTag = "home_rate_card",
+                modifier = Modifier.weight(0.9f)
+            )
+            HomeMenuCard(
+                icon = Icons.Default.Share,
+                title = stringResource(R.string.home_share_title),
+                subtitle = "Invite",
+                accent = MaterialTheme.colorScheme.primary,
+                onClick = onShareApp,
+                testTag = "home_share_card",
+                modifier = Modifier.weight(0.9f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeMenuCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -403,43 +702,27 @@ private fun ResumeDraftCard(
     }
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("resume_draft_card")
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth().testTag("resume_draft_card")
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Restore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(imageVector = Icons.Default.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.autosave_resume_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${draft.title} • ${draft.elementCount} items • $formattedDate",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -448,20 +731,12 @@ private fun ResumeDraftCard(
                 onClick = onResume,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("resume_draft_button")
-            ) {
-                Text("Resume")
-            }
+            ) { Text("Resume") }
             IconButton(
                 onClick = onDiscard,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("discard_draft_button")
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("discard_draft_button")
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Discard auto-saved draft",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                Icon(imageVector = Icons.Default.Close, contentDescription = "Discard auto-saved draft")
             }
         }
     }
@@ -474,15 +749,12 @@ private fun StudyFocusShortcutCard(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isTimerRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag("studio_study_chip")
     ) {
@@ -491,22 +763,10 @@ private fun StudyFocusShortcutCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Timer,
-                    contentDescription = stringResource(R.string.tab_study_timer),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(imageVector = Icons.Default.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column {
-                    Text(
-                        text = "Today's Study Focus",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Text(text = "Today's Study Focus", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
                         text = if (isTimerRunning) "Timer running • Tap to open" else "$todayMinutes min logged today",
                         style = MaterialTheme.typography.bodySmall,
@@ -525,260 +785,18 @@ private fun StudyFocusShortcutCard(
 }
 
 @Composable
-private fun HomeHeader(isOverlayActive: Boolean) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = stringResource(R.string.home_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        AnimatedVisibility(
-            visible = isOverlayActive,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                    Text(
-                        text = "LIVE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeActionStack(
-    isOverlayActive: Boolean,
-    onToggleOverlay: (Boolean) -> Unit,
-    onOpenWhiteboard: () -> Unit,
-    onAnnotateScreenshot: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp,
-            border = BorderStroke(
-                width = if (isOverlayActive) 1.5.dp else 1.dp,
-                color = if (isOverlayActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                }
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .clickable { onToggleOverlay(!isOverlayActive) }
-                .testTag("home_overlay_card")
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = if (isOverlayActive) 0.16f else 0.08f),
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
-                    .padding(18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PictureInPictureAlt,
-                                contentDescription = stringResource(R.string.home_overlay_title),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = stringResource(R.string.home_overlay_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isOverlayActive) {
-                                    stringResource(R.string.home_overlay_desc_on)
-                                } else {
-                                    stringResource(R.string.home_overlay_desc_off)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = isOverlayActive,
-                        onCheckedChange = onToggleOverlay,
-                        modifier = Modifier.testTag("home_overlay_switch")
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            HomeToolCard(
-                icon = Icons.Default.Draw,
-                title = stringResource(R.string.home_whiteboard_title),
-                description = stringResource(R.string.home_whiteboard_desc),
-                accentColor = MaterialTheme.colorScheme.secondary,
-                onClick = onOpenWhiteboard,
-                testTag = "home_whiteboard_card",
-                modifier = Modifier.weight(1f)
-            )
-            HomeToolCard(
-                icon = Icons.Default.AddPhotoAlternate,
-                title = stringResource(R.string.home_screenshot_title),
-                description = stringResource(R.string.home_screenshot_desc),
-                accentColor = MaterialTheme.colorScheme.primary,
-                onClick = onAnnotateScreenshot,
-                testTag = "home_screenshot_card",
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeToolCard(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    accentColor: androidx.compose.ui.graphics.Color,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-        modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun HistorySectionHeader(count: Int) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.History,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = stringResource(R.string.home_history_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(imageVector = Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Text(text = stringResource(R.string.home_history_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         if (count > 0) {
-            Text(
-                text = "$count saved",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(text = "$count saved", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -793,14 +811,8 @@ private fun HistoryListContent(
     if (drawingHistory.isEmpty()) {
         EmptyHistoryCard(modifier = modifier)
     } else {
-        LazyColumn(
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(
-                items = drawingHistory,
-                key = { it.id }
-            ) { summary ->
+        LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(items = drawingHistory, key = { it.id }) { summary ->
                 SavedDrawingCard(
                     summary = summary,
                     onOpen = { onOpenSavedDrawing(summary.id) },
@@ -815,7 +827,7 @@ private fun HistoryListContent(
 private fun EmptyHistoryCard(modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -824,17 +836,8 @@ private fun EmptyHistoryCard(modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Layers,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp)
-            )
-            Text(
-                text = stringResource(R.string.home_history_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Icon(imageVector = Icons.Default.Layers, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+            Text(text = stringResource(R.string.home_history_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -856,7 +859,6 @@ private fun SavedDrawingCard(
     val formattedDate = remember(summary.updatedAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(summary.updatedAt))
     }
-
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -874,60 +876,27 @@ private fun SavedDrawingCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(width = 78.dp, height = 58.dp)
+                    .size(width = 74.dp, height = 54.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 val bmp = thumbnailBitmap
                 if (bmp != null) {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = summary.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Image(bitmap = bmp, contentDescription = summary.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
-                    Icon(
-                        imageVector = Icons.Default.Draw,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Icon(imageVector = Icons.Default.Draw, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                 }
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = summary.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "$formattedDate • ${summary.elementCount} items",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(text = summary.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = "$formattedDate • ${summary.elementCount} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
-
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("delete_history_${summary.id}")
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("delete_history_${summary.id}")
             ) {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Delete saved drawing",
-                    tint = MaterialTheme.colorScheme.error
-                )
+                Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete saved drawing", tint = MaterialTheme.colorScheme.error)
             }
         }
     }

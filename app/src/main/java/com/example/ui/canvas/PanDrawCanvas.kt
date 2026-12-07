@@ -10,11 +10,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,10 +34,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,21 +52,34 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
+import com.example.model.InputDrawMode
+import com.example.model.LassoSelection
+import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PenStyle
+import com.example.model.RulerState
 import com.example.model.ShapeType
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasBlueprintMajor
 import com.example.ui.theme.CanvasBlueprintMinor
+import com.example.ui.theme.CanvasCornellLine
 import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasDarkMajor
 import com.example.ui.theme.CanvasDarkMinor
 import com.example.ui.theme.CanvasGridDotLight
 import com.example.ui.theme.CanvasGridLineLight
 import com.example.ui.theme.CanvasGridMajorLight
+import com.example.ui.theme.CanvasIsoLine
+import com.example.ui.theme.CanvasMusicLine
 import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.CanvasRuledLine
 import com.example.ui.theme.CanvasRuledMargin
 import com.example.ui.theme.StudioVermilion
+import com.example.ui.theme.TealPrimary
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -68,6 +90,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tan
 
 @Composable
 fun PanDrawCanvas(
@@ -95,11 +118,33 @@ fun PanDrawCanvas(
     onTapText: (Offset) -> Unit,
     onLockedAttempt: () -> Unit,
     modifier: Modifier = Modifier,
+    isPremium: Boolean = false,
+    inputDrawMode: InputDrawMode = InputDrawMode.FINGER_AND_PEN,
+    palmRejectionEnabled: Boolean = true,
+    penButtonEraserEnabled: Boolean = true,
+    fingerScrollEnabled: Boolean = true,
+    penShortcutRingEnabled: Boolean = true,
+    lassoSelection: LassoSelection? = null,
+    lassoPolygon: List<Offset> = emptyList(),
+    rulerState: RulerState = RulerState(),
+    onTwoFingerUndo: () -> Unit = {},
+    onThreeFingerRedo: () -> Unit = {},
+    onStraightenActiveStroke: () -> Unit = {},
+    onOpenShortcutRing: (Offset) -> Unit = {},
+    onMoveRuler: (deltaWorld: Offset, rotationDeltaDeg: Float) -> Unit = { _, _ -> },
+    onExpireLasers: (nowMs: Long) -> Unit = {},
 ) {
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(zoom)
     val latestPan by rememberUpdatedState(panOffset)
     val latestLocked by rememberUpdatedState(isCanvasLocked)
+    val latestPremium by rememberUpdatedState(isPremium)
+    val latestInputMode by rememberUpdatedState(inputDrawMode)
+    val latestPalmRejection by rememberUpdatedState(palmRejectionEnabled)
+    val latestPenBtnEraser by rememberUpdatedState(penButtonEraserEnabled)
+    val latestFingerScroll by rememberUpdatedState(fingerScrollEnabled)
+    val latestShortcutRing by rememberUpdatedState(penShortcutRingEnabled)
+    val latestRuler by rememberUpdatedState(rulerState)
     val latestOnPanZoom by rememberUpdatedState(onPanZoom)
     val latestOnStart by rememberUpdatedState(onStartStroke)
     val latestOnUpdateBatch by rememberUpdatedState(onUpdateStrokeBatch)
@@ -110,12 +155,45 @@ fun PanDrawCanvas(
     val latestOnStylusEraseFinish by rememberUpdatedState(onStylusEraseFinish)
     val latestOnTapText by rememberUpdatedState(onTapText)
     val latestOnLockedAttempt by rememberUpdatedState(onLockedAttempt)
+    val latestOnTwoFingerUndo by rememberUpdatedState(onTwoFingerUndo)
+    val latestOnThreeFingerRedo by rememberUpdatedState(onThreeFingerRedo)
+    val latestOnStraighten by rememberUpdatedState(onStraightenActiveStroke)
+    val latestOnOpenRing by rememberUpdatedState(onOpenShortcutRing)
+    val latestOnMoveRuler by rememberUpdatedState(onMoveRuler)
+    val latestOnExpireLasers by rememberUpdatedState(onExpireLasers)
+
+    val scope = rememberCoroutineScope()
+    var lastStylusTimeMs by remember { mutableLongStateOf(0L) }
+    var laserTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val hasLaser = remember(elements, activeElement) {
+        elements.any { it is DrawingElement.InkStroke && it.isLaser } ||
+            (activeElement is DrawingElement.InkStroke && activeElement.isLaser)
+    }
+
+    LaunchedEffect(hasLaser) {
+        while (hasLaser && isActive) {
+            val now = System.currentTimeMillis()
+            laserTickMs = now
+            latestOnExpireLasers(now)
+            delay(45L)
+        }
+    }
 
     fun screenToWorld(screenPos: Offset): Offset {
         return Offset(
             x = (screenPos.x - latestPan.x) / latestZoom,
             y = (screenPos.y - latestPan.y) / latestZoom
         )
+    }
+
+    fun hitsRulerBar(worldPoint: Offset, ruler: RulerState): Boolean {
+        if (!ruler.isVisible) return false
+        val rel = worldPoint - ruler.centerWorld
+        val rad = Math.toRadians(-ruler.angleDegrees.toDouble())
+        val lx = (rel.x * cos(rad) - rel.y * sin(rad)).toFloat()
+        val ly = (rel.x * sin(rad) + rel.y * cos(rad)).toFloat()
+        return abs(lx) <= ruler.lengthWorld / 2f && abs(ly) <= 28f / latestZoom.coerceAtLeast(0.25f)
     }
 
     Canvas(
@@ -125,26 +203,63 @@ fun PanDrawCanvas(
             .onSizeChanged { onViewportSized(it) }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    val initialEvent = awaitPointerEvent()
+                    val firstDown = initialEvent.changes.firstOrNull { it.pressed }
+                        ?: awaitFirstDown(requireUnconsumed = false)
                     val initialTool = latestTool
                     val locked = latestLocked
-                    val isStylusEraser = firstDown.type == PointerType.Eraser
+                    val nowMs = System.currentTimeMillis()
+                    if (firstDown.type == PointerType.Stylus || firstDown.type == PointerType.Eraser) {
+                        lastStylusTimeMs = nowMs
+                    }
 
-                    if (initialTool == DrawingTool.PAN || locked) {
-                        var movedDistance = 0f
-                        var lastPos = firstDown.position
+                    val isStylusEraser = firstDown.type == PointerType.Eraser ||
+                        (firstDown.type == PointerType.Stylus && latestPenBtnEraser &&
+                            (initialEvent.buttons.isSecondaryPressed || initialEvent.buttons.isTertiaryPressed))
+
+                    val isTouchBlockedForInk = firstDown.type == PointerType.Touch && (
+                        latestInputMode == InputDrawMode.PEN_ONLY ||
+                            (latestPalmRejection && (nowMs - lastStylusTimeMs) < 900L && initialTool != DrawingTool.PAN)
+                        )
+
+                    val worldFirst = screenToWorld(firstDown.position)
+
+                    // Direct touch/stylus drag inside the floating Ruler bar moves or rotates the ruler
+                    if (latestRuler.isVisible && hitsRulerBar(worldFirst, latestRuler)) {
                         firstDown.consume()
                         do {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isNotEmpty()) {
-                                if (pressed.size == 1 && pressed.first().id == firstDown.id) {
-                                    movedDistance += (pressed.first().position - lastPos).getDistance()
-                                    lastPos = pressed.first().position
+                                val panDelta = event.calculatePan() / latestZoom
+                                val rotDelta = if (pressed.size >= 2) event.calculateRotation() else 0f
+                                if (panDelta != Offset.Zero || abs(rotDelta) > 0.05f) {
+                                    latestOnMoveRuler(panDelta, rotDelta)
                                 }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } while (pressed.isNotEmpty())
+                        return@awaitEachGesture
+                    }
+
+                    if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestPremium && latestFingerScroll)) {
+                        var movedDistance = 0f
+                        var lastPos = firstDown.position
+                        var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
+                        val gestureStartMs = nowMs
+                        firstDown.consume()
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            maxPointers = maxOf(maxPointers, pressed.size)
+                            if (pressed.isNotEmpty()) {
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
+                                movedDistance += panChange.getDistance()
+                                if (pressed.size == 1 && pressed.first().id == firstDown.id) {
+                                    lastPos = pressed.first().position
+                                }
                                 if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     latestOnPanZoom(centroid, panChange, zoomChange)
                                 }
@@ -154,11 +269,48 @@ fun PanDrawCanvas(
                             }
                         } while (pressed.isNotEmpty())
 
-                        if (locked && initialTool != DrawingTool.PAN && movedDistance < 16f) {
-                            latestOnLockedAttempt()
+                        val elapsed = System.currentTimeMillis() - gestureStartMs
+                        if (movedDistance < 26f && elapsed < 340L) {
+                            when {
+                                maxPointers == 2 -> latestOnTwoFingerUndo()
+                                maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
+                                locked && initialTool != DrawingTool.PAN -> latestOnLockedAttempt()
+                            }
+                        }
+                    } else if (isTouchBlockedForInk) {
+                        // Ignore accidental palm or non-stylus touch while still tracking multi-finger undo/redo
+                        var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
+                        var moved = 0f
+                        val gestureStartMs = nowMs
+                        var lastPos = firstDown.position
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            maxPointers = maxOf(maxPointers, pressed.size)
+                            if (pressed.isNotEmpty()) {
+                                val pan = event.calculatePan()
+                                moved += pan.getDistance()
+                                if (pressed.size >= 2) {
+                                    val zoomChange = event.calculateZoom()
+                                    val centroid = event.calculateCentroid(useCurrent = false)
+                                    if (centroid != Offset.Unspecified) {
+                                        latestOnPanZoom(centroid, pan, zoomChange)
+                                    }
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                } else {
+                                    lastPos = pressed.first().position
+                                }
+                            }
+                        } while (pressed.isNotEmpty())
+                        val elapsed = System.currentTimeMillis() - gestureStartMs
+                        if (moved < 26f && elapsed < 340L) {
+                            when {
+                                maxPointers == 2 -> latestOnTwoFingerUndo()
+                                maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
+                            }
                         }
                     } else if (isStylusEraser) {
-                        latestOnStylusEraseStart(screenToWorld(firstDown.position))
+                        latestOnStylusEraseStart(worldFirst)
                         firstDown.consume()
                         do {
                             val event = awaitPointerEvent()
@@ -175,19 +327,23 @@ fun PanDrawCanvas(
                             }
                         } while (pressed.isNotEmpty())
                         latestOnStylusEraseFinish()
-                    } else if (initialTool == DrawingTool.TEXT) {
+                    } else if (initialTool == DrawingTool.TEXT || initialTool == DrawingTool.STICKER) {
                         var isTransforming = false
                         var movedDistance = 0f
                         var lastPos = firstDown.position
+                        var maxPointers = 1
+                        val gestureStartMs = nowMs
                         firstDown.consume()
                         do {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
+                            maxPointers = maxOf(maxPointers, pressed.size)
                             if (pressed.size >= 2) {
                                 isTransforming = true
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
+                                movedDistance += panChange.getDistance()
                                 if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     latestOnPanZoom(centroid, panChange, zoomChange)
                                 }
@@ -204,23 +360,64 @@ fun PanDrawCanvas(
                             }
                         } while (pressed.isNotEmpty())
 
-                        if (!isTransforming && movedDistance < 24f) {
-                            latestOnTapText(screenToWorld(lastPos))
+                        val elapsed = System.currentTimeMillis() - gestureStartMs
+                        if (movedDistance < 24f && elapsed < 340L && maxPointers == 2) {
+                            latestOnTwoFingerUndo()
+                        } else if (movedDistance < 24f && elapsed < 340L && maxPointers >= 3 && latestPremium) {
+                            latestOnThreeFingerRedo()
+                        } else if (!isTransforming && movedDistance < 24f) {
+                            if (initialTool == DrawingTool.TEXT) {
+                                latestOnTapText(screenToWorld(lastPos))
+                            } else {
+                                latestOnStart(screenToWorld(lastPos))
+                                latestOnFinish()
+                            }
                         }
                     } else {
                         var isTransforming = false
                         var totalSingleDistance = 0f
                         var lastSinglePos = firstDown.position
                         var strokeStarted = true
+                        var maxPointers = 1
+                        var transformMoved = 0f
+                        val gestureStartMs = nowMs
+                        var holdJob: Job? = null
+                        var straightened = false
+                        var ringOpened = false
 
-                        latestOnStart(screenToWorld(firstDown.position))
+                        fun scheduleHoldDetector(currentScreenPos: Offset) {
+                            holdJob?.cancel()
+                            if (initialTool != DrawingTool.PEN && initialTool != DrawingTool.CALLIGRAPHY) return
+                            holdJob = scope.launch {
+                                delay(520L)
+                                if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 36f) {
+                                    straightened = true
+                                    latestOnStraighten()
+                                } else if (
+                                    strokeStarted && !isTransforming && !ringOpened &&
+                                    totalSingleDistance <= 10f &&
+                                    firstDown.type == PointerType.Stylus &&
+                                    latestPremium && latestShortcutRing
+                                ) {
+                                    ringOpened = true
+                                    strokeStarted = false
+                                    latestOnCancel()
+                                    latestOnOpenRing(currentScreenPos)
+                                }
+                            }
+                        }
+
+                        latestOnStart(worldFirst)
+                        scheduleHoldDetector(firstDown.position)
                         firstDown.consume()
 
                         do {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
+                            maxPointers = maxOf(maxPointers, pressed.size)
 
                             if (pressed.size >= 2) {
+                                holdJob?.cancel()
                                 if (!isTransforming) {
                                     if (strokeStarted) {
                                         if (totalSingleDistance < 28f) {
@@ -235,6 +432,7 @@ fun PanDrawCanvas(
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
+                                transformMoved += panChange.getDistance() + abs(zoomChange - 1f) * 80f
                                 if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     latestOnPanZoom(centroid, panChange, zoomChange)
                                 }
@@ -245,8 +443,12 @@ fun PanDrawCanvas(
                                 val change = pressed.first()
                                 if (change.id == firstDown.id) {
                                     val pos = change.position
-                                    totalSingleDistance += (pos - lastSinglePos).getDistance()
+                                    val delta = (pos - lastSinglePos).getDistance()
+                                    totalSingleDistance += delta
                                     lastSinglePos = pos
+                                    if (!straightened && delta > 4f) {
+                                        scheduleHoldDetector(pos)
+                                    }
                                     val batch = ArrayList<Offset>(change.historical.size + 1)
                                     for (hist in change.historical) {
                                         batch.add(screenToWorld(hist.position))
@@ -258,7 +460,14 @@ fun PanDrawCanvas(
                             }
                         } while (pressed.isNotEmpty())
 
-                        if (!isTransforming && strokeStarted) {
+                        holdJob?.cancel()
+                        val elapsed = System.currentTimeMillis() - gestureStartMs
+                        if (isTransforming && transformMoved < 28f && elapsed < 340L) {
+                            when {
+                                maxPointers == 2 -> latestOnTwoFingerUndo()
+                                maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
+                            }
+                        } else if (!isTransforming && strokeStarted) {
                             latestOnFinish()
                         }
                     }
@@ -266,9 +475,9 @@ fun PanDrawCanvas(
             }
     ) {
         val bgColor = when (canvasStyle) {
-            CanvasStyle.PAPER, CanvasStyle.DOT_GRID, CanvasStyle.DRAFT_GRID, CanvasStyle.RULED -> CanvasPaperBg
             CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
             CanvasStyle.DARK_BOARD -> CanvasDarkBg
+            else -> CanvasPaperBg
         }
         drawRect(color = bgColor)
 
@@ -308,7 +517,7 @@ fun PanDrawCanvas(
                     if (!layer.isVisible) continue
                     for (element in elements) {
                         if (element.layerId == layer.id) {
-                            drawElement(element, layer.opacity)
+                            drawElement(element, layer.opacity, laserTickMs)
                         }
                     }
                 }
@@ -316,9 +525,51 @@ fun PanDrawCanvas(
                 activeElement?.let { el ->
                     val layer = layers.firstOrNull { it.id == el.layerId }
                     if (layer == null || layer.isVisible) {
-                        drawElement(el, layer?.opacity ?: 1f)
+                        drawElement(el, layer?.opacity ?: 1f, laserTickMs)
                     }
                 }
+            }
+
+            if (lassoPolygon.size >= 2) {
+                val lassoPath = Path().apply {
+                    moveTo(lassoPolygon[0].x, lassoPolygon[0].y)
+                    for (i in 1 until lassoPolygon.size) {
+                        lineTo(lassoPolygon[i].x, lassoPolygon[i].y)
+                    }
+                }
+                drawPath(
+                    path = lassoPath,
+                    color = TealPrimary,
+                    style = Stroke(
+                        width = 2.5f / zoom,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f / zoom, 8f / zoom), 0f)
+                    )
+                )
+            }
+
+            lassoSelection?.let { sel ->
+                val pad = 8f / zoom
+                drawRoundRect(
+                    color = TealPrimary.copy(alpha = 0.08f),
+                    topLeft = Offset(sel.minX - pad, sel.minY - pad),
+                    size = Size((sel.maxX - sel.minX) + pad * 2f, (sel.maxY - sel.minY) + pad * 2f),
+                    cornerRadius = CornerRadius(10f / zoom, 10f / zoom),
+                    style = Fill
+                )
+                drawRoundRect(
+                    color = TealPrimary,
+                    topLeft = Offset(sel.minX - pad, sel.minY - pad),
+                    size = Size((sel.maxX - sel.minX) + pad * 2f, (sel.maxY - sel.minY) + pad * 2f),
+                    cornerRadius = CornerRadius(10f / zoom, 10f / zoom),
+                    style = Stroke(
+                        width = 2f / zoom,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f / zoom, 6f / zoom), 0f)
+                    )
+                )
+            }
+
+            if (rulerState.isVisible) {
+                drawRulerOverlay(rulerState, zoom)
             }
 
             eraserCursorWorld?.let { cursor ->
@@ -335,6 +586,56 @@ fun PanDrawCanvas(
                     style = Stroke(width = (1.8f / zoom).coerceIn(1f, 3f))
                 )
             }
+        }
+    }
+}
+
+private fun DrawScope.drawRulerOverlay(ruler: RulerState, zoom: Float) {
+    val barH = 56f / zoom.coerceAtLeast(0.4f)
+    val barW = ruler.lengthWorld
+    rotate(degrees = ruler.angleDegrees, pivot = ruler.centerWorld) {
+        val topLeft = Offset(ruler.centerWorld.x - barW / 2f, ruler.centerWorld.y - barH / 2f)
+        drawRoundRect(
+            color = Color(0xCCFFFFFF),
+            topLeft = topLeft,
+            size = Size(barW, barH),
+            cornerRadius = CornerRadius(10f / zoom, 10f / zoom)
+        )
+        drawRoundRect(
+            color = TealPrimary,
+            topLeft = topLeft,
+            size = Size(barW, barH),
+            cornerRadius = CornerRadius(10f / zoom, 10f / zoom),
+            style = Stroke(width = 2.2f / zoom)
+        )
+        val tickStep = 24f
+        var x = topLeft.x + tickStep
+        var idx = 1
+        while (x < topLeft.x + barW - tickStep) {
+            val isMajor = idx % 5 == 0
+            val tickLen = if (isMajor) barH * 0.42f else barH * 0.22f
+            drawLine(
+                color = TealPrimary,
+                start = Offset(x, topLeft.y),
+                end = Offset(x, topLeft.y + tickLen),
+                strokeWidth = (if (isMajor) 2f else 1.1f) / zoom
+            )
+            idx++
+            x += tickStep
+        }
+        drawIntoCanvas { c ->
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = TealPrimary.toArgb()
+                textSize = (15f / zoom).coerceIn(11f, 26f)
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
+            }
+            c.nativeCanvas.drawText(
+                "${ruler.angleDegrees.roundToInt()}°",
+                ruler.centerWorld.x,
+                ruler.centerWorld.y + barH * 0.25f,
+                p
+            )
         }
     }
 }
@@ -437,6 +738,57 @@ private fun DrawScope.drawWorldGrid(
             }
         }
 
+        CanvasStyle.CORNELL -> {
+            val lineStroke = (1.2f / zoom).coerceIn(0.7f, 2f)
+            val cueStroke = (2.2f / zoom).coerceIn(1.2f, 3.2f)
+            var y = startY
+            while (y <= endY) {
+                drawLine(CanvasRuledLine, Offset(viewLeft, y), Offset(viewRight, y), strokeWidth = lineStroke)
+                y += step
+            }
+            val cueX = -220f
+            if (cueX in viewLeft..viewRight) {
+                drawLine(CanvasCornellLine, Offset(cueX, viewTop), Offset(cueX, viewBottom), strokeWidth = cueStroke)
+            }
+            val summaryY = 360f
+            if (summaryY in viewTop..viewBottom) {
+                drawLine(CanvasCornellLine, Offset(viewLeft, summaryY), Offset(viewRight, summaryY), strokeWidth = cueStroke)
+            }
+        }
+
+        CanvasStyle.MUSIC_STAFF -> {
+            val staffStroke = (1.2f / zoom).coerceIn(0.7f, 2f)
+            val staffGap = 18f
+            val groupSpacing = 170f
+            val firstGroup = floor(viewTop / groupSpacing) * groupSpacing
+            var gy = firstGroup
+            while (gy <= viewBottom + groupSpacing) {
+                for (line in 0 until 5) {
+                    val ly = gy + line * staffGap
+                    drawLine(CanvasMusicLine, Offset(viewLeft, ly), Offset(viewRight, ly), strokeWidth = staffStroke)
+                }
+                gy += groupSpacing
+            }
+        }
+
+        CanvasStyle.ISOMETRIC -> {
+            val isoStroke = (1.1f / zoom).coerceIn(0.7f, 2f)
+            val slope = tan(PI / 6.0).toFloat()
+            val heightSpan = viewBottom - viewTop
+            val span = step * 1.4f
+            var x = startX - heightSpan
+            while (x <= endX + heightSpan) {
+                drawLine(CanvasIsoLine, Offset(x, viewTop), Offset(x + heightSpan / slope * 0.5f, viewBottom), strokeWidth = isoStroke)
+                drawLine(CanvasIsoLine, Offset(x, viewTop), Offset(x - heightSpan / slope * 0.5f, viewBottom), strokeWidth = isoStroke)
+                x += span
+            }
+            var y = startY
+            while (y <= endY) {
+                drawLine(CanvasIsoLine, Offset(viewLeft, y), Offset(viewRight, y), strokeWidth = isoStroke)
+                y += step
+            }
+        }
+
         CanvasStyle.PAPER -> Unit
     }
 
@@ -455,18 +807,82 @@ private fun DrawScope.drawOriginMarker(canvasStyle: CanvasStyle, zoom: Float) {
     drawLine(originColor, Offset(0f, -arm), Offset(0f, arm), strokeWidth = stroke)
 }
 
-private fun DrawScope.drawElement(element: DrawingElement, layerOpacity: Float) {
+private fun resolvePathEffect(linePattern: LinePattern, strokeWidth: Float): PathEffect? {
+    return when (linePattern) {
+        LinePattern.SOLID -> null
+        LinePattern.DASHED -> {
+            val dash = (strokeWidth * 2.2f).coerceAtLeast(10f)
+            val gap = (strokeWidth * 1.8f).coerceAtLeast(8f)
+            PathEffect.dashPathEffect(floatArrayOf(dash, gap), 0f)
+        }
+        LinePattern.DOTTED -> {
+            val dot = 1f
+            val gap = (strokeWidth * 2.0f).coerceAtLeast(9f)
+            PathEffect.dashPathEffect(floatArrayOf(dot, gap), 0f)
+        }
+    }
+}
+
+private fun DrawScope.drawElement(
+    element: DrawingElement,
+    layerOpacity: Float,
+    laserTickMs: Long,
+) {
     val baseColor = Color(element.colorArgb)
     when (element) {
         is DrawingElement.InkStroke -> {
             val pts = element.points
             if (pts.isEmpty()) return
-            val drawColor = baseColor.copy(alpha = (baseColor.alpha * element.alpha * layerOpacity).coerceIn(0f, 1f))
-            val pathEffect = if (element.isDashed) {
-                val dash = (element.strokeWidth * 2.2f).coerceAtLeast(10f)
-                val gap = (element.strokeWidth * 1.8f).coerceAtLeast(8f)
-                PathEffect.dashPathEffect(floatArrayOf(dash, gap), 0f)
-            } else null
+            val laserFade = if (element.isLaser && element.createdAtMs > 0L) {
+                val age = (laserTickMs - element.createdAtMs).coerceAtLeast(0L)
+                (1f - age / 2200f).coerceIn(0f, 1f)
+            } else 1f
+            if (laserFade <= 0.01f) return
+
+            val resolvedPen = if (element.isCalligraphy) PenStyle.CALLIGRAPHY else element.penStyle
+            val styleAlphaMul = if (resolvedPen == PenStyle.PENCIL) 0.72f else 1f
+            val drawColor = baseColor.copy(
+                alpha = (baseColor.alpha * element.alpha * layerOpacity * laserFade * styleAlphaMul).coerceIn(0f, 1f)
+            )
+            val resolvedPattern = if (element.isDashed && element.linePattern == LinePattern.SOLID) {
+                LinePattern.DASHED
+            } else {
+                element.linePattern
+            }
+            val pathEffect = resolvePathEffect(resolvedPattern, element.strokeWidth)
+
+            if (element.isLaser && element.isRainbow && pts.size >= 2) {
+                val segCount = (pts.size - 1).coerceAtLeast(1)
+                for (i in 1 until pts.size) {
+                    val hue = ((i.toFloat() / segCount) * 360f + (laserTickMs % 1000L) * 0.36f) % 360f
+                    val segColor = Color.hsv(hue, 0.9f, 1f).copy(alpha = laserFade)
+                    drawLine(
+                        color = segColor,
+                        start = pts[i - 1],
+                        end = pts[i],
+                        strokeWidth = element.strokeWidth * 1.4f,
+                        cap = StrokeCap.Round
+                    )
+                }
+                return
+            }
+
+            if (element.isLaser) {
+                val halo = drawColor.copy(alpha = (drawColor.alpha * 0.35f).coerceIn(0f, 1f))
+                val core = Color.White.copy(alpha = drawColor.alpha)
+                val path = Path().apply {
+                    moveTo(pts[0].x, pts[0].y)
+                    for (i in 1 until pts.size) {
+                        val prev = pts[i - 1]
+                        val curr = pts[i]
+                        quadraticTo(prev.x, prev.y, (prev.x + curr.x) / 2f, (prev.y + curr.y) / 2f)
+                    }
+                    lineTo(pts.last().x, pts.last().y)
+                }
+                drawPath(path, halo, style = Stroke(width = element.strokeWidth * 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, core, style = Stroke(width = element.strokeWidth * 0.75f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                return
+            }
 
             if (pts.size == 1) {
                 drawCircle(
@@ -474,14 +890,19 @@ private fun DrawScope.drawElement(element: DrawingElement, layerOpacity: Float) 
                     radius = element.strokeWidth / 2f,
                     center = pts[0]
                 )
-            } else if (element.isCalligraphy) {
+            } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN) {
                 for (i in 1 until pts.size) {
                     val a = pts[i - 1]
                     val b = pts[i]
                     val dx = abs(b.x - a.x)
                     val dy = abs(b.y - a.y)
                     val ratio = dy / (dx + dy + 0.01f)
-                    val nibWidth = element.strokeWidth * (0.55f + 0.95f * ratio)
+                    val dist = hypot(dx, dy).coerceIn(1f, 60f)
+                    val nibWidth = if (resolvedPen == PenStyle.FOUNTAIN) {
+                        element.strokeWidth * (1.28f - (dist / 90f) * 0.65f)
+                    } else {
+                        element.strokeWidth * (0.55f + 0.95f * ratio)
+                    }
                     drawLine(
                         color = drawColor,
                         start = a,
@@ -517,11 +938,12 @@ private fun DrawScope.drawElement(element: DrawingElement, layerOpacity: Float) 
 
         is DrawingElement.ShapeElement -> {
             val drawColor = baseColor.copy(alpha = (baseColor.alpha * element.alpha * layerOpacity).coerceIn(0f, 1f))
-            val pathEffect = if (element.isDashed) {
-                val dash = (element.strokeWidth * 2.2f).coerceAtLeast(10f)
-                val gap = (element.strokeWidth * 1.8f).coerceAtLeast(8f)
-                PathEffect.dashPathEffect(floatArrayOf(dash, gap), 0f)
-            } else null
+            val resolvedPattern = if (element.isDashed && element.linePattern == LinePattern.SOLID) {
+                LinePattern.DASHED
+            } else {
+                element.linePattern
+            }
+            val pathEffect = resolvePathEffect(resolvedPattern, element.strokeWidth)
             val strokeStyle = Stroke(
                 width = element.strokeWidth,
                 cap = StrokeCap.Round,
@@ -629,8 +1051,8 @@ private fun DrawScope.drawElement(element: DrawingElement, layerOpacity: Float) 
                         element.position.y + (lines.size - 1) * lineH + padY
                     )
                     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0xCC0C0F16.toInt()
-                        alpha = (205 * effectiveAlpha).toInt().coerceIn(0, 255)
+                        color = 0xCC0B6E7A.toInt()
+                        alpha = (210 * effectiveAlpha).toInt().coerceIn(0, 255)
                         style = Paint.Style.FILL
                     }
                     canvas.nativeCanvas.drawRoundRect(bgRect, 14f, 14f, bgPaint)
@@ -640,6 +1062,22 @@ private fun DrawScope.drawElement(element: DrawingElement, layerOpacity: Float) 
                     canvas.nativeCanvas.drawText(line, element.position.x, y, textPaint)
                     y += element.fontSizeWorld * 1.25f
                 }
+            }
+        }
+
+        is DrawingElement.StickerElement -> {
+            drawIntoCanvas { canvas ->
+                val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = element.sizeWorld
+                    textAlign = Paint.Align.CENTER
+                    alpha = (255 * layerOpacity).toInt().coerceIn(0, 255)
+                }
+                canvas.nativeCanvas.drawText(
+                    element.glyph,
+                    element.position.x,
+                    element.position.y + element.sizeWorld * 0.35f,
+                    stickerPaint
+                )
             }
         }
     }

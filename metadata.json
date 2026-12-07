@@ -1,6 +1,6 @@
 {
-  "name": "PanDraw",
-  "description": "Infinite pan-and-zoom drawing canvas with photo overlay, smooth ink strokes, shapes, and instant PNG export.",
+  "name": "ScreenInk",
+  "description": "Draw over other apps with floating tools, custom pens, paper templates, notebooks, mascots, and real-time shared rooms.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

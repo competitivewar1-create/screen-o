@@ -10,6 +10,15 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+@Entity(tableName = "notebook_folders")
+data class NotebookFolderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val colorArgb: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
 @Entity(tableName = "notebooks")
 data class NotebookEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -18,6 +27,7 @@ data class NotebookEntity(
     val coverColorArgb: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    val folderId: Long? = null,
 )
 
 @Entity(
@@ -48,11 +58,43 @@ data class NotebookWithCount(
     val coverColorArgb: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    val folderId: Long?,
     val pageCount: Int,
+)
+
+data class FolderWithCount(
+    val id: Long,
+    val name: String,
+    val colorArgb: Int,
+    val updatedAt: Long,
+    val notebookCount: Int,
 )
 
 @Dao
 interface NotebookDao {
+
+    @Query(
+        """
+        SELECT f.id, f.name, f.colorArgb, f.updatedAt, COUNT(n.id) AS notebookCount
+        FROM notebook_folders f
+        LEFT JOIN notebooks n ON f.id = n.folderId
+        GROUP BY f.id
+        ORDER BY f.updatedAt DESC
+        """
+    )
+    fun observeFoldersWithCount(): Flow<List<FolderWithCount>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFolder(folder: NotebookFolderEntity): Long
+
+    @Query("UPDATE notebooks SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolderFromNotebooks(folderId: Long)
+
+    @Query("DELETE FROM notebook_folders WHERE id = :folderId")
+    suspend fun deleteFolderById(folderId: Long)
+
+    @Query("UPDATE notebooks SET folderId = :folderId, updatedAt = :updatedAt WHERE id = :notebookId")
+    suspend fun moveNotebookToFolder(notebookId: Long, folderId: Long?, updatedAt: Long)
 
     @Query(
         """

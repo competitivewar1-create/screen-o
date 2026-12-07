@@ -14,8 +14,15 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
+import com.example.data.DrawingSerializer
+import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
+import com.example.model.NotebookPageData
+import com.example.ui.theme.CanvasBlueprintBg
+import com.example.ui.theme.CanvasDarkBg
+import com.example.ui.theme.CanvasPaperBg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -167,7 +174,9 @@ object PdfUtils {
                                 outCanvas.translate(pageW / 2f, pageH / 2f)
                                 outCanvas.scale(scale, scale)
                                 for (element in pageElements) {
-                                    ImageUtils.drawElementToAndroidCanvas(outCanvas, element, 1f)
+                                    if (!(element is DrawingElement.InkStroke && element.isLaser)) {
+                                        ImageUtils.drawElementToAndroidCanvas(outCanvas, element, 1f)
+                                    }
                                 }
                                 outCanvas.restore()
                             }
@@ -178,32 +187,97 @@ object PdfUtils {
                 }
             }
 
-            val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                .ifBlank { "PanDraw_PDF" }
-            val filename = "${safeName}_annotated_${System.currentTimeMillis()}.pdf"
-
-            val cacheDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
-            val cacheFile = File(cacheDir, filename)
-            FileOutputStream(cacheFile).use { out ->
-                pdfDocument.writeTo(out)
-            }
-            val shareUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                cacheFile
-            )
-
-            var savedToDevice = false
-            if (saveToDownloads) {
-                savedToDevice = writePdfToDownloads(context, cacheFile, filename)
-            }
-
-            PdfExportResult(shareUri = shareUri, savedToDevice = savedToDevice)
+            finalizePdfExport(context, pdfDocument, title, "annotated", saveToDownloads)
         } catch (_: Exception) {
             null
         } finally {
             runCatching { pdfDocument.close() }
         }
+    }
+
+    suspend fun exportNotebookAsPdf(
+        context: Context,
+        title: String,
+        pages: List<NotebookPageData>,
+        saveToDownloads: Boolean = true,
+    ): PdfExportResult? = withContext(Dispatchers.IO) {
+        if (pages.isEmpty()) return@withContext null
+        val pdfDocument = PdfDocument()
+        try {
+            val pageW = 1080
+            val pageH = 1440
+            pages.forEachIndexed { idx, page ->
+                val payload = runCatching { DrawingSerializer.decode(page.payloadJson) }.getOrNull()
+                val style = payload?.canvasStyle ?: page.canvasStyle
+                val elements = payload?.elements.orEmpty()
+                    .filterNot { it is DrawingElement.InkStroke && it.isLaser }
+
+                val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
+                val outPage = pdfDocument.startPage(pageInfo)
+                val canvas = outPage.canvas
+
+                val bg = when (style) {
+                    CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
+                    CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
+                    else -> CanvasPaperBg.toArgb()
+                }
+                canvas.drawColor(bg)
+
+                canvas.save()
+                canvas.translate(pageW / 2f, pageH / 2f)
+                ImageUtils.drawWorldGrid(
+                    canvas = canvas,
+                    canvasStyle = style,
+                    viewLeft = -pageW / 2f,
+                    viewTop = -pageH / 2f,
+                    viewRight = pageW / 2f,
+                    viewBottom = pageH / 2f,
+                    zoom = 1f
+                )
+                for (el in elements) {
+                    ImageUtils.drawElementToAndroidCanvas(canvas, el, 1f)
+                }
+                canvas.restore()
+
+                pdfDocument.finishPage(outPage)
+            }
+
+            finalizePdfExport(context, pdfDocument, title, "notebook", saveToDownloads)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    private fun finalizePdfExport(
+        context: Context,
+        pdfDocument: PdfDocument,
+        title: String,
+        suffix: String,
+        saveToDownloads: Boolean,
+    ): PdfExportResult {
+        val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .ifBlank { "ScreenInk_PDF" }
+        val filename = "${safeName}_${suffix}_${System.currentTimeMillis()}.pdf"
+
+        val cacheDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val cacheFile = File(cacheDir, filename)
+        FileOutputStream(cacheFile).use { out ->
+            pdfDocument.writeTo(out)
+        }
+        val shareUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            cacheFile
+        )
+
+        val savedToDevice = if (saveToDownloads) {
+            writePdfToDownloads(context, cacheFile, filename)
+        } else {
+            false
+        }
+        return PdfExportResult(shareUri = shareUri, savedToDevice = savedToDevice)
     }
 
     private fun writePdfToDownloads(context: Context, sourceFile: File, filename: String): Boolean {
@@ -215,7 +289,7 @@ object PdfUtils {
                     put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
                     put(
                         MediaStore.Downloads.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOWNLOADS}/PanDraw"
+                        "${Environment.DIRECTORY_DOWNLOADS}/ScreenInk"
                     )
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
@@ -231,7 +305,7 @@ object PdfUtils {
             } else {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
                     ?: context.filesDir
-                val outDir = File(dir, "PanDraw").apply { mkdirs() }
+                val outDir = File(dir, "ScreenInk").apply { mkdirs() }
                 val dest = File(outDir, filename)
                 sourceFile.copyTo(dest, overwrite = true)
                 true

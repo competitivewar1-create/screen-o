@@ -126,13 +126,19 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
+import com.example.model.EraserMode
+import com.example.model.LaserMode
+import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PenStyle
+import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.InkSwatchPalette
+import androidx.compose.material3.FilterChip
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -142,6 +148,7 @@ enum class ActivePopover {
     STROKE_SIZE,
     COLOR_PALETTE,
     SHAPES,
+    STICKERS,
     STUDIO_GRID,
     LAYERS,
     ZOOM_PRESETS,
@@ -488,6 +495,32 @@ fun BottomStudioDock(
                         onClick = { onSelectTool(DrawingTool.ERASER) },
                         testTag = "tool_eraser_button"
                     )
+                    ToolChipButton(
+                        icon = Icons.Default.CenterFocusStrong,
+                        label = stringResource(R.string.tool_laser),
+                        selected = activeTool == DrawingTool.LASER,
+                        onClick = { onSelectTool(DrawingTool.LASER) },
+                        testTag = "tool_laser_button"
+                    )
+                    ToolChipButton(
+                        icon = Icons.Default.CropSquare,
+                        label = stringResource(R.string.tool_lasso),
+                        selected = activeTool == DrawingTool.LASSO,
+                        onClick = { onSelectTool(DrawingTool.LASSO) },
+                        testTag = "tool_lasso_button"
+                    )
+                    ToolChipButton(
+                        icon = Icons.Default.Add,
+                        label = stringResource(R.string.tool_sticker),
+                        selected = activeTool == DrawingTool.STICKER || activePopover == ActivePopover.STICKERS,
+                        onClick = {
+                            if (activeTool != DrawingTool.STICKER) {
+                                onSelectTool(DrawingTool.STICKER)
+                            }
+                            onTogglePopover(ActivePopover.STICKERS)
+                        },
+                        testTag = "tool_sticker_button"
+                    )
 
                     VerticalPillDivider()
 
@@ -706,6 +739,12 @@ fun CanvasMinimap(
                         maxX = max(maxX, el.position.x + 120f)
                         maxY = max(maxY, el.position.y + 40f)
                     }
+                    is DrawingElement.StickerElement -> {
+                        minX = min(minX, el.position.x - el.sizeWorld)
+                        minY = min(minY, el.position.y - el.sizeWorld)
+                        maxX = max(maxX, el.position.x + el.sizeWorld)
+                        maxY = max(maxY, el.position.y + el.sizeWorld)
+                    }
                 }
             }
 
@@ -747,6 +786,13 @@ fun CanvasMinimap(
                         drawCircle(
                             color = Color(el.colorArgb),
                             radius = 2.6f,
+                            center = Offset(el.position.x * scale + dx, el.position.y * scale + dy)
+                        )
+                    }
+                    is DrawingElement.StickerElement -> {
+                        drawCircle(
+                            color = primaryColor,
+                            radius = 3f,
                             center = Offset(el.position.x * scale + dx, el.position.y * scale + dy)
                         )
                     }
@@ -815,6 +861,12 @@ fun StudioGridPopoverContent(
     onToggleDashed: () -> Unit,
     onToggleMinimap: () -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
+    isPremium: Boolean = true,
+    rulerVisible: Boolean = false,
+    angleSnap15: Boolean = true,
+    onToggleRuler: () -> Unit = {},
+    onToggleAngleSnap15: () -> Unit = {},
+    onOpenPremium: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -839,15 +891,19 @@ fun StudioGridPopoverContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val styles = listOf(
-                CanvasStyle.DARK_BOARD to stringResource(R.string.canvas_dark),
-                CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint),
-                CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
-                CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
+                CanvasStyle.PAPER to stringResource(R.string.canvas_paper),
                 CanvasStyle.RULED to stringResource(R.string.canvas_ruled),
-                CanvasStyle.PAPER to stringResource(R.string.canvas_paper)
+                CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
+                CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
+                CanvasStyle.ISOMETRIC to "Isometric",
+                CanvasStyle.CORNELL to "Cornell",
+                CanvasStyle.MUSIC_STAFF to "Music",
+                CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint),
+                CanvasStyle.DARK_BOARD to stringResource(R.string.canvas_dark),
             )
             styles.forEach { (style, label) ->
                 val isSelected = currentStyle == style
+                val locked = style.isPremium && !isPremium
                 val previewBg = when (style) {
                     CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
                     CanvasStyle.DARK_BOARD -> CanvasDarkBg
@@ -862,7 +918,9 @@ fun StudioGridPopoverContent(
                     ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clickable { onSelectStyle(style) }
+                        .clickable {
+                            if (locked) onOpenPremium() else onSelectStyle(style)
+                        }
                         .testTag("canvas_style_${style.name.lowercase()}")
                 ) {
                     Column(
@@ -878,7 +936,7 @@ fun StudioGridPopoverContent(
                                 .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         )
                         Text(
-                            text = label,
+                            text = if (locked) "🔒 $label" else label,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -889,6 +947,20 @@ fun StudioGridPopoverContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
+        ProToggleRow(
+            icon = Icons.Default.Tune,
+            label = if (!isPremium) "Interactive Ruler (Pro)" else "Interactive Ruler",
+            checked = rulerVisible,
+            onToggle = { if (!isPremium) onOpenPremium() else onToggleRuler() },
+            testTag = "ruler_switch"
+        )
+        ProToggleRow(
+            icon = Icons.Default.NorthEast,
+            label = "15° Shape Angle Snap",
+            checked = angleSnap15,
+            onToggle = onToggleAngleSnap15,
+            testTag = "angle_snap_switch"
+        )
         ProToggleRow(
             icon = Icons.Default.GridOn,
             label = stringResource(R.string.pro_snap_grid),
@@ -1358,6 +1430,19 @@ fun StrokeWidthPopoverContent(
     onWidthChange: (Float) -> Unit,
     onHighlighterOpacityChange: (Float) -> Unit,
     onToggleDashed: () -> Unit,
+    isPremium: Boolean = true,
+    activePenStyle: PenStyle = PenStyle.NORMAL,
+    activeLinePattern: LinePattern = LinePattern.SOLID,
+    activeLaserMode: LaserMode = LaserMode.SINGLE_COLOR,
+    activeEraserMode: EraserMode = EraserMode.STROKE,
+    myPens: List<SavedPenPreset> = emptyList(),
+    onSelectPenStyle: (PenStyle) -> Unit = {},
+    onSelectLinePattern: (LinePattern) -> Unit = {},
+    onSelectLaserMode: (LaserMode) -> Unit = {},
+    onSelectEraserMode: (EraserMode) -> Unit = {},
+    onApplyPenPreset: (SavedPenPreset) -> Unit = {},
+    onSaveCurrentPen: () -> Unit = {},
+    onOpenPremium: () -> Unit = {},
 ) {
     val range = when (activeTool) {
         DrawingTool.HIGHLIGHTER -> 10f..76f
@@ -1445,7 +1530,97 @@ fun StrokeWidthPopoverContent(
             )
         }
 
-        if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.SHAPE) {
+        if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.CALLIGRAPHY) {
+            Text("Pen Style", style = MaterialTheme.typography.labelLarge)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PenStyle.entries.forEach { st ->
+                    val locked = st.isPremium && !isPremium
+                    val lbl = st.name.lowercase().replaceFirstChar { it.uppercase() }
+                    FilterChip(
+                        selected = activePenStyle == st,
+                        onClick = { if (locked) onOpenPremium() else onSelectPenStyle(st) },
+                        label = { Text(if (locked) "🔒 $lbl" else lbl) },
+                        modifier = Modifier.testTag("pen_style_${st.name.lowercase()}")
+                    )
+                }
+            }
+            Text("Line Pattern", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LinePattern.entries.forEach { pat ->
+                    FilterChip(
+                        selected = activeLinePattern == pat,
+                        onClick = { onSelectLinePattern(pat) },
+                        label = { Text(pat.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                        modifier = Modifier.testTag("line_pattern_${pat.name.lowercase()}")
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.my_pens_title), style = MaterialTheme.typography.labelLarge)
+                TextButton(onClick = onSaveCurrentPen, modifier = Modifier.testTag("save_to_my_pens_button")) {
+                    Text("+ Save Pen")
+                }
+            }
+            if (myPens.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    myPens.forEach { preset ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onApplyPenPreset(preset) },
+                            label = { Text(preset.name) },
+                            modifier = Modifier.testTag("my_pen_${preset.id}")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activeTool == DrawingTool.LASER) {
+            Text("Laser Trail Mode", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = activeLaserMode == LaserMode.SINGLE_COLOR,
+                    onClick = { onSelectLaserMode(LaserMode.SINGLE_COLOR) },
+                    label = { Text("Single Color") }
+                )
+                FilterChip(
+                    selected = activeLaserMode == LaserMode.RAINBOW,
+                    onClick = { onSelectLaserMode(LaserMode.RAINBOW) },
+                    label = { Text("Rainbow") }
+                )
+            }
+        }
+
+        if (activeTool == DrawingTool.ERASER) {
+            Text("Eraser Mode", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                EraserMode.entries.forEach { mode ->
+                    val label = when (mode) {
+                        EraserMode.PIXEL -> "Pixel"
+                        EraserMode.STROKE -> "Stroke"
+                        EraserMode.CLEAR_ALL -> "Clear All"
+                    }
+                    FilterChip(
+                        selected = activeEraserMode == mode,
+                        onClick = { onSelectEraserMode(mode) },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("eraser_mode_${mode.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        if (activeTool == DrawingTool.SHAPE) {
             ProToggleRow(
                 icon = Icons.Outlined.HorizontalRule,
                 label = stringResource(R.string.pro_dashed_stroke),

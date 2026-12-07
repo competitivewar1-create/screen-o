@@ -2,12 +2,18 @@ package com.example.viewmodel
 
 import androidx.compose.ui.geometry.Offset
 import com.example.model.DrawingElement
+import com.example.model.LassoSelection
+import com.example.model.RulerState
 import com.example.model.ShapeType
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.sin
 
 internal object DrawingGeometry {
 
@@ -21,21 +27,65 @@ internal object DrawingGeometry {
         )
     }
 
+    fun snap15Degrees(start: Offset, rawEnd: Offset): Offset {
+        val dx = rawEnd.x - start.x
+        val dy = rawEnd.y - start.y
+        val len = hypot(dx, dy)
+        if (len < 4f) return rawEnd
+        val angle = atan2(dy, dx)
+        val step = (PI / 12.0).toFloat() // 15 degrees
+        val snappedAngle = round(angle / step) * step
+        return Offset(
+            x = start.x + cos(snappedAngle) * len,
+            y = start.y + sin(snappedAngle) * len
+        )
+    }
+
     fun constrainShapeEnd(
         start: Offset,
         rawEnd: Offset,
         shapeType: ShapeType,
         aspectLocked: Boolean,
+        angleSnap15: Boolean = false,
     ): Offset {
-        if (!aspectLocked || (shapeType != ShapeType.RECTANGLE && shapeType != ShapeType.OVAL)) {
-            return rawEnd
+        if (shapeType == ShapeType.LINE || shapeType == ShapeType.ARROW || shapeType == ShapeType.DOUBLE_ARROW) {
+            return if (angleSnap15) snap15Degrees(start, rawEnd) else rawEnd
         }
+        if (!aspectLocked) return rawEnd
         val dx = rawEnd.x - start.x
         val dy = rawEnd.y - start.y
         val side = max(abs(dx), abs(dy))
         val sx = if (dx >= 0f) 1f else -1f
         val sy = if (dy >= 0f) 1f else -1f
         return Offset(start.x + sx * side, start.y + sy * side)
+    }
+
+    fun projectOntoRulerIfClose(
+        point: Offset,
+        ruler: RulerState,
+        zoom: Float,
+    ): Offset {
+        if (!ruler.isVisible) return point
+        val rad = Math.toRadians(ruler.angleDegrees.toDouble())
+        val ux = cos(rad).toFloat()
+        val uy = sin(rad).toFloat()
+        val nx = -uy
+        val ny = ux
+        val rulerHalfHeight = 34f / zoom.coerceAtLeast(0.25f)
+        val topCenter = Offset(
+            x = ruler.centerWorld.x - nx * rulerHalfHeight,
+            y = ruler.centerWorld.y - ny * rulerHalfHeight
+        )
+        val rel = point - topCenter
+        val along = rel.x * ux + rel.y * uy
+        val perp = abs(rel.x * nx + rel.y * ny)
+        val halfLen = ruler.lengthWorld / 2f + 24f
+        val snapDist = 26f / zoom.coerceAtLeast(0.25f)
+        return if (abs(along) <= halfLen && perp <= snapDist) {
+            Offset(topCenter.x + ux * along, topCenter.y + uy * along)
+        } else {
+            point
+        }
     }
 
     fun hitsTextBounds(
@@ -52,6 +102,15 @@ internal object DrawingGeometry {
         val top = element.position.y - element.fontSizeWorld - threshold
         val bottom = element.position.y + (lines.size - 1) * lineH + element.fontSizeWorld * 0.4f + threshold
         return p.x in left..right && p.y in top..bottom
+    }
+
+    fun hitsStickerBounds(
+        element: DrawingElement.StickerElement,
+        p: Offset,
+        threshold: Float,
+    ): Boolean {
+        val half = element.sizeWorld / 2f + threshold
+        return abs(p.x - element.position.x) <= half && abs(p.y - element.position.y) <= half
     }
 
     fun hitsElement(element: DrawingElement, p: Offset, threshold: Float): Boolean {
@@ -102,6 +161,188 @@ internal object DrawingGeometry {
                 }
             }
             is DrawingElement.TextElement -> hitsTextBounds(element, p, threshold)
+            is DrawingElement.StickerElement -> hitsStickerBounds(element, p, threshold)
+        }
+    }
+
+    fun erasePixelFromElement(
+        element: DrawingElement,
+        erasePoints: List<Offset>,
+        baseRadius: Float,
+        nextId: () -> Long,
+    ): List<DrawingElement> {
+        val threshold = baseRadius + element.strokeWidth / 2f
+        if (element !is DrawingElement.InkStroke || element.points.size <= 2) {
+            val hit = erasePoints.any { pt -> hitsElement(element, pt, threshold) }
+            return if (hit) emptyList() else listOf(element)
+        }
+        val pts = element.points
+        var anyErased = false
+        val survivingSegments = mutableListOf<List<Offset>>()
+        var currentRun = mutableListOf<Offset>()
+        for (pt in pts) {
+            val hit = erasePoints.any { ePt -> (pt - ePt).getDistance() <= threshold }
+            if (hit) {
+                anyErased = true
+                if (currentRun.size >= 2) {
+                    survivingSegments.add(currentRun)
+                }
+                currentRun = mutableListOf()
+            } else {
+                currentRun.add(pt)
+            }
+        }
+        if (currentRun.size >= 2) {
+            survivingSegments.add(currentRun)
+        }
+        if (!anyErased) return listOf(element)
+        if (survivingSegments.isEmpty()) return emptyList()
+        return survivingSegments.mapIndexed { idx, seg ->
+            if (idx == 0) {
+                element.copy(points = seg)
+            } else {
+                element.copy(id = nextId(), points = seg)
+            }
+        }
+    }
+
+    fun elementCenter(element: DrawingElement): Offset {
+        return when (element) {
+            is DrawingElement.InkStroke -> {
+                if (element.points.isEmpty()) Offset.Zero
+                else Offset(
+                    x = element.points.map { it.x }.average().toFloat(),
+                    y = element.points.map { it.y }.average().toFloat()
+                )
+            }
+            is DrawingElement.ShapeElement -> Offset(
+                (element.start.x + element.end.x) / 2f,
+                (element.start.y + element.end.y) / 2f
+            )
+            is DrawingElement.TextElement -> element.position
+            is DrawingElement.StickerElement -> element.position
+        }
+    }
+
+    fun elementBounds(element: DrawingElement): FloatArray {
+        val pad = element.strokeWidth / 2f + 8f
+        return when (element) {
+            is DrawingElement.InkStroke -> {
+                var minX = Float.POSITIVE_INFINITY
+                var minY = Float.POSITIVE_INFINITY
+                var maxX = Float.NEGATIVE_INFINITY
+                var maxY = Float.NEGATIVE_INFINITY
+                for (pt in element.points) {
+                    minX = min(minX, pt.x - pad)
+                    minY = min(minY, pt.y - pad)
+                    maxX = max(maxX, pt.x + pad)
+                    maxY = max(maxY, pt.y + pad)
+                }
+                if (!minX.isFinite()) floatArrayOf(0f, 0f, 0f, 0f)
+                else floatArrayOf(minX, minY, maxX, maxY)
+            }
+            is DrawingElement.ShapeElement -> floatArrayOf(
+                min(element.start.x, element.end.x) - pad,
+                min(element.start.y, element.end.y) - pad,
+                max(element.start.x, element.end.x) + pad,
+                max(element.start.y, element.end.y) + pad
+            )
+            is DrawingElement.TextElement -> {
+                val lines = element.text.lines()
+                val estW = (lines.maxOfOrNull { it.length } ?: 4) * element.fontSizeWorld * 0.65f
+                val estH = lines.size * element.fontSizeWorld * 1.25f
+                floatArrayOf(
+                    element.position.x - 16f,
+                    element.position.y - element.fontSizeWorld - 12f,
+                    element.position.x + estW + 16f,
+                    element.position.y + estH
+                )
+            }
+            is DrawingElement.StickerElement -> {
+                val half = element.sizeWorld / 2f + 12f
+                floatArrayOf(
+                    element.position.x - half,
+                    element.position.y - half,
+                    element.position.x + half,
+                    element.position.y + half
+                )
+            }
+        }
+    }
+
+    fun pointInPolygon(point: Offset, polygon: List<Offset>): Boolean {
+        if (polygon.size < 3) return false
+        var inside = false
+        var j = polygon.lastIndex
+        for (i in polygon.indices) {
+            val pi = polygon[i]
+            val pj = polygon[j]
+            val intersect = ((pi.y > point.y) != (pj.y > point.y)) &&
+                (point.x < (pj.x - pi.x) * (point.y - pi.y) / ((pj.y - pi.y).takeIf { abs(it) > 1e-4f } ?: 1e-4f) + pi.x)
+            if (intersect) inside = !inside
+            j = i
+        }
+        return inside
+    }
+
+    fun selectByLasso(
+        elements: List<DrawingElement>,
+        unlockedVisibleLayerIds: Set<Long>,
+        polygon: List<Offset>,
+    ): LassoSelection? {
+        if (polygon.size < 3) return null
+        val selected = elements.filter { el ->
+            el.layerId in unlockedVisibleLayerIds && when (el) {
+                is DrawingElement.InkStroke -> el.points.any { pointInPolygon(it, polygon) }
+                else -> pointInPolygon(elementCenter(el), polygon)
+            }
+        }
+        if (selected.isEmpty()) return null
+        return computeSelectionBounds(selected)
+    }
+
+    fun computeSelectionBounds(selected: List<DrawingElement>): LassoSelection? {
+        if (selected.isEmpty()) return null
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (el in selected) {
+            val b = elementBounds(el)
+            minX = min(minX, b[0])
+            minY = min(minY, b[1])
+            maxX = max(maxX, b[2])
+            maxY = max(maxY, b[3])
+        }
+        return LassoSelection(
+            selectedIds = selected.map { it.id }.toSet(),
+            minX = minX,
+            minY = minY,
+            maxX = maxX,
+            maxY = maxY
+        )
+    }
+
+    fun translateElement(element: DrawingElement, delta: Offset): DrawingElement {
+        return when (element) {
+            is DrawingElement.InkStroke -> element.copy(points = element.points.map { it + delta })
+            is DrawingElement.ShapeElement -> element.copy(start = element.start + delta, end = element.end + delta)
+            is DrawingElement.TextElement -> element.copy(position = element.position + delta)
+            is DrawingElement.StickerElement -> element.copy(position = element.position + delta)
+        }
+    }
+
+    fun cloneElementWithNewId(
+        element: DrawingElement,
+        newId: Long,
+        delta: Offset = Offset(28f, 28f),
+    ): DrawingElement {
+        val moved = translateElement(element, delta)
+        return when (moved) {
+            is DrawingElement.InkStroke -> moved.copy(id = newId)
+            is DrawingElement.ShapeElement -> moved.copy(id = newId)
+            is DrawingElement.TextElement -> moved.copy(id = newId)
+            is DrawingElement.StickerElement -> moved.copy(id = newId)
         }
     }
 

@@ -270,17 +270,35 @@ class StudySuiteTests {
 }
 
 private class FakeStudySuiteRepository : StudySuiteRepository {
+    private val foldersFlow = MutableStateFlow<List<com.example.model.NotebookFolderSummary>>(emptyList())
     private val notebooksFlow = MutableStateFlow<List<NotebookEntity>>(emptyList())
     private val pagesMap = mutableMapOf<Long, MutableList<NotebookPageData>>()
     private val sessionsFlow = MutableStateFlow<List<StudySessionRecord>>(emptyList())
+    private var nextFolderId = 1L
     private var nextNotebookId = 1L
     private var nextPageId = 1L
     private var nextSessionId = 1L
+
+    override val folders: Flow<List<com.example.model.NotebookFolderSummary>> = foldersFlow
+
+    override suspend fun createFolder(name: String, colorArgb: Int): Long {
+        val id = nextFolderId++
+        foldersFlow.update {
+            it + com.example.model.NotebookFolderSummary(id, name, colorArgb, 0, 1000L)
+        }
+        return id
+    }
+
+    override suspend fun deleteFolder(folderId: Long) {
+        foldersFlow.update { list -> list.filterNot { it.id == folderId } }
+        notebooksFlow.update { list -> list.map { if (it.folderId == folderId) it.copy(folderId = null) else it } }
+    }
 
     override val notebooks: Flow<List<NotebookSummary>> = notebooksFlow.map { list ->
         list.map { nb ->
             NotebookSummary(
                 id = nb.id,
+                folderId = nb.folderId,
                 title = nb.title,
                 subject = nb.subject,
                 coverColorArgb = nb.coverColorArgb,
@@ -298,10 +316,19 @@ private class FakeStudySuiteRepository : StudySuiteRepository {
         subject: String,
         coverColorArgb: Int,
         defaultStyle: CanvasStyle,
+        folderId: Long?,
     ): Long {
         val id = nextNotebookId++
         val now = 1000L
-        val entity = NotebookEntity(id, title, subject, coverColorArgb, now, now)
+        val entity = NotebookEntity(
+            id = id,
+            title = title,
+            subject = subject,
+            coverColorArgb = coverColorArgb,
+            createdAt = now,
+            updatedAt = now,
+            folderId = folderId
+        )
         notebooksFlow.update { it + entity }
         pagesMap[id] = mutableListOf(
             NotebookPageData(nextPageId++, id, 0, defaultStyle, "", now)
@@ -312,6 +339,12 @@ private class FakeStudySuiteRepository : StudySuiteRepository {
     override suspend fun renameNotebook(id: Long, title: String, subject: String, coverColorArgb: Int) {
         notebooksFlow.update { list ->
             list.map { if (it.id == id) it.copy(title = title, subject = subject, coverColorArgb = coverColorArgb) else it }
+        }
+    }
+
+    override suspend fun moveNotebookToFolder(notebookId: Long, folderId: Long?) {
+        notebooksFlow.update { list ->
+            list.map { if (it.id == notebookId) it.copy(folderId = folderId) else it }
         }
     }
 
@@ -339,6 +372,12 @@ private class FakeStudySuiteRepository : StudySuiteRepository {
         val idx = list.indexOfFirst { it.id == page.id }
         if (idx >= 0) list[idx] = page
     }
+
+    override suspend fun exportNotebookAsPdf(
+        title: String,
+        pages: List<NotebookPageData>,
+        saveToDownloads: Boolean,
+    ): PdfExportResult? = null
 
     override val pdfDocuments: Flow<List<PdfDocumentSummary>> = MutableStateFlow(emptyList())
     override suspend fun importPdf(uri: Uri): PdfDocumentEntity? = null

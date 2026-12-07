@@ -63,6 +63,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.AppThemeMode
 import com.example.model.DrawingTool
+import com.example.model.EraserMode
+import com.example.model.PersonalizationSettings
+import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
@@ -71,9 +74,12 @@ import com.example.ui.components.CanvasMinimap
 import com.example.ui.components.ClearCanvasConfirmDialog
 import com.example.ui.components.ColorPalettePopoverContent
 import com.example.ui.components.ExportPopoverContent
+import com.example.ui.components.LassoSelectionActionBar
 import com.example.ui.components.LayersPopoverContent
+import com.example.ui.components.PenShortcutRingOverlay
 import com.example.ui.components.SaveDrawingDialog
 import com.example.ui.components.ShapesPopoverContent
+import com.example.ui.components.StickersPopoverContent
 import com.example.ui.components.StrokeWidthPopoverContent
 import com.example.ui.components.StudioGridPopoverContent
 import com.example.ui.components.StudioIconButton
@@ -84,6 +90,7 @@ import com.example.ui.components.TopStudioBar
 import com.example.ui.components.ZoomPresetsPopoverContent
 import com.example.util.ImageUtils
 import com.example.viewmodel.PanDrawViewModel
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,6 +104,10 @@ fun PanDrawScreen(
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
     onNavigateHome: () -> Unit,
+    isPremium: Boolean = false,
+    settings: PersonalizationSettings = PersonalizationSettings(),
+    onSavePenPreset: (SavedPenPreset) -> Unit = {},
+    onOpenPremium: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -106,6 +117,7 @@ fun PanDrawScreen(
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showShortcutRing by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1080, 1920)) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -232,6 +244,15 @@ fun PanDrawScreen(
                 isCanvasLocked = uiState.isCanvasLocked,
                 eraserWidth = uiState.eraserWidth,
                 eraserCursorWorld = uiState.eraserCursorWorld,
+                isPremium = isPremium,
+                inputDrawMode = settings.inputDrawMode,
+                palmRejectionEnabled = settings.palmRejectionEnabled,
+                penButtonEraserEnabled = settings.penButtonEraserEnabled,
+                fingerScrollEnabled = settings.fingerScrollEnabled,
+                penShortcutRingEnabled = settings.penShortcutRingEnabled,
+                lassoSelection = uiState.lassoSelection,
+                lassoPolygon = uiState.lassoPolygon,
+                rulerState = uiState.rulerState,
                 onViewportSized = { size ->
                     canvasSize = size
                     viewModel.onViewportSized(size)
@@ -268,7 +289,15 @@ fun PanDrawScreen(
                 },
                 onLockedAttempt = {
                     scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
-                }
+                },
+                onTwoFingerUndo = viewModel::undo,
+                onThreeFingerRedo = {
+                    if (isPremium) viewModel.redo() else onOpenPremium()
+                },
+                onStraightenActiveStroke = viewModel::straightenActiveStroke,
+                onOpenShortcutRing = { showShortcutRing = true },
+                onMoveRuler = viewModel::moveRuler,
+                onExpireLasers = viewModel::expireOldLaserStrokes,
             )
 
             // Scrim to dismiss open popovers
@@ -381,6 +410,9 @@ fun PanDrawScreen(
                 }
                 DrawingTool.TEXT -> "${stringResource(R.string.tool_text)} • ${uiState.textFontSize.roundToInt()}px"
                 DrawingTool.ERASER -> "${stringResource(R.string.tool_eraser)} • ${uiState.eraserWidth.roundToInt()}px"
+                DrawingTool.LASER -> "${stringResource(R.string.tool_laser)} • ${uiState.laserMode.name.lowercase()}"
+                DrawingTool.LASSO -> stringResource(R.string.tool_lasso)
+                DrawingTool.STICKER -> "${stringResource(R.string.tool_sticker)} ${uiState.activeSticker}"
             }
 
             Row(
@@ -562,6 +594,15 @@ fun PanDrawScreen(
                         onToggleOverlay = { enable ->
                             activePopover = ActivePopover.NONE
                             onToggleOverlay(enable)
+                        },
+                        isPremium = isPremium,
+                        rulerVisible = uiState.rulerState.isVisible,
+                        angleSnap15 = uiState.angleSnap15,
+                        onToggleRuler = viewModel::toggleRuler,
+                        onToggleAngleSnap15 = viewModel::toggleAngleSnap15,
+                        onOpenPremium = {
+                            activePopover = ActivePopover.NONE
+                            onOpenPremium()
                         }
                     )
                     ActivePopover.LAYERS -> LayersPopoverContent(
@@ -637,9 +678,20 @@ fun PanDrawScreen(
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    uiState.lassoSelection?.let { sel ->
+                        LassoSelectionActionBar(
+                            count = sel.selectedIds.size,
+                            onDuplicate = viewModel::duplicateLassoSelection,
+                            onDelete = viewModel::deleteLassoSelection,
+                            onDone = viewModel::clearLassoSelection,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
                     val isBottomPopover = activePopover == ActivePopover.STROKE_SIZE ||
                         activePopover == ActivePopover.COLOR_PALETTE ||
-                        activePopover == ActivePopover.SHAPES
+                        activePopover == ActivePopover.SHAPES ||
+                        activePopover == ActivePopover.STICKERS
 
                     StudioPopoverContainer(
                         visible = isBottomPopover && !uiState.isToolbarMinimized,
@@ -656,7 +708,45 @@ fun PanDrawScreen(
                                 dashedStroke = uiState.dashedStroke,
                                 onWidthChange = viewModel::updateStrokeWidth,
                                 onHighlighterOpacityChange = viewModel::updateHighlighterOpacity,
-                                onToggleDashed = viewModel::toggleDashedStroke
+                                onToggleDashed = viewModel::toggleDashedStroke,
+                                isPremium = isPremium,
+                                activePenStyle = uiState.activePenStyle,
+                                activeLinePattern = uiState.activeLinePattern,
+                                activeLaserMode = uiState.laserMode,
+                                activeEraserMode = uiState.eraserMode,
+                                myPens = settings.myPens,
+                                onSelectPenStyle = viewModel::selectPenStyle,
+                                onSelectLinePattern = viewModel::selectLinePattern,
+                                onSelectLaserMode = viewModel::selectLaserMode,
+                                onSelectEraserMode = { mode ->
+                                    if (mode == EraserMode.CLEAR_ALL) {
+                                        activePopover = ActivePopover.NONE
+                                        showClearDialog = true
+                                    } else {
+                                        viewModel.selectEraserMode(mode)
+                                    }
+                                },
+                                onApplyPenPreset = { preset ->
+                                    viewModel.applyPenPreset(preset)
+                                    activePopover = ActivePopover.NONE
+                                },
+                                onSaveCurrentPen = {
+                                    onSavePenPreset(
+                                        SavedPenPreset(
+                                            id = "pen_${System.currentTimeMillis()}",
+                                            name = "${uiState.activePenStyle.name.take(4)} ${uiState.penWidth.roundToInt()}px",
+                                            colorArgb = uiState.selectedColor.toArgb(),
+                                            penStyle = uiState.activePenStyle,
+                                            linePattern = uiState.activeLinePattern,
+                                            strokeWidth = uiState.penWidth
+                                        )
+                                    )
+                                    scope.launch { snackbarHostState.showSnackbar("Saved pen to My Pens") }
+                                },
+                                onOpenPremium = {
+                                    activePopover = ActivePopover.NONE
+                                    onOpenPremium()
+                                }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,
@@ -675,6 +765,13 @@ fun PanDrawScreen(
                                 },
                                 onToggleFilled = viewModel::toggleShapeFilled,
                                 onToggleAspectLocked = viewModel::toggleShapeAspectLocked
+                            )
+                            ActivePopover.STICKERS -> StickersPopoverContent(
+                                activeSticker = uiState.activeSticker,
+                                onSelectSticker = { glyph ->
+                                    viewModel.selectSticker(glyph)
+                                    activePopover = ActivePopover.NONE
+                                }
                             )
                             else -> Unit
                         }
@@ -747,6 +844,14 @@ fun PanDrawScreen(
                 }
             },
             onDismiss = { showSaveDialog = false }
+        )
+    }
+
+    if (showShortcutRing) {
+        PenShortcutRingOverlay(
+            onSelectTool = viewModel::selectTool,
+            onUndo = viewModel::undo,
+            onDismiss = { showShortcutRing = false }
         )
     }
 

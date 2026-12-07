@@ -1,0 +1,193 @@
+package com.example
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntSize
+import com.example.data.DrawingSerializer
+import com.example.data.LocalFriendRoomRepository
+import com.example.data.SerializedWhiteboardDraft
+import com.example.model.CanvasLayer
+import com.example.model.CanvasStyle
+import com.example.model.DrawingElement
+import com.example.model.DrawingTool
+import com.example.model.EraserMode
+import com.example.model.LinePattern
+import com.example.model.PenStyle
+import com.example.model.SavedPenPreset
+import com.example.model.ShapeType
+import com.example.viewmodel.DrawingGeometry
+import com.example.viewmodel.PanDrawViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class ScreenInkFeaturesTest {
+
+    @Test
+    fun undoLimit_is15FreeAnd30Premium() {
+        val vm = PanDrawViewModel()
+        vm.onViewportSized(IntSize(1080, 1920))
+        vm.selectTool(DrawingTool.PEN)
+
+        vm.setPremiumEntitlement(false)
+        assertEquals(15, vm.currentUndoStepLimit())
+        repeat(20) { i ->
+            vm.startStrokeOrErase(Offset(i * 10f, 0f))
+            vm.updateStrokeBatch(listOf(Offset(i * 10f + 5f, 30f)))
+            vm.finishStrokeOrErase()
+        }
+        assertEquals(15, vm.uiState.value.undoStack.size)
+
+        vm.setPremiumEntitlement(true)
+        assertEquals(30, vm.currentUndoStepLimit())
+        repeat(20) { i ->
+            vm.startStrokeOrErase(Offset(i * 10f, 100f))
+            vm.updateStrokeBatch(listOf(Offset(i * 10f + 5f, 130f)))
+            vm.finishStrokeOrErase()
+        }
+        assertEquals(30, vm.uiState.value.undoStack.size)
+    }
+
+    @Test
+    fun pixelEraser_splitsStrokeInsteadOfDeletingWholeStroke() {
+        val vm = PanDrawViewModel()
+        vm.onViewportSized(IntSize(1080, 1920))
+        vm.selectTool(DrawingTool.PEN)
+        vm.startStrokeOrErase(Offset(0f, 0f))
+        vm.updateStrokeBatch(
+            listOf(
+                Offset(40f, 0f),
+                Offset(80f, 0f),
+                Offset(120f, 0f),
+                Offset(160f, 0f),
+                Offset(200f, 0f)
+            )
+        )
+        vm.finishStrokeOrErase()
+        assertEquals(1, vm.uiState.value.elements.size)
+
+        vm.selectTool(DrawingTool.ERASER)
+        vm.selectEraserMode(EraserMode.PIXEL)
+        vm.updateStrokeWidth(22f)
+        vm.startStrokeOrErase(Offset(100f, 0f))
+        vm.finishStrokeOrErase()
+
+        assertEquals(2, vm.uiState.value.elements.size)
+    }
+
+    @Test
+    fun straightenActiveStroke_and15DegreeSnap() {
+        val snapped = DrawingGeometry.snap15Degrees(Offset(0f, 0f), Offset(100f, 3f))
+        assertTrue(abs(snapped.y) < 1f)
+
+        val vm = PanDrawViewModel()
+        vm.onViewportSized(IntSize(1080, 1920))
+        vm.selectTool(DrawingTool.PEN)
+        vm.startStrokeOrErase(Offset(0f, 0f))
+        vm.updateStrokeBatch(listOf(Offset(30f, 12f), Offset(60f, -8f), Offset(120f, 2f)))
+        vm.straightenActiveStroke()
+        vm.finishStrokeOrErase()
+
+        val shape = vm.uiState.value.elements.single() as DrawingElement.ShapeElement
+        assertEquals(ShapeType.LINE, shape.shapeType)
+        assertTrue(abs(shape.end.y) < 1f)
+    }
+
+    @Test
+    fun lassoSelectDuplicateAndDelete() {
+        val vm = PanDrawViewModel()
+        vm.onViewportSized(IntSize(1080, 1920))
+        vm.selectTool(DrawingTool.STICKER)
+        vm.selectSticker("⭐")
+        vm.startStrokeOrErase(Offset(100f, 100f))
+        vm.finishStrokeOrErase()
+        assertEquals(1, vm.uiState.value.elements.size)
+
+        vm.selectTool(DrawingTool.LASSO)
+        vm.startStrokeOrErase(Offset(50f, 50f))
+        vm.updateStrokeBatch(listOf(Offset(150f, 50f), Offset(150f, 150f), Offset(50f, 150f)))
+        vm.finishStrokeOrErase()
+        assertNotNull(vm.uiState.value.lassoSelection)
+
+        vm.duplicateLassoSelection()
+        assertEquals(2, vm.uiState.value.elements.size)
+
+        vm.deleteLassoSelection()
+        assertEquals(1, vm.uiState.value.elements.size)
+        assertNull(vm.uiState.value.lassoSelection)
+    }
+
+    @Test
+    fun penPreset_andStickerSerializerRoundTrip() {
+        val vm = PanDrawViewModel()
+        vm.applyPenPreset(
+            SavedPenPreset("custom", "Calli", Color.Magenta.toArgb(), PenStyle.CALLIGRAPHY, LinePattern.DOTTED, 12f)
+        )
+        assertEquals(PenStyle.CALLIGRAPHY, vm.uiState.value.activePenStyle)
+        assertEquals(LinePattern.DOTTED, vm.uiState.value.activeLinePattern)
+
+        val sticker = DrawingElement.StickerElement(1L, 1L, "🔥", Offset(10f, 20f), 48f)
+        val stroke = DrawingElement.InkStroke(
+            id = 2L,
+            layerId = 1L,
+            points = listOf(Offset(0f, 0f), Offset(20f, 20f)),
+            colorArgb = Color.Cyan.toArgb(),
+            strokeWidth = 8f,
+            penStyle = PenStyle.FOUNTAIN,
+            linePattern = LinePattern.DOTTED
+        )
+        val draft = SerializedWhiteboardDraft(
+            drawingId = null,
+            title = "ScreenInk Test",
+            canvasStyle = CanvasStyle.CORNELL,
+            layers = listOf(CanvasLayer(1L, "L1")),
+            activeLayerId = 1L,
+            elements = listOf(sticker, stroke),
+            undoStack = emptyList(),
+            redoStack = emptyList(),
+            photoPath = null,
+            photoOpacity = 1f,
+            updatedAt = 5000L
+        )
+        val decoded = DrawingSerializer.decodeDraft(DrawingSerializer.encodeDraft(draft))
+        assertNotNull(decoded)
+        assertEquals(CanvasStyle.CORNELL, decoded!!.canvasStyle)
+        assertEquals("🔥", (decoded.elements[0] as DrawingElement.StickerElement).glyph)
+        assertEquals(PenStyle.FOUNTAIN, (decoded.elements[1] as DrawingElement.InkStroke).penStyle)
+        assertEquals(LinePattern.DOTTED, (decoded.elements[1] as DrawingElement.InkStroke).linePattern)
+    }
+
+    @Test
+    fun friendRoomRepository_gatesHostingToPremium_andSyncsDrawingsOnly() {
+        val repo = LocalFriendRoomRepository()
+        val freeAttempt = repo.hostRoom(isPremium = false)
+        assertTrue(freeAttempt.isFailure)
+        assertNotNull(freeAttempt.exceptionOrNull())
+
+        val code = repo.hostRoom(isPremium = true).getOrThrow()
+        assertEquals(6, code.length)
+        assertTrue(repo.state.value.isHost)
+
+        repo.addLocalElement(
+            DrawingElement.InkStroke(
+                id = 1L,
+                layerId = 1L,
+                points = listOf(Offset(0f, 0f), Offset(100f, 100f)),
+                colorArgb = Color.Black.toArgb(),
+                strokeWidth = 6f
+            )
+        )
+        assertEquals(1, repo.state.value.sharedElements.size)
+
+        val exported = repo.exportRoomSnapshotJson()
+        repo.clearRoom()
+        assertEquals(0, repo.state.value.sharedElements.size)
+
+        assertTrue(repo.importRoomSnapshotJson(exported))
+        assertEquals(1, repo.state.value.sharedElements.size)
+    }
+}

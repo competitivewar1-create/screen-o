@@ -529,7 +529,8 @@ fun PdfEditorScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val isBottomPopover = activePopover == ActivePopover.STROKE_SIZE ||
                         activePopover == ActivePopover.COLOR_PALETTE ||
-                        activePopover == ActivePopover.SHAPES
+                        activePopover == ActivePopover.SHAPES ||
+                        activePopover == ActivePopover.STICKERS
 
                     StudioPopoverContainer(
                         visible = isBottomPopover && !isToolbarMinimized,
@@ -546,7 +547,20 @@ fun PdfEditorScreen(
                                 dashedStroke = uiState.dashedStroke,
                                 onWidthChange = viewModel::updateStrokeWidth,
                                 onHighlighterOpacityChange = viewModel::updateHighlighterOpacity,
-                                onToggleDashed = viewModel::toggleDashedStroke
+                                onToggleDashed = viewModel::toggleDashedStroke,
+                                activePenStyle = uiState.activePenStyle,
+                                activeLinePattern = uiState.activeLinePattern,
+                                activeEraserMode = uiState.eraserMode,
+                                onSelectPenStyle = viewModel::selectPenStyle,
+                                onSelectLinePattern = viewModel::selectLinePattern,
+                                onSelectEraserMode = { mode ->
+                                    if (mode == com.example.model.EraserMode.CLEAR_ALL) {
+                                        activePopover = ActivePopover.NONE
+                                        showClearDialog = true
+                                    } else {
+                                        viewModel.selectEraserMode(mode)
+                                    }
+                                }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,
@@ -565,6 +579,13 @@ fun PdfEditorScreen(
                                 },
                                 onToggleFilled = viewModel::toggleShapeFilled,
                                 onToggleAspectLocked = viewModel::toggleShapeAspectLocked
+                            )
+                            ActivePopover.STICKERS -> com.example.ui.components.StickersPopoverContent(
+                                activeSticker = uiState.activeSticker,
+                                onSelectSticker = { glyph ->
+                                    viewModel.selectSticker(glyph)
+                                    activePopover = ActivePopover.NONE
+                                }
                             )
                             else -> Unit
                         }

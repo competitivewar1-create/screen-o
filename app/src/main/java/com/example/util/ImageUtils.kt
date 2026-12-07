@@ -21,17 +21,22 @@ import androidx.core.content.FileProvider
 import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
+import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PenStyle
 import com.example.model.ShapeType
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasBlueprintMajor
 import com.example.ui.theme.CanvasBlueprintMinor
+import com.example.ui.theme.CanvasCornellLine
 import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasDarkMajor
 import com.example.ui.theme.CanvasDarkMinor
 import com.example.ui.theme.CanvasGridDotLight
 import com.example.ui.theme.CanvasGridLineLight
 import com.example.ui.theme.CanvasGridMajorLight
+import com.example.ui.theme.CanvasIsoLine
+import com.example.ui.theme.CanvasMusicLine
 import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.CanvasRuledLine
 import com.example.ui.theme.CanvasRuledMargin
@@ -49,6 +54,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.tan
 
 object ImageUtils {
 
@@ -153,7 +159,10 @@ object ImageUtils {
         val safeH = viewportHeight.coerceIn(320, 2400)
         val layerMap = layers.associateBy { it.id }
 
-        val visibleElements = elements.filter { layerMap[it.layerId]?.isVisible != false }
+        val visibleElements = elements.filter {
+            layerMap[it.layerId]?.isVisible != false &&
+                !(it is DrawingElement.InkStroke && it.isLaser)
+        }
         val visiblePhoto = overlayPhoto?.takeIf { it.isVisible && !transparentBackground }
 
         val (outWidth, outHeight, renderZoom, renderPan) = if (!exportFullBounds || (visibleElements.isEmpty() && visiblePhoto == null)) {
@@ -197,6 +206,13 @@ object ImageUtils {
                         maxX = max(maxX, el.position.x + w + 24f)
                         maxY = max(maxY, el.position.y + h + 24f)
                     }
+                    is DrawingElement.StickerElement -> {
+                        val half = el.sizeWorld / 2f + 16f
+                        minX = min(minX, el.position.x - half)
+                        minY = min(minY, el.position.y - half)
+                        maxX = max(maxX, el.position.x + half)
+                        maxY = max(maxY, el.position.y + half)
+                    }
                 }
             }
 
@@ -224,9 +240,9 @@ object ImageUtils {
 
         if (!transparentBackground) {
             val bgColor = when (canvasStyle) {
-                CanvasStyle.PAPER, CanvasStyle.DOT_GRID, CanvasStyle.DRAFT_GRID, CanvasStyle.RULED -> CanvasPaperBg.toArgb()
                 CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
                 CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
+                else -> CanvasPaperBg.toArgb()
             }
             canvas.drawColor(bgColor)
         }
@@ -273,7 +289,7 @@ object ImageUtils {
         return bitmap
     }
 
-    private fun drawWorldGrid(
+    internal fun drawWorldGrid(
         canvas: Canvas,
         canvasStyle: CanvasStyle,
         viewLeft: Float,
@@ -360,6 +376,69 @@ object ImageUtils {
                 }
             }
 
+            CanvasStyle.CORNELL -> {
+                val linePaint = Paint().apply {
+                    color = CanvasRuledLine.toArgb()
+                    strokeWidth = (1.2f / zoom).coerceIn(0.7f, 2f)
+                }
+                val cuePaint = Paint().apply {
+                    color = CanvasCornellLine.toArgb()
+                    strokeWidth = (2.2f / zoom).coerceIn(1.2f, 3.2f)
+                }
+                var y = startY
+                while (y <= endY) {
+                    canvas.drawLine(viewLeft, y, viewRight, y, linePaint)
+                    y += step
+                }
+                val cueX = -220f
+                if (cueX in viewLeft..viewRight) {
+                    canvas.drawLine(cueX, viewTop, cueX, viewBottom, cuePaint)
+                }
+                val summaryY = 360f
+                if (summaryY in viewTop..viewBottom) {
+                    canvas.drawLine(viewLeft, summaryY, viewRight, summaryY, cuePaint)
+                }
+            }
+
+            CanvasStyle.MUSIC_STAFF -> {
+                val paint = Paint().apply {
+                    color = CanvasMusicLine.toArgb()
+                    strokeWidth = (1.2f / zoom).coerceIn(0.7f, 2f)
+                }
+                val staffGap = 18f
+                val groupSpacing = 170f
+                val firstGroup = floor(viewTop / groupSpacing) * groupSpacing
+                var gy = firstGroup
+                while (gy <= viewBottom + groupSpacing) {
+                    for (line in 0 until 5) {
+                        val ly = gy + line * staffGap
+                        canvas.drawLine(viewLeft, ly, viewRight, ly, paint)
+                    }
+                    gy += groupSpacing
+                }
+            }
+
+            CanvasStyle.ISOMETRIC -> {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = CanvasIsoLine.toArgb()
+                    strokeWidth = (1.1f / zoom).coerceIn(0.7f, 2f)
+                }
+                val slope = tan(PI / 6.0).toFloat()
+                val heightSpan = viewBottom - viewTop
+                val span = step * 1.4f
+                var x = startX - heightSpan
+                while (x <= endX + heightSpan) {
+                    canvas.drawLine(x, viewTop, x + heightSpan / slope * 0.5f, viewBottom, paint)
+                    canvas.drawLine(x, viewTop, x - heightSpan / slope * 0.5f, viewBottom, paint)
+                    x += span
+                }
+                var y = startY
+                while (y <= endY) {
+                    canvas.drawLine(viewLeft, y, viewRight, y, paint)
+                    y += step
+                }
+            }
+
             CanvasStyle.PAPER -> Unit
         }
     }
@@ -369,6 +448,7 @@ object ImageUtils {
             is DrawingElement.InkStroke -> element.alpha
             is DrawingElement.ShapeElement -> element.alpha
             is DrawingElement.TextElement -> element.alpha
+            is DrawingElement.StickerElement -> 1f
         } * layerOpacity
         val baseAlpha = ((element.colorArgb ushr 24) * elementAlpha).toInt().coerceIn(0, 255)
 
@@ -381,32 +461,49 @@ object ImageUtils {
             strokeJoin = Paint.Join.ROUND
         }
 
-        val isDashed = when (element) {
-            is DrawingElement.InkStroke -> element.isDashed
-            is DrawingElement.ShapeElement -> element.isDashed
-            is DrawingElement.TextElement -> false
+        val linePattern = when (element) {
+            is DrawingElement.InkStroke -> element.linePattern
+            is DrawingElement.ShapeElement -> element.linePattern
+            else -> LinePattern.SOLID
         }
-        if (isDashed) {
-            val dash = (element.strokeWidth * 2.2f).coerceAtLeast(10f)
-            val gap = (element.strokeWidth * 1.8f).coerceAtLeast(8f)
-            paint.pathEffect = DashPathEffect(floatArrayOf(dash, gap), 0f)
+        when (linePattern) {
+            LinePattern.SOLID -> Unit
+            LinePattern.DASHED -> {
+                val dash = (element.strokeWidth * 2.2f).coerceAtLeast(10f)
+                val gap = (element.strokeWidth * 1.8f).coerceAtLeast(8f)
+                paint.pathEffect = DashPathEffect(floatArrayOf(dash, gap), 0f)
+            }
+            LinePattern.DOTTED -> {
+                val dot = 1f
+                val gap = (element.strokeWidth * 2.0f).coerceAtLeast(9f)
+                paint.pathEffect = DashPathEffect(floatArrayOf(dot, gap), 0f)
+            }
         }
 
         when (element) {
             is DrawingElement.InkStroke -> {
                 val pts = element.points
                 if (pts.isEmpty()) return
+                val resolvedPen = if (element.isCalligraphy) PenStyle.CALLIGRAPHY else element.penStyle
+                if (resolvedPen == PenStyle.PENCIL) {
+                    paint.alpha = (baseAlpha * 0.72f).toInt().coerceIn(25, 255)
+                }
                 if (pts.size == 1) {
                     paint.style = Paint.Style.FILL
                     canvas.drawCircle(pts[0].x, pts[0].y, element.strokeWidth / 2f, paint)
-                } else if (element.isCalligraphy) {
+                } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN) {
                     for (i in 1 until pts.size) {
                         val a = pts[i - 1]
                         val b = pts[i]
                         val dx = abs(b.x - a.x)
                         val dy = abs(b.y - a.y)
                         val ratio = dy / (dx + dy + 0.01f)
-                        paint.strokeWidth = element.strokeWidth * (0.55f + 0.95f * ratio)
+                        val dist = hypot(dx, dy).coerceIn(1f, 60f)
+                        paint.strokeWidth = if (resolvedPen == PenStyle.FOUNTAIN) {
+                            element.strokeWidth * (1.25f - (dist / 90f) * 0.65f)
+                        } else {
+                            element.strokeWidth * (0.55f + 0.95f * ratio)
+                        }
                         canvas.drawLine(a.x, a.y, b.x, b.y, paint)
                     }
                 } else {
@@ -508,8 +605,8 @@ object ImageUtils {
                         element.position.y + (lines.size - 1) * lineH + padY
                     )
                     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0xCC0C0F16.toInt()
-                        alpha = (205 * elementAlpha).toInt().coerceIn(0, 255)
+                        color = 0xCC0B6E7A.toInt()
+                        alpha = (210 * elementAlpha).toInt().coerceIn(0, 255)
                         style = Paint.Style.FILL
                     }
                     canvas.drawRoundRect(bgRect, 14f, 14f, bgPaint)
@@ -519,6 +616,20 @@ object ImageUtils {
                     canvas.drawText(line, element.position.x, y, textPaint)
                     y += element.fontSizeWorld * 1.25f
                 }
+            }
+
+            is DrawingElement.StickerElement -> {
+                val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = element.sizeWorld
+                    textAlign = Paint.Align.CENTER
+                    alpha = (255 * layerOpacity).toInt().coerceIn(0, 255)
+                }
+                canvas.drawText(
+                    element.glyph,
+                    element.position.x,
+                    element.position.y + element.sizeWorld * 0.35f,
+                    stickerPaint
+                )
             }
         }
     }
@@ -549,7 +660,7 @@ object ImageUtils {
     suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                val filename = "PanDraw_${System.currentTimeMillis()}.png"
+                val filename = "ScreenInk_${System.currentTimeMillis()}.png"
                 val resolver = context.contentResolver
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
@@ -557,7 +668,7 @@ object ImageUtils {
                         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                         put(
                             MediaStore.Images.Media.RELATIVE_PATH,
-                            "${Environment.DIRECTORY_PICTURES}/PanDraw"
+                            "${Environment.DIRECTORY_PICTURES}/ScreenInk"
                         )
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
@@ -592,7 +703,7 @@ object ImageUtils {
         withContext(Dispatchers.IO) {
             try {
                 val dir = File(context.cacheDir, "drawings").apply { mkdirs() }
-                val file = File(dir, "pandraw_share_${System.currentTimeMillis()}.png")
+                val file = File(dir, "screenink_share_${System.currentTimeMillis()}.png")
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }

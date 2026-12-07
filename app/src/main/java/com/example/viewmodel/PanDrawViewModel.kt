@@ -21,10 +21,16 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
+import com.example.model.EraserMode
 import com.example.model.HomeTab
+import com.example.model.LaserMode
+import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
 import com.example.model.PanDrawUiState
+import com.example.model.PenStyle
+import com.example.model.RulerState
 import com.example.model.SavedDrawingSummary
+import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
 import com.example.model.WhiteboardDraftSummary
@@ -42,11 +48,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.round
 
 class PanDrawViewModel(
     private val historyRepository: DrawingHistoryRepository? = null,
@@ -74,12 +77,16 @@ class PanDrawViewModel(
     private var viewportSize = IntSize.Zero
     private var eraseBatchUndoPushed = false
     private var autoSaveJob: Job? = null
+    private var screenshotJob: Job? = null
+    private var lassoMoveAnchorWorld: Offset? = null
+    private var lassoMoveUndoPushed = false
+    private var maxUndoSteps = FREE_UNDO_STEPS
 
     companion object {
         const val MIN_ZOOM = 0.20f
         const val MAX_ZOOM = 8.0f
-        private const val MAX_UNDO_STEPS = 60
-        private const val GRID_SNAP_STEP = 24f
+        const val FREE_UNDO_STEPS = 15
+        const val PREMIUM_UNDO_STEPS = 30
 
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -92,6 +99,21 @@ class PanDrawViewModel(
                 }
             }
     }
+
+    fun setPremiumEntitlement(isPremium: Boolean) {
+        maxUndoSteps = if (isPremium) PREMIUM_UNDO_STEPS else FREE_UNDO_STEPS
+        _uiState.update { state ->
+            val trimmedUndo = state.undoStack.takeLast(maxUndoSteps)
+            val trimmedRedo = state.redoStack.takeLast(maxUndoSteps)
+            if (trimmedUndo.size == state.undoStack.size && trimmedRedo.size == state.redoStack.size) {
+                state
+            } else {
+                state.copy(undoStack = trimmedUndo, redoStack = trimmedRedo)
+            }
+        }
+    }
+
+    fun currentUndoStepLimit(): Int = maxUndoSteps
 
     fun selectHomeTab(tab: HomeTab) {
         _uiState.update { it.copy(activeHomeTab = tab) }
@@ -131,7 +153,9 @@ class PanDrawViewModel(
                 currentDestination = AppDestination.HOME,
                 pendingTextDraft = null,
                 activeElement = null,
-                eraserCursorWorld = null
+                eraserCursorWorld = null,
+                lassoSelection = null,
+                lassoPolygon = emptyList()
             )
         }
     }
@@ -183,8 +207,8 @@ class PanDrawViewModel(
                     activeLayerId = draft.activeLayerId,
                     elements = draft.elements,
                     activeElement = null,
-                    undoStack = draft.undoStack,
-                    redoStack = draft.redoStack,
+                    undoStack = draft.undoStack.takeLast(maxUndoSteps),
+                    redoStack = draft.redoStack.takeLast(maxUndoSteps),
                     canvasStyle = draft.canvasStyle,
                     selectedColor = if (isDarkBoard) ChalkWhite else InkBlack,
                     overlayPhoto = loadedPhoto,
@@ -194,7 +218,9 @@ class PanDrawViewModel(
                     isUiHidden = false,
                     hasInteracted = true,
                     pendingTextDraft = null,
-                    eraserCursorWorld = null
+                    eraserCursorWorld = null,
+                    lassoSelection = null,
+                    lassoPolygon = emptyList()
                 )
             }
             fitContentToViewport()
@@ -227,7 +253,8 @@ class PanDrawViewModel(
 
     private suspend fun persistDraftSnapshot(repo: DrawingHistoryRepository) {
         val snapshot = _uiState.value
-        if (snapshot.elements.isEmpty() && snapshot.overlayPhoto == null) {
+        val nonLaserElements = snapshot.elements.filterNot { it is DrawingElement.InkStroke && it.isLaser }
+        if (nonLaserElements.isEmpty() && snapshot.overlayPhoto == null) {
             return
         }
         var persistedPhotoPath = snapshot.overlayPhoto?.localPath
@@ -247,7 +274,7 @@ class PanDrawViewModel(
                 canvasStyle = snapshot.canvasStyle,
                 layers = snapshot.layers,
                 activeLayerId = snapshot.activeLayerId,
-                elements = snapshot.elements,
+                elements = nonLaserElements,
                 undoStack = snapshot.undoStack,
                 redoStack = snapshot.redoStack,
                 photoPath = persistedPhotoPath,
@@ -320,7 +347,9 @@ class PanDrawViewModel(
                     isUiHidden = false,
                     hasInteracted = true,
                     pendingTextDraft = null,
-                    eraserCursorWorld = null
+                    eraserCursorWorld = null,
+                    lassoSelection = null,
+                    lassoPolygon = emptyList()
                 )
             }
             fitContentToViewport()
@@ -350,6 +379,8 @@ class PanDrawViewModel(
                     persistedPhotoPath = repo.persistOverlayPhotoBitmap(snapshot.overlayPhoto.bitmap)
                 }
 
+                val cleanElements = snapshot.elements.filterNot { it is DrawingElement.InkStroke && it.isLaser }
+
                 val thumbnail = withContext(Dispatchers.Default) {
                     ImageUtils.renderThumbnailBitmap(
                         viewportWidth = viewportWidth,
@@ -359,7 +390,7 @@ class PanDrawViewModel(
                         canvasStyle = snapshot.canvasStyle,
                         overlayPhoto = snapshot.overlayPhoto,
                         layers = snapshot.layers,
-                        elements = snapshot.elements
+                        elements = cleanElements
                     )
                 }
 
@@ -368,7 +399,7 @@ class PanDrawViewModel(
                         canvasStyle = snapshot.canvasStyle,
                         layers = snapshot.layers,
                         activeLayerId = snapshot.activeLayerId,
-                        elements = snapshot.elements,
+                        elements = cleanElements,
                         photoPath = persistedPhotoPath,
                         photoOpacity = snapshot.overlayPhoto?.opacity ?: 1f
                     )
@@ -378,7 +409,7 @@ class PanDrawViewModel(
                     existingId = snapshot.currentDrawingId,
                     title = cleanTitle,
                     canvasStyle = snapshot.canvasStyle,
-                    elementCount = snapshot.elements.size,
+                    elementCount = cleanElements.size,
                     payloadJson = jsonPayload,
                     thumbnailBitmap = thumbnail
                 )
@@ -435,7 +466,88 @@ class PanDrawViewModel(
     }
 
     fun selectTool(tool: DrawingTool) {
-        _uiState.update { it.copy(activeTool = tool, eraserCursorWorld = null) }
+        _uiState.update {
+            it.copy(
+                activeTool = tool,
+                eraserCursorWorld = null,
+                lassoSelection = if (tool == DrawingTool.LASSO) it.lassoSelection else null,
+                lassoPolygon = emptyList()
+            )
+        }
+    }
+
+    fun selectPenStyle(style: PenStyle) {
+        _uiState.update {
+            it.copy(
+                activeTool = DrawingTool.PEN,
+                activePenStyle = style
+            )
+        }
+    }
+
+    fun selectLinePattern(pattern: LinePattern) {
+        _uiState.update {
+            it.copy(
+                activeLinePattern = pattern,
+                dashedStroke = pattern == LinePattern.DASHED
+            )
+        }
+    }
+
+    fun selectLaserMode(mode: LaserMode) {
+        _uiState.update { it.copy(activeTool = DrawingTool.LASER, laserMode = mode) }
+    }
+
+    fun selectEraserMode(mode: EraserMode) {
+        _uiState.update { it.copy(activeTool = DrawingTool.ERASER, eraserMode = mode) }
+    }
+
+    fun selectSticker(glyph: String) {
+        _uiState.update { it.copy(activeTool = DrawingTool.STICKER, activeSticker = glyph) }
+    }
+
+    fun applyPenPreset(preset: SavedPenPreset) {
+        _uiState.update {
+            it.copy(
+                activeTool = DrawingTool.PEN,
+                selectedColor = Color(preset.colorArgb),
+                activePenStyle = preset.penStyle,
+                activeLinePattern = preset.linePattern,
+                dashedStroke = preset.linePattern == LinePattern.DASHED,
+                penWidth = preset.strokeWidth
+            )
+        }
+    }
+
+    fun toggleRuler() {
+        _uiState.update { state ->
+            val current = state.rulerState
+            val center = if (!current.isVisible) {
+                Offset(
+                    x = (viewportSize.width / 2f - state.panOffset.x) / state.zoom,
+                    y = (viewportSize.height / 2f - state.panOffset.y) / state.zoom
+                )
+            } else {
+                current.centerWorld
+            }
+            state.copy(rulerState = current.copy(isVisible = !current.isVisible, centerWorld = center))
+        }
+    }
+
+    fun moveRuler(deltaWorld: Offset, rotationDeltaDeg: Float) {
+        _uiState.update { state ->
+            val r = state.rulerState
+            state.copy(
+                rulerState = r.copy(
+                    centerWorld = r.centerWorld + deltaWorld,
+                    angleDegrees = r.angleDegrees + rotationDeltaDeg
+                )
+            )
+        }
+    }
+
+    fun resetRulerAngle() {
+        _uiState.update { it.copy(rulerState = it.rulerState.copy(angleDegrees = 0f)) }
     }
 
     fun selectShape(shape: ShapeType) {
@@ -459,8 +571,18 @@ class PanDrawViewModel(
         _uiState.update { it.copy(shapeAspectLocked = !it.shapeAspectLocked) }
     }
 
+    fun toggleAngleSnap15() {
+        _uiState.update { it.copy(angleSnap15 = !it.angleSnap15) }
+    }
+
     fun toggleDashedStroke() {
-        _uiState.update { it.copy(dashedStroke = !it.dashedStroke) }
+        _uiState.update { state ->
+            val next = !state.dashedStroke
+            state.copy(
+                dashedStroke = next,
+                activeLinePattern = if (next) LinePattern.DASHED else LinePattern.SOLID
+            )
+        }
     }
 
     fun toggleSnapToGrid() {
@@ -490,6 +612,15 @@ class PanDrawViewModel(
         _uiState.update { it.copy(isToolbarMinimized = !it.isToolbarMinimized) }
     }
 
+    fun startScreenshotHideMode(durationMs: Long = 3_500L) {
+        screenshotJob?.cancel()
+        _uiState.update { it.copy(isUiHidden = true, isScreenshotCountdownActive = true) }
+        screenshotJob = viewModelScope.launch {
+            delay(durationMs)
+            _uiState.update { it.copy(isUiHidden = false, isScreenshotCountdownActive = false) }
+        }
+    }
+
     fun selectColor(color: Color) {
         _uiState.update { state ->
             val nextTool = if (state.activeTool == DrawingTool.PAN || state.activeTool == DrawingTool.ERASER) {
@@ -517,7 +648,8 @@ class PanDrawViewModel(
     fun updateStrokeWidth(width: Float) {
         _uiState.update { state ->
             when (state.activeTool) {
-                DrawingTool.PEN, DrawingTool.PAN -> state.copy(penWidth = width.coerceIn(2f, 44f))
+                DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO, DrawingTool.STICKER ->
+                    state.copy(penWidth = width.coerceIn(2f, 44f))
                 DrawingTool.CALLIGRAPHY -> state.copy(calligraphyWidth = width.coerceIn(3f, 44f))
                 DrawingTool.HIGHLIGHTER -> state.copy(highlighterWidth = width.coerceIn(10f, 76f))
                 DrawingTool.SHAPE -> state.copy(shapeWidth = width.coerceIn(2f, 36f))
@@ -558,7 +690,7 @@ class PanDrawViewModel(
             .asReversed()
             .filterIsInstance<DrawingElement.TextElement>()
             .firstOrNull { el ->
-                el.layerId in unlockedVisibleLayerIds && hitsTextBounds(el, worldPoint, 20f / state.zoom)
+                el.layerId in unlockedVisibleLayerIds && DrawingGeometry.hitsTextBounds(el, worldPoint, 20f / state.zoom)
             }
 
         val draft = if (hitText != null) {
@@ -587,7 +719,7 @@ class PanDrawViewModel(
             val draft = state.pendingTextDraft ?: return@update state
             val clampedSize = fontSize.coerceIn(14f, 72f)
             if (draft.editingElementId != null) {
-                val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+                val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
                 val updatedElements = if (trimmed.isEmpty()) {
                     state.elements.filterNot { it.id == draft.editingElementId }
                 } else {
@@ -624,7 +756,7 @@ class PanDrawViewModel(
                     alpha = state.inkOpacity,
                     hasBackdrop = hasBackdrop
                 )
-                val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+                val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
                 state.copy(
                     elements = state.elements + element,
                     undoStack = nextUndo,
@@ -642,6 +774,48 @@ class PanDrawViewModel(
 
     fun dismissTextDraft() {
         _uiState.update { it.copy(pendingTextDraft = null) }
+    }
+
+    // Lasso Actions
+    fun duplicateLassoSelection() {
+        _uiState.update { state ->
+            val sel = state.lassoSelection ?: return@update state
+            if (sel.selectedIds.isEmpty()) return@update state
+            val cloned = state.elements
+                .filter { it.id in sel.selectedIds }
+                .map { DrawingGeometry.cloneElementWithNewId(it, nextElementId++, Offset(32f, 32f)) }
+            if (cloned.isEmpty()) return@update state
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
+            val newBounds = DrawingGeometry.computeSelectionBounds(cloned)
+            state.copy(
+                elements = state.elements + cloned,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                lassoSelection = newBounds
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun deleteLassoSelection() {
+        _uiState.update { state ->
+            val sel = state.lassoSelection ?: return@update state
+            if (sel.selectedIds.isEmpty()) return@update state
+            val remaining = state.elements.filterNot { it.id in sel.selectedIds }
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
+            state.copy(
+                elements = remaining,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                lassoSelection = null,
+                lassoPolygon = emptyList()
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun clearLassoSelection() {
+        _uiState.update { it.copy(lassoSelection = null, lassoPolygon = emptyList()) }
     }
 
     // Layer operations
@@ -705,7 +879,7 @@ class PanDrawViewModel(
             } else {
                 state.activeLayerId
             }
-            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
             state.copy(
                 layers = remainingLayers,
                 activeLayerId = nextActiveId,
@@ -721,7 +895,8 @@ class PanDrawViewModel(
     }
 
     fun toggleUiHidden() {
-        _uiState.update { it.copy(isUiHidden = !it.isUiHidden) }
+        screenshotJob?.cancel()
+        _uiState.update { it.copy(isUiHidden = !it.isUiHidden, isScreenshotCountdownActive = false) }
     }
 
     fun panAndZoom(centroid: Offset, panDelta: Offset, zoomFactor: Float) {
@@ -773,32 +948,11 @@ class PanDrawViewModel(
 
         for (el in state.elements) {
             if (el.layerId !in visibleLayerIds) continue
-            val pad = el.strokeWidth
-            when (el) {
-                is DrawingElement.InkStroke -> {
-                    for (pt in el.points) {
-                        minX = min(minX, pt.x - pad)
-                        minY = min(minY, pt.y - pad)
-                        maxX = max(maxX, pt.x + pad)
-                        maxY = max(maxY, pt.y + pad)
-                    }
-                }
-                is DrawingElement.ShapeElement -> {
-                    minX = min(minX, min(el.start.x, el.end.x) - pad)
-                    minY = min(minY, min(el.start.y, el.end.y) - pad)
-                    maxX = max(maxX, max(el.start.x, el.end.x) + pad)
-                    maxY = max(maxY, max(el.start.y, el.end.y) + pad)
-                }
-                is DrawingElement.TextElement -> {
-                    val lines = el.text.lines()
-                    val estW = (lines.maxOfOrNull { it.length } ?: 6) * el.fontSizeWorld * 0.65f
-                    val estH = lines.size * el.fontSizeWorld * 1.25f
-                    minX = min(minX, el.position.x - 24f)
-                    minY = min(minY, el.position.y - el.fontSizeWorld - 24f)
-                    maxX = max(maxX, el.position.x + estW + 24f)
-                    maxY = max(maxY, el.position.y + estH + 24f)
-                }
-            }
+            val b = DrawingGeometry.elementBounds(el)
+            minX = min(minX, b[0])
+            minY = min(minY, b[1])
+            maxX = max(maxX, b[2])
+            maxY = max(maxY, b[3])
         }
 
         if (!minX.isFinite() || viewportSize.width <= 0 || viewportSize.height <= 0) {
@@ -870,14 +1024,6 @@ class PanDrawViewModel(
         _uiState.update { it.copy(overlayPhoto = null) }
     }
 
-    private fun maybeSnap(point: Offset, snap: Boolean): Offset {
-        if (!snap) return point
-        return Offset(
-            x = round(point.x / GRID_SNAP_STEP) * GRID_SNAP_STEP,
-            y = round(point.y / GRID_SNAP_STEP) * GRID_SNAP_STEP
-        )
-    }
-
     fun startStrokeOrErase(worldPoint: Offset, onLockedLayerAttempt: () -> Unit = {}) {
         val state = _uiState.value
         if (state.isCanvasLocked && state.activeTool != DrawingTool.PAN) {
@@ -891,20 +1037,61 @@ class PanDrawViewModel(
         }
 
         val layerId = activeLayer?.id ?: state.activeLayerId
+        val projectedPt = DrawingGeometry.projectOntoRulerIfClose(worldPoint, state.rulerState, state.zoom)
+
         when (state.activeTool) {
             DrawingTool.PAN -> Unit
             DrawingTool.TEXT -> openTextDraftAt(worldPoint, onLockedLayerAttempt)
-            DrawingTool.PEN -> {
-                val stroke = DrawingElement.InkStroke(
+            DrawingTool.STICKER -> {
+                val sticker = DrawingElement.StickerElement(
+                    id = nextElementId++,
+                    layerId = layerId,
+                    glyph = state.activeSticker,
+                    position = worldPoint,
+                    sizeWorld = (state.penWidth * 8f).coerceIn(38f, 96f)
+                )
+                _uiState.update { it.copy(activeElement = sticker, hasInteracted = true, isDrawingVisible = true) }
+            }
+            DrawingTool.LASSO -> {
+                val existingSel = state.lassoSelection
+                if (existingSel != null &&
+                    worldPoint.x in existingSel.minX..existingSel.maxX &&
+                    worldPoint.y in existingSel.minY..existingSel.maxY
+                ) {
+                    lassoMoveAnchorWorld = worldPoint
+                    lassoMoveUndoPushed = false
+                } else {
+                    lassoMoveAnchorWorld = null
+                    _uiState.update { it.copy(lassoSelection = null, lassoPolygon = listOf(worldPoint), hasInteracted = true) }
+                }
+            }
+            DrawingTool.LASER -> {
+                val laserStroke = DrawingElement.InkStroke(
                     id = nextElementId++,
                     layerId = layerId,
                     points = listOf(worldPoint),
                     colorArgb = state.selectedColor.toArgb(),
+                    strokeWidth = state.penWidth.coerceAtLeast(6f),
+                    alpha = 1f,
+                    isLaser = true,
+                    isRainbow = state.laserMode == LaserMode.RAINBOW,
+                    createdAtMs = System.currentTimeMillis()
+                )
+                _uiState.update { it.copy(activeElement = laserStroke, hasInteracted = true, isDrawingVisible = true) }
+            }
+            DrawingTool.PEN -> {
+                val stroke = DrawingElement.InkStroke(
+                    id = nextElementId++,
+                    layerId = layerId,
+                    points = listOf(projectedPt),
+                    colorArgb = state.selectedColor.toArgb(),
                     strokeWidth = state.penWidth,
                     alpha = state.inkOpacity,
                     isHighlighter = false,
-                    isCalligraphy = false,
-                    isDashed = state.dashedStroke
+                    isCalligraphy = state.activePenStyle == PenStyle.CALLIGRAPHY,
+                    isDashed = state.activeLinePattern == LinePattern.DASHED || state.dashedStroke,
+                    penStyle = state.activePenStyle,
+                    linePattern = if (state.dashedStroke && state.activeLinePattern == LinePattern.SOLID) LinePattern.DASHED else state.activeLinePattern
                 )
                 _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
             }
@@ -912,13 +1099,15 @@ class PanDrawViewModel(
                 val stroke = DrawingElement.InkStroke(
                     id = nextElementId++,
                     layerId = layerId,
-                    points = listOf(worldPoint),
+                    points = listOf(projectedPt),
                     colorArgb = state.selectedColor.toArgb(),
                     strokeWidth = state.calligraphyWidth,
                     alpha = state.inkOpacity,
                     isHighlighter = false,
                     isCalligraphy = true,
-                    isDashed = false
+                    isDashed = false,
+                    penStyle = PenStyle.CALLIGRAPHY,
+                    linePattern = LinePattern.SOLID
                 )
                 _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
             }
@@ -926,7 +1115,7 @@ class PanDrawViewModel(
                 val stroke = DrawingElement.InkStroke(
                     id = nextElementId++,
                     layerId = layerId,
-                    points = listOf(worldPoint),
+                    points = listOf(projectedPt),
                     colorArgb = state.selectedColor.toArgb(),
                     strokeWidth = state.highlighterWidth,
                     alpha = state.highlighterOpacity,
@@ -937,7 +1126,10 @@ class PanDrawViewModel(
                 _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
             }
             DrawingTool.SHAPE -> {
-                val startPt = maybeSnap(worldPoint, state.snapToGrid)
+                val startPt = DrawingGeometry.maybeSnap(worldPoint, state.snapToGrid)
+                val resolvedPattern = if (state.dashedStroke && state.activeLinePattern == LinePattern.SOLID) {
+                    LinePattern.DASHED
+                } else state.activeLinePattern
                 val shape = DrawingElement.ShapeElement(
                     id = nextElementId++,
                     layerId = layerId,
@@ -948,32 +1140,20 @@ class PanDrawViewModel(
                     strokeWidth = state.shapeWidth,
                     alpha = state.inkOpacity,
                     isFilled = state.shapeFilled,
-                    isDashed = state.dashedStroke
+                    isDashed = resolvedPattern == LinePattern.DASHED,
+                    linePattern = resolvedPattern
                 )
                 _uiState.update { it.copy(activeElement = shape, hasInteracted = true, isDrawingVisible = true) }
             }
             DrawingTool.ERASER -> {
-                eraseBatchUndoPushed = false
-                eraseAt(worldPoint)
+                if (state.eraserMode == EraserMode.CLEAR_ALL) {
+                    clearAllInk()
+                } else {
+                    eraseBatchUndoPushed = false
+                    eraseAtPoints(listOf(worldPoint))
+                }
             }
         }
-    }
-
-    private fun constrainShapeEnd(
-        start: Offset,
-        rawEnd: Offset,
-        shapeType: ShapeType,
-        aspectLocked: Boolean,
-    ): Offset {
-        if (!aspectLocked || (shapeType != ShapeType.RECTANGLE && shapeType != ShapeType.OVAL)) {
-            return rawEnd
-        }
-        val dx = rawEnd.x - start.x
-        val dy = rawEnd.y - start.y
-        val side = max(abs(dx), abs(dy))
-        val sx = if (dx >= 0f) 1f else -1f
-        val sy = if (dy >= 0f) 1f else -1f
-        return Offset(start.x + sx * side, start.y + sy * side)
     }
 
     fun updateStrokeOrErase(worldPoint: Offset) {
@@ -985,37 +1165,123 @@ class PanDrawViewModel(
         val state = _uiState.value
         if (state.isCanvasLocked) return
         if (state.activeTool == DrawingTool.ERASER) {
-            eraseAtPoints(worldPoints)
+            if (state.eraserMode != EraserMode.CLEAR_ALL) {
+                eraseAtPoints(worldPoints)
+            }
             return
         }
+        if (state.activeTool == DrawingTool.LASSO) {
+            val anchor = lassoMoveAnchorWorld
+            val sel = state.lassoSelection
+            if (anchor != null && sel != null) {
+                val delta = worldPoints.last() - anchor
+                lassoMoveAnchorWorld = worldPoints.last()
+                _uiState.update { cur ->
+                    val undo = if (!lassoMoveUndoPushed) {
+                        lassoMoveUndoPushed = true
+                        (cur.undoStack + listOf(cur.elements)).takeLast(maxUndoSteps)
+                    } else cur.undoStack
+                    val moved = cur.elements.map { el ->
+                        if (el.id in sel.selectedIds) DrawingGeometry.translateElement(el, delta) else el
+                    }
+                    cur.copy(
+                        elements = moved,
+                        undoStack = undo,
+                        redoStack = emptyList(),
+                        lassoSelection = sel.copy(
+                            minX = sel.minX + delta.x,
+                            minY = sel.minY + delta.y,
+                            maxX = sel.maxX + delta.x,
+                            maxY = sel.maxY + delta.y
+                        )
+                    )
+                }
+            } else {
+                val minStep = 4f / state.zoom
+                val poly = state.lassoPolygon.toMutableList()
+                var last = poly.lastOrNull()
+                for (pt in worldPoints) {
+                    if (last == null || (pt - last).getDistance() >= minStep) {
+                        poly.add(pt)
+                        last = pt
+                    }
+                }
+                _uiState.update { it.copy(lassoPolygon = poly) }
+            }
+            return
+        }
+
         val active = state.activeElement ?: return
         val updated: DrawingElement = when (active) {
             is DrawingElement.InkStroke -> {
                 val minStep = 1.1f / state.zoom
                 val mutablePoints = active.points.toMutableList()
                 var last = mutablePoints.lastOrNull()
-                for (pt in worldPoints) {
+                for (rawPt in worldPoints) {
+                    val pt = DrawingGeometry.projectOntoRulerIfClose(rawPt, state.rulerState, state.zoom)
                     if (last == null || (pt - last).getDistance() >= minStep) {
                         mutablePoints.add(pt)
                         last = pt
                     }
                 }
                 if (mutablePoints.size == active.points.size) return
-                active.copy(points = mutablePoints)
+                active.copy(
+                    points = mutablePoints,
+                    createdAtMs = if (active.isLaser) System.currentTimeMillis() else active.createdAtMs
+                )
             }
             is DrawingElement.ShapeElement -> {
-                val snapped = maybeSnap(worldPoints.last(), state.snapToGrid)
-                val endPt = constrainShapeEnd(
+                val snapped = DrawingGeometry.maybeSnap(worldPoints.last(), state.snapToGrid)
+                val endPt = DrawingGeometry.constrainShapeEnd(
                     start = active.start,
                     rawEnd = snapped,
                     shapeType = active.shapeType,
-                    aspectLocked = state.shapeAspectLocked
+                    aspectLocked = state.shapeAspectLocked,
+                    angleSnap15 = state.angleSnap15
                 )
                 active.copy(end = endPt)
             }
-            is DrawingElement.TextElement -> active
+            is DrawingElement.TextElement, is DrawingElement.StickerElement -> active
         }
         _uiState.update { it.copy(activeElement = updated) }
+    }
+
+    fun straightenActiveStroke() {
+        _uiState.update { state ->
+            val stroke = state.activeElement as? DrawingElement.InkStroke ?: return@update state
+            if (stroke.isLaser || stroke.points.size < 2) return@update state
+            val start = stroke.points.first()
+            val rawEnd = stroke.points.last()
+            val end = if (state.angleSnap15) DrawingGeometry.snap15Degrees(start, rawEnd) else rawEnd
+            val shape = DrawingElement.ShapeElement(
+                id = stroke.id,
+                layerId = stroke.layerId,
+                shapeType = ShapeType.LINE,
+                start = start,
+                end = end,
+                colorArgb = stroke.colorArgb,
+                strokeWidth = stroke.strokeWidth,
+                alpha = stroke.alpha,
+                isFilled = false,
+                isDashed = stroke.isDashed,
+                linePattern = stroke.linePattern
+            )
+            state.copy(activeElement = shape)
+        }
+    }
+
+    fun expireOldLaserStrokes(nowMs: Long) {
+        _uiState.update { state ->
+            val expired = state.elements.any {
+                it is DrawingElement.InkStroke && it.isLaser && it.createdAtMs > 0L && (nowMs - it.createdAtMs) > 2200L
+            }
+            if (!expired) return@update state
+            state.copy(
+                elements = state.elements.filterNot {
+                    it is DrawingElement.InkStroke && it.isLaser && it.createdAtMs > 0L && (nowMs - it.createdAtMs) > 2200L
+                }
+            )
+        }
     }
 
     fun finishStrokeOrErase() {
@@ -1023,25 +1289,47 @@ class PanDrawViewModel(
         if (state.activeTool == DrawingTool.ERASER) {
             eraseBatchUndoPushed = false
             _uiState.update { it.copy(eraserCursorWorld = null) }
+            scheduleAutoSave()
             return
         }
+        if (state.activeTool == DrawingTool.LASSO) {
+            if (lassoMoveAnchorWorld != null) {
+                lassoMoveAnchorWorld = null
+                lassoMoveUndoPushed = false
+                scheduleAutoSave()
+            } else {
+                val unlockedVisibleLayerIds = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+                val selection = DrawingGeometry.selectByLasso(state.elements, unlockedVisibleLayerIds, state.lassoPolygon)
+                _uiState.update { it.copy(lassoSelection = selection, lassoPolygon = emptyList()) }
+            }
+            return
+        }
+
         val active = state.activeElement ?: return
         val shouldCommit = when (active) {
             is DrawingElement.InkStroke -> active.points.isNotEmpty()
             is DrawingElement.ShapeElement -> (active.end - active.start).getDistance() > 3f / state.zoom
-            is DrawingElement.TextElement -> true
+            is DrawingElement.TextElement, is DrawingElement.StickerElement -> true
         }
         if (shouldCommit) {
+            val isLaser = active is DrawingElement.InkStroke && active.isLaser
             _uiState.update { current ->
-                val nextUndo = (current.undoStack + listOf(current.elements)).takeLast(MAX_UNDO_STEPS)
+                val committed = if (isLaser) {
+                    (active as DrawingElement.InkStroke).copy(createdAtMs = System.currentTimeMillis())
+                } else active
+                val nextUndo = if (isLaser) {
+                    current.undoStack
+                } else {
+                    (current.undoStack + listOf(current.elements)).takeLast(maxUndoSteps)
+                }
                 current.copy(
-                    elements = current.elements + active,
+                    elements = current.elements + committed,
                     activeElement = null,
                     undoStack = nextUndo,
-                    redoStack = emptyList()
+                    redoStack = if (isLaser) current.redoStack else emptyList()
                 )
             }
-            scheduleAutoSave()
+            if (!isLaser) scheduleAutoSave()
         } else {
             _uiState.update { it.copy(activeElement = null) }
         }
@@ -1049,7 +1337,9 @@ class PanDrawViewModel(
 
     fun cancelActiveStroke() {
         eraseBatchUndoPushed = false
-        _uiState.update { it.copy(activeElement = null, eraserCursorWorld = null) }
+        lassoMoveAnchorWorld = null
+        lassoMoveUndoPushed = false
+        _uiState.update { it.copy(activeElement = null, eraserCursorWorld = null, lassoPolygon = emptyList()) }
     }
 
     fun stylusEraseStart(worldPoint: Offset, onLockedLayerAttempt: () -> Unit = {}) {
@@ -1074,10 +1364,6 @@ class PanDrawViewModel(
         scheduleAutoSave()
     }
 
-    private fun eraseAt(worldPoint: Offset) {
-        eraseAtPoints(listOf(worldPoint))
-    }
-
     private fun eraseAtPoints(worldPoints: List<Offset>) {
         if (worldPoints.isEmpty()) return
         _uiState.update { state ->
@@ -1087,19 +1373,35 @@ class PanDrawViewModel(
                 .toSet()
 
             val baseRadius = state.eraserWidth / 2f + (8f / state.zoom)
-            val remaining = state.elements.filterNot { element ->
-                element.layerId in unlockedVisibleLayerIds &&
-                    worldPoints.any { pt ->
-                        hitsElement(element, pt, baseRadius + element.strokeWidth / 2f)
+            val remaining = if (state.eraserMode == EraserMode.PIXEL) {
+                state.elements.flatMap { element ->
+                    if (element.layerId !in unlockedVisibleLayerIds) {
+                        listOf(element)
+                    } else {
+                        DrawingGeometry.erasePixelFromElement(
+                            element = element,
+                            erasePoints = worldPoints,
+                            baseRadius = baseRadius,
+                            nextId = { nextElementId++ }
+                        )
                     }
+                }
+            } else {
+                state.elements.filterNot { element ->
+                    element.layerId in unlockedVisibleLayerIds &&
+                        worldPoints.any { pt ->
+                            DrawingGeometry.hitsElement(element, pt, baseRadius + element.strokeWidth / 2f)
+                        }
+                }
             }
+
             val lastCursor = worldPoints.last()
-            if (remaining.size == state.elements.size) {
+            if (remaining == state.elements) {
                 state.copy(eraserCursorWorld = lastCursor, hasInteracted = true)
             } else {
                 val nextUndo = if (!eraseBatchUndoPushed) {
                     eraseBatchUndoPushed = true
-                    (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+                    (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
                 } else {
                     state.undoStack
                 }
@@ -1114,83 +1416,6 @@ class PanDrawViewModel(
         }
     }
 
-    private fun hitsTextBounds(
-        element: DrawingElement.TextElement,
-        p: Offset,
-        threshold: Float,
-    ): Boolean {
-        val lines = element.text.lines()
-        val maxLen = lines.maxOfOrNull { it.length } ?: 1
-        val estWidth = max(48f, maxLen * element.fontSizeWorld * 0.65f)
-        val lineH = element.fontSizeWorld * 1.25f
-        val left = element.position.x - threshold
-        val right = element.position.x + estWidth + threshold
-        val top = element.position.y - element.fontSizeWorld - threshold
-        val bottom = element.position.y + (lines.size - 1) * lineH + element.fontSizeWorld * 0.4f + threshold
-        return p.x in left..right && p.y in top..bottom
-    }
-
-    private fun hitsElement(element: DrawingElement, p: Offset, threshold: Float): Boolean {
-        return when (element) {
-            is DrawingElement.InkStroke -> {
-                val pts = element.points
-                if (pts.isEmpty()) return false
-                if (pts.size == 1) return (pts[0] - p).getDistance() <= threshold
-                for (i in 0 until pts.size - 1) {
-                    if (distanceToSegment(p, pts[i], pts[i + 1]) <= threshold) return true
-                }
-                false
-            }
-            is DrawingElement.ShapeElement -> {
-                val s = element.start
-                val e = element.end
-                when (element.shapeType) {
-                    ShapeType.LINE, ShapeType.ARROW, ShapeType.DOUBLE_ARROW ->
-                        distanceToSegment(p, s, e) <= threshold
-                    ShapeType.RECTANGLE -> {
-                        val left = min(s.x, e.x)
-                        val right = max(s.x, e.x)
-                        val top = min(s.y, e.y)
-                        val bottom = max(s.y, e.y)
-                        if (element.isFilled && p.x in left..right && p.y in top..bottom) {
-                            return true
-                        }
-                        val tl = Offset(left, top)
-                        val tr = Offset(right, top)
-                        val br = Offset(right, bottom)
-                        val bl = Offset(left, bottom)
-                        distanceToSegment(p, tl, tr) <= threshold ||
-                            distanceToSegment(p, tr, br) <= threshold ||
-                            distanceToSegment(p, br, bl) <= threshold ||
-                            distanceToSegment(p, bl, tl) <= threshold
-                    }
-                    ShapeType.OVAL -> {
-                        val cx = (s.x + e.x) / 2f
-                        val cy = (s.y + e.y) / 2f
-                        val rx = max(1f, abs(e.x - s.x) / 2f)
-                        val ry = max(1f, abs(e.y - s.y) / 2f)
-                        val normX = (p.x - cx) / rx
-                        val normY = (p.y - cy) / ry
-                        val d = hypot(normX, normY)
-                        if (element.isFilled && d <= 1f) return true
-                        val approxDist = abs(d - 1f) * min(rx, ry)
-                        approxDist <= threshold
-                    }
-                }
-            }
-            is DrawingElement.TextElement -> hitsTextBounds(element, p, threshold)
-        }
-    }
-
-    private fun distanceToSegment(p: Offset, a: Offset, b: Offset): Float {
-        val ab = b - a
-        val lenSq = ab.x * ab.x + ab.y * ab.y
-        if (lenSq <= 0.0001f) return (p - a).getDistance()
-        val t = (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / lenSq).coerceIn(0f, 1f)
-        val proj = Offset(a.x + t * ab.x, a.y + t * ab.y)
-        return (p - proj).getDistance()
-    }
-
     fun undo() {
         _uiState.update { state ->
             if (state.undoStack.isEmpty()) return@update state
@@ -1198,7 +1423,8 @@ class PanDrawViewModel(
             state.copy(
                 elements = previous,
                 undoStack = state.undoStack.dropLast(1),
-                redoStack = (state.redoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+                redoStack = (state.redoStack + listOf(state.elements)).takeLast(maxUndoSteps),
+                lassoSelection = null
             )
         }
         scheduleAutoSave()
@@ -1210,8 +1436,9 @@ class PanDrawViewModel(
             val next = state.redoStack.last()
             state.copy(
                 elements = next,
-                undoStack = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS),
-                redoStack = state.redoStack.dropLast(1)
+                undoStack = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps),
+                redoStack = state.redoStack.dropLast(1),
+                lassoSelection = null
             )
         }
         scheduleAutoSave()
@@ -1222,12 +1449,13 @@ class PanDrawViewModel(
             val layerId = state.activeLayerId
             val hasLayerElements = state.elements.any { it.layerId == layerId }
             if (!hasLayerElements) return@update state
-            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
             state.copy(
                 elements = state.elements.filterNot { it.layerId == layerId },
                 activeElement = null,
                 undoStack = nextUndo,
-                redoStack = emptyList()
+                redoStack = emptyList(),
+                lassoSelection = null
             )
         }
         scheduleAutoSave()
@@ -1236,12 +1464,13 @@ class PanDrawViewModel(
     fun clearAllInk() {
         _uiState.update { state ->
             if (state.elements.isEmpty()) return@update state
-            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(MAX_UNDO_STEPS)
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
             state.copy(
                 elements = emptyList(),
                 activeElement = null,
                 undoStack = nextUndo,
-                redoStack = emptyList()
+                redoStack = emptyList(),
+                lassoSelection = null
             )
         }
         scheduleAutoSave()

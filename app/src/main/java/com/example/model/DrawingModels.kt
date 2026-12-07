@@ -6,12 +6,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.example.ui.theme.ChalkWhite
+import com.example.ui.theme.InkBlack
+import com.example.ui.theme.TealPrimary
 
 enum class AppDestination {
+    ONBOARDING,
     HOME,
     WHITEBOARD,
     PDF_EDITOR,
     NOTEBOOK_EDITOR,
+    FRIEND_ROOM,
+    PERSONALIZE,
+    ALL_FEATURES,
+    PREMIUM,
 }
 
 enum class HomeTab {
@@ -22,9 +29,22 @@ enum class HomeTab {
 }
 
 enum class AppThemeMode {
-    DARK,
     LIGHT,
+    DARK,
     SYSTEM,
+}
+
+enum class InputDrawMode {
+    FINGER_AND_PEN,
+    PEN_ONLY,
+}
+
+enum class AppLanguage(val code: String, val nativeLabel: String) {
+    EN("en", "English"),
+    ES("es", "Español"),
+    FR("fr", "Français"),
+    DE("de", "Deutsch"),
+    HI("hi", "हिन्दी"),
 }
 
 enum class DrawingTool {
@@ -35,6 +55,33 @@ enum class DrawingTool {
     SHAPE,
     TEXT,
     ERASER,
+    LASER,
+    LASSO,
+    STICKER,
+}
+
+enum class PenStyle(val isPremium: Boolean) {
+    NORMAL(false),
+    FOUNTAIN(true),
+    CALLIGRAPHY(true),
+    PENCIL(true),
+}
+
+enum class LinePattern {
+    SOLID,
+    DASHED,
+    DOTTED,
+}
+
+enum class LaserMode {
+    SINGLE_COLOR,
+    RAINBOW,
+}
+
+enum class EraserMode {
+    PIXEL,
+    STROKE,
+    CLEAR_ALL,
 }
 
 enum class ShapeType {
@@ -45,14 +92,92 @@ enum class ShapeType {
     OVAL,
 }
 
-enum class CanvasStyle {
-    DARK_BOARD,
-    BLUEPRINT,
-    DOT_GRID,
-    DRAFT_GRID,
-    RULED,
-    PAPER,
+enum class CanvasStyle(val isPremium: Boolean) {
+    PAPER(false),
+    RULED(false),
+    DRAFT_GRID(false),
+    DOT_GRID(true),
+    ISOMETRIC(true),
+    CORNELL(true),
+    MUSIC_STAFF(true),
+    BLUEPRINT(true),
+    DARK_BOARD(true),
 }
+
+enum class OverlayPaperStyle(val isPremium: Boolean) {
+    TRANSPARENT(false),
+    BLANK(false),
+    LINED(false),
+    GRID(false),
+    DOT_MATRIX(true),
+    ISOMETRIC(true),
+    CORNELL(true),
+    MUSIC_STAFF(true),
+    BLUEPRINT(true),
+}
+
+enum class ToolbarItemId {
+    HAND,
+    PEN,
+    HIGHLIGHTER,
+    PAPER,
+    ERASER,
+    UNDO,
+    MORE,
+}
+
+enum class ToolbarDockEdge {
+    FLOAT,
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM,
+}
+
+enum class ToolbarSize {
+    SMALL,
+    MEDIUM,
+    LARGE,
+}
+
+enum class MascotId(val displayName: String, val isPremium: Boolean) {
+    TEAL_FOX("Teal Fox", false),
+    CLOUD_OWL("Cloud Owl", false),
+    INK_FROG("Ink Frog", false),
+    MINT_PANDA("Mint Panda", false),
+    STAR_CAT("Star Cat", false),
+    ROBO_NIB("Robo Nib", true),
+    ASTRO_DUCK("Astro Duck", true),
+    DRAGON_BRUSH("Dragon Brush", true),
+    CYBER_KOI("Cyber Koi", true),
+    CORGI_ARTIST("Corgi Artist", true),
+    CRYSTAL_AXOLOTL("Crystal Axolotl", true),
+    GOLD_PHOENIX("Golden Phoenix", true),
+}
+
+data class SavedPenPreset(
+    val id: String,
+    val name: String,
+    val colorArgb: Int,
+    val penStyle: PenStyle,
+    val linePattern: LinePattern,
+    val strokeWidth: Float,
+)
+
+data class RulerState(
+    val isVisible: Boolean = false,
+    val centerWorld: Offset = Offset.Zero,
+    val angleDegrees: Float = 0f,
+    val lengthWorld: Float = 540f,
+)
+
+data class LassoSelection(
+    val selectedIds: Set<Long>,
+    val minX: Float,
+    val minY: Float,
+    val maxX: Float,
+    val maxY: Float,
+)
 
 data class CanvasLayer(
     val id: Long,
@@ -78,6 +203,11 @@ sealed interface DrawingElement {
         val isHighlighter: Boolean = false,
         val isCalligraphy: Boolean = false,
         val isDashed: Boolean = false,
+        val penStyle: PenStyle = if (isCalligraphy) PenStyle.CALLIGRAPHY else PenStyle.NORMAL,
+        val linePattern: LinePattern = if (isDashed) LinePattern.DASHED else LinePattern.SOLID,
+        val isLaser: Boolean = false,
+        val isRainbow: Boolean = false,
+        val createdAtMs: Long = 0L,
     ) : DrawingElement
 
     data class ShapeElement(
@@ -91,6 +221,7 @@ sealed interface DrawingElement {
         val alpha: Float = 1f,
         val isFilled: Boolean = false,
         val isDashed: Boolean = false,
+        val linePattern: LinePattern = if (isDashed) LinePattern.DASHED else LinePattern.SOLID,
     ) : DrawingElement
 
     data class TextElement(
@@ -103,6 +234,16 @@ sealed interface DrawingElement {
         override val strokeWidth: Float = 2f,
         val alpha: Float = 1f,
         val hasBackdrop: Boolean = true,
+    ) : DrawingElement
+
+    data class StickerElement(
+        override val id: Long,
+        override val layerId: Long,
+        val glyph: String,
+        val position: Offset,
+        val sizeWorld: Float = 56f,
+        override val colorArgb: Int = 0,
+        override val strokeWidth: Float = 2f,
     ) : DrawingElement
 }
 
@@ -133,71 +274,6 @@ data class SavedDrawingSummary(
     val thumbnailPath: String?,
 )
 
-data class PanDrawUiState(
-    val currentDestination: AppDestination = AppDestination.HOME,
-    val activeHomeTab: HomeTab = HomeTab.STUDIO,
-    val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val currentDrawingId: Long? = null,
-    val currentDrawingTitle: String = "Untitled Sketch",
-    val lastAutoSavedAt: Long? = null,
-    val layers: List<CanvasLayer> = listOf(CanvasLayer(id = 1L, name = "Layer 1")),
-    val activeLayerId: Long = 1L,
-    val elements: List<DrawingElement> = emptyList(),
-    val activeElement: DrawingElement? = null,
-    val undoStack: List<List<DrawingElement>> = emptyList(),
-    val redoStack: List<List<DrawingElement>> = emptyList(),
-    val activeTool: DrawingTool = DrawingTool.PEN,
-    val activeShape: ShapeType = ShapeType.ARROW,
-    val shapeFilled: Boolean = false,
-    val shapeAspectLocked: Boolean = false,
-    val dashedStroke: Boolean = false,
-    val snapToGrid: Boolean = false,
-    val showMinimap: Boolean = true,
-    val selectedColor: Color = ChalkWhite,
-    val inkOpacity: Float = 1f,
-    val highlighterOpacity: Float = 0.36f,
-    val recentColors: List<Color> = emptyList(),
-    val penWidth: Float = 6f,
-    val calligraphyWidth: Float = 10f,
-    val highlighterWidth: Float = 26f,
-    val shapeWidth: Float = 6f,
-    val eraserWidth: Float = 28f,
-    val textFontSize: Float = 30f,
-    val canvasStyle: CanvasStyle = CanvasStyle.DARK_BOARD,
-    val zoom: Float = 1f,
-    val panOffset: Offset = Offset.Zero,
-    val hasInitializedViewport: Boolean = false,
-    val overlayPhoto: OverlayPhoto? = null,
-    val isOverlayActive: Boolean = false,
-    val isCanvasLocked: Boolean = false,
-    val isDrawingVisible: Boolean = true,
-    val isToolbarMinimized: Boolean = false,
-    val isUiHidden: Boolean = false,
-    val hasInteracted: Boolean = false,
-    val eraserCursorWorld: Offset? = null,
-    val pendingTextDraft: TextDraftState? = null,
-    val isExporting: Boolean = false,
-    val isSavingHistory: Boolean = false,
-) {
-    val canUndo: Boolean get() = undoStack.isNotEmpty()
-    val canRedo: Boolean get() = redoStack.isNotEmpty()
-
-    val activeLayer: CanvasLayer?
-        get() = layers.firstOrNull { it.id == activeLayerId } ?: layers.firstOrNull()
-
-    val activeStrokeWidth: Float
-        get() = when (activeTool) {
-            DrawingTool.PEN, DrawingTool.PAN -> penWidth
-            DrawingTool.CALLIGRAPHY -> calligraphyWidth
-            DrawingTool.HIGHLIGHTER -> highlighterWidth
-            DrawingTool.SHAPE -> shapeWidth
-            DrawingTool.ERASER -> eraserWidth
-            DrawingTool.TEXT -> textFontSize
-        }
-
-    val defaultColorArgb: Int get() = selectedColor.toArgb()
-}
-
 data class WhiteboardDraftSummary(
     val title: String,
     val elementCount: Int,
@@ -205,8 +281,17 @@ data class WhiteboardDraftSummary(
     val hasPhoto: Boolean,
 )
 
+data class NotebookFolderSummary(
+    val id: Long,
+    val name: String,
+    val colorArgb: Int,
+    val notebookCount: Int,
+    val updatedAt: Long,
+)
+
 data class NotebookSummary(
     val id: Long,
+    val folderId: Long?,
     val title: String,
     val subject: String,
     val coverColorArgb: Int,
@@ -266,3 +351,101 @@ data class StudyTimerUiState(
     val weeklyBuckets: List<DailyStudyBucket> = emptyList(),
     val recentSessions: List<StudySessionRecord> = emptyList(),
 )
+
+data class PersonalizationSettings(
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val language: AppLanguage = AppLanguage.EN,
+    val inputDrawMode: InputDrawMode = InputDrawMode.FINGER_AND_PEN,
+    val palmRejectionEnabled: Boolean = true,
+    val penButtonEraserEnabled: Boolean = true,
+    val fingerScrollEnabled: Boolean = true,
+    val penShortcutRingEnabled: Boolean = true,
+    val toolbarOrder: List<ToolbarItemId> = ToolbarItemId.entries.toList(),
+    val toolbarSize: ToolbarSize = ToolbarSize.MEDIUM,
+    val toolbarDockEdge: ToolbarDockEdge = ToolbarDockEdge.FLOAT,
+    val selectedMascot: MascotId = MascotId.TEAL_FOX,
+    val showMascotBubble: Boolean = true,
+    val myPens: List<SavedPenPreset> = defaultPenPresets(),
+)
+
+fun defaultPenPresets(): List<SavedPenPreset> = listOf(
+    SavedPenPreset("teal_fineliner", "Teal Fineliner", TealPrimary.toArgb(), PenStyle.NORMAL, LinePattern.SOLID, 6f),
+    SavedPenPreset("ink_black", "Slate Ink", InkBlack.toArgb(), PenStyle.NORMAL, LinePattern.SOLID, 5f),
+    SavedPenPreset("coral_dash", "Coral Dashed", 0xFFFF5A36.toInt(), PenStyle.NORMAL, LinePattern.DASHED, 7f),
+)
+
+data class PanDrawUiState(
+    val currentDestination: AppDestination = AppDestination.HOME,
+    val activeHomeTab: HomeTab = HomeTab.STUDIO,
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val currentDrawingId: Long? = null,
+    val currentDrawingTitle: String = "Untitled Sketch",
+    val lastAutoSavedAt: Long? = null,
+    val layers: List<CanvasLayer> = listOf(CanvasLayer(id = 1L, name = "Layer 1")),
+    val activeLayerId: Long = 1L,
+    val elements: List<DrawingElement> = emptyList(),
+    val activeElement: DrawingElement? = null,
+    val undoStack: List<List<DrawingElement>> = emptyList(),
+    val redoStack: List<List<DrawingElement>> = emptyList(),
+    val activeTool: DrawingTool = DrawingTool.PEN,
+    val activePenStyle: PenStyle = PenStyle.NORMAL,
+    val activeLinePattern: LinePattern = LinePattern.SOLID,
+    val laserMode: LaserMode = LaserMode.SINGLE_COLOR,
+    val eraserMode: EraserMode = EraserMode.STROKE,
+    val activeShape: ShapeType = ShapeType.ARROW,
+    val activeSticker: String = "⭐",
+    val shapeFilled: Boolean = false,
+    val shapeAspectLocked: Boolean = false,
+    val dashedStroke: Boolean = false,
+    val snapToGrid: Boolean = false,
+    val angleSnap15: Boolean = true,
+    val showMinimap: Boolean = true,
+    val selectedColor: Color = TealPrimary,
+    val inkOpacity: Float = 1f,
+    val highlighterOpacity: Float = 0.36f,
+    val recentColors: List<Color> = emptyList(),
+    val penWidth: Float = 6f,
+    val calligraphyWidth: Float = 10f,
+    val highlighterWidth: Float = 26f,
+    val shapeWidth: Float = 6f,
+    val eraserWidth: Float = 28f,
+    val textFontSize: Float = 30f,
+    val canvasStyle: CanvasStyle = CanvasStyle.PAPER,
+    val zoom: Float = 1f,
+    val panOffset: Offset = Offset.Zero,
+    val hasInitializedViewport: Boolean = false,
+    val overlayPhoto: OverlayPhoto? = null,
+    val isOverlayActive: Boolean = false,
+    val isCanvasLocked: Boolean = false,
+    val isDrawingVisible: Boolean = true,
+    val isToolbarMinimized: Boolean = false,
+    val isUiHidden: Boolean = false,
+    val isScreenshotCountdownActive: Boolean = false,
+    val hasInteracted: Boolean = false,
+    val eraserCursorWorld: Offset? = null,
+    val pendingTextDraft: TextDraftState? = null,
+    val lassoSelection: LassoSelection? = null,
+    val lassoPolygon: List<Offset> = emptyList(),
+    val rulerState: RulerState = RulerState(),
+    val isExporting: Boolean = false,
+    val isSavingHistory: Boolean = false,
+) {
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    val activeLayer: CanvasLayer?
+        get() = layers.firstOrNull { it.id == activeLayerId } ?: layers.firstOrNull()
+
+    val activeStrokeWidth: Float
+        get() = when (activeTool) {
+            DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER -> penWidth
+            DrawingTool.CALLIGRAPHY -> calligraphyWidth
+            DrawingTool.HIGHLIGHTER -> highlighterWidth
+            DrawingTool.SHAPE -> shapeWidth
+            DrawingTool.ERASER -> eraserWidth
+            DrawingTool.TEXT -> textFontSize
+            DrawingTool.LASSO, DrawingTool.STICKER -> penWidth
+        }
+
+    val defaultColorArgb: Int get() = selectedColor.toArgb()
+}

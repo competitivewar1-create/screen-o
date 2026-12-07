@@ -104,24 +104,43 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
+import android.content.Intent
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
+import com.example.model.EraserMode
+import com.example.model.NotebookFolderSummary
+import com.example.model.PersonalizationSettings
+import com.example.ui.components.LassoSelectionActionBar
+import com.example.ui.components.StickersPopoverContent
+import androidx.compose.material3.OutlinedTextField
+
 @Composable
 fun NotebooksLibraryTab(
     notebooks: List<NotebookSummary>,
-    onCreateNotebook: (title: String, subject: String, coverColorArgb: Int, defaultStyle: CanvasStyle) -> Unit,
+    onCreateNotebook: (title: String, subject: String, coverColorArgb: Int, defaultStyle: CanvasStyle, folderId: Long?) -> Unit,
     onRenameNotebook: (id: Long, title: String, subject: String, coverColorArgb: Int) -> Unit,
     onDeleteNotebook: (Long) -> Unit,
     onOpenNotebook: (Long) -> Unit,
+    folders: List<NotebookFolderSummary> = emptyList(),
+    onCreateFolder: (name: String, colorArgb: Int) -> Unit = { _, _ -> },
+    onDeleteFolder: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var selectedFolderId by remember { mutableStateOf<Long?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
     var editingNotebook by remember { mutableStateOf<NotebookSummary?>(null) }
 
-    val filtered = remember(notebooks, searchQuery) {
-        if (searchQuery.isBlank()) notebooks
-        else notebooks.filter {
-            it.title.contains(searchQuery, ignoreCase = true) ||
-                it.subject.contains(searchQuery, ignoreCase = true)
+    val filtered = remember(notebooks, searchQuery, selectedFolderId) {
+        notebooks.filter { nb ->
+            val matchesFolder = selectedFolderId == null || nb.folderId == selectedFolderId
+            val matchesQuery = searchQuery.isBlank() ||
+                nb.title.contains(searchQuery, ignoreCase = true) ||
+                nb.subject.contains(searchQuery, ignoreCase = true)
+            matchesFolder && matchesQuery
         }
     }
 
@@ -149,12 +168,19 @@ fun NotebooksLibraryTab(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Organize study notes into multi-page subject notebooks",
+                        text = "Organize study notes into folders, multi-page notebooks & export PDF",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { showCreateFolderDialog = true },
+                    modifier = Modifier.testTag("create_folder_button")
+                ) {
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = { showCreateDialog = true },
                     modifier = Modifier.testTag("create_notebook_button")
@@ -162,6 +188,41 @@ fun NotebooksLibraryTab(
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.notebook_create_button))
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = selectedFolderId == null,
+                    onClick = { selectedFolderId = null },
+                    label = { Text("All Notes") },
+                    modifier = Modifier.testTag("folder_chip_all")
+                )
+                folders.forEach { folder ->
+                    FilterChip(
+                        selected = selectedFolderId == folder.id,
+                        onClick = {
+                            selectedFolderId = if (selectedFolderId == folder.id) null else folder.id
+                        },
+                        leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("${folder.name} (${folder.notebookCount})") },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    if (selectedFolderId == folder.id) selectedFolderId = null
+                                    onDeleteFolder(folder.id)
+                                },
+                                modifier = Modifier.size(18.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete folder", modifier = Modifier.size(14.dp))
+                            }
+                        },
+                        modifier = Modifier.testTag("folder_chip_${folder.id}")
+                    )
                 }
             }
 
@@ -249,9 +310,43 @@ fun NotebooksLibraryTab(
             showTemplatePicker = true,
             onConfirm = { title, subject, colorArgb, style ->
                 showCreateDialog = false
-                onCreateNotebook(title, subject, colorArgb, style)
+                onCreateNotebook(title, subject, colorArgb, style, selectedFolderId)
             },
             onDismiss = { showCreateDialog = false }
+        )
+    }
+
+    if (showCreateFolderDialog) {
+        var folderName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateFolderDialog = false },
+            title = { Text("New Folder") },
+            text = {
+                OutlinedTextField(
+                    value = folderName,
+                    onValueChange = { folderName = it },
+                    label = { Text("Folder name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("folder_name_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = folderName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onCreateFolder(trimmed, InkSwatchPalette[1].toArgb())
+                        }
+                        showCreateFolderDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_folder_button")
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolderDialog = false }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
         )
     }
 
@@ -442,8 +537,12 @@ fun NotebookEditorScreen(
     viewModel: NotebookViewModel,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
+    isPremium: Boolean = false,
+    settings: PersonalizationSettings = PersonalizationSettings(),
+    onOpenPremium: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -500,6 +599,15 @@ fun NotebookEditorScreen(
                 isCanvasLocked = isCanvasLocked,
                 eraserWidth = uiState.eraserWidth,
                 eraserCursorWorld = uiState.eraserCursorWorld,
+                isPremium = isPremium,
+                inputDrawMode = settings.inputDrawMode,
+                palmRejectionEnabled = settings.palmRejectionEnabled,
+                penButtonEraserEnabled = settings.penButtonEraserEnabled,
+                fingerScrollEnabled = settings.fingerScrollEnabled,
+                penShortcutRingEnabled = settings.penShortcutRingEnabled,
+                lassoSelection = uiState.lassoSelection,
+                lassoPolygon = uiState.lassoPolygon,
+                rulerState = uiState.rulerState,
                 onViewportSized = viewModel::onViewportSized,
                 onPanZoom = viewModel::panAndZoom,
                 onStartStroke = { pt ->
@@ -521,7 +629,12 @@ fun NotebookEditorScreen(
                 },
                 onLockedAttempt = {
                     scope.launch { snackbarHostState.showSnackbar("Notebook page locked") }
-                }
+                },
+                onTwoFingerUndo = viewModel::undo,
+                onThreeFingerRedo = { if (isPremium) viewModel.redo() else onOpenPremium() },
+                onStraightenActiveStroke = viewModel::straightenActiveStroke,
+                onMoveRuler = viewModel::moveRuler,
+                onExpireLasers = viewModel::expireOldLaserStrokes
             )
 
             if (activePopover != ActivePopover.NONE) {
@@ -594,6 +707,26 @@ fun NotebookEditorScreen(
                             contentDescription = "Add page",
                             onClick = viewModel::addPage,
                             testTag = "notebook_add_page_button"
+                        )
+                        StudioIconButton(
+                            icon = Icons.Default.Share,
+                            contentDescription = "Share notebook as PDF",
+                            onClick = {
+                                viewModel.exportCurrentNotebookAsPdf { result ->
+                                    val uri = result?.shareUri
+                                    if (uri != null) {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/pdf"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share Notebook PDF"))
+                                    } else {
+                                        scope.launch { snackbarHostState.showSnackbar("Could not export notebook PDF") }
+                                    }
+                                }
+                            },
+                            testTag = "notebook_share_pdf_button"
                         )
                         StudioIconButton(
                             icon = Icons.Default.DeleteSweep,
@@ -687,9 +820,20 @@ fun NotebookEditorScreen(
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    uiState.lassoSelection?.let { sel ->
+                        LassoSelectionActionBar(
+                            count = sel.selectedIds.size,
+                            onDuplicate = viewModel::duplicateLassoSelection,
+                            onDelete = viewModel::deleteLassoSelection,
+                            onDone = viewModel::clearLassoSelection,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
                     val isBottomPopover = activePopover == ActivePopover.STROKE_SIZE ||
                         activePopover == ActivePopover.COLOR_PALETTE ||
-                        activePopover == ActivePopover.SHAPES
+                        activePopover == ActivePopover.SHAPES ||
+                        activePopover == ActivePopover.STICKERS
 
                     StudioPopoverContainer(
                         visible = isBottomPopover && !isToolbarMinimized,
@@ -706,7 +850,27 @@ fun NotebookEditorScreen(
                                 dashedStroke = uiState.dashedStroke,
                                 onWidthChange = viewModel::updateStrokeWidth,
                                 onHighlighterOpacityChange = viewModel::updateHighlighterOpacity,
-                                onToggleDashed = viewModel::toggleDashedStroke
+                                onToggleDashed = viewModel::toggleDashedStroke,
+                                isPremium = isPremium,
+                                activePenStyle = uiState.activePenStyle,
+                                activeLinePattern = uiState.activeLinePattern,
+                                activeLaserMode = uiState.laserMode,
+                                activeEraserMode = uiState.eraserMode,
+                                onSelectPenStyle = viewModel::selectPenStyle,
+                                onSelectLinePattern = viewModel::selectLinePattern,
+                                onSelectLaserMode = viewModel::selectLaserMode,
+                                onSelectEraserMode = { mode ->
+                                    if (mode == EraserMode.CLEAR_ALL) {
+                                        activePopover = ActivePopover.NONE
+                                        showClearDialog = true
+                                    } else {
+                                        viewModel.selectEraserMode(mode)
+                                    }
+                                },
+                                onOpenPremium = {
+                                    activePopover = ActivePopover.NONE
+                                    onOpenPremium()
+                                }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,
@@ -725,6 +889,13 @@ fun NotebookEditorScreen(
                                 },
                                 onToggleFilled = viewModel::toggleShapeFilled,
                                 onToggleAspectLocked = viewModel::toggleShapeAspectLocked
+                            )
+                            ActivePopover.STICKERS -> StickersPopoverContent(
+                                activeSticker = uiState.activeSticker,
+                                onSelectSticker = { glyph ->
+                                    viewModel.selectSticker(glyph)
+                                    activePopover = ActivePopover.NONE
+                                }
                             )
                             else -> Unit
                         }
@@ -782,18 +953,22 @@ fun NotebookEditorScreen(
     if (showBackgroundDialog) {
         AlertDialog(
             onDismissRequest = { showBackgroundDialog = false },
-            title = { Text("Page Background") },
+            title = { Text("Page Background & Ruler") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val styles = listOf(
-                        CanvasStyle.RULED to stringResource(R.string.canvas_ruled),
-                        CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
-                        CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
                         CanvasStyle.PAPER to stringResource(R.string.canvas_paper),
+                        CanvasStyle.RULED to stringResource(R.string.canvas_ruled),
+                        CanvasStyle.DRAFT_GRID to stringResource(R.string.canvas_grid),
+                        CanvasStyle.DOT_GRID to stringResource(R.string.canvas_dots),
+                        CanvasStyle.ISOMETRIC to "Isometric",
+                        CanvasStyle.CORNELL to "Cornell Notes",
+                        CanvasStyle.MUSIC_STAFF to "Music Staff",
+                        CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint),
                         CanvasStyle.DARK_BOARD to stringResource(R.string.canvas_dark),
-                        CanvasStyle.BLUEPRINT to stringResource(R.string.canvas_blueprint)
                     )
                     styles.forEach { (style, label) ->
+                        val locked = style.isPremium && !isPremium
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (uiState.canvasStyle == style) {
@@ -805,16 +980,35 @@ fun NotebookEditorScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
-                                    viewModel.changePageBackground(style)
-                                    showBackgroundDialog = false
+                                    if (locked) {
+                                        showBackgroundDialog = false
+                                        onOpenPremium()
+                                    } else {
+                                        viewModel.changePageBackground(style)
+                                        showBackgroundDialog = false
+                                    }
                                 }
                         ) {
                             Text(
-                                text = label,
+                                text = if (locked) "🔒 $label (Pro)" else label,
                                 style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (!isPremium) {
+                                showBackgroundDialog = false
+                                onOpenPremium()
+                            } else {
+                                viewModel.toggleRuler()
+                                showBackgroundDialog = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (uiState.rulerState.isVisible) "Hide Interactive Ruler" else if (!isPremium) "🔒 Show Ruler (Pro)" else "Show Interactive Ruler")
                     }
                 }
             },

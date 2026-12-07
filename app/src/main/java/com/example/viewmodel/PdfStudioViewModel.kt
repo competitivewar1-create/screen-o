@@ -17,8 +17,12 @@ import com.example.data.local.PanDrawDatabase
 import com.example.model.CanvasLayer
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
+import com.example.model.EraserMode
+import com.example.model.LaserMode
+import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
 import com.example.model.PdfDocumentSummary
+import com.example.model.PenStyle
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
 import com.example.ui.theme.StudioVermilion
@@ -45,9 +49,15 @@ data class PdfEditorUiState(
     val pageRedoStacks: Map<Int, List<List<DrawingElement>>> = emptyMap(),
     val activeElement: DrawingElement? = null,
     val activeTool: DrawingTool = DrawingTool.PEN,
+    val activePenStyle: PenStyle = PenStyle.NORMAL,
+    val activeLinePattern: LinePattern = LinePattern.SOLID,
+    val laserMode: LaserMode = LaserMode.SINGLE_COLOR,
+    val eraserMode: EraserMode = EraserMode.STROKE,
     val activeShape: ShapeType = ShapeType.ARROW,
+    val activeSticker: String = "⭐",
     val shapeFilled: Boolean = false,
     val shapeAspectLocked: Boolean = false,
+    val angleSnap15: Boolean = true,
     val dashedStroke: Boolean = false,
     val selectedColor: Color = StudioVermilion,
     val inkOpacity: Float = 1f,
@@ -79,7 +89,7 @@ data class PdfEditorUiState(
 
     val activeStrokeWidth: Float
         get() = when (activeTool) {
-            DrawingTool.PEN, DrawingTool.PAN -> penWidth
+            DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO, DrawingTool.STICKER -> penWidth
             DrawingTool.CALLIGRAPHY -> calligraphyWidth
             DrawingTool.HIGHLIGHTER -> highlighterWidth
             DrawingTool.SHAPE -> shapeWidth
@@ -105,10 +115,10 @@ class PdfStudioViewModel(
     private var nextElementId = 1L
     private var viewportSize = IntSize.Zero
     private var eraseBatchUndoPushed = false
+    private var maxUndoSteps = 15
     val defaultLayers = listOf(CanvasLayer(id = 1L, name = "Annotations"))
 
     companion object {
-        private const val MAX_UNDO = 50
         private const val MIN_ZOOM = 0.25f
         private const val MAX_ZOOM = 8.0f
 
@@ -127,6 +137,10 @@ class PdfStudioViewModel(
                     return PdfStudioViewModel(repo) as T
                 }
             }
+    }
+
+    fun setPremiumEntitlement(isPremium: Boolean) {
+        maxUndoSteps = if (isPremium) 30 else 15
     }
 
     fun importPdf(uri: Uri, onResult: (Long?) -> Unit) {
@@ -264,46 +278,52 @@ class PdfStudioViewModel(
         _uiState.update { it.copy(activeTool = tool, eraserCursorWorld = null) }
     }
 
+    fun selectPenStyle(style: PenStyle) {
+        _uiState.update { it.copy(activeTool = DrawingTool.PEN, activePenStyle = style) }
+    }
+
+    fun selectLinePattern(pattern: LinePattern) {
+        _uiState.update { it.copy(activeLinePattern = pattern, dashedStroke = pattern == LinePattern.DASHED) }
+    }
+
+    fun selectEraserMode(mode: EraserMode) {
+        _uiState.update { it.copy(activeTool = DrawingTool.ERASER, eraserMode = mode) }
+    }
+
+    fun selectSticker(glyph: String) {
+        _uiState.update { it.copy(activeTool = DrawingTool.STICKER, activeSticker = glyph) }
+    }
+
     fun selectShape(shape: ShapeType) {
         _uiState.update { it.copy(activeTool = DrawingTool.SHAPE, activeShape = shape) }
     }
 
-    fun toggleShapeFilled() {
-        _uiState.update { it.copy(shapeFilled = !it.shapeFilled) }
-    }
-
-    fun toggleShapeAspectLocked() {
-        _uiState.update { it.copy(shapeAspectLocked = !it.shapeAspectLocked) }
-    }
-
-    fun toggleDashedStroke() {
-        _uiState.update { it.copy(dashedStroke = !it.dashedStroke) }
+    fun toggleShapeFilled() = _uiState.update { it.copy(shapeFilled = !it.shapeFilled) }
+    fun toggleShapeAspectLocked() = _uiState.update { it.copy(shapeAspectLocked = !it.shapeAspectLocked) }
+    fun toggleAngleSnap15() = _uiState.update { it.copy(angleSnap15 = !it.angleSnap15) }
+    fun toggleDashedStroke() = _uiState.update {
+        val next = !it.dashedStroke
+        it.copy(dashedStroke = next, activeLinePattern = if (next) LinePattern.DASHED else LinePattern.SOLID)
     }
 
     fun selectColor(color: Color) {
         _uiState.update { state ->
             val nextTool = if (state.activeTool == DrawingTool.PAN || state.activeTool == DrawingTool.ERASER) {
                 DrawingTool.PEN
-            } else {
-                state.activeTool
-            }
+            } else state.activeTool
             val recents = (listOf(color) + state.recentColors.filter { it != color }).take(6)
             state.copy(selectedColor = color, activeTool = nextTool, recentColors = recents)
         }
     }
 
-    fun updateInkOpacity(opacity: Float) {
-        _uiState.update { it.copy(inkOpacity = opacity.coerceIn(0.15f, 1f)) }
-    }
-
-    fun updateHighlighterOpacity(opacity: Float) {
-        _uiState.update { it.copy(highlighterOpacity = opacity.coerceIn(0.15f, 0.85f)) }
-    }
+    fun updateInkOpacity(opacity: Float) = _uiState.update { it.copy(inkOpacity = opacity.coerceIn(0.15f, 1f)) }
+    fun updateHighlighterOpacity(opacity: Float) = _uiState.update { it.copy(highlighterOpacity = opacity.coerceIn(0.15f, 0.85f)) }
 
     fun updateStrokeWidth(width: Float) {
         _uiState.update { state ->
             when (state.activeTool) {
-                DrawingTool.PEN, DrawingTool.PAN -> state.copy(penWidth = width.coerceIn(2f, 44f))
+                DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO, DrawingTool.STICKER ->
+                    state.copy(penWidth = width.coerceIn(2f, 44f))
                 DrawingTool.CALLIGRAPHY -> state.copy(calligraphyWidth = width.coerceIn(3f, 44f))
                 DrawingTool.HIGHLIGHTER -> state.copy(highlighterWidth = width.coerceIn(10f, 76f))
                 DrawingTool.SHAPE -> state.copy(shapeWidth = width.coerceIn(2f, 36f))
@@ -316,8 +336,34 @@ class PdfStudioViewModel(
     fun startStrokeOrErase(worldPoint: Offset) {
         val state = _uiState.value
         when (state.activeTool) {
-            DrawingTool.PAN -> Unit
+            DrawingTool.PAN, DrawingTool.LASSO -> Unit
             DrawingTool.TEXT -> openTextDraftAt(worldPoint)
+            DrawingTool.STICKER -> _uiState.update {
+                it.copy(
+                    activeElement = DrawingElement.StickerElement(
+                        id = nextElementId++,
+                        layerId = 1L,
+                        glyph = state.activeSticker,
+                        position = worldPoint,
+                        sizeWorld = (state.penWidth * 8f).coerceIn(38f, 96f)
+                    )
+                )
+            }
+            DrawingTool.LASER -> _uiState.update {
+                it.copy(
+                    activeElement = DrawingElement.InkStroke(
+                        id = nextElementId++,
+                        layerId = 1L,
+                        points = listOf(worldPoint),
+                        colorArgb = state.selectedColor.toArgb(),
+                        strokeWidth = state.penWidth.coerceAtLeast(6f),
+                        alpha = 1f,
+                        isLaser = true,
+                        isRainbow = state.laserMode == LaserMode.RAINBOW,
+                        createdAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
             DrawingTool.PEN -> _uiState.update {
                 it.copy(
                     activeElement = DrawingElement.InkStroke(
@@ -327,7 +373,10 @@ class PdfStudioViewModel(
                         colorArgb = state.selectedColor.toArgb(),
                         strokeWidth = state.penWidth,
                         alpha = state.inkOpacity,
-                        isDashed = state.dashedStroke
+                        isCalligraphy = state.activePenStyle == PenStyle.CALLIGRAPHY,
+                        isDashed = state.activeLinePattern == LinePattern.DASHED || state.dashedStroke,
+                        penStyle = state.activePenStyle,
+                        linePattern = if (state.dashedStroke && state.activeLinePattern == LinePattern.SOLID) LinePattern.DASHED else state.activeLinePattern
                     )
                 )
             }
@@ -340,7 +389,8 @@ class PdfStudioViewModel(
                         colorArgb = state.selectedColor.toArgb(),
                         strokeWidth = state.calligraphyWidth,
                         alpha = state.inkOpacity,
-                        isCalligraphy = true
+                        isCalligraphy = true,
+                        penStyle = PenStyle.CALLIGRAPHY
                     )
                 )
             }
@@ -357,25 +407,33 @@ class PdfStudioViewModel(
                     )
                 )
             }
-            DrawingTool.SHAPE -> _uiState.update {
-                it.copy(
-                    activeElement = DrawingElement.ShapeElement(
-                        id = nextElementId++,
-                        layerId = 1L,
-                        shapeType = state.activeShape,
-                        start = worldPoint,
-                        end = worldPoint,
-                        colorArgb = state.selectedColor.toArgb(),
-                        strokeWidth = state.shapeWidth,
-                        alpha = state.inkOpacity,
-                        isFilled = state.shapeFilled,
-                        isDashed = state.dashedStroke
+            DrawingTool.SHAPE -> {
+                val resolvedPattern = if (state.dashedStroke && state.activeLinePattern == LinePattern.SOLID) LinePattern.DASHED else state.activeLinePattern
+                _uiState.update {
+                    it.copy(
+                        activeElement = DrawingElement.ShapeElement(
+                            id = nextElementId++,
+                            layerId = 1L,
+                            shapeType = state.activeShape,
+                            start = worldPoint,
+                            end = worldPoint,
+                            colorArgb = state.selectedColor.toArgb(),
+                            strokeWidth = state.shapeWidth,
+                            alpha = state.inkOpacity,
+                            isFilled = state.shapeFilled,
+                            isDashed = resolvedPattern == LinePattern.DASHED,
+                            linePattern = resolvedPattern
+                        )
                     )
-                )
+                }
             }
             DrawingTool.ERASER -> {
-                eraseBatchUndoPushed = false
-                eraseAtPoints(listOf(worldPoint))
+                if (state.eraserMode == EraserMode.CLEAR_ALL) {
+                    clearCurrentPage()
+                } else {
+                    eraseBatchUndoPushed = false
+                    eraseAtPoints(listOf(worldPoint))
+                }
             }
         }
     }
@@ -384,7 +442,7 @@ class PdfStudioViewModel(
         if (worldPoints.isEmpty()) return
         val state = _uiState.value
         if (state.activeTool == DrawingTool.ERASER) {
-            eraseAtPoints(worldPoints)
+            if (state.eraserMode != EraserMode.CLEAR_ALL) eraseAtPoints(worldPoints)
             return
         }
         val active = state.activeElement ?: return
@@ -407,11 +465,12 @@ class PdfStudioViewModel(
                     start = active.start,
                     rawEnd = worldPoints.last(),
                     shapeType = active.shapeType,
-                    aspectLocked = state.shapeAspectLocked
+                    aspectLocked = state.shapeAspectLocked,
+                    angleSnap15 = state.angleSnap15
                 )
                 active.copy(end = endPt)
             }
-            is DrawingElement.TextElement -> active
+            is DrawingElement.TextElement, is DrawingElement.StickerElement -> active
         }
         _uiState.update { it.copy(activeElement = updated) }
     }
@@ -429,7 +488,7 @@ class PdfStudioViewModel(
         val shouldCommit = when (active) {
             is DrawingElement.InkStroke -> active.points.isNotEmpty()
             is DrawingElement.ShapeElement -> (active.end - active.start).getDistance() > 3f / state.zoom
-            is DrawingElement.TextElement -> true
+            is DrawingElement.TextElement, is DrawingElement.StickerElement -> true
         }
         if (shouldCommit) {
             commitPageUpdate(state.currentPageIndex) { existing -> existing + active }
@@ -465,17 +524,23 @@ class PdfStudioViewModel(
             val page = state.currentPageIndex
             val currentList = state.annotationsByPage[page].orEmpty()
             val baseRadius = state.eraserWidth / 2f + (8f / state.zoom)
-            val remaining = currentList.filterNot { el ->
-                worldPoints.any { pt -> DrawingGeometry.hitsElement(el, pt, baseRadius + el.strokeWidth / 2f) }
+            val remaining = if (state.eraserMode == EraserMode.PIXEL) {
+                currentList.flatMap { el ->
+                    DrawingGeometry.erasePixelFromElement(el, worldPoints, baseRadius) { nextElementId++ }
+                }
+            } else {
+                currentList.filterNot { el ->
+                    worldPoints.any { pt -> DrawingGeometry.hitsElement(el, pt, baseRadius + el.strokeWidth / 2f) }
+                }
             }
             val lastCursor = worldPoints.last()
-            if (remaining.size == currentList.size) {
+            if (remaining == currentList) {
                 state.copy(eraserCursorWorld = lastCursor)
             } else {
                 val undoMap = state.pageUndoStacks.toMutableMap()
                 if (!eraseBatchUndoPushed) {
                     eraseBatchUndoPushed = true
-                    undoMap[page] = (undoMap[page].orEmpty() + listOf(currentList)).takeLast(MAX_UNDO)
+                    undoMap[page] = (undoMap[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
                 }
                 val redoMap = state.pageRedoStacks.toMutableMap().apply { this[page] = emptyList() }
                 val annMap = state.annotationsByPage.toMutableMap().apply { this[page] = remaining }
@@ -540,7 +605,7 @@ class PdfStudioViewModel(
             val currentList = state.annotationsByPage[page].orEmpty()
             val updatedList = transform(currentList)
             val undoMap = state.pageUndoStacks.toMutableMap().apply {
-                this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(MAX_UNDO)
+                this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
             }
             val redoMap = state.pageRedoStacks.toMutableMap().apply { this[page] = emptyList() }
             val annMap = state.annotationsByPage.toMutableMap().apply { this[page] = updatedList }
@@ -562,7 +627,7 @@ class PdfStudioViewModel(
             val currentList = state.annotationsByPage[page].orEmpty()
             val undoMap = state.pageUndoStacks.toMutableMap().apply { this[page] = undo.dropLast(1) }
             val redoMap = state.pageRedoStacks.toMutableMap().apply {
-                this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(MAX_UNDO)
+                this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
             }
             val annMap = state.annotationsByPage.toMutableMap().apply { this[page] = undo.last() }
             state.copy(annotationsByPage = annMap, pageUndoStacks = undoMap, pageRedoStacks = redoMap)
@@ -578,7 +643,7 @@ class PdfStudioViewModel(
             val currentList = state.annotationsByPage[page].orEmpty()
             val redoMap = state.pageRedoStacks.toMutableMap().apply { this[page] = redo.dropLast(1) }
             val undoMap = state.pageUndoStacks.toMutableMap().apply {
-                this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(MAX_UNDO)
+                this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
             }
             val annMap = state.annotationsByPage.toMutableMap().apply { this[page] = redo.last() }
             state.copy(annotationsByPage = annMap, pageUndoStacks = undoMap, pageRedoStacks = redoMap)
