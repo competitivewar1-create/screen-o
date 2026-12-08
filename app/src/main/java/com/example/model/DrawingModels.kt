@@ -19,6 +19,14 @@ enum class AppDestination {
     PERSONALIZE,
     ALL_FEATURES,
     PREMIUM,
+    FUTURE_FEATURES,
+}
+
+enum class PaperSize(val label: String, val ratioWidth: Float, val ratioHeight: Float) {
+    INFINITE("Infinite", 0f, 0f),
+    A4("A4 Portrait", 1f, 1.414f),
+    LETTER("US Letter", 8.5f, 11f),
+    SLIDE_16_9("16:9 Slide", 16f, 9f),
 }
 
 enum class HomeTab {
@@ -194,6 +202,7 @@ data class SavedPenPreset(
     val penStyle: PenStyle,
     val linePattern: LinePattern,
     val strokeWidth: Float,
+    val gradientEndColorArgb: Int? = null,
 )
 
 data class SavedColorPalette(
@@ -282,6 +291,8 @@ sealed interface DrawingElement {
         val isLaser: Boolean = false,
         val isRainbow: Boolean = false,
         val createdAtMs: Long = 0L,
+        val gradientEndColorArgb: Int? = null,
+        val pointPressures: List<Float> = emptyList(),
     ) : DrawingElement
 
     data class ShapeElement(
@@ -449,6 +460,9 @@ data class PersonalizationSettings(
     val myPens: List<SavedPenPreset> = defaultPenPresets(),
     val savedPalettes: List<SavedColorPalette> = defaultColorPalettes(),
     val customStickers: List<String> = defaultCustomStickers(),
+    val schemaVersion: Int = 4,
+    val penBoxLayoutEnabled: Boolean = true,
+    val featureFlags: com.example.platform.FeatureFlags = com.example.platform.FeatureFlags(),
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(
@@ -509,6 +523,11 @@ data class PanDrawUiState(
     val eraserWidth: Float = 28f,
     val textFontSize: Float = 30f,
     val canvasStyle: CanvasStyle = CanvasStyle.PAPER,
+    val paperSize: PaperSize = PaperSize.INFINITE,
+    val gradientInkEnabled: Boolean = false,
+    val gradientSecondaryColor: Color = Color(0xFF38BDF8),
+    val recognizedShapeSuggestion: com.example.platform.RecognizedShapeCandidate? = null,
+    val documentVersions: List<com.example.data.local.DocumentVersionEntity> = emptyList(),
     val zoom: Float = 1f,
     val panOffset: Offset = Offset.Zero,
     val hasInitializedViewport: Boolean = false,

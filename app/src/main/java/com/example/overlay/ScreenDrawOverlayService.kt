@@ -27,6 +27,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -108,6 +109,7 @@ class ScreenDrawOverlayService : Service() {
     private var timerDisplayView: TextView? = null
 
     private val toolbarButtons = mutableMapOf<ToolbarItemId, TextView>()
+    private val penBoxButtons = mutableMapOf<PenBoxSlot, ImageView>()
     private var eyeToggleBtn: TextView? = null
 
     private var isHandPassThrough = false
@@ -547,8 +549,16 @@ class ScreenDrawOverlayService : Service() {
     private fun populateToolbarButtons(row: LinearLayout) {
         row.removeAllViews()
         toolbarButtons.clear()
+        penBoxButtons.clear()
         val s = settingsStore.settings.value
         val pro = billingRepo.state.value.isPremium
+        val dark = isDarkUi()
+
+        if (s.penBoxLayoutEnabled && !(s.shrinkToolbarToTwoTools && pro)) {
+            buildAllVisiblePenBoxRow(row, dark, pro)
+            return
+        }
+
         val itemsToShow = if (s.shrinkToolbarToTwoTools && pro) {
             listOf(ToolbarItemId.HAND, ToolbarItemId.PEN, ToolbarItemId.MORE)
         } else {
@@ -574,6 +584,206 @@ class ScreenDrawOverlayService : Service() {
             toolbarButtons[itemId] = btn
             row.addView(btn)
         }
+    }
+
+    private fun buildAllVisiblePenBoxRow(row: LinearLayout, dark: Boolean, isPro: Boolean) {
+        fun dividerView(): View = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(26)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(5)
+            }
+            setBackgroundColor(if (dark) 0x44FFFFFF else 0x3364748B)
+        }
+
+        // Quick Hand pass-through + Undo / Redo right on the Pen Box
+        listOf(ToolbarItemId.HAND, ToolbarItemId.UNDO, ToolbarItemId.REDO).forEach { id ->
+            val btn = TextView(this).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(3) }
+                setOnClickListener { onToolbarItemClicked(id) }
+            }
+            toolbarButtons[id] = btn
+            row.addView(btn)
+        }
+        row.addView(dividerView())
+
+        // All-visible Pen Box Nibs: Star Favorites, [T], Pen, Highlighter, Pink Eraser, Lasso, Shape Pen, Laser Pen
+        val slots = listOf(
+            PenBoxSlot.FAVORITES to "Open Pen Box Favorites & My Pens",
+            PenBoxSlot.TEXT_BOX to "Text annotation tool",
+            PenBoxSlot.PEN_NIB to "Pen tool (tap again for nibs & line style)",
+            PenBoxSlot.HIGHLIGHTER_NIB to "Highlighter tool (tap again for opacity)",
+            PenBoxSlot.ERASER_NIB to "Eraser tool (tap again for Pixel/Stroke/Clear)",
+            PenBoxSlot.LASSO_NIB to "Lasso selection tool",
+            PenBoxSlot.SHAPE_PEN_NIB to "Shape pen (Line/Arrow/Rect/Circle)",
+            PenBoxSlot.LASER_PEN_NIB to "Laser pointer trail tool",
+        )
+        slots.forEach { (slot, desc) ->
+            val iv = ImageView(this).apply {
+                contentDescription = desc
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(36)).apply {
+                    marginEnd = dp(3)
+                }
+                setOnClickListener { onPenBoxSlotClicked(slot) }
+                setOnLongClickListener {
+                    if (slot == PenBoxSlot.PEN_NIB && isPro) {
+                        showShortcutRingPopup()
+                        true
+                    } else if (slot == PenBoxSlot.SHAPE_PEN_NIB) {
+                        showMorePopup()
+                        true
+                    } else false
+                }
+            }
+            penBoxButtons[slot] = iv
+            row.addView(iv)
+        }
+
+        row.addView(dividerView())
+
+        // Direct 2x5 Color Swatch Grid + Palette Star
+        val tenColors = (inkPalette.toList() + listOf(0xFF000000.toInt(), 0xFF9333EA.toInt())).take(10)
+        val gridCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(4) }
+        }
+        for (r in 0..1) {
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (r == 0) bottomMargin = dp(3) }
+            }
+            for (c in 0..4) {
+                val color = tenColors[r * 5 + c]
+                val isSelected = color == activeColor
+                val swatch = View(this).apply {
+                    contentDescription = "Select ink color"
+                    layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+                        if (c < 4) marginEnd = dp(3)
+                    }
+                    background = GradientDrawable().apply {
+                        setColor(color)
+                        cornerRadius = dp(4).toFloat()
+                        setStroke(
+                            dp(if (isSelected) 2 else 1),
+                            if (isSelected) 0xFF0284C7.toInt() else (if (dark) 0x77FFFFFF else 0x55334155)
+                        )
+                    }
+                    setOnClickListener {
+                        wakeSmartToolbar()
+                        if (isHandPassThrough) toggleHandPassThrough(false)
+                        activeColor = color
+                        canvasView?.setStrokeColor(color)
+                        toolRow?.let { populateToolbarButtons(it) }
+                        refreshToolbarStates()
+                    }
+                }
+                line.addView(swatch)
+            }
+            gridCol.addView(line)
+        }
+        row.addView(gridCol)
+
+        // Palette star button beside swatches
+        val paletteStar = TextView(this).apply {
+            text = "★"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(if (dark) 0xFFFDE047.toInt() else 0xFF0B6E7A.toInt())
+            setPadding(dp(4), dp(6), dp(6), dp(6))
+            contentDescription = "Open Pen Box palettes & nib styles"
+            setOnClickListener {
+                wakeSmartToolbar()
+                if (activePopupView != null) dismissAllPopups() else showPenPopup()
+            }
+        }
+        row.addView(paletteStar)
+
+        row.addView(dividerView())
+
+        // Direct Brush Thickness Dots (0.5 / 0.7 / 1.2)
+        val thicknessSpecs = listOf(
+            Triple("0.5", 2.2f, 3f),
+            Triple("0.7", 3.6f, 6f),
+            Triple("1.2", 5.2f, 11f),
+        )
+        thicknessSpecs.forEach { (label, dotR, widthDp) ->
+            val selected = abs(activeWidthDp - widthDp) < 1.8f
+            val dotView = PenBoxIconFactory.buildThicknessDotButton(
+                context = this,
+                label = label,
+                dotRadiusDp = dotR,
+                selected = selected,
+                isDark = dark,
+                onClick = {
+                    wakeSmartToolbar()
+                    if (isHandPassThrough) toggleHandPassThrough(false)
+                    activeWidthDp = widthDp
+                    canvasView?.setStrokeWidthDp(widthDp)
+                    toolRow?.let { populateToolbarButtons(it) }
+                    refreshToolbarStates()
+                }
+            )
+            row.addView(dotView)
+        }
+
+        row.addView(dividerView())
+
+        // Right studio extras: Auto-Text, Paper, More
+        listOf(ToolbarItemId.AUTO_CORRECT, ToolbarItemId.PAPER, ToolbarItemId.MORE).forEach { id ->
+            val btn = TextView(this).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(4) }
+                setOnClickListener { onToolbarItemClicked(id) }
+            }
+            toolbarButtons[id] = btn
+            row.addView(btn)
+        }
+    }
+
+    private fun onPenBoxSlotClicked(slot: PenBoxSlot) {
+        wakeSmartToolbar()
+        when (slot) {
+            PenBoxSlot.FAVORITES -> if (activePopupView != null) dismissAllPopups() else showPenPopup()
+            PenBoxSlot.TEXT_BOX -> onToolbarItemClicked(ToolbarItemId.TEXT)
+            PenBoxSlot.PEN_NIB -> onToolbarItemClicked(ToolbarItemId.PEN)
+            PenBoxSlot.HIGHLIGHTER_NIB -> onToolbarItemClicked(ToolbarItemId.HIGHLIGHTER)
+            PenBoxSlot.ERASER_NIB -> onToolbarItemClicked(ToolbarItemId.ERASER)
+            PenBoxSlot.LASSO_NIB -> onToolbarItemClicked(ToolbarItemId.LASSO)
+            PenBoxSlot.SHAPE_PEN_NIB -> {
+                if (isHandPassThrough) toggleHandPassThrough(false)
+                val shapeCycle = listOf(OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE)
+                val idx = shapeCycle.indexOf(activeTool)
+                val nextShape = if (idx == -1) OverlayTool.LINE else shapeCycle[(idx + 1) % shapeCycle.size]
+                selectDrawingTool(nextShape)
+                val label = when (nextShape) {
+                    OverlayTool.LINE -> "Line"
+                    OverlayTool.ARROW -> "Arrow"
+                    OverlayTool.RECT -> "Rectangle"
+                    else -> "Circle"
+                }
+                showToast("Shape: $label")
+            }
+            PenBoxSlot.LASER_PEN_NIB -> onToolbarItemClicked(ToolbarItemId.LASER)
+        }
+        refreshToolbarStates()
     }
 
     private fun selectDrawingTool(tool: OverlayTool) {
@@ -735,6 +945,34 @@ class ScreenDrawOverlayService : Service() {
                     else -> inactiveBg
                 })
                 cornerRadius = dp(16).toFloat()
+            }
+        }
+
+        penBoxButtons.forEach { (slot, iv) ->
+            val selected = !isHandPassThrough && when (slot) {
+                PenBoxSlot.FAVORITES -> false
+                PenBoxSlot.TEXT_BOX -> activeTool == OverlayTool.TEXT
+                PenBoxSlot.PEN_NIB -> activeTool == OverlayTool.PEN
+                PenBoxSlot.HIGHLIGHTER_NIB -> activeTool == OverlayTool.HIGHLIGHTER
+                PenBoxSlot.ERASER_NIB -> activeTool == OverlayTool.ERASER
+                PenBoxSlot.LASSO_NIB -> activeTool == OverlayTool.LASSO
+                PenBoxSlot.SHAPE_PEN_NIB -> activeTool in setOf(OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE)
+                PenBoxSlot.LASER_PEN_NIB -> activeTool == OverlayTool.LASER
+            }
+            iv.setImageDrawable(
+                PenBoxIconFactory.createSlotDrawable(
+                    context = this,
+                    slot = slot,
+                    accentColor = activeColor,
+                    isDark = dark,
+                    sizeDp = 30
+                )
+            )
+            iv.translationY = if (selected) -dp(3).toFloat() else 0f
+            iv.background = GradientDrawable().apply {
+                setColor(if (selected) (if (dark) 0x550B6E7A else 0x330284C7) else Color.TRANSPARENT)
+                cornerRadius = dp(10).toFloat()
+                if (selected) setStroke(dp(1), 0xFF0284C7.toInt())
             }
         }
     }

@@ -2,6 +2,8 @@ package com.example.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,11 +32,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +74,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.FriendRoomRepository
@@ -76,9 +82,11 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
+import com.example.platform.CollaborationRole
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.theme.InkSwatchPalette
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,6 +107,28 @@ fun FriendRoomScreen(
     var activeStrokePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var selectedColor by remember { mutableStateOf(InkSwatchPalette[1]) }
     var localError by remember { mutableStateOf<String?>(null) }
+
+    val mergeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val json = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (json.isNullOrBlank()) {
+                scope.launch { snackbarHostState.showSnackbar("Could not read session file") }
+            } else {
+                val mergedCount = friendRoomRepo.mergeRoomSnapshotJson(json)
+                scope.launch {
+                    if (mergedCount >= 0) {
+                        snackbarHostState.showSnackbar("CRDT merged $mergedCount shared strokes")
+                    } else {
+                        snackbarHostState.showSnackbar("Invalid ScreenInk session file")
+                    }
+                }
+            }
+        }
+    }
 
     val activeRoomCode = roomState.roomCode.takeIf { roomState.isJoined && it.isNotBlank() }
 
@@ -297,13 +327,43 @@ fun FriendRoomScreen(
                                 Icon(Icons.Default.ContentCopy, contentDescription = "Copy room code", modifier = Modifier.size(14.dp))
                             }
                         }
-                        Text(
-                            text = if (roomState.isHost) "Host • Drawings Only" else "Guest • Drawings Only",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        CollaborationRole.entries.forEach { role ->
+                            FilterChip(
+                                selected = roomState.role == role,
+                                onClick = { friendRoomRepo.setRole(role) },
+                                label = { Text(role.label) },
+                                modifier = Modifier.testTag("friend_role_${role.name.lowercase()}")
+                            )
+                        }
                         OutlinedButton(onClick = { friendRoomRepo.simulateFriendStroke() }) {
                             Text("Peer Stroke")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val json = friendRoomRepo.exportRoomSnapshotJson()
+                                val dir = File(context.cacheDir, "share_cache").apply { mkdirs() }
+                                val outFile = File(dir, "room_${activeRoomCode}.screenink.json").apply { writeText(json) }
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Export .screenink.json Session"))
+                            },
+                            modifier = Modifier.testTag("friend_export_session_button")
+                        ) {
+                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(".screenink.json")
+                        }
+                        OutlinedButton(
+                            onClick = { mergeLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier.testTag("friend_merge_session_button")
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Merge")
                         }
                         OutlinedButton(onClick = {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -316,11 +376,29 @@ fun FriendRoomScreen(
                             Spacer(Modifier.width(4.dp))
                             Text("Invite")
                         }
-                        IconButton(onClick = friendRoomRepo::clearRoom) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear shared board")
+                        if (roomState.role != CollaborationRole.VIEWER) {
+                            IconButton(onClick = friendRoomRepo::clearRoom) {
+                                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear shared board")
+                            }
                         }
                     }
                 }
+
+                if (roomState.role == CollaborationRole.VIEWER) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Viewer mode active — drawing disabled (switch role to Editor or Host to draw).",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                val isReadOnlyViewer = roomState.role == CollaborationRole.VIEWER
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     PanDrawCanvas(
@@ -333,15 +411,15 @@ fun FriendRoomScreen(
                         panOffset = Offset.Zero,
                         overlayPhoto = null,
                         isDrawingVisible = true,
-                        isCanvasLocked = false,
+                        isCanvasLocked = isReadOnlyViewer,
                         eraserWidth = 24f,
                         eraserCursorWorld = null,
                         onViewportSized = {},
                         onPanZoom = { _, _, _ -> },
-                        onStartStroke = { pt -> activeStrokePoints = listOf(pt) },
-                        onUpdateStrokeBatch = { pts -> activeStrokePoints = activeStrokePoints + pts },
+                        onStartStroke = { pt -> if (!isReadOnlyViewer) activeStrokePoints = listOf(pt) },
+                        onUpdateStrokeBatch = { pts -> if (!isReadOnlyViewer) activeStrokePoints = activeStrokePoints + pts },
                         onFinishStroke = {
-                            if (activeStrokePoints.size >= 2) {
+                            if (!isReadOnlyViewer && activeStrokePoints.size >= 2) {
                                 friendRoomRepo.addLocalElement(
                                     DrawingElement.InkStroke(
                                         id = System.currentTimeMillis(),
@@ -359,7 +437,9 @@ fun FriendRoomScreen(
                         onStylusEraseMove = {},
                         onStylusEraseFinish = {},
                         onTapText = {},
-                        onLockedAttempt = {}
+                        onLockedAttempt = {
+                            scope.launch { snackbarHostState.showSnackbar("Viewer mode is read-only") }
+                        }
                     )
 
                     Row(

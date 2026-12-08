@@ -81,6 +81,7 @@ fun PersonalizeScreen(
     settingsStore: ScreenInkSettingsStore,
     onSelectTheme: (AppThemeMode) -> Unit,
     onOpenPremium: () -> Unit,
+    onOpenFutureFeatures: () -> Unit = {},
     onReplayOnboarding: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -301,6 +302,11 @@ fun PersonalizeScreen(
                                 modifier = Modifier.testTag("toolbar_opacity_slider")
                             )
                             ToggleSettingRow(
+                                label = "All-Visible Pen Box Bar (shows nibs, colors & 0.5/0.7/1.2 dots)",
+                                checked = settings.penBoxLayoutEnabled,
+                                onCheckedChange = { settingsStore.setPenBoxLayoutEnabled(it) }
+                            )
+                            ToggleSettingRow(
                                 label = "Smart Auto-Fade (dims gently when idle, brightens on touch)",
                                 checked = settings.smartAutoFadeToolbar,
                                 onCheckedChange = { settingsStore.setSmartAutoFadeToolbar(it) }
@@ -505,6 +511,13 @@ fun PersonalizeScreen(
                 }
 
                 item {
+                    OutlinedButton(
+                        onClick = onOpenFutureFeatures,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("personalize_future_hub_button")
+                    ) {
+                        Text("Search, Backup, Version History & Feature Flags")
+                    }
+                    Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = onReplayOnboarding,
                         modifier = Modifier.fillMaxWidth().height(48.dp)

@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NotebookPageEntity::class,
         PdfDocumentEntity::class,
         StudySessionEntity::class,
+        DocumentVersionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class PanDrawDatabase : RoomDatabase() {
@@ -24,6 +25,7 @@ abstract class PanDrawDatabase : RoomDatabase() {
     abstract fun notebookDao(): NotebookDao
     abstract fun pdfDocumentDao(): PdfDocumentDao
     abstract fun studySessionDao(): StudySessionDao
+    abstract fun documentVersionDao(): DocumentVersionDao
 
     companion object {
         @Volatile
@@ -104,6 +106,28 @@ abstract class PanDrawDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `document_versions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `docType` TEXT NOT NULL,
+                        `docId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `payloadJson` TEXT NOT NULL,
+                        `extractedText` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_document_versions_docType_docId` ON `document_versions` (`docType`, `docId`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): PanDrawDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -111,7 +135,7 @@ abstract class PanDrawDatabase : RoomDatabase() {
                     PanDrawDatabase::class.java,
                     "pandraw_history.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

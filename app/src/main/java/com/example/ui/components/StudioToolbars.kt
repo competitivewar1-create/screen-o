@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BrightnessAuto
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
@@ -73,6 +75,7 @@ import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -130,10 +133,12 @@ import com.example.model.EraserMode
 import com.example.model.LaserMode
 import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PaperSize
 import com.example.model.PenStyle
 import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
+import com.example.platform.RecognizedShapeCandidate
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasPaperBg
@@ -179,6 +184,7 @@ fun TopStudioBar(
     onToggleExport: () -> Unit,
     onClearRequest: () -> Unit,
     onHideUi: () -> Unit,
+    onOpenAiStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -319,6 +325,15 @@ fun TopStudioBar(
                         onClick = onClearRequest,
                         testTag = "clear_canvas_button"
                     )
+                    if (onOpenAiStudio != null) {
+                        StudioIconButton(
+                            icon = Icons.Default.AutoAwesome,
+                            contentDescription = "Offline Study AI & Math Solver",
+                            onClick = onOpenAiStudio,
+                            tint = MaterialTheme.colorScheme.primary,
+                            testTag = "open_ai_studio_button"
+                        )
+                    }
                     StudioIconButton(
                         icon = Icons.Default.VisibilityOff,
                         contentDescription = stringResource(R.string.action_hide_ui),
@@ -354,6 +369,9 @@ fun BottomStudioDock(
     onZoomOut: () -> Unit,
     onDockDrag: (Offset) -> Unit,
     barOpacity: Float = 0.94f,
+    showPenBoxQuickStrip: Boolean = false,
+    onQuickSelectColor: ((Color) -> Unit)? = null,
+    onQuickSelectStrokeWidth: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val effectiveAlpha = if (activeTool == DrawingTool.HIGHLIGHTER) highlighterOpacity else inkOpacity
@@ -398,14 +416,26 @@ fun BottomStudioDock(
                     )
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    DragHandlePill(onDrag = onDockDrag)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (showPenBoxQuickStrip && onQuickSelectColor != null && onQuickSelectStrokeWidth != null) {
+                        PenBoxDirectQuickBar(
+                            selectedColor = selectedColor,
+                            activeStrokeWidth = activeStrokeWidth,
+                            onQuickSelectColor = onQuickSelectColor,
+                            onQuickSelectStrokeWidth = onQuickSelectStrokeWidth,
+                            onOpenColorPopover = { onTogglePopover(ActivePopover.COLOR_PALETTE) },
+                            onOpenPenPopover = { onTogglePopover(ActivePopover.STROKE_SIZE) }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DragHandlePill(onDrag = onDockDrag)
 
                     ToolChipButton(
                         icon = Icons.Default.PanTool,
@@ -635,7 +665,137 @@ fun BottomStudioDock(
                         onClick = onToggleMinimize,
                         testTag = "minimize_toolbar_button"
                     )
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PenBoxDirectQuickBar(
+    selectedColor: Color,
+    activeStrokeWidth: Float,
+    onQuickSelectColor: (Color) -> Unit,
+    onQuickSelectStrokeWidth: (Float) -> Unit,
+    onOpenColorPopover: () -> Unit,
+    onOpenPenPopover: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        IconButton(
+            onClick = onOpenPenPopover,
+            modifier = Modifier.size(30.dp).testTag("penbox_quick_favorites")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Star,
+                contentDescription = "Open My Pens & Nib Styles",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        InkSwatchPalette.take(8).forEachIndexed { idx, swatch ->
+            val selected = swatch == selectedColor
+            Box(
+                modifier = Modifier
+                    .size(if (selected) 24.dp else 20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(swatch)
+                    .border(
+                        width = if (selected) 2.2.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .clickable { onQuickSelectColor(swatch) }
+                    .testTag("penbox_quick_color_$idx")
+            )
+        }
+        TextButton(
+            onClick = onOpenColorPopover,
+            modifier = Modifier.height(30.dp).testTag("penbox_palette_more")
+        ) {
+            Text("🎨+", style = MaterialTheme.typography.labelSmall)
+        }
+        VerticalPillDivider()
+        listOf("0.5" to 3f, "0.7" to 7f, "1.2" to 12f).forEach { (label, px) ->
+            val selected = kotlin.math.abs(activeStrokeWidth - px) < 2.1f
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onQuickSelectStrokeWidth(px) }
+                    .testTag("penbox_quick_width_$label")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size((px * 0.65f).coerceIn(3f, 9f).dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurface)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AutoShapeSuggestionBanner(
+    candidate: RecognizedShapeCandidate,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.96f),
+        tonalElevation = 4.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+        modifier = modifier.testTag("auto_shape_suggestion_banner")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "Snap to ${candidate.shapeType.name.lowercase().replaceFirstChar { it.uppercase() }}?",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Button(
+                onClick = onApply,
+                modifier = Modifier.height(34.dp).testTag("apply_auto_shape_button")
+            ) {
+                Text("Beautify", style = MaterialTheme.typography.labelMedium)
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.height(34.dp)) {
+                Text("Keep Ink", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -873,6 +1033,8 @@ fun StudioGridPopoverContent(
     onToggleRuler: () -> Unit = {},
     onToggleAngleSnap15: () -> Unit = {},
     onOpenPremium: () -> Unit = {},
+    paperSize: PaperSize = PaperSize.INFINITE,
+    onSelectPaperSize: (PaperSize) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -948,6 +1110,25 @@ fun StudioGridPopoverContent(
                         )
                     }
                 }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+        Text("Page Format / Frame", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PaperSize.entries.forEach { size ->
+                FilterChip(
+                    selected = paperSize == size,
+                    onClick = { onSelectPaperSize(size) },
+                    label = { Text(size.label) },
+                    modifier = Modifier.testTag("paper_size_${size.name.lowercase()}")
+                )
             }
         }
 
@@ -1573,6 +1754,10 @@ fun StrokeWidthPopoverContent(
     onToggleAutoCorrectPen: () -> Unit = {},
     onSelectHandwritingLanguage: (String) -> Unit = {},
     onConvertRecentInk: () -> Unit = {},
+    gradientInkEnabled: Boolean = false,
+    gradientSecondaryColor: Color = Color(0xFF8B5CF6),
+    onToggleGradientInk: () -> Unit = {},
+    onSelectGradientSecondaryColor: (Color) -> Unit = {},
 ) {
     val range = when (activeTool) {
         DrawingTool.HIGHLIGHTER -> 10f..76f
@@ -1686,6 +1871,38 @@ fun StrokeWidthPopoverContent(
                         label = { Text(pat.name.lowercase().replaceFirstChar { it.uppercase() }) },
                         modifier = Modifier.testTag("line_pattern_${pat.name.lowercase()}")
                     )
+                }
+            }
+            ProToggleRow(
+                icon = Icons.Default.AutoAwesome,
+                label = "Gradient Ink Blend",
+                checked = gradientInkEnabled,
+                onToggle = onToggleGradientInk,
+                testTag = "gradient_ink_switch"
+            )
+            if (gradientInkEnabled) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("End Color:", style = MaterialTheme.typography.labelSmall)
+                    InkSwatchPalette.take(7).forEachIndexed { idx, sw ->
+                        val picked = sw == gradientSecondaryColor
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(sw)
+                                .border(
+                                    width = if (picked) 2.5.dp else 1.dp,
+                                    color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    shape = CircleShape
+                                )
+                                .clickable { onSelectGradientSecondaryColor(sw) }
+                                .testTag("gradient_end_swatch_$idx")
+                        )
+                    }
                 }
             }
             val penCap = if (isPremium) 30 else 5
@@ -1921,6 +2138,8 @@ fun ExportPopoverContent(
     onSaveTransparent: () -> Unit,
     onSaveToHistory: () -> Unit,
     onShareDrawing: () -> Unit,
+    onExportSvg: (() -> Unit)? = null,
+    onSaveVersionSnapshot: (() -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -1934,6 +2153,16 @@ fun ExportPopoverContent(
             Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.action_save_history))
+        }
+        if (onSaveVersionSnapshot != null) {
+            OutlinedButton(
+                onClick = onSaveVersionSnapshot,
+                modifier = Modifier.fillMaxWidth().testTag("save_version_snapshot_button")
+            ) {
+                Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Save Recovery Snapshot")
+            }
         }
         OutlinedButton(
             onClick = onSaveViewport,
@@ -1958,6 +2187,16 @@ fun ExportPopoverContent(
             Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Save Transparent Ink PNG")
+        }
+        if (onExportSvg != null) {
+            OutlinedButton(
+                onClick = onExportSvg,
+                modifier = Modifier.fillMaxWidth().testTag("export_svg_button")
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Export Scalable Vector (SVG)")
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
         OutlinedButton(

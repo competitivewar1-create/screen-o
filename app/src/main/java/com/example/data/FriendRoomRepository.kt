@@ -7,6 +7,8 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.PenStyle
+import com.example.platform.CollaborationRole
+import com.example.platform.LocalOnlyCloudSyncProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +19,7 @@ data class FriendRoomState(
     val roomCode: String = "",
     val isHost: Boolean = false,
     val isJoined: Boolean = false,
+    val role: CollaborationRole = CollaborationRole.HOST,
     val peerName: String = "Friend",
     val sharedElements: List<DrawingElement> = emptyList(),
     val statusNotice: String? = null,
@@ -29,7 +32,9 @@ interface FriendRoomRepository {
     fun joinRoom(code: String): Result<Unit>
     fun addLocalElement(element: DrawingElement)
     fun replaceAllElements(elements: List<DrawingElement>)
+    fun setRole(role: CollaborationRole)
     fun importRoomSnapshotJson(json: String): Boolean
+    fun mergeRoomSnapshotJson(json: String): Int
     fun exportRoomSnapshotJson(): String
     fun simulateFriendStroke()
     fun clearRoom()
@@ -58,6 +63,7 @@ class LocalFriendRoomRepository : FriendRoomRepository {
             roomCode = code,
             isHost = true,
             isJoined = true,
+            role = CollaborationRole.HOST,
             peerName = "Room Host",
             sharedElements = emptyList(),
             statusNotice = "Room $code ready. Drawings-only mode active (enable Firebase for cross-device cloud sync)."
@@ -75,6 +81,7 @@ class LocalFriendRoomRepository : FriendRoomRepository {
                 roomCode = clean,
                 isHost = false,
                 isJoined = true,
+                role = CollaborationRole.EDITOR,
                 peerName = "Guest",
                 statusNotice = "Joined room $clean (local preview — enable Firebase for real-time cross-device strokes)."
             )
@@ -106,6 +113,10 @@ class LocalFriendRoomRepository : FriendRoomRepository {
         )
     }
 
+    override fun setRole(role: CollaborationRole) {
+        _state.update { it.copy(role = role) }
+    }
+
     override fun importRoomSnapshotJson(json: String): Boolean {
         val decoded = runCatching { DrawingSerializer.decode(json) }.getOrNull() ?: return false
         _state.update { cur ->
@@ -115,6 +126,20 @@ class LocalFriendRoomRepository : FriendRoomRepository {
             )
         }
         return true
+    }
+
+    override fun mergeRoomSnapshotJson(json: String): Int {
+        val decoded = runCatching { DrawingSerializer.decode(json) }.getOrNull() ?: return -1
+        var mergedCount = 0
+        _state.update { cur ->
+            val merged = LocalOnlyCloudSyncProvider.mergeConflictFree(cur.sharedElements, decoded.elements)
+            mergedCount = merged.size
+            cur.copy(
+                sharedElements = merged,
+                statusNotice = "CRDT merged session (${merged.size} total elements in ${cur.roomCode})."
+            )
+        }
+        return mergedCount
     }
 
     override fun simulateFriendStroke() {

@@ -138,3 +138,17 @@ class LocalBillingRepository(context: Context) : BillingRepository {
             code.trim().lowercase() == PROMO_CODE_FREE10
     }
 }
+
+object FeatureAccessValidator {
+    fun undoLimit(isPremium: Boolean): Int = if (isPremium) 30 else 15
+    fun maxSavedPens(isPremium: Boolean): Int = if (isPremium) 30 else 5
+    fun maxSavedPalettes(isPremium: Boolean): Int = if (isPremium) 25 else 3
+    fun maxCustomStickers(isPremium: Boolean): Int = if (isPremium) 100 else 12
+    fun maxToolbarTools(isPremium: Boolean): Int = if (isPremium) 29 else 7
+
+    fun canUseCapability(capabilityId: String, isPremium: Boolean): Boolean {
+        val cap = com.example.platform.FeatureRegistry.capabilities
+            .firstOrNull { it.id == capabilityId } ?: return true
+        return !cap.requiresPro || isPremium
+    }
+}

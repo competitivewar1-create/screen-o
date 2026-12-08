@@ -132,6 +132,7 @@ fun HomeScreen(
     onOpenFriendRoom: () -> Unit = {},
     onOpenPersonalize: () -> Unit = {},
     onOpenAllFeatures: () -> Unit = {},
+    onOpenFutureFeatures: () -> Unit = {},
     onOpenPremium: () -> Unit = {},
     onOpenRateDialog: () -> Unit = {},
     onShareApp: () -> Unit = {},
@@ -232,6 +233,7 @@ fun HomeScreen(
                                 onOpenNotebooks = { onSelectTab(HomeTab.NOTEBOOKS) },
                                 onOpenPersonalize = onOpenPersonalize,
                                 onOpenAllFeatures = onOpenAllFeatures,
+                                onOpenFutureFeatures = onOpenFutureFeatures,
                                 onOpenPremium = onOpenPremium,
                                 onOpenRateDialog = onOpenRateDialog,
                                 onShareApp = onShareApp,
@@ -270,6 +272,7 @@ private fun StudioDashboardContent(
     onOpenNotebooks: () -> Unit,
     onOpenPersonalize: () -> Unit,
     onOpenAllFeatures: () -> Unit,
+    onOpenFutureFeatures: () -> Unit,
     onOpenPremium: () -> Unit,
     onOpenRateDialog: () -> Unit,
     onShareApp: () -> Unit,
@@ -309,6 +312,7 @@ private fun StudioDashboardContent(
                         onOpenNotebooks = onOpenNotebooks,
                         onOpenPersonalize = onOpenPersonalize,
                         onOpenAllFeatures = onOpenAllFeatures,
+                        onOpenFutureFeatures = onOpenFutureFeatures,
                         onOpenPremium = onOpenPremium,
                         onOpenRateDialog = onOpenRateDialog,
                         onShareApp = onShareApp,
@@ -364,6 +368,7 @@ private fun StudioDashboardContent(
                         onOpenNotebooks = onOpenNotebooks,
                         onOpenPersonalize = onOpenPersonalize,
                         onOpenAllFeatures = onOpenAllFeatures,
+                        onOpenFutureFeatures = onOpenFutureFeatures,
                         onOpenPremium = onOpenPremium,
                         onOpenRateDialog = onOpenRateDialog,
                         onShareApp = onShareApp,
@@ -538,6 +543,7 @@ private fun ScreenInkActionGrid(
     onOpenNotebooks: () -> Unit,
     onOpenPersonalize: () -> Unit,
     onOpenAllFeatures: () -> Unit,
+    onOpenFutureFeatures: () -> Unit,
     onOpenPremium: () -> Unit,
     onOpenRateDialog: () -> Unit,
     onShareApp: () -> Unit,
@@ -634,6 +640,15 @@ private fun ScreenInkActionGrid(
                 modifier = Modifier.weight(0.9f)
             )
         }
+        HomeMenuCard(
+            icon = Icons.Default.History,
+            title = "Search, Backup & AI Lab",
+            subtitle = "Offline Search • JSON Backup • Version Recovery",
+            accent = MaterialTheme.colorScheme.primary,
+            onClick = onOpenFutureFeatures,
+            testTag = "home_future_hub_card",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

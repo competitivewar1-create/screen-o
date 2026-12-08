@@ -6,10 +6,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -482,11 +484,22 @@ object ImageUtils {
 
         when (element) {
             is DrawingElement.InkStroke -> {
-                val pts = element.points
+                val pts = if (element.points.size >= 4) StrokeSmoothing.smoothChaikin(element.points, 1) else element.points
                 if (pts.isEmpty()) return
                 val resolvedPen = if (element.isCalligraphy) PenStyle.CALLIGRAPHY else element.penStyle
                 if (resolvedPen == PenStyle.PENCIL) {
                     paint.alpha = (baseAlpha * 0.72f).toInt().coerceIn(25, 255)
+                }
+                val gradEnd = element.gradientEndColorArgb
+                if (gradEnd != null && pts.size >= 2) {
+                    val startColor = (baseAlpha shl 24) or (element.colorArgb and 0xFFFFFF)
+                    val endColor = (baseAlpha shl 24) or (gradEnd and 0xFFFFFF)
+                    paint.shader = LinearGradient(
+                        pts.first().x, pts.first().y,
+                        pts.last().x, pts.last().y,
+                        startColor, endColor,
+                        Shader.TileMode.CLAMP
+                    )
                 }
                 if (pts.size == 1) {
                     paint.style = Paint.Style.FILL

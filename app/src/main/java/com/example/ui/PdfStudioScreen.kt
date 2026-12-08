@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -292,6 +294,7 @@ fun PdfEditorScreen(
     onNavigateBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val allDocs by viewModel.pdfDocuments.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -302,6 +305,7 @@ fun PdfEditorScreen(
     var isDrawingVisible by remember { mutableStateOf(true) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showPageToolsDialog by remember { mutableStateOf(false) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
 
     val exportedSavedMsg = stringResource(R.string.pdf_export_saved)
@@ -312,6 +316,7 @@ fun PdfEditorScreen(
             uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
             showClearDialog -> showClearDialog = false
             showExportDialog -> showExportDialog = false
+            showPageToolsDialog -> showPageToolsDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
             else -> {
                 viewModel.persistCurrentPdf()
@@ -466,6 +471,12 @@ fun PdfEditorScreen(
                         contentDescription = "Clear page annotations",
                         onClick = { showClearDialog = true },
                         testTag = "pdf_clear_page_button"
+                    )
+                    StudioIconButton(
+                        icon = Icons.Default.Tune,
+                        contentDescription = "PDF Page Reorder, Merge & Split",
+                        onClick = { showPageToolsDialog = true },
+                        testTag = "pdf_page_tools_button"
                     )
                     if (uiState.isExporting) {
                         Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -718,6 +729,114 @@ fun PdfEditorScreen(
                 TextButton(onClick = { showExportDialog = false }) {
                     Text(stringResource(R.string.clear_dialog_cancel))
                 }
+            }
+        )
+    }
+
+    if (showPageToolsDialog) {
+        var splitStartInput by remember(uiState.currentPageIndex) {
+            mutableStateOf((uiState.currentPageIndex + 1).toString())
+        }
+        var splitEndInput by remember(uiState.pageCount) {
+            mutableStateOf(uiState.pageCount.coerceAtLeast(1).toString())
+        }
+        val otherPdfs = allDocs.filter { it.id != uiState.documentId }
+        AlertDialog(
+            onDismissRequest = { showPageToolsDialog = false },
+            title = { Text("PDF Page Tools (${uiState.currentPageIndex + 1}/${uiState.pageCount.coerceAtLeast(1)})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Reorder Current Page",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.moveCurrentPage(-1) { ok ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(if (ok) "Moved page backward" else "Cannot move earlier")
+                                    }
+                                }
+                            },
+                            enabled = uiState.currentPageIndex > 0,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Move Earlier") }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.moveCurrentPage(1) { ok ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(if (ok) "Moved page forward" else "Cannot move later")
+                                    }
+                                }
+                            },
+                            enabled = uiState.currentPageIndex < uiState.pageCount - 1,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Move Later") }
+                    }
+
+                    Text(
+                        "Split Page Range",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = splitStartInput,
+                            onValueChange = { splitStartInput = it.filter(Char::isDigit) },
+                            label = { Text("From") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = splitEndInput,
+                            onValueChange = { splitEndInput = it.filter(Char::isDigit) },
+                            label = { Text("To") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val s = splitStartInput.toIntOrNull() ?: 1
+                            val e = splitEndInput.toIntOrNull() ?: uiState.pageCount.coerceAtLeast(1)
+                            showPageToolsDialog = false
+                            viewModel.splitPageRange(s, e, "${uiState.title} (${s}-${e})") { newId ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(if (newId != null) "Split PDF created" else "Split failed")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Split Range into New PDF") }
+
+                    if (otherPdfs.isNotEmpty()) {
+                        Text(
+                            "Merge with Another PDF",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        otherPdfs.take(3).forEach { target ->
+                            OutlinedButton(
+                                onClick = {
+                                    showPageToolsDialog = false
+                                    viewModel.mergeWithDocument(target.id, "${uiState.title} + ${target.title}") { newId ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(if (newId != null) "Merged into new PDF" else "Merge failed")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Merge + ${target.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPageToolsDialog = false }) { Text("Done") }
             }
         )
     }

@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -56,9 +57,11 @@ import com.example.model.InputDrawMode
 import com.example.model.LassoSelection
 import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PaperSize
 import com.example.model.PenStyle
 import com.example.model.RulerState
 import com.example.model.ShapeType
+import com.example.util.StrokeSmoothing
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasBlueprintMajor
 import com.example.ui.theme.CanvasBlueprintMinor
@@ -133,6 +136,10 @@ fun PanDrawCanvas(
     onOpenShortcutRing: (Offset) -> Unit = {},
     onMoveRuler: (deltaWorld: Offset, rotationDeltaDeg: Float) -> Unit = { _, _ -> },
     onExpireLasers: (nowMs: Long) -> Unit = {},
+    paperSize: PaperSize = PaperSize.INFINITE,
+    strokeSmoothingEnabled: Boolean = true,
+    pressureSensitivityEnabled: Boolean = true,
+    onStrokePressure: (Float) -> Unit = {},
 ) {
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(zoom)
@@ -161,6 +168,7 @@ fun PanDrawCanvas(
     val latestOnOpenRing by rememberUpdatedState(onOpenShortcutRing)
     val latestOnMoveRuler by rememberUpdatedState(onMoveRuler)
     val latestOnExpireLasers by rememberUpdatedState(onExpireLasers)
+    val latestOnStrokePressure by rememberUpdatedState(onStrokePressure)
 
     val scope = rememberCoroutineScope()
     var lastStylusTimeMs by remember { mutableLongStateOf(0L) }
@@ -407,6 +415,7 @@ fun PanDrawCanvas(
                             }
                         }
 
+                        latestOnStrokePressure(firstDown.pressure)
                         latestOnStart(worldFirst)
                         scheduleHoldDetector(firstDown.position)
                         firstDown.consume()
@@ -454,6 +463,7 @@ fun PanDrawCanvas(
                                         batch.add(screenToWorld(hist.position))
                                     }
                                     batch.add(screenToWorld(pos))
+                                    latestOnStrokePressure(change.pressure)
                                     latestOnUpdateBatch(batch)
                                     if (change.positionChanged()) change.consume()
                                 }
@@ -499,6 +509,8 @@ fun PanDrawCanvas(
                 zoom = zoom
             )
 
+            drawPaperSizeFrame(paperSize = paperSize, zoom = zoom)
+
             overlayPhoto?.takeIf { it.isVisible }?.let { photo ->
                 val dstX = (-photo.worldWidth / 2f).roundToInt()
                 val dstY = (-photo.worldHeight / 2f).roundToInt()
@@ -517,7 +529,13 @@ fun PanDrawCanvas(
                     if (!layer.isVisible) continue
                     for (element in elements) {
                         if (element.layerId == layer.id) {
-                            drawElement(element, layer.opacity, laserTickMs)
+                            drawElement(
+                                element = element,
+                                layerOpacity = layer.opacity,
+                                laserTickMs = laserTickMs,
+                                strokeSmoothingEnabled = strokeSmoothingEnabled,
+                                pressureSensitivityEnabled = pressureSensitivityEnabled
+                            )
                         }
                     }
                 }
@@ -525,7 +543,13 @@ fun PanDrawCanvas(
                 activeElement?.let { el ->
                     val layer = layers.firstOrNull { it.id == el.layerId }
                     if (layer == null || layer.isVisible) {
-                        drawElement(el, layer?.opacity ?: 1f, laserTickMs)
+                        drawElement(
+                            element = el,
+                            layerOpacity = layer?.opacity ?: 1f,
+                            laserTickMs = laserTickMs,
+                            strokeSmoothingEnabled = strokeSmoothingEnabled,
+                            pressureSensitivityEnabled = pressureSensitivityEnabled
+                        )
                     }
                 }
             }
@@ -807,6 +831,22 @@ private fun DrawScope.drawOriginMarker(canvasStyle: CanvasStyle, zoom: Float) {
     drawLine(originColor, Offset(0f, -arm), Offset(0f, arm), strokeWidth = stroke)
 }
 
+private fun DrawScope.drawPaperSizeFrame(paperSize: PaperSize, zoom: Float) {
+    if (paperSize == PaperSize.INFINITE || paperSize.ratioWidth <= 0f) return
+    val baseW = 900f
+    val baseH = baseW * (paperSize.ratioHeight / paperSize.ratioWidth)
+    drawRoundRect(
+        color = TealPrimary.copy(alpha = 0.42f),
+        topLeft = Offset(-baseW / 2f, -baseH / 2f),
+        size = Size(baseW, baseH),
+        cornerRadius = CornerRadius(8f / zoom, 8f / zoom),
+        style = Stroke(
+            width = (2.2f / zoom).coerceIn(1f, 4f),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f / zoom, 10f / zoom), 0f)
+        )
+    )
+}
+
 private fun resolvePathEffect(linePattern: LinePattern, strokeWidth: Float): PathEffect? {
     return when (linePattern) {
         LinePattern.SOLID -> null
@@ -827,12 +867,19 @@ private fun DrawScope.drawElement(
     element: DrawingElement,
     layerOpacity: Float,
     laserTickMs: Long,
+    strokeSmoothingEnabled: Boolean = true,
+    pressureSensitivityEnabled: Boolean = true,
 ) {
     val baseColor = Color(element.colorArgb)
     when (element) {
         is DrawingElement.InkStroke -> {
-            val pts = element.points
-            if (pts.isEmpty()) return
+            val rawPts = element.points
+            if (rawPts.isEmpty()) return
+            val pts = if (strokeSmoothingEnabled && !element.isLaser && rawPts.size >= 4) {
+                StrokeSmoothing.smoothChaikin(rawPts, iterations = 1)
+            } else {
+                rawPts
+            }
             val laserFade = if (element.isLaser && element.createdAtMs > 0L) {
                 val age = (laserTickMs - element.createdAtMs).coerceAtLeast(0L)
                 (1f - age / 2200f).coerceIn(0f, 1f)
@@ -841,9 +888,11 @@ private fun DrawScope.drawElement(
 
             val resolvedPen = if (element.isCalligraphy) PenStyle.CALLIGRAPHY else element.penStyle
             val styleAlphaMul = if (resolvedPen == PenStyle.PENCIL) 0.72f else 1f
-            val drawColor = baseColor.copy(
-                alpha = (baseColor.alpha * element.alpha * layerOpacity * laserFade * styleAlphaMul).coerceIn(0f, 1f)
-            )
+            val effectiveAlpha = (baseColor.alpha * element.alpha * layerOpacity * laserFade * styleAlphaMul).coerceIn(0f, 1f)
+            val drawColor = baseColor.copy(alpha = effectiveAlpha)
+            val gradientEnd = element.gradientEndColorArgb?.let {
+                Color(it).copy(alpha = effectiveAlpha)
+            }
             val resolvedPattern = if (element.isDashed && element.linePattern == LinePattern.SOLID) {
                 LinePattern.DASHED
             } else {
@@ -884,13 +933,16 @@ private fun DrawScope.drawElement(
                 return
             }
 
+            val hasPressure = pressureSensitivityEnabled &&
+                StrokeSmoothing.hasMeaningfulPressureVariation(element.pointPressures)
+
             if (pts.size == 1) {
                 drawCircle(
                     color = drawColor,
                     radius = element.strokeWidth / 2f,
                     center = pts[0]
                 )
-            } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN) {
+            } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN || hasPressure) {
                 for (i in 1 until pts.size) {
                     val a = pts[i - 1]
                     val b = pts[i]
@@ -898,13 +950,29 @@ private fun DrawScope.drawElement(
                     val dy = abs(b.y - a.y)
                     val ratio = dy / (dx + dy + 0.01f)
                     val dist = hypot(dx, dy).coerceIn(1f, 60f)
-                    val nibWidth = if (resolvedPen == PenStyle.FOUNTAIN) {
-                        element.strokeWidth * (1.28f - (dist / 90f) * 0.65f)
-                    } else {
-                        element.strokeWidth * (0.55f + 0.95f * ratio)
+                    val nibMul = when (resolvedPen) {
+                        PenStyle.FOUNTAIN -> 1.28f - (dist / 90f) * 0.65f
+                        PenStyle.CALLIGRAPHY -> 0.55f + 0.95f * ratio
+                        else -> 1f
                     }
+                    val nibWidth = if (hasPressure) {
+                        val pIdx = ((i.toFloat() / pts.size) * element.pointPressures.size).toInt()
+                            .coerceIn(0, element.pointPressures.lastIndex)
+                        StrokeSmoothing.segmentStrokeWidth(
+                            baseWidth = element.strokeWidth,
+                            pressures = element.pointPressures,
+                            index = pIdx,
+                            fallbackMultiplier = nibMul
+                        )
+                    } else {
+                        element.strokeWidth * nibMul
+                    }
+                    val segColor = if (gradientEnd != null) {
+                        val frac = i.toFloat() / (pts.size - 1).coerceAtLeast(1)
+                        androidx.compose.ui.graphics.lerp(drawColor, gradientEnd, frac)
+                    } else drawColor
                     drawLine(
-                        color = drawColor,
+                        color = segColor,
                         start = a,
                         end = b,
                         strokeWidth = nibWidth,
@@ -923,16 +991,29 @@ private fun DrawScope.drawElement(
                     }
                     lineTo(pts.last().x, pts.last().y)
                 }
-                drawPath(
-                    path = path,
-                    color = drawColor,
-                    style = Stroke(
-                        width = element.strokeWidth,
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                        pathEffect = pathEffect
-                    )
+                val style = Stroke(
+                    width = element.strokeWidth,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = pathEffect
                 )
+                if (gradientEnd != null) {
+                    drawPath(
+                        path = path,
+                        brush = Brush.linearGradient(
+                            colors = listOf(drawColor, gradientEnd),
+                            start = pts.first(),
+                            end = pts.last()
+                        ),
+                        style = style
+                    )
+                } else {
+                    drawPath(
+                        path = path,
+                        color = drawColor,
+                        style = style
+                    )
+                }
             }
         }
 

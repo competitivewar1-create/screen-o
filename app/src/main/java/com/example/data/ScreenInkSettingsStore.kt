@@ -20,6 +20,7 @@ import com.example.model.defaultColorPalettes
 import com.example.model.defaultCustomStickers
 import com.example.model.defaultPenPresets
 import com.example.model.defaultToolbarOrder
+import com.example.platform.FeatureFlags
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +85,8 @@ class ScreenInkSettingsStore(context: Context) {
     fun setShowMascotBubble(show: Boolean) = updateAndPersist { it.copy(showMascotBubble = show) }
     fun setAutoCorrectHandwriting(enabled: Boolean) = updateAndPersist { it.copy(autoCorrectHandwriting = enabled) }
     fun setHandwritingLanguageTag(tag: String) = updateAndPersist { it.copy(handwritingLanguageTag = tag) }
+    fun setPenBoxLayoutEnabled(enabled: Boolean) = updateAndPersist { it.copy(penBoxLayoutEnabled = enabled) }
+    fun setFeatureFlags(flags: FeatureFlags) = updateAndPersist { it.copy(featureFlags = flags) }
 
     fun moveToolbarItem(index: Int, delta: Int) {
         updateAndPersist { cur ->
@@ -236,6 +239,16 @@ class ScreenInkSettingsStore(context: Context) {
             put("isDark", s.customTheme.isDark)
         }.toString()
 
+        val flagsJson = JSONObject().apply {
+            put("strokeSmoothingEnabled", s.featureFlags.strokeSmoothingEnabled)
+            put("pressureSensitivityEnabled", s.featureFlags.pressureSensitivityEnabled)
+            put("autoShapeRecognitionEnabled", s.featureFlags.autoShapeRecognitionEnabled)
+            put("gradientInkEnabled", s.featureFlags.gradientInkEnabled)
+            put("penBoxToolbarEnabled", s.featureFlags.penBoxToolbarEnabled)
+            put("offlineAiAssistantEnabled", s.featureFlags.offlineAiAssistantEnabled)
+            put("autoVersionHistoryEnabled", s.featureFlags.autoVersionHistoryEnabled)
+        }.toString()
+
         prefs.edit()
             .putString(KEY_THEME, s.themeMode.name)
             .putString(KEY_LANGUAGE, s.language.name)
@@ -259,6 +272,9 @@ class ScreenInkSettingsStore(context: Context) {
             .putString(KEY_MY_PENS, pensJson)
             .putString(KEY_SAVED_PALETTES, palettesJson)
             .putString(KEY_CUSTOM_STICKERS, stickersJson)
+            .putInt(KEY_SCHEMA_VERSION, s.schemaVersion)
+            .putBoolean(KEY_PEN_BOX_ENABLED, s.penBoxLayoutEnabled)
+            .putString(KEY_FEATURE_FLAGS, flagsJson)
             .apply()
     }
 
@@ -343,6 +359,22 @@ class ScreenInkSettingsStore(context: Context) {
             }.getOrNull() ?: CustomThemeConfig()
         } else CustomThemeConfig()
 
+        val rawFlags = prefs.getString(KEY_FEATURE_FLAGS, null)
+        val parsedFlags = if (!rawFlags.isNullOrBlank()) {
+            runCatching {
+                val obj = JSONObject(rawFlags)
+                FeatureFlags(
+                    strokeSmoothingEnabled = obj.optBoolean("strokeSmoothingEnabled", true),
+                    pressureSensitivityEnabled = obj.optBoolean("pressureSensitivityEnabled", true),
+                    autoShapeRecognitionEnabled = obj.optBoolean("autoShapeRecognitionEnabled", true),
+                    gradientInkEnabled = obj.optBoolean("gradientInkEnabled", true),
+                    penBoxToolbarEnabled = obj.optBoolean("penBoxToolbarEnabled", true),
+                    offlineAiAssistantEnabled = obj.optBoolean("offlineAiAssistantEnabled", true),
+                    autoVersionHistoryEnabled = obj.optBoolean("autoVersionHistoryEnabled", true),
+                )
+            }.getOrNull() ?: FeatureFlags()
+        } else FeatureFlags()
+
         return PersonalizationSettings(
             themeMode = theme,
             language = lang,
@@ -366,7 +398,10 @@ class ScreenInkSettingsStore(context: Context) {
             customTheme = parsedCustomTheme,
             myPens = parsedPens ?: defaultPenPresets(),
             savedPalettes = parsedPalettes ?: defaultColorPalettes(),
-            customStickers = parsedStickers ?: defaultCustomStickers()
+            customStickers = parsedStickers ?: defaultCustomStickers(),
+            schemaVersion = prefs.getInt(KEY_SCHEMA_VERSION, 4),
+            penBoxLayoutEnabled = prefs.getBoolean(KEY_PEN_BOX_ENABLED, true),
+            featureFlags = parsedFlags,
         )
     }
 
@@ -397,5 +432,8 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_MY_PENS = "my_pens_json"
         private const val KEY_SAVED_PALETTES = "saved_palettes_json"
         private const val KEY_CUSTOM_STICKERS = "custom_stickers_json"
+        private const val KEY_SCHEMA_VERSION = "schema_version"
+        private const val KEY_PEN_BOX_ENABLED = "pen_box_layout_enabled"
+        private const val KEY_FEATURE_FLAGS = "feature_flags_json"
     }
 }

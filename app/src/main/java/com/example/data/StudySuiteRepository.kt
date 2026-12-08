@@ -74,6 +74,9 @@ interface StudySuiteRepository {
         annotationsByPage: Map<Int, List<DrawingElement>>,
         saveToDownloads: Boolean,
     ): PdfExportResult?
+    suspend fun reorderPdfPages(id: Long, newOrderZeroBased: List<Int>): PdfDocumentEntity? = null
+    suspend fun mergePdfDocuments(firstId: Long, secondId: Long, newTitle: String): PdfDocumentEntity? = null
+    suspend fun splitPdfDocument(id: Long, startOneBased: Int, endOneBased: Int, newTitle: String): PdfDocumentEntity? = null
 
     // Study Timer Sessions
     val studySessions: Flow<List<StudySessionRecord>>
@@ -365,6 +368,88 @@ class LocalStudySuiteRepository(
         annotationsByPage = annotationsByPage,
         saveToDownloads = saveToDownloads
     )
+
+    override suspend fun reorderPdfPages(
+        id: Long,
+        newOrderZeroBased: List<Int>,
+    ): PdfDocumentEntity? = withContext(Dispatchers.IO) {
+        val doc = pdfDao.getById(id) ?: return@withContext null
+        val ok = PdfUtils.reorderPdfPages(doc.filePath, newOrderZeroBased)
+        if (!ok) return@withContext null
+        val oldAnnots = DrawingSerializer.decodePdfAnnotations(doc.annotationsMapJson)
+        val remapped = newOrderZeroBased.mapIndexedNotNull { newIdx, oldIdx ->
+            val list = oldAnnots[oldIdx] ?: return@mapIndexedNotNull null
+            newIdx to list
+        }.toMap()
+        val updated = doc.copy(
+            pageCount = newOrderZeroBased.size,
+            lastOpenedPage = 0,
+            annotationsMapJson = DrawingSerializer.encodePdfAnnotations(remapped),
+            updatedAt = System.currentTimeMillis()
+        )
+        pdfDao.upsert(updated)
+        updated
+    }
+
+    override suspend fun mergePdfDocuments(
+        firstId: Long,
+        secondId: Long,
+        newTitle: String,
+    ): PdfDocumentEntity? = withContext(Dispatchers.IO) {
+        val first = pdfDao.getById(firstId) ?: return@withContext null
+        val second = pdfDao.getById(secondId) ?: return@withContext null
+        val merged = PdfUtils.mergeTwoPdfs(context, newTitle, first.filePath, second.filePath)
+            ?: return@withContext null
+        val annA = DrawingSerializer.decodePdfAnnotations(first.annotationsMapJson)
+        val annB = DrawingSerializer.decodePdfAnnotations(second.annotationsMapJson)
+        val combinedAnn = mutableMapOf<Int, List<DrawingElement>>()
+        annA.forEach { (k, v) -> combinedAnn[k] = v }
+        annB.forEach { (k, v) -> combinedAnn[first.pageCount + k] = v }
+        val now = System.currentTimeMillis()
+        val newId = pdfDao.upsert(
+            PdfDocumentEntity(
+                title = merged.title,
+                filePath = merged.localPath,
+                pageCount = merged.pageCount,
+                lastOpenedPage = 0,
+                annotationsMapJson = DrawingSerializer.encodePdfAnnotations(combinedAnn),
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        pdfDao.getById(newId)
+    }
+
+    override suspend fun splitPdfDocument(
+        id: Long,
+        startOneBased: Int,
+        endOneBased: Int,
+        newTitle: String,
+    ): PdfDocumentEntity? = withContext(Dispatchers.IO) {
+        val doc = pdfDao.getById(id) ?: return@withContext null
+        val split = PdfUtils.splitPdfPageRange(context, newTitle, doc.filePath, startOneBased, endOneBased)
+            ?: return@withContext null
+        val oldAnnots = DrawingSerializer.decodePdfAnnotations(doc.annotationsMapJson)
+        val startIdx = (startOneBased - 1).coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
+        val endIdx = (endOneBased - 1).coerceIn(startIdx, (doc.pageCount - 1).coerceAtLeast(0))
+        val remapped = (startIdx..endIdx).mapIndexedNotNull { newIdx, oldIdx ->
+            val list = oldAnnots[oldIdx] ?: return@mapIndexedNotNull null
+            newIdx to list
+        }.toMap()
+        val now = System.currentTimeMillis()
+        val newId = pdfDao.upsert(
+            PdfDocumentEntity(
+                title = split.title,
+                filePath = split.localPath,
+                pageCount = split.pageCount,
+                lastOpenedPage = 0,
+                annotationsMapJson = DrawingSerializer.encodePdfAnnotations(remapped),
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        pdfDao.getById(newId)
+    }
 
     override val studySessions: Flow<List<StudySessionRecord>> =
         studyDao.observeAll().map { list ->

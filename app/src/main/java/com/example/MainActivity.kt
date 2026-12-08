@@ -49,6 +49,7 @@ import com.example.model.HomeTab
 import com.example.overlay.ScreenDrawOverlayService
 import com.example.ui.AllFeaturesScreen
 import com.example.ui.FriendRoomScreen
+import com.example.ui.FutureFeaturesAndBackupScreen
 import com.example.ui.HomeScreen
 import com.example.ui.NotebookEditorScreen
 import com.example.ui.NotebooksLibraryTab
@@ -458,6 +459,7 @@ private fun ScreenInkApp(
                         onOpenFriendRoom = { viewModel.setDestination(AppDestination.FRIEND_ROOM) },
                         onOpenPersonalize = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onOpenAllFeatures = { viewModel.setDestination(AppDestination.ALL_FEATURES) },
+                        onOpenFutureFeatures = { viewModel.setDestination(AppDestination.FUTURE_FEATURES) },
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
                         onOpenRateDialog = { showRateDialog = true },
                         onShareApp = { shareScreenInkApp(activityContext) },
@@ -624,6 +626,7 @@ private fun ScreenInkApp(
                         settingsStore = settingsStore,
                         onSelectTheme = ::updateThemeMode,
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onOpenFutureFeatures = { viewModel.setDestination(AppDestination.FUTURE_FEATURES) },
                         onReplayOnboarding = {
                             settingsStore.reopenOnboarding()
                             viewModel.setDestination(AppDestination.ONBOARDING)
@@ -633,6 +636,44 @@ private fun ScreenInkApp(
 
                     AppDestination.ALL_FEATURES -> AllFeaturesScreen(
                         isPremium = billingState.isPremium,
+                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onBack = { viewModel.setDestination(AppDestination.HOME) }
+                    )
+
+                    AppDestination.FUTURE_FEATURES -> FutureFeaturesAndBackupScreen(
+                        settings = settings,
+                        isPremium = billingState.isPremium,
+                        settingsStore = settingsStore,
+                        snackbarHostState = snackbarHostState,
+                        onOpenDrawing = { drawingId ->
+                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
+                            viewModel.openSavedDrawing(drawingId)
+                        },
+                        onOpenNotebook = { nbId ->
+                            notebookViewModel.openNotebook(nbId) { ok ->
+                                if (ok) {
+                                    prefs.edit()
+                                        .putLong(KEY_LAST_NOTEBOOK_ID, nbId)
+                                        .putString(KEY_LAST_DEST, AppDestination.NOTEBOOK_EDITOR.name)
+                                        .apply()
+                                    viewModel.setDestination(AppDestination.NOTEBOOK_EDITOR)
+                                }
+                            }
+                        },
+                        onOpenPdf = { pdfId ->
+                            pdfViewModel.openPdf(pdfId) { ok ->
+                                if (ok) {
+                                    prefs.edit()
+                                        .putLong(KEY_LAST_PDF_ID, pdfId)
+                                        .putString(KEY_LAST_DEST, AppDestination.PDF_EDITOR.name)
+                                        .apply()
+                                    viewModel.setDestination(AppDestination.PDF_EDITOR)
+                                }
+                            }
+                        },
+                        onRestoreVersionSnapshot = { version ->
+                            viewModel.restoreVersionSnapshot(version)
+                        },
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )

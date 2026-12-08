@@ -97,7 +97,19 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.font.FontWeight
+import com.example.platform.AiExecutionResult
+import com.example.platform.UnconfiguredCloudAiProvider
+import com.example.ui.components.AutoShapeSuggestionBanner
 import com.example.ui.components.HandwritingAutoCorrectBanner
 import kotlinx.coroutines.delay
 
@@ -125,11 +137,16 @@ fun PanDrawScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showShortcutRing by remember { mutableStateOf(false) }
+    var showAiDialog by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1080, 1920)) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(settings.handwritingLanguageTag) {
         viewModel.setHandwritingLanguageTag(settings.handwritingLanguageTag)
+    }
+
+    LaunchedEffect(settings.featureFlags) {
+        viewModel.applyFeatureFlags(settings.featureFlags)
     }
 
     LaunchedEffect(uiState.elements.size, uiState.autoCorrectPenEnabled) {
@@ -238,6 +255,19 @@ fun PanDrawScreen(
         }
     }
 
+    fun exportSvg() {
+        activePopover = ActivePopover.NONE
+        viewModel.exportCurrentCanvasSvg(context = context, saveToDownloads = true) { result ->
+            scope.launch {
+                if (result.savedToDownloads || result.shareUri != null) {
+                    snackbarHostState.showSnackbar("SVG exported: ${result.fileName}")
+                } else {
+                    snackbarHostState.showSnackbar(exportErrMsg)
+                }
+            }
+        }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
@@ -276,6 +306,10 @@ fun PanDrawScreen(
                 lassoSelection = uiState.lassoSelection,
                 lassoPolygon = uiState.lassoPolygon,
                 rulerState = uiState.rulerState,
+                paperSize = uiState.paperSize,
+                strokeSmoothingEnabled = settings.featureFlags.strokeSmoothingEnabled,
+                pressureSensitivityEnabled = settings.featureFlags.pressureSensitivityEnabled,
+                onStrokePressure = viewModel::recordStrokePressure,
                 onViewportSized = { size ->
                     canvasSize = size
                     viewModel.onViewportSized(size)
@@ -411,6 +445,10 @@ fun PanDrawScreen(
                     onHideUi = {
                         activePopover = ActivePopover.NONE
                         viewModel.toggleUiHidden()
+                    },
+                    onOpenAiStudio = {
+                        activePopover = ActivePopover.NONE
+                        showAiDialog = true
                     }
                 )
             }
@@ -626,7 +664,9 @@ fun PanDrawScreen(
                         onOpenPremium = {
                             activePopover = ActivePopover.NONE
                             onOpenPremium()
-                        }
+                        },
+                        paperSize = uiState.paperSize,
+                        onSelectPaperSize = viewModel::selectPaperSize
                     )
                     ActivePopover.LAYERS -> LayersPopoverContent(
                         layers = uiState.layers,
@@ -678,7 +718,14 @@ fun PanDrawScreen(
                             activePopover = ActivePopover.NONE
                             showSaveDialog = true
                         },
-                        onShareDrawing = { shareDrawing() }
+                        onShareDrawing = { shareDrawing() },
+                        onExportSvg = { exportSvg() },
+                        onSaveVersionSnapshot = {
+                            activePopover = ActivePopover.NONE
+                            viewModel.saveVersionSnapshot(context, "Manual Recovery Snapshot") {
+                                scope.launch { snackbarHostState.showSnackbar("Recovery snapshot saved") }
+                            }
+                        }
                     )
                     else -> Unit
                 }
@@ -701,6 +748,15 @@ fun PanDrawScreen(
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    uiState.recognizedShapeSuggestion?.let { candidate ->
+                        AutoShapeSuggestionBanner(
+                            candidate = candidate,
+                            onApply = viewModel::applyRecognizedShapeSuggestion,
+                            onDismiss = viewModel::dismissRecognizedShapeSuggestion,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+
                     uiState.pendingHandwriting?.let { pending ->
                         HandwritingAutoCorrectBanner(
                             pending = pending,
@@ -801,7 +857,11 @@ fun PanDrawScreen(
                                             scope.launch { snackbarHostState.showSnackbar("Write some strokes with Pen first") }
                                         }
                                     )
-                                }
+                                },
+                                gradientInkEnabled = uiState.gradientInkEnabled,
+                                gradientSecondaryColor = uiState.gradientSecondaryColor,
+                                onToggleGradientInk = viewModel::toggleGradientInk,
+                                onSelectGradientSecondaryColor = viewModel::setGradientSecondaryColor
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,
@@ -882,7 +942,10 @@ fun PanDrawScreen(
                                 y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
                             )
                         },
-                        barOpacity = settings.toolbarOpacity
+                        barOpacity = settings.toolbarOpacity,
+                        showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
+                        onQuickSelectColor = viewModel::selectColor,
+                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
                     )
                 }
             }
@@ -940,4 +1003,118 @@ fun PanDrawScreen(
             onDismiss = { showClearDialog = false }
         )
     }
+
+    if (showAiDialog) {
+        OfflineStudyAiDialog(
+            onSummarize = viewModel::summarizeBoardOffline,
+            onBuildMindMap = viewModel::buildMindMapOffline,
+            onSolveMath = viewModel::evaluateMathOffline,
+            onInsertNote = { content ->
+                viewModel.insertAiTextNoteOnCanvas(content)
+                showAiDialog = false
+                scope.launch { snackbarHostState.showSnackbar("Added AI note to canvas") }
+            },
+            onDismiss = { showAiDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun OfflineStudyAiDialog(
+    onSummarize: () -> AiExecutionResult,
+    onBuildMindMap: () -> AiExecutionResult,
+    onSolveMath: (String) -> AiExecutionResult,
+    onInsertNote: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var mathInput by remember { mutableStateOf("(24 + 16) * 3 - sqrt(144)") }
+    var aiResult by remember { mutableStateOf<AiExecutionResult?>(null) }
+    val cloudNote = remember {
+        (UnconfiguredCloudAiProvider().summarize("", emptyList()) as AiExecutionResult.NotConfigured).reason
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ScreenInk Study Lab (On-Device)", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = cloudNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { aiResult = onSummarize() },
+                        modifier = Modifier.weight(1f).testTag("ai_summarize_board_button")
+                    ) {
+                        Text("Summarize")
+                    }
+                    OutlinedButton(
+                        onClick = { aiResult = onBuildMindMap() },
+                        modifier = Modifier.weight(1f).testTag("ai_mindmap_board_button")
+                    ) {
+                        Text("Mind Map")
+                    }
+                }
+                OutlinedTextField(
+                    value = mathInput,
+                    onValueChange = { mathInput = it },
+                    label = { Text("Math / Percentage Expression") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("ai_math_input")
+                )
+                Button(
+                    onClick = { aiResult = onSolveMath(mathInput) },
+                    modifier = Modifier.fillMaxWidth().testTag("ai_solve_math_button")
+                ) {
+                    Text("Solve Offline")
+                }
+
+                aiResult?.let { res ->
+                    HorizontalDivider()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            when (res) {
+                                is AiExecutionResult.Success -> {
+                                    Text(res.providerName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(res.output, style = MaterialTheme.typography.bodyMedium)
+                                    if (res.detail.isNotBlank()) {
+                                        Text(
+                                            res.detail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { onInsertNote(res.output) },
+                                        modifier = Modifier.align(Alignment.End).testTag("ai_insert_note_button")
+                                    ) {
+                                        Text("Insert onto Canvas")
+                                    }
+                                }
+                                is AiExecutionResult.NotConfigured -> {
+                                    Text(res.providerName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(res.reason, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }

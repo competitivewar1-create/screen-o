@@ -1047,7 +1047,10 @@ fun NotebookEditorScreen(
                                 y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
                             )
                         },
-                        barOpacity = settings.toolbarOpacity
+                        barOpacity = settings.toolbarOpacity,
+                        showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
+                        onQuickSelectColor = viewModel::selectColor,
+                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
                     )
                 }
             }

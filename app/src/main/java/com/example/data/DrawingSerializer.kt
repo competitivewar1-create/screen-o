@@ -70,6 +70,8 @@ internal data class ElementDto(
     val linePattern: String? = null,
     val isLaser: Boolean = false,
     val isRainbow: Boolean = false,
+    val gradientEndColorArgb: Int? = null,
+    val pointPressures: List<Float>? = null,
     // Shape fields
     val shapeType: String? = null,
     val startX: Float? = null,
@@ -233,7 +235,9 @@ object DrawingSerializer {
             penStyle = penStyle.name,
             linePattern = linePattern.name,
             isLaser = isLaser,
-            isRainbow = isRainbow
+            isRainbow = isRainbow,
+            gradientEndColorArgb = gradientEndColorArgb,
+            pointPressures = pointPressures.takeIf { it.isNotEmpty() },
         )
         is DrawingElement.ShapeElement -> ElementDto(
             type = "shape",
@@ -298,7 +302,9 @@ object DrawingSerializer {
                 penStyle = resolvedPen,
                 linePattern = resolvedPattern,
                 isLaser = isLaser,
-                isRainbow = isRainbow
+                isRainbow = isRainbow,
+                gradientEndColorArgb = gradientEndColorArgb,
+                pointPressures = pointPressures ?: emptyList(),
             )
         }
         "shape" -> {
@@ -340,4 +346,13 @@ object DrawingSerializer {
         )
         else -> null
     }
+
+    fun extractReadableText(elements: List<DrawingElement>): String =
+        elements.mapNotNull { el ->
+            when (el) {
+                is DrawingElement.TextElement -> el.text.trim().takeIf { it.isNotBlank() }
+                is DrawingElement.StickerElement -> el.glyph
+                else -> null
+            }
+        }.joinToString("\n")
 }

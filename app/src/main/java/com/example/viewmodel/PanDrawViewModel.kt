@@ -16,6 +16,8 @@ import com.example.data.HandwritingAutoCorrectEngine
 import com.example.data.LocalDrawingHistoryRepository
 import com.example.data.SerializedWhiteboardDraft
 import com.example.data.TextAutoCorrector
+import com.example.data.local.DocumentVersionDao
+import com.example.data.local.DocumentVersionEntity
 import com.example.data.local.PanDrawDatabase
 import com.example.model.AppDestination
 import com.example.model.AppLanguage
@@ -30,7 +32,13 @@ import com.example.model.LaserMode
 import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
 import com.example.model.PanDrawUiState
+import com.example.model.PaperSize
 import com.example.model.PenStyle
+import com.example.platform.AiExecutionResult
+import com.example.platform.FeatureFlags
+import com.example.platform.LocalOfflineAiService
+import com.example.util.SvgExportResult
+import com.example.util.SvgExporter
 import com.example.model.PendingHandwritingResult
 import com.example.model.RulerState
 import com.example.model.SavedDrawingSummary
@@ -85,6 +93,8 @@ class PanDrawViewModel(
     private var lassoMoveAnchorWorld: Offset? = null
     private var lassoMoveUndoPushed = false
     private var maxUndoSteps = FREE_UNDO_STEPS
+    private var latestPointerPressure = 0f
+    private var featureFlags = FeatureFlags()
 
     companion object {
         const val MIN_ZOOM = 0.20f
@@ -518,8 +528,32 @@ class PanDrawViewModel(
                 activePenStyle = preset.penStyle,
                 activeLinePattern = preset.linePattern,
                 dashedStroke = preset.linePattern == LinePattern.DASHED,
-                penWidth = preset.strokeWidth
+                penWidth = preset.strokeWidth,
+                gradientInkEnabled = preset.gradientEndColorArgb != null,
+                gradientSecondaryColor = preset.gradientEndColorArgb?.let { c -> Color(c) } ?: it.gradientSecondaryColor
             )
+        }
+    }
+
+    fun applyFeatureFlags(flags: FeatureFlags) {
+        featureFlags = flags
+    }
+
+    fun selectPaperSize(size: PaperSize) {
+        _uiState.update { it.copy(paperSize = size) }
+    }
+
+    fun toggleGradientInk() {
+        _uiState.update { it.copy(gradientInkEnabled = !it.gradientInkEnabled) }
+    }
+
+    fun setGradientSecondaryColor(color: Color) {
+        _uiState.update { it.copy(gradientSecondaryColor = color, gradientInkEnabled = true) }
+    }
+
+    fun recordStrokePressure(pressure: Float) {
+        if (featureFlags.pressureSensitivityEnabled && pressure > 0f && pressure.isFinite()) {
+            latestPointerPressure = pressure
         }
     }
 
@@ -1084,6 +1118,9 @@ class PanDrawViewModel(
                 _uiState.update { it.copy(activeElement = laserStroke, hasInteracted = true, isDrawingVisible = true) }
             }
             DrawingTool.PEN -> {
+                val initPressures = if (featureFlags.pressureSensitivityEnabled && latestPointerPressure > 0f) {
+                    listOf(latestPointerPressure)
+                } else emptyList()
                 val stroke = DrawingElement.InkStroke(
                     id = nextElementId++,
                     layerId = layerId,
@@ -1095,9 +1132,20 @@ class PanDrawViewModel(
                     isCalligraphy = state.activePenStyle == PenStyle.CALLIGRAPHY,
                     isDashed = state.activeLinePattern == LinePattern.DASHED || state.dashedStroke,
                     penStyle = state.activePenStyle,
-                    linePattern = if (state.dashedStroke && state.activeLinePattern == LinePattern.SOLID) LinePattern.DASHED else state.activeLinePattern
+                    linePattern = if (state.dashedStroke && state.activeLinePattern == LinePattern.SOLID) LinePattern.DASHED else state.activeLinePattern,
+                    gradientEndColorArgb = if (state.gradientInkEnabled && featureFlags.gradientInkEnabled) {
+                        state.gradientSecondaryColor.toArgb()
+                    } else null,
+                    pointPressures = initPressures,
                 )
-                _uiState.update { it.copy(activeElement = stroke, hasInteracted = true, isDrawingVisible = true) }
+                _uiState.update {
+                    it.copy(
+                        activeElement = stroke,
+                        hasInteracted = true,
+                        isDrawingVisible = true,
+                        recognizedShapeSuggestion = null
+                    )
+                }
             }
             DrawingTool.CALLIGRAPHY -> {
                 val stroke = DrawingElement.InkStroke(
@@ -1220,17 +1268,22 @@ class PanDrawViewModel(
             is DrawingElement.InkStroke -> {
                 val minStep = 1.1f / state.zoom
                 val mutablePoints = active.points.toMutableList()
+                val mutablePressures = active.pointPressures.toMutableList()
                 var last = mutablePoints.lastOrNull()
                 for (rawPt in worldPoints) {
                     val pt = DrawingGeometry.projectOntoRulerIfClose(rawPt, state.rulerState, state.zoom)
                     if (last == null || (pt - last).getDistance() >= minStep) {
                         mutablePoints.add(pt)
+                        if (mutablePressures.isNotEmpty() || (featureFlags.pressureSensitivityEnabled && latestPointerPressure > 0f)) {
+                            mutablePressures.add(latestPointerPressure.takeIf { it > 0f } ?: 0.5f)
+                        }
                         last = pt
                     }
                 }
                 if (mutablePoints.size == active.points.size) return
                 active.copy(
                     points = mutablePoints,
+                    pointPressures = mutablePressures,
                     createdAtMs = if (active.isLaser) System.currentTimeMillis() else active.createdAtMs
                 )
             }
@@ -1317,6 +1370,16 @@ class PanDrawViewModel(
         }
         if (shouldCommit) {
             val isLaser = active is DrawingElement.InkStroke && active.isLaser
+            val shapeCandidate = if (
+                featureFlags.autoShapeRecognitionEnabled &&
+                active is DrawingElement.InkStroke &&
+                !active.isLaser &&
+                !active.isHighlighter &&
+                active.points.size >= 8
+            ) {
+                LocalOfflineAiService.recognizeDrawnShape(active.points)
+            } else null
+
             _uiState.update { current ->
                 val committed = if (isLaser) {
                     (active as DrawingElement.InkStroke).copy(createdAtMs = System.currentTimeMillis())
@@ -1330,13 +1393,184 @@ class PanDrawViewModel(
                     elements = current.elements + committed,
                     activeElement = null,
                     undoStack = nextUndo,
-                    redoStack = if (isLaser) current.redoStack else emptyList()
+                    redoStack = if (isLaser) current.redoStack else emptyList(),
+                    recognizedShapeSuggestion = shapeCandidate
                 )
             }
             if (!isLaser) scheduleAutoSave()
         } else {
             _uiState.update { it.copy(activeElement = null) }
         }
+    }
+
+    fun applyRecognizedShapeSuggestion() {
+        val state = _uiState.value
+        val candidate = state.recognizedShapeSuggestion ?: return
+        val lastStroke = state.elements.lastOrNull() as? DrawingElement.InkStroke ?: return
+        val shape = DrawingElement.ShapeElement(
+            id = nextElementId++,
+            layerId = lastStroke.layerId,
+            shapeType = candidate.shapeType,
+            start = candidate.start,
+            end = candidate.end,
+            colorArgb = lastStroke.colorArgb,
+            strokeWidth = lastStroke.strokeWidth,
+            alpha = lastStroke.alpha,
+            isFilled = false,
+            isDashed = lastStroke.isDashed,
+            linePattern = lastStroke.linePattern
+        )
+        _uiState.update { cur ->
+            val nextUndo = (cur.undoStack + listOf(cur.elements)).takeLast(maxUndoSteps)
+            cur.copy(
+                elements = cur.elements.dropLast(1) + shape,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                recognizedShapeSuggestion = null
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun dismissRecognizedShapeSuggestion() {
+        _uiState.update { it.copy(recognizedShapeSuggestion = null) }
+    }
+
+    fun exportCurrentCanvasSvg(
+        context: Context,
+        saveToDownloads: Boolean = true,
+        onResult: (SvgExportResult) -> Unit,
+    ) {
+        val state = _uiState.value
+        _uiState.update { it.copy(isExporting = true) }
+        viewModelScope.launch {
+            val result = SvgExporter.exportSvg(
+                context = context.applicationContext,
+                title = state.currentDrawingTitle,
+                canvasStyle = state.canvasStyle,
+                paperSize = state.paperSize,
+                layers = state.layers,
+                elements = state.elements,
+                saveToDownloads = saveToDownloads
+            )
+            _uiState.update { it.copy(isExporting = false) }
+            onResult(result)
+        }
+    }
+
+    fun saveVersionSnapshot(context: Context, summaryLabel: String = "Manual Snapshot", onSaved: () -> Unit = {}) {
+        val state = _uiState.value
+        val cleanElements = state.elements.filterNot { it is DrawingElement.InkStroke && it.isLaser }
+        if (cleanElements.isEmpty()) return
+        val docId = state.currentDrawingId ?: 0L
+        viewModelScope.launch(Dispatchers.IO) {
+            val dao: DocumentVersionDao = PanDrawDatabase.getInstance(context.applicationContext).documentVersionDao()
+            val json = DrawingSerializer.encode(
+                canvasStyle = state.canvasStyle,
+                layers = state.layers,
+                activeLayerId = state.activeLayerId,
+                elements = cleanElements,
+                photoPath = state.overlayPhoto?.localPath,
+                photoOpacity = state.overlayPhoto?.opacity ?: 1f
+            )
+            val extracted = DrawingSerializer.extractReadableText(cleanElements)
+            dao.insert(
+                DocumentVersionEntity(
+                    docType = "whiteboard",
+                    docId = docId,
+                    title = state.currentDrawingTitle,
+                    summary = "$summaryLabel • ${cleanElements.size} items",
+                    payloadJson = json,
+                    extractedText = extracted,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            dao.pruneOldVersions("whiteboard", docId, 15)
+            val refreshed = dao.getVersions("whiteboard", docId)
+            _uiState.update { it.copy(documentVersions = refreshed) }
+            withContext(Dispatchers.Main) { onSaved() }
+        }
+    }
+
+    fun loadDocumentVersions(context: Context) {
+        val docId = _uiState.value.currentDrawingId ?: 0L
+        viewModelScope.launch(Dispatchers.IO) {
+            val dao = PanDrawDatabase.getInstance(context.applicationContext).documentVersionDao()
+            val list = dao.getVersions("whiteboard", docId)
+            _uiState.update { it.copy(documentVersions = list) }
+        }
+    }
+
+    fun restoreVersionSnapshot(version: DocumentVersionEntity) {
+        val payload = runCatching { DrawingSerializer.decode(version.payloadJson) }.getOrNull() ?: return
+        nextElementId = (payload.elements.maxOfOrNull { it.id } ?: 0L) + 1L
+        nextLayerId = (payload.layers.maxOfOrNull { it.id } ?: 1L) + 1L
+        _uiState.update { cur ->
+            val nextUndo = (cur.undoStack + listOf(cur.elements)).takeLast(maxUndoSteps)
+            cur.copy(
+                currentDestination = AppDestination.WHITEBOARD,
+                currentDrawingTitle = version.title,
+                canvasStyle = payload.canvasStyle,
+                layers = payload.layers,
+                activeLayerId = payload.activeLayerId,
+                elements = payload.elements,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                hasInteracted = true
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun summarizeBoardOffline(): AiExecutionResult {
+        val state = _uiState.value
+        val lines = state.elements
+            .filterIsInstance<DrawingElement.TextElement>()
+            .map { it.text }
+        return LocalOfflineAiService.summarize(state.currentDrawingTitle, lines)
+    }
+
+    fun buildMindMapOffline(): AiExecutionResult {
+        val state = _uiState.value
+        val lines = state.elements
+            .filterIsInstance<DrawingElement.TextElement>()
+            .map { it.text }
+        return LocalOfflineAiService.buildMindMapOutline(state.currentDrawingTitle, lines)
+    }
+
+    fun evaluateMathOffline(expression: String): AiExecutionResult {
+        return LocalOfflineAiService.evaluateMath(expression)
+    }
+
+    fun insertAiTextNoteOnCanvas(content: String) {
+        val trimmed = content.trim()
+        if (trimmed.isBlank()) return
+        val state = _uiState.value
+        val centerWorld = Offset(
+            x = (viewportSize.width / 2f - state.panOffset.x) / state.zoom - 120f,
+            y = (viewportSize.height / 2f - state.panOffset.y) / state.zoom
+        )
+        val el = DrawingElement.TextElement(
+            id = nextElementId++,
+            layerId = state.activeLayerId,
+            text = trimmed,
+            position = centerWorld,
+            fontSizeWorld = state.textFontSize.coerceIn(20f, 34f),
+            colorArgb = ChalkWhite.toArgb(),
+            alpha = 1f,
+            hasBackdrop = true
+        )
+        _uiState.update { cur ->
+            val nextUndo = (cur.undoStack + listOf(cur.elements)).takeLast(maxUndoSteps)
+            cur.copy(
+                elements = cur.elements + el,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                isDrawingVisible = true,
+                hasInteracted = true
+            )
+        }
+        scheduleAutoSave()
     }
 
     fun cancelActiveStroke() {

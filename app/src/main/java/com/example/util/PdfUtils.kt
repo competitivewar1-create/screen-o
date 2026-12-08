@@ -240,6 +240,161 @@ object PdfUtils {
         }
     }
 
+    /**
+     * Reorders pages inside an existing stored PDF file using a custom 0-based index sequence.
+     */
+    suspend fun reorderPdfPages(
+        sourceFilePath: String,
+        newOrderZeroBased: List<Int>,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val srcFile = File(sourceFilePath)
+        if (!srcFile.exists() || newOrderZeroBased.isEmpty()) return@withContext false
+        val tmpFile = File(srcFile.parentFile, "reorder_${System.currentTimeMillis()}.pdf")
+        val pdfDocument = PdfDocument()
+        try {
+            ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val validOrder = newOrderZeroBased.filter { it in 0 until renderer.pageCount }
+                    if (validOrder.isEmpty()) return@withContext false
+                    validOrder.forEachIndexed { outIdx, srcIdx ->
+                        renderer.openPage(srcIdx).use { srcPage ->
+                            val pageW = srcPage.width.coerceAtLeast(120)
+                            val pageH = srcPage.height.coerceAtLeast(120)
+                            val renderW = (pageW * 2).coerceIn(720, 2048)
+                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(Color.WHITE)
+                            srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                            val outPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, outIdx + 1).create())
+                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                            bmp.recycle()
+                            pdfDocument.finishPage(outPage)
+                        }
+                    }
+                }
+            }
+            FileOutputStream(tmpFile).use { out -> pdfDocument.writeTo(out) }
+            tmpFile.copyTo(srcFile, overwrite = true)
+            tmpFile.delete()
+            true
+        } catch (_: Exception) {
+            runCatching { tmpFile.delete() }
+            false
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    /**
+     * Merges two stored PDFs into a new internal PDF file.
+     */
+    suspend fun mergeTwoPdfs(
+        context: Context,
+        title: String,
+        firstFilePath: String,
+        secondFilePath: String,
+    ): PdfImportResult? = withContext(Dispatchers.IO) {
+        val fileA = File(firstFilePath)
+        val fileB = File(secondFilePath)
+        if (!fileA.exists() || !fileB.exists()) return@withContext null
+        val pdfDir = File(context.filesDir, "pdfs").apply { mkdirs() }
+        val destFile = File(pdfDir, "merged_${System.currentTimeMillis()}.pdf")
+        val pdfDocument = PdfDocument()
+        try {
+            var outIdx = 1
+            listOf(fileA, fileB).forEach { file ->
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        for (i in 0 until renderer.pageCount) {
+                            renderer.openPage(i).use { srcPage ->
+                                val pageW = srcPage.width.coerceAtLeast(120)
+                                val pageH = srcPage.height.coerceAtLeast(120)
+                                val renderW = (pageW * 2).coerceIn(720, 2048)
+                                val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                                val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                                Canvas(bmp).drawColor(Color.WHITE)
+                                srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                                val outPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, outIdx++).create())
+                                outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                                bmp.recycle()
+                                pdfDocument.finishPage(outPage)
+                            }
+                        }
+                    }
+                }
+            }
+            val totalPages = outIdx - 1
+            if (totalPages <= 0) return@withContext null
+            FileOutputStream(destFile).use { out -> pdfDocument.writeTo(out) }
+            PdfImportResult(
+                title = title.trim().ifBlank { "Merged PDF" },
+                localPath = destFile.absolutePath,
+                pageCount = totalPages
+            )
+        } catch (_: Exception) {
+            runCatching { destFile.delete() }
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    /**
+     * Splits a 1-based inclusive page range into a standalone stored PDF document.
+     */
+    suspend fun splitPdfPageRange(
+        context: Context,
+        title: String,
+        sourceFilePath: String,
+        startOneBased: Int,
+        endOneBased: Int,
+    ): PdfImportResult? = withContext(Dispatchers.IO) {
+        val srcFile = File(sourceFilePath)
+        if (!srcFile.exists()) return@withContext null
+        val pdfDir = File(context.filesDir, "pdfs").apply { mkdirs() }
+        val destFile = File(pdfDir, "split_${System.currentTimeMillis()}.pdf")
+        val pdfDocument = PdfDocument()
+        try {
+            var count = 0
+            ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val startIdx = (startOneBased - 1).coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
+                    val endIdx = (endOneBased - 1).coerceIn(startIdx, (renderer.pageCount - 1).coerceAtLeast(0))
+                    for (idx in startIdx..endIdx) {
+                        renderer.openPage(idx).use { srcPage ->
+                            val pageW = srcPage.width.coerceAtLeast(120)
+                            val pageH = srcPage.height.coerceAtLeast(120)
+                            val renderW = (pageW * 2).coerceIn(720, 2048)
+                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(Color.WHITE)
+                            srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                            val outPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, ++count).create())
+                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                            bmp.recycle()
+                            pdfDocument.finishPage(outPage)
+                        }
+                    }
+                }
+            }
+            if (count <= 0) return@withContext null
+            FileOutputStream(destFile).use { out -> pdfDocument.writeTo(out) }
+            PdfImportResult(
+                title = title.trim().ifBlank { "Split PDF (${startOneBased}-${endOneBased})" },
+                localPath = destFile.absolutePath,
+                pageCount = count
+            )
+        } catch (_: Exception) {
+            runCatching { destFile.delete() }
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
     private fun renderNotebookPageToPdf(
         pdfDocument: PdfDocument,
         pageW: Int,

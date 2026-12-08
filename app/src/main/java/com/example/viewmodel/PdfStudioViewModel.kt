@@ -686,4 +686,67 @@ class PdfStudioViewModel(
             onResult(result)
         }
     }
+
+    fun moveCurrentPage(delta: Int, onResult: (Boolean) -> Unit) {
+        val repo = repository ?: return onResult(false)
+        val state = _uiState.value
+        val docId = state.documentId ?: return onResult(false)
+        val cur = state.currentPageIndex
+        val target = cur + delta
+        if (target !in 0 until state.pageCount) return onResult(false)
+        val newOrder = (0 until state.pageCount).toMutableList().apply {
+            val item = removeAt(cur)
+            add(target, item)
+        }
+        _uiState.update { it.copy(isLoadingPage = true) }
+        viewModelScope.launch {
+            repo.savePdfAnnotations(docId, cur, state.annotationsByPage)
+            val updated = repo.reorderPdfPages(docId, newOrder)
+            if (updated != null) {
+                openPdf(updated.id) {
+                    goToPage(target)
+                    onResult(true)
+                }
+            } else {
+                _uiState.update { it.copy(isLoadingPage = false) }
+                onResult(false)
+            }
+        }
+    }
+
+    fun mergeWithDocument(otherDocId: Long, newTitle: String, onResult: (Long?) -> Unit) {
+        val repo = repository ?: return onResult(null)
+        val state = _uiState.value
+        val docId = state.documentId ?: return onResult(null)
+        _uiState.update { it.copy(isExporting = true) }
+        viewModelScope.launch {
+            repo.savePdfAnnotations(docId, state.currentPageIndex, state.annotationsByPage)
+            val merged = repo.mergePdfDocuments(docId, otherDocId, newTitle)
+            _uiState.update { it.copy(isExporting = false) }
+            if (merged != null) {
+                openPdf(merged.id)
+                onResult(merged.id)
+            } else {
+                onResult(null)
+            }
+        }
+    }
+
+    fun splitPageRange(startOneBased: Int, endOneBased: Int, newTitle: String, onResult: (Long?) -> Unit) {
+        val repo = repository ?: return onResult(null)
+        val state = _uiState.value
+        val docId = state.documentId ?: return onResult(null)
+        _uiState.update { it.copy(isExporting = true) }
+        viewModelScope.launch {
+            repo.savePdfAnnotations(docId, state.currentPageIndex, state.annotationsByPage)
+            val split = repo.splitPdfDocument(docId, startOneBased, endOneBased, newTitle)
+            _uiState.update { it.copy(isExporting = false) }
+            if (split != null) {
+                openPdf(split.id)
+                onResult(split.id)
+            } else {
+                onResult(null)
+            }
+        }
+    }
 }
