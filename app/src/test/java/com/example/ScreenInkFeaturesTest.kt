@@ -253,4 +253,16 @@ class ScreenInkFeaturesTest {
         vm.setHandwritingLanguageTag("hi")
         assertEquals("hi", vm.uiState.value.handwritingLanguageTag)
     }
+
+    @Test
+    fun stylusPointMenu_defaultsAndActionCatalogAreComplete() {
+        val defaults = com.example.model.PersonalizationSettings()
+        assertTrue(defaults.penShortcutRingEnabled)
+        assertEquals(8, defaults.stylusQuickMenuActions.size)
+        assertTrue(com.example.model.StylusQuickMenuAction.TOGGLE_FULLSCREEN in defaults.stylusQuickMenuActions)
+        assertTrue(com.example.model.StylusQuickMenuAction.PEN in defaults.stylusQuickMenuActions)
+        assertTrue(com.example.model.StylusQuickMenuAction.ERASER in defaults.stylusQuickMenuActions)
+        assertEquals(18, com.example.model.StylusQuickMenuAction.entries.size)
+        assertEquals(6, defaults.stylusQuickMenuColors.size)
+    }
 }

@@ -67,6 +67,7 @@ import com.example.model.EraserMode
 import com.example.model.PersonalizationSettings
 import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
+import com.example.model.StylusQuickMenuAction
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
 import com.example.ui.components.BottomStudioDock
@@ -127,6 +128,10 @@ fun PanDrawScreen(
     onDeletePalette: (String) -> Unit = {},
     onAddCustomSticker: (String) -> Unit = {},
     onOpenPremium: () -> Unit = {},
+    onToggleStylusMenuAction: (StylusQuickMenuAction) -> Unit = {},
+    onMoveStylusMenuAction: (Int, Int) -> Unit = { _, _ -> },
+    onSaveStylusMenuColors: (List<Int>) -> Unit = {},
+    onResetStylusMenu: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -137,6 +142,7 @@ fun PanDrawScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showShortcutRing by remember { mutableStateOf(false) }
+    var shortcutRingAnchor by remember { mutableStateOf<Offset?>(null) }
     var showAiDialog by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1080, 1920)) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
@@ -352,7 +358,10 @@ fun PanDrawScreen(
                     if (isPremium) viewModel.redo() else onOpenPremium()
                 },
                 onStraightenActiveStroke = viewModel::straightenActiveStroke,
-                onOpenShortcutRing = { showShortcutRing = true },
+                onOpenShortcutRing = { pt ->
+                    shortcutRingAnchor = pt
+                    showShortcutRing = true
+                },
                 onMoveRuler = viewModel::moveRuler,
                 onExpireLasers = viewModel::expireOldLaserStrokes,
             )
@@ -983,8 +992,50 @@ fun PanDrawScreen(
 
     if (showShortcutRing) {
         PenShortcutRingOverlay(
+            anchorScreen = shortcutRingAnchor,
+            actions = settings.stylusQuickMenuActions,
+            quickColors = settings.stylusQuickMenuColors,
+            activeTool = uiState.activeTool,
+            activeShape = uiState.activeShape,
+            selectedColor = uiState.selectedColor,
+            isUiHidden = uiState.isUiHidden,
+            onExecuteAction = { action ->
+                when (action) {
+                    StylusQuickMenuAction.PEN -> viewModel.selectTool(DrawingTool.PEN)
+                    StylusQuickMenuAction.HIGHLIGHTER -> viewModel.selectTool(DrawingTool.HIGHLIGHTER)
+                    StylusQuickMenuAction.ERASER -> viewModel.selectTool(DrawingTool.ERASER)
+                    StylusQuickMenuAction.LASSO -> viewModel.selectTool(DrawingTool.LASSO)
+                    StylusQuickMenuAction.LASER -> viewModel.selectTool(DrawingTool.LASER)
+                    StylusQuickMenuAction.LINE -> viewModel.selectShape(ShapeType.LINE)
+                    StylusQuickMenuAction.ARROW -> viewModel.selectShape(ShapeType.ARROW)
+                    StylusQuickMenuAction.RECTANGLE -> viewModel.selectShape(ShapeType.RECTANGLE)
+                    StylusQuickMenuAction.CIRCLE -> viewModel.selectShape(ShapeType.OVAL)
+                    StylusQuickMenuAction.TEXT -> viewModel.selectTool(DrawingTool.TEXT)
+                    StylusQuickMenuAction.STICKER -> viewModel.selectTool(DrawingTool.STICKER)
+                    StylusQuickMenuAction.PAN -> viewModel.selectTool(DrawingTool.PAN)
+                    StylusQuickMenuAction.UNDO -> viewModel.undo()
+                    StylusQuickMenuAction.REDO -> viewModel.redo()
+                    StylusQuickMenuAction.TOGGLE_FULLSCREEN -> viewModel.toggleUiHidden()
+                    StylusQuickMenuAction.RULER -> {
+                        if (!isPremium) onOpenPremium() else viewModel.toggleRuler()
+                    }
+                    StylusQuickMenuAction.AUTO_CORRECT -> {
+                        viewModel.toggleAutoCorrectPen()
+                        viewModel.recognizeAndAutoCorrectStrokes(
+                            context = context,
+                            fallbackLanguage = settings.language
+                        )
+                    }
+                    StylusQuickMenuAction.CLEAR -> showClearDialog = true
+                }
+            },
             onSelectTool = viewModel::selectTool,
             onUndo = viewModel::undo,
+            onSelectColor = viewModel::selectColor,
+            onToggleActionSlot = onToggleStylusMenuAction,
+            onMoveActionSlot = onMoveStylusMenuAction,
+            onSaveQuickColors = onSaveStylusMenuColors,
+            onResetMenu = onResetStylusMenu,
             onDismiss = { showShortcutRing = false }
         )
     }

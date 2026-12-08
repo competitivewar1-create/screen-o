@@ -18,6 +18,7 @@ import com.example.model.OverlayPaperStyle
 import com.example.model.PenStyle
 import com.example.model.SavedColorPalette
 import com.example.model.SavedPenPreset
+import com.example.model.StylusQuickMenuAction
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarSize
 import kotlin.math.roundToInt
@@ -236,44 +237,85 @@ internal class OverlayPopupPanelBuilder(
     fun buildShortcutRingPopup(
         isPremium: Boolean,
         activeTool: OverlayTool,
+        activeColor: Int,
         autoCorrectEnabled: Boolean,
         myPens: List<SavedPenPreset>,
-        onSelectTool: (OverlayTool) -> Unit,
+        customActions: List<StylusQuickMenuAction>,
+        quickColors: List<Int>,
+        isCustomizing: Boolean = false,
+        onExecuteAction: (StylusQuickMenuAction) -> Unit,
+        onSelectColor: (Int) -> Unit,
+        onToggleCustomAction: (StylusQuickMenuAction) -> Unit,
+        onResetCustomMenu: () -> Unit,
+        onToggleCustomizeMode: () -> Unit,
         onToggleAutoCorrect: () -> Unit,
         onApplyPreset: (SavedPenPreset) -> Unit,
-        onUndo: () -> Unit,
-        onRedo: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Pen Shortcut Ring", onClose)
+        val root = createPanelContainer(
+            if (isCustomizing) "Customize Stylus Menu" else "Stylus Quick Menu",
+            onClose
+        )
 
-        root.addView(sectionLabel("Quick Tools"))
-        val (r1Scroll, r1Row) = chipRow()
-        listOf(
-            OverlayTool.PEN to "✎ Pen",
-            OverlayTool.HIGHLIGHTER to "🖍 Hi",
-            OverlayTool.ERASER to "⌫ Erase",
-            OverlayTool.ARROW to "↗ Arrow",
-            OverlayTool.LINE to "╱ Line",
-            OverlayTool.LASSO to "➰ Lasso",
-            OverlayTool.TEXT to "T Text",
-        ).forEach { (tool, lbl) ->
-            r1Row.addView(chip(lbl, activeTool == tool) { onSelectTool(tool) })
+        root.addView(sectionLabel("Your Quick Tools (${customActions.size}/8)"))
+        customActions.chunked(4).forEach { chunk ->
+            val (scroll, row) = chipRow()
+            chunk.forEach { act ->
+                val isSelected = when (act) {
+                    StylusQuickMenuAction.PEN -> activeTool == OverlayTool.PEN
+                    StylusQuickMenuAction.HIGHLIGHTER -> activeTool == OverlayTool.HIGHLIGHTER
+                    StylusQuickMenuAction.ERASER -> activeTool == OverlayTool.ERASER
+                    StylusQuickMenuAction.LASSO -> activeTool == OverlayTool.LASSO
+                    StylusQuickMenuAction.LASER -> activeTool == OverlayTool.LASER
+                    StylusQuickMenuAction.LINE -> activeTool == OverlayTool.LINE
+                    StylusQuickMenuAction.ARROW -> activeTool == OverlayTool.ARROW
+                    StylusQuickMenuAction.RECTANGLE -> activeTool == OverlayTool.RECT
+                    StylusQuickMenuAction.CIRCLE -> activeTool == OverlayTool.CIRCLE
+                    StylusQuickMenuAction.TEXT -> activeTool == OverlayTool.TEXT
+                    StylusQuickMenuAction.STICKER -> activeTool == OverlayTool.STICKER
+                    StylusQuickMenuAction.PAN -> activeTool == OverlayTool.HAND
+                    StylusQuickMenuAction.AUTO_CORRECT -> autoCorrectEnabled
+                    else -> false
+                }
+                row.addView(chip("${act.glyph} ${act.shortLabel}", isSelected) { onExecuteAction(act) })
+            }
+            root.addView(scroll)
         }
-        r1Row.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
-        root.addView(r1Scroll)
 
-        root.addView(sectionLabel("Quick Undo / Redo & Saved Pens"))
-        val (r2Scroll, r2Row) = chipRow()
-        r2Row.addView(chip("↩ Undo", false) { onUndo() })
-        r2Row.addView(chip("↪ Redo", false) { onRedo() })
-        myPens.take(8).forEach { p ->
-            r2Row.addView(chip("• ${p.name}", false) { onApplyPreset(p) })
+        root.addView(sectionLabel("Quick Colors & Edit"))
+        val (cScroll, cRow) = chipRow()
+        quickColors.forEach { argb ->
+            cRow.addView(colorSwatch(argb, argb == activeColor) { onSelectColor(argb) })
         }
-        if (!isPremium) {
-            r2Row.addView(chip("Unlock 30 Pens in Pro", false, proLocked = true) { onClose() })
+        cRow.addView(chip(if (isCustomizing) "✓ Done" else "⚙ Edit", isCustomizing) { onToggleCustomizeMode() })
+        root.addView(cScroll)
+
+        if (isCustomizing) {
+            root.addView(sectionLabel("Tap Actions to Add / Remove (3–8)"))
+            StylusQuickMenuAction.entries.chunked(4).forEach { chunk ->
+                val (scroll, row) = chipRow()
+                chunk.forEach { act ->
+                    row.addView(chip("${act.glyph} ${act.shortLabel}", act in customActions) {
+                        onToggleCustomAction(act)
+                    })
+                }
+                root.addView(scroll)
+            }
+            val (rScroll, rRow) = chipRow()
+            rRow.addView(chip("↺ Reset Default", false) { onResetCustomMenu() })
+            root.addView(rScroll)
+        } else if (myPens.isNotEmpty()) {
+            root.addView(sectionLabel("Saved Pens"))
+            val (r2Scroll, r2Row) = chipRow()
+            r2Row.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
+            myPens.take(6).forEach { p ->
+                r2Row.addView(chip("• ${p.name}", false) { onApplyPreset(p) })
+            }
+            if (!isPremium) {
+                r2Row.addView(chip("30 Pens in Pro", false, proLocked = true) { onClose() })
+            }
+            root.addView(r2Scroll)
         }
-        root.addView(r2Scroll)
         return root
     }
 

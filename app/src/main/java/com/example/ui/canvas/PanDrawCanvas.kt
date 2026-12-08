@@ -39,12 +39,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -171,6 +173,7 @@ fun PanDrawCanvas(
     val latestOnStrokePressure by rememberUpdatedState(onStrokePressure)
 
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     var lastStylusTimeMs by remember { mutableLongStateOf(0L) }
     var laserTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -250,11 +253,25 @@ fun PanDrawCanvas(
                         return@awaitEachGesture
                     }
 
+                    val holdSlopPx = viewConfiguration.touchSlop.coerceAtLeast(18f) * 1.4f
+                    val canStylusLongPress = firstDown.type == PointerType.Stylus && !isStylusEraser && latestShortcutRing
+
                     if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestPremium && latestFingerScroll)) {
                         var movedDistance = 0f
                         var lastPos = firstDown.position
                         var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
                         val gestureStartMs = nowMs
+                        var ringOpened = false
+                        val holdJob: Job? = if (canStylusLongPress) {
+                            scope.launch {
+                                delay(460L)
+                                if (!ringOpened && maxPointers == 1 && movedDistance <= holdSlopPx) {
+                                    ringOpened = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    latestOnOpenRing(lastPos)
+                                }
+                            }
+                        } else null
                         firstDown.consume()
                         do {
                             val event = awaitPointerEvent()
@@ -265,10 +282,13 @@ fun PanDrawCanvas(
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
                                 movedDistance += panChange.getDistance()
+                                if (movedDistance > holdSlopPx || pressed.size > 1) {
+                                    holdJob?.cancel()
+                                }
                                 if (pressed.size == 1 && pressed.first().id == firstDown.id) {
                                     lastPos = pressed.first().position
                                 }
-                                if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
+                                if (!ringOpened && centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     latestOnPanZoom(centroid, panChange, zoomChange)
                                 }
                                 event.changes.forEach { change ->
@@ -276,9 +296,10 @@ fun PanDrawCanvas(
                                 }
                             }
                         } while (pressed.isNotEmpty())
+                        holdJob?.cancel()
 
                         val elapsed = System.currentTimeMillis() - gestureStartMs
-                        if (movedDistance < 26f && elapsed < 340L) {
+                        if (!ringOpened && movedDistance < 26f && elapsed < 340L) {
                             when {
                                 maxPointers == 2 -> latestOnTwoFingerUndo()
                                 maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
@@ -341,6 +362,17 @@ fun PanDrawCanvas(
                         var lastPos = firstDown.position
                         var maxPointers = 1
                         val gestureStartMs = nowMs
+                        var ringOpened = false
+                        val holdJob: Job? = if (canStylusLongPress) {
+                            scope.launch {
+                                delay(460L)
+                                if (!ringOpened && !isTransforming && maxPointers == 1 && movedDistance <= holdSlopPx) {
+                                    ringOpened = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    latestOnOpenRing(lastPos)
+                                }
+                            }
+                        } else null
                         firstDown.consume()
                         do {
                             val event = awaitPointerEvent()
@@ -348,11 +380,12 @@ fun PanDrawCanvas(
                             maxPointers = maxOf(maxPointers, pressed.size)
                             if (pressed.size >= 2) {
                                 isTransforming = true
+                                holdJob?.cancel()
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
                                 movedDistance += panChange.getDistance()
-                                if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
+                                if (!ringOpened && centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     latestOnPanZoom(centroid, panChange, zoomChange)
                                 }
                                 event.changes.forEach { change ->
@@ -362,23 +395,27 @@ fun PanDrawCanvas(
                                 val change = pressed.first()
                                 if (change.id == firstDown.id) {
                                     movedDistance += (change.position - lastPos).getDistance()
+                                    if (movedDistance > holdSlopPx) holdJob?.cancel()
                                     lastPos = change.position
                                     if (change.positionChanged()) change.consume()
                                 }
                             }
                         } while (pressed.isNotEmpty())
+                        holdJob?.cancel()
 
                         val elapsed = System.currentTimeMillis() - gestureStartMs
-                        if (movedDistance < 24f && elapsed < 340L && maxPointers == 2) {
-                            latestOnTwoFingerUndo()
-                        } else if (movedDistance < 24f && elapsed < 340L && maxPointers >= 3 && latestPremium) {
-                            latestOnThreeFingerRedo()
-                        } else if (!isTransforming && movedDistance < 24f) {
-                            if (initialTool == DrawingTool.TEXT) {
-                                latestOnTapText(screenToWorld(lastPos))
-                            } else {
-                                latestOnStart(screenToWorld(lastPos))
-                                latestOnFinish()
+                        if (!ringOpened) {
+                            if (movedDistance < 24f && elapsed < 340L && maxPointers == 2) {
+                                latestOnTwoFingerUndo()
+                            } else if (movedDistance < 24f && elapsed < 340L && maxPointers >= 3 && latestPremium) {
+                                latestOnThreeFingerRedo()
+                            } else if (!isTransforming && movedDistance < 24f) {
+                                if (initialTool == DrawingTool.TEXT) {
+                                    latestOnTapText(screenToWorld(lastPos))
+                                } else {
+                                    latestOnStart(screenToWorld(lastPos))
+                                    latestOnFinish()
+                                }
                             }
                         }
                     } else {
@@ -393,31 +430,33 @@ fun PanDrawCanvas(
                         var straightened = false
                         var ringOpened = false
 
-                        fun scheduleHoldDetector(currentScreenPos: Offset) {
+                        fun scheduleHoldDetector(currentScreenPos: Offset, forLongPressMenu: Boolean) {
                             holdJob?.cancel()
-                            if (initialTool != DrawingTool.PEN && initialTool != DrawingTool.CALLIGRAPHY) return
+                            val supportsStraighten = initialTool == DrawingTool.PEN || initialTool == DrawingTool.CALLIGRAPHY
+                            if (!supportsStraighten && !(forLongPressMenu && canStylusLongPress)) return
                             holdJob = scope.launch {
-                                delay(520L)
-                                if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 36f) {
-                                    straightened = true
-                                    latestOnStraighten()
-                                } else if (
-                                    strokeStarted && !isTransforming && !ringOpened &&
-                                    totalSingleDistance <= 10f &&
-                                    firstDown.type == PointerType.Stylus &&
-                                    latestPremium && latestShortcutRing
-                                ) {
-                                    ringOpened = true
-                                    strokeStarted = false
-                                    latestOnCancel()
-                                    latestOnOpenRing(currentScreenPos)
+                                if (forLongPressMenu && canStylusLongPress && totalSingleDistance <= holdSlopPx) {
+                                    delay(460L)
+                                    if (strokeStarted && !isTransforming && !ringOpened && totalSingleDistance <= holdSlopPx) {
+                                        ringOpened = true
+                                        strokeStarted = false
+                                        latestOnCancel()
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        latestOnOpenRing(lastSinglePos)
+                                    }
+                                } else if (supportsStraighten) {
+                                    delay(520L)
+                                    if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 36f) {
+                                        straightened = true
+                                        latestOnStraighten()
+                                    }
                                 }
                             }
                         }
 
                         latestOnStrokePressure(firstDown.pressure)
                         latestOnStart(worldFirst)
-                        scheduleHoldDetector(firstDown.position)
+                        scheduleHoldDetector(firstDown.position, forLongPressMenu = true)
                         firstDown.consume()
 
                         do {
@@ -442,7 +481,7 @@ fun PanDrawCanvas(
                                 val panChange = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = false)
                                 transformMoved += panChange.getDistance() + abs(zoomChange - 1f) * 80f
-                                if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
+                                if (!ringOpened && centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     latestOnPanZoom(centroid, panChange, zoomChange)
                                 }
                                 event.changes.forEach { change ->
@@ -455,8 +494,8 @@ fun PanDrawCanvas(
                                     val delta = (pos - lastSinglePos).getDistance()
                                     totalSingleDistance += delta
                                     lastSinglePos = pos
-                                    if (!straightened && delta > 4f) {
-                                        scheduleHoldDetector(pos)
+                                    if (!straightened && totalSingleDistance > holdSlopPx && delta > 4f) {
+                                        scheduleHoldDetector(pos, forLongPressMenu = false)
                                     }
                                     val batch = ArrayList<Offset>(change.historical.size + 1)
                                     for (hist in change.historical) {
@@ -467,6 +506,8 @@ fun PanDrawCanvas(
                                     latestOnUpdateBatch(batch)
                                     if (change.positionChanged()) change.consume()
                                 }
+                            } else if (ringOpened) {
+                                pressed.forEach { if (it.positionChanged()) it.consume() }
                             }
                         } while (pressed.isNotEmpty())
 
@@ -477,7 +518,7 @@ fun PanDrawCanvas(
                                 maxPointers == 2 -> latestOnTwoFingerUndo()
                                 maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
                             }
-                        } else if (!isTransforming && strokeStarted) {
+                        } else if (!ringOpened && !isTransforming && strokeStarted) {
                             latestOnFinish()
                         }
                     }

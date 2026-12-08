@@ -582,7 +582,11 @@ private fun ScreenInkApp(
                         onSavePalette = { name, colors -> settingsStore.addColorPalette(name, colors, billingState.isPremium) },
                         onDeletePalette = settingsStore::deleteColorPalette,
                         onAddCustomSticker = { glyph -> settingsStore.addCustomSticker(glyph, billingState.isPremium) },
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) }
+                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
                     )
 
                     AppDestination.PDF_EDITOR -> PdfEditorScreen(
@@ -592,7 +596,13 @@ private fun ScreenInkApp(
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
                             viewModel.selectHomeTab(HomeTab.PDF_STUDIO)
                             viewModel.setDestination(AppDestination.HOME)
-                        }
+                        },
+                        isPremium = billingState.isPremium,
+                        settings = settings,
+                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
                     )
 
                     AppDestination.NOTEBOOK_EDITOR -> NotebookEditorScreen(
@@ -609,7 +619,11 @@ private fun ScreenInkApp(
                         onSavePalette = { name, colors -> settingsStore.addColorPalette(name, colors, billingState.isPremium) },
                         onDeletePalette = settingsStore::deleteColorPalette,
                         onAddCustomSticker = { glyph -> settingsStore.addCustomSticker(glyph, billingState.isPremium) },
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) }
+                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
                     )
 
                     AppDestination.FRIEND_ROOM -> FriendRoomScreen(

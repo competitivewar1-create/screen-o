@@ -13,12 +13,15 @@ import com.example.model.PenStyle
 import com.example.model.PersonalizationSettings
 import com.example.model.SavedColorPalette
 import com.example.model.SavedPenPreset
+import com.example.model.StylusQuickMenuAction
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.model.defaultColorPalettes
 import com.example.model.defaultCustomStickers
 import com.example.model.defaultPenPresets
+import com.example.model.defaultStylusQuickMenuActions
+import com.example.model.defaultStylusQuickMenuColors
 import com.example.model.defaultToolbarOrder
 import com.example.platform.FeatureFlags
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -125,6 +128,42 @@ class ScreenInkSettingsStore(context: Context) {
 
     fun resetToolbarOrder() = updateAndPersist {
         it.copy(toolbarOrder = defaultToolbarOrder)
+    }
+
+    /** Toggle one of the 18 actions on/off in the Stylus Long-Press Radial Menu (min 3, max 8). */
+    fun toggleStylusQuickMenuAction(action: StylusQuickMenuAction): Boolean {
+        val current = _settings.value.stylusQuickMenuActions
+        if (action in current) {
+            if (current.size <= 3) return false
+            updateAndPersist { cur -> cur.copy(stylusQuickMenuActions = cur.stylusQuickMenuActions - action) }
+            return true
+        }
+        if (current.size >= 8) return false
+        updateAndPersist { cur -> cur.copy(stylusQuickMenuActions = cur.stylusQuickMenuActions + action) }
+        return true
+    }
+
+    fun moveStylusQuickMenuAction(index: Int, delta: Int) {
+        updateAndPersist { cur ->
+            val list = cur.stylusQuickMenuActions.toMutableList()
+            val target = index + delta
+            if (index !in list.indices || target !in list.indices) return@updateAndPersist cur
+            val item = list.removeAt(index)
+            list.add(target, item)
+            cur.copy(stylusQuickMenuActions = list)
+        }
+    }
+
+    fun setStylusQuickMenuColors(colorsArgb: List<Int>) {
+        val cleaned = colorsArgb.distinct().take(6).ifEmpty { defaultStylusQuickMenuColors }
+        updateAndPersist { cur -> cur.copy(stylusQuickMenuColors = cleaned) }
+    }
+
+    fun resetStylusQuickMenuDefaults() = updateAndPersist {
+        it.copy(
+            stylusQuickMenuActions = defaultStylusQuickMenuActions,
+            stylusQuickMenuColors = defaultStylusQuickMenuColors
+        )
     }
 
     /** Save pen preset (up to 5 Free / 30 Pro). */
@@ -249,6 +288,9 @@ class ScreenInkSettingsStore(context: Context) {
             put("autoVersionHistoryEnabled", s.featureFlags.autoVersionHistoryEnabled)
         }.toString()
 
+        val stylusMenuCsv = s.stylusQuickMenuActions.joinToString(",") { it.name }
+        val stylusColorsJson = JSONArray(s.stylusQuickMenuColors).toString()
+
         prefs.edit()
             .putString(KEY_THEME, s.themeMode.name)
             .putString(KEY_LANGUAGE, s.language.name)
@@ -275,6 +317,8 @@ class ScreenInkSettingsStore(context: Context) {
             .putInt(KEY_SCHEMA_VERSION, s.schemaVersion)
             .putBoolean(KEY_PEN_BOX_ENABLED, s.penBoxLayoutEnabled)
             .putString(KEY_FEATURE_FLAGS, flagsJson)
+            .putString(KEY_STYLUS_MENU_ACTIONS, stylusMenuCsv)
+            .putString(KEY_STYLUS_MENU_COLORS, stylusColorsJson)
             .apply()
     }
 
@@ -375,6 +419,22 @@ class ScreenInkSettingsStore(context: Context) {
             }.getOrNull() ?: FeatureFlags()
         } else FeatureFlags()
 
+        val rawStylusMenu = prefs.getString(KEY_STYLUS_MENU_ACTIONS, null)
+        val parsedStylusMenu = rawStylusMenu?.split(",")
+            ?.mapNotNull { token -> runCatching { StylusQuickMenuAction.valueOf(token) }.getOrNull() }
+            ?.distinct()
+            ?.take(8)
+            ?.ifEmpty { null }
+            ?: defaultStylusQuickMenuActions
+
+        val rawStylusColors = prefs.getString(KEY_STYLUS_MENU_COLORS, null)
+        val parsedStylusColors = if (!rawStylusColors.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(rawStylusColors)
+                (0 until arr.length()).map { arr.optInt(it) }
+            }.getOrNull()?.take(6)?.ifEmpty { null }
+        } else null
+
         return PersonalizationSettings(
             themeMode = theme,
             language = lang,
@@ -402,6 +462,8 @@ class ScreenInkSettingsStore(context: Context) {
             schemaVersion = prefs.getInt(KEY_SCHEMA_VERSION, 4),
             penBoxLayoutEnabled = prefs.getBoolean(KEY_PEN_BOX_ENABLED, true),
             featureFlags = parsedFlags,
+            stylusQuickMenuActions = parsedStylusMenu,
+            stylusQuickMenuColors = parsedStylusColors ?: defaultStylusQuickMenuColors,
         )
     }
 
@@ -435,5 +497,7 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_SCHEMA_VERSION = "schema_version"
         private const val KEY_PEN_BOX_ENABLED = "pen_box_layout_enabled"
         private const val KEY_FEATURE_FLAGS = "feature_flags_json"
+        private const val KEY_STYLUS_MENU_ACTIONS = "stylus_menu_actions"
+        private const val KEY_STYLUS_MENU_COLORS = "stylus_menu_colors"
     }
 }

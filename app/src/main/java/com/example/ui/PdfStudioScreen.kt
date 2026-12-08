@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,11 +86,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.CanvasStyle
+import com.example.model.DrawingTool
 import com.example.model.PdfDocumentSummary
+import com.example.model.PersonalizationSettings
+import com.example.model.ShapeType
+import com.example.model.StylusQuickMenuAction
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
 import com.example.ui.components.BottomStudioDock
 import com.example.ui.components.ColorPalettePopoverContent
+import com.example.ui.components.PenShortcutRingOverlay
 import com.example.ui.components.ShapesPopoverContent
 import com.example.ui.components.StrokeWidthPopoverContent
 import com.example.ui.components.StudioIconButton
@@ -292,6 +298,12 @@ fun PdfEditorScreen(
     viewModel: PdfStudioViewModel,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
+    isPremium: Boolean = false,
+    settings: PersonalizationSettings = PersonalizationSettings(),
+    onToggleStylusMenuAction: (StylusQuickMenuAction) -> Unit = {},
+    onMoveStylusMenuAction: (Int, Int) -> Unit = { _, _ -> },
+    onSaveStylusMenuColors: (List<Int>) -> Unit = {},
+    onResetStylusMenu: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allDocs by viewModel.pdfDocuments.collectAsStateWithLifecycle()
@@ -301,11 +313,14 @@ fun PdfEditorScreen(
 
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
     var isToolbarMinimized by remember { mutableStateOf(false) }
+    var isUiHidden by remember { mutableStateOf(false) }
     var isCanvasLocked by remember { mutableStateOf(false) }
     var isDrawingVisible by remember { mutableStateOf(true) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showPageToolsDialog by remember { mutableStateOf(false) }
+    var showShortcutRing by remember { mutableStateOf(false) }
+    var shortcutRingAnchor by remember { mutableStateOf<Offset?>(null) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
 
     val exportedSavedMsg = stringResource(R.string.pdf_export_saved)
@@ -314,6 +329,7 @@ fun PdfEditorScreen(
     BackHandler {
         when {
             uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
+            showShortcutRing -> showShortcutRing = false
             showClearDialog -> showClearDialog = false
             showExportDialog -> showExportDialog = false
             showPageToolsDialog -> showPageToolsDialog = false
@@ -357,6 +373,12 @@ fun PdfEditorScreen(
                 isCanvasLocked = isCanvasLocked,
                 eraserWidth = uiState.eraserWidth,
                 eraserCursorWorld = uiState.eraserCursorWorld,
+                isPremium = isPremium,
+                inputDrawMode = settings.inputDrawMode,
+                palmRejectionEnabled = settings.palmRejectionEnabled,
+                penButtonEraserEnabled = settings.penButtonEraserEnabled,
+                fingerScrollEnabled = settings.fingerScrollEnabled,
+                penShortcutRingEnabled = settings.penShortcutRingEnabled,
                 onViewportSized = viewModel::onViewportSized,
                 onPanZoom = viewModel::panAndZoom,
                 onStartStroke = { pt ->
@@ -378,6 +400,10 @@ fun PdfEditorScreen(
                 },
                 onLockedAttempt = {
                     scope.launch { snackbarHostState.showSnackbar("PDF annotations locked") }
+                },
+                onOpenShortcutRing = { pt ->
+                    shortcutRingAnchor = pt
+                    showShortcutRing = true
                 }
             )
 
@@ -398,14 +424,37 @@ fun PdfEditorScreen(
                 )
             }
 
+            AnimatedVisibility(
+                visible = isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+            ) {
+                StudioPillSurface {
+                    StudioIconButton(
+                        icon = Icons.Default.Visibility,
+                        contentDescription = stringResource(R.string.action_show_ui),
+                        onClick = { isUiHidden = false },
+                        testTag = "pdf_show_ui_button"
+                    )
+                }
+            }
+
             // Top Studio Bar for PDF Navigation & Export
-            StudioPillSurface(
+            AnimatedVisibility(
+                visible = !isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .displayCutoutPadding()
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
+            StudioPillSurface {
                 Row(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -492,6 +541,7 @@ fun PdfEditorScreen(
                     }
                 }
             }
+            }
 
             // Auto-saved status indicator badge
             AnimatedVisibility(
@@ -528,7 +578,10 @@ fun PdfEditorScreen(
             }
 
             // Bottom Drawing Toolbar
-            Box(
+            AnimatedVisibility(
+                visible = !isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -636,11 +689,61 @@ fun PdfEditorScreen(
                                 x = (dockDragOffset.x + delta.x).coerceIn(-maxXPx, maxXPx),
                                 y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
                             )
-                        }
+                        },
+                        barOpacity = settings.toolbarOpacity,
+                        showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
+                        onQuickSelectColor = viewModel::selectColor,
+                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
                     )
                 }
             }
         }
+    }
+
+    if (showShortcutRing) {
+        PenShortcutRingOverlay(
+            anchorScreen = shortcutRingAnchor,
+            actions = settings.stylusQuickMenuActions,
+            quickColors = settings.stylusQuickMenuColors,
+            activeTool = uiState.activeTool,
+            activeShape = uiState.activeShape,
+            selectedColor = uiState.selectedColor,
+            isUiHidden = isUiHidden,
+            onExecuteAction = { action ->
+                when (action) {
+                    StylusQuickMenuAction.PEN -> viewModel.selectTool(DrawingTool.PEN)
+                    StylusQuickMenuAction.HIGHLIGHTER -> viewModel.selectTool(DrawingTool.HIGHLIGHTER)
+                    StylusQuickMenuAction.ERASER -> viewModel.selectTool(DrawingTool.ERASER)
+                    StylusQuickMenuAction.LASSO -> viewModel.selectTool(DrawingTool.LASSO)
+                    StylusQuickMenuAction.LASER -> viewModel.selectTool(DrawingTool.LASER)
+                    StylusQuickMenuAction.LINE -> viewModel.selectShape(ShapeType.LINE)
+                    StylusQuickMenuAction.ARROW -> viewModel.selectShape(ShapeType.ARROW)
+                    StylusQuickMenuAction.RECTANGLE -> viewModel.selectShape(ShapeType.RECTANGLE)
+                    StylusQuickMenuAction.CIRCLE -> viewModel.selectShape(ShapeType.OVAL)
+                    StylusQuickMenuAction.TEXT -> viewModel.selectTool(DrawingTool.TEXT)
+                    StylusQuickMenuAction.STICKER -> viewModel.selectTool(DrawingTool.STICKER)
+                    StylusQuickMenuAction.PAN -> viewModel.selectTool(DrawingTool.PAN)
+                    StylusQuickMenuAction.UNDO -> viewModel.undo()
+                    StylusQuickMenuAction.REDO -> viewModel.redo()
+                    StylusQuickMenuAction.TOGGLE_FULLSCREEN -> isUiHidden = !isUiHidden
+                    StylusQuickMenuAction.RULER -> {
+                        scope.launch { snackbarHostState.showSnackbar("Ruler is available in Whiteboard & Notebook") }
+                    }
+                    StylusQuickMenuAction.AUTO_CORRECT -> {
+                        scope.launch { snackbarHostState.showSnackbar("Pen Auto-Correct is available in Whiteboard & Notebook") }
+                    }
+                    StylusQuickMenuAction.CLEAR -> showClearDialog = true
+                }
+            },
+            onSelectTool = viewModel::selectTool,
+            onUndo = viewModel::undo,
+            onSelectColor = viewModel::selectColor,
+            onToggleActionSlot = onToggleStylusMenuAction,
+            onMoveActionSlot = onMoveStylusMenuAction,
+            onSaveQuickColors = onSaveStylusMenuColors,
+            onResetMenu = onResetStylusMenu,
+            onDismiss = { showShortcutRing = false }
+        )
     }
 
     uiState.pendingTextDraft?.let { draft ->

@@ -166,6 +166,51 @@ val defaultToolbarOrder: List<ToolbarItemId> = listOf(
     ToolbarItemId.MORE,
 )
 
+enum class StylusQuickMenuAction(
+    val shortLabel: String,
+    val glyph: String,
+    val category: String,
+) {
+    PEN("Pen", "✎", "Tool"),
+    HIGHLIGHTER("Hi-Lite", "🖍", "Tool"),
+    ERASER("Eraser", "⌫", "Tool"),
+    LASSO("Lasso", "➰", "Tool"),
+    LASER("Laser", "🔴", "Tool"),
+    LINE("Line", "╱", "Shape"),
+    ARROW("Arrow", "↗", "Shape"),
+    RECTANGLE("Rect", "▭", "Shape"),
+    CIRCLE("Circle", "◯", "Shape"),
+    TEXT("Text", "T", "Smart"),
+    STICKER("Sticker", "⭐", "Smart"),
+    PAN("Hand", "✋", "Navigate"),
+    UNDO("Undo", "↩", "Action"),
+    REDO("Redo", "↪", "Action"),
+    TOGGLE_FULLSCREEN("UI Bar", "⛶", "Workspace"),
+    RULER("Ruler", "📏", "Guide"),
+    AUTO_CORRECT("AutoTxt", "✍", "Smart"),
+    CLEAR("Clear", "🗑", "Action"),
+}
+
+val defaultStylusQuickMenuActions: List<StylusQuickMenuAction> = listOf(
+    StylusQuickMenuAction.PEN,
+    StylusQuickMenuAction.HIGHLIGHTER,
+    StylusQuickMenuAction.ERASER,
+    StylusQuickMenuAction.ARROW,
+    StylusQuickMenuAction.LASSO,
+    StylusQuickMenuAction.TEXT,
+    StylusQuickMenuAction.UNDO,
+    StylusQuickMenuAction.TOGGLE_FULLSCREEN,
+)
+
+val defaultStylusQuickMenuColors: List<Int> = listOf(
+    0xFF0B6E7A.toInt(),
+    0xFF102A3A.toInt(),
+    0xFFEF4444.toInt(),
+    0xFFF59E0B.toInt(),
+    0xFF2563EB.toInt(),
+    0xFF10B981.toInt(),
+)
+
 enum class ToolbarDockEdge {
     FLOAT,
     LEFT,
@@ -463,6 +508,8 @@ data class PersonalizationSettings(
     val schemaVersion: Int = 4,
     val penBoxLayoutEnabled: Boolean = true,
     val featureFlags: com.example.platform.FeatureFlags = com.example.platform.FeatureFlags(),
+    val stylusQuickMenuActions: List<StylusQuickMenuAction> = defaultStylusQuickMenuActions,
+    val stylusQuickMenuColors: List<Int> = defaultStylusQuickMenuColors,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

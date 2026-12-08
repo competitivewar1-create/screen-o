@@ -117,9 +117,15 @@ import com.example.ui.components.StickersPopoverContent
 import androidx.compose.material3.OutlinedTextField
 
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.LaunchedEffect
+import com.example.model.DrawingTool
 import com.example.model.SavedPenPreset
+import com.example.model.ShapeType
+import com.example.model.StylusQuickMenuAction
 import com.example.ui.components.HandwritingAutoCorrectBanner
+import com.example.ui.components.PenShortcutRingOverlay
 import kotlinx.coroutines.delay
 
 @Composable
@@ -570,6 +576,10 @@ fun NotebookEditorScreen(
     onDeletePalette: (String) -> Unit = {},
     onAddCustomSticker: (String) -> Unit = {},
     onOpenPremium: () -> Unit = {},
+    onToggleStylusMenuAction: (StylusQuickMenuAction) -> Unit = {},
+    onMoveStylusMenuAction: (Int, Int) -> Unit = { _, _ -> },
+    onSaveStylusMenuColors: (List<Int>) -> Unit = {},
+    onResetStylusMenu: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -578,10 +588,13 @@ fun NotebookEditorScreen(
 
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
     var isToolbarMinimized by remember { mutableStateOf(false) }
+    var isUiHidden by remember { mutableStateOf(false) }
     var isCanvasLocked by remember { mutableStateOf(false) }
     var isDrawingVisible by remember { mutableStateOf(true) }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showShortcutRing by remember { mutableStateOf(false) }
+    var shortcutRingAnchor by remember { mutableStateOf<Offset?>(null) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(settings.handwritingLanguageTag) {
@@ -679,9 +692,32 @@ fun NotebookEditorScreen(
                 onTwoFingerUndo = viewModel::undo,
                 onThreeFingerRedo = { if (isPremium) viewModel.redo() else onOpenPremium() },
                 onStraightenActiveStroke = viewModel::straightenActiveStroke,
+                onOpenShortcutRing = { pt ->
+                    shortcutRingAnchor = pt
+                    showShortcutRing = true
+                },
                 onMoveRuler = viewModel::moveRuler,
                 onExpireLasers = viewModel::expireOldLaserStrokes
             )
+
+            AnimatedVisibility(
+                visible = isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+            ) {
+                StudioPillSurface {
+                    StudioIconButton(
+                        icon = Icons.Default.Visibility,
+                        contentDescription = stringResource(R.string.action_show_ui),
+                        onClick = { isUiHidden = false },
+                        testTag = "notebook_show_ui_button"
+                    )
+                }
+            }
 
             if (activePopover != ActivePopover.NONE) {
                 Box(
@@ -695,12 +731,17 @@ fun NotebookEditorScreen(
             }
 
             // Top Bar + Page Switcher Strip
-            Column(
+            AnimatedVisibility(
+                visible = !isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+            Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -854,9 +895,13 @@ fun NotebookEditorScreen(
                     }
                 }
             }
+            }
 
             // Bottom Drawing Dock
-            Box(
+            AnimatedVisibility(
+                visible = !isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -1053,6 +1098,56 @@ fun NotebookEditorScreen(
                         onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
                     )
                 }
+            }
+
+            if (showShortcutRing) {
+                PenShortcutRingOverlay(
+                    anchorScreen = shortcutRingAnchor,
+                    actions = settings.stylusQuickMenuActions,
+                    quickColors = settings.stylusQuickMenuColors,
+                    activeTool = uiState.activeTool,
+                    activeShape = uiState.activeShape,
+                    selectedColor = uiState.selectedColor,
+                    isUiHidden = isUiHidden,
+                    onExecuteAction = { action ->
+                        when (action) {
+                            StylusQuickMenuAction.PEN -> viewModel.selectTool(DrawingTool.PEN)
+                            StylusQuickMenuAction.HIGHLIGHTER -> viewModel.selectTool(DrawingTool.HIGHLIGHTER)
+                            StylusQuickMenuAction.ERASER -> viewModel.selectTool(DrawingTool.ERASER)
+                            StylusQuickMenuAction.LASSO -> viewModel.selectTool(DrawingTool.LASSO)
+                            StylusQuickMenuAction.LASER -> viewModel.selectTool(DrawingTool.LASER)
+                            StylusQuickMenuAction.LINE -> viewModel.selectShape(ShapeType.LINE)
+                            StylusQuickMenuAction.ARROW -> viewModel.selectShape(ShapeType.ARROW)
+                            StylusQuickMenuAction.RECTANGLE -> viewModel.selectShape(ShapeType.RECTANGLE)
+                            StylusQuickMenuAction.CIRCLE -> viewModel.selectShape(ShapeType.OVAL)
+                            StylusQuickMenuAction.TEXT -> viewModel.selectTool(DrawingTool.TEXT)
+                            StylusQuickMenuAction.STICKER -> viewModel.selectTool(DrawingTool.STICKER)
+                            StylusQuickMenuAction.PAN -> viewModel.selectTool(DrawingTool.PAN)
+                            StylusQuickMenuAction.UNDO -> viewModel.undo()
+                            StylusQuickMenuAction.REDO -> viewModel.redo()
+                            StylusQuickMenuAction.TOGGLE_FULLSCREEN -> isUiHidden = !isUiHidden
+                            StylusQuickMenuAction.RULER -> {
+                                if (!isPremium) onOpenPremium() else viewModel.toggleRuler()
+                            }
+                            StylusQuickMenuAction.AUTO_CORRECT -> {
+                                viewModel.toggleAutoCorrectPen()
+                                viewModel.recognizeAndAutoCorrectStrokes(
+                                    context = context,
+                                    fallbackLanguage = settings.language
+                                )
+                            }
+                            StylusQuickMenuAction.CLEAR -> showClearDialog = true
+                        }
+                    },
+                    onSelectTool = viewModel::selectTool,
+                    onUndo = viewModel::undo,
+                    onSelectColor = viewModel::selectColor,
+                    onToggleActionSlot = onToggleStylusMenuAction,
+                    onMoveActionSlot = onMoveStylusMenuAction,
+                    onSaveQuickColors = onSaveStylusMenuColors,
+                    onResetMenu = onResetStylusMenu,
+                    onDismiss = { showShortcutRing = false }
+                )
             }
         }
     }

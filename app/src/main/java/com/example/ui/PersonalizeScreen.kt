@@ -60,6 +60,7 @@ import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.ui.components.MascotAvatar
+import com.example.ui.components.StylusMenuCustomizerDialog
 import com.example.ui.components.ThemeModeSegmentedRow
 
 import androidx.compose.foundation.background
@@ -68,6 +69,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Slider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.example.model.HandwritingLanguageOption
@@ -86,6 +91,7 @@ fun PersonalizeScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    var showStylusMenuCustomizer by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -271,12 +277,16 @@ fun PersonalizeScreen(
                                 }
                             )
                             ToggleSettingRow(
-                                label = "Stylus long-press shortcut ring" + if (!isPremium) " (Pro)" else "",
+                                label = "Stylus long-press point menu (shows right where pen points)",
                                 checked = settings.penShortcutRingEnabled,
-                                onCheckedChange = { enabled ->
-                                    if (!isPremium) onOpenPremium() else settingsStore.setPenShortcutRing(enabled)
-                                }
+                                onCheckedChange = { enabled -> settingsStore.setPenShortcutRing(enabled) }
                             )
+                            OutlinedButton(
+                                onClick = { showStylusMenuCustomizer = true },
+                                modifier = Modifier.fillMaxWidth().testTag("customize_stylus_menu_button")
+                            ) {
+                                Text("Customize Stylus Point Menu (${settings.stylusQuickMenuActions.size}/8 tools)")
+                            }
                         }
                     }
                 }
@@ -530,6 +540,19 @@ fun PersonalizeScreen(
                 }
             }
         }
+    }
+
+    if (showStylusMenuCustomizer) {
+        StylusMenuCustomizerDialog(
+            activeActions = settings.stylusQuickMenuActions,
+            activeColors = settings.stylusQuickMenuColors,
+            currentInkColorArgb = settings.stylusQuickMenuColors.firstOrNull() ?: 0xFF0B6E7A.toInt(),
+            onToggleAction = settingsStore::toggleStylusQuickMenuAction,
+            onMoveAction = settingsStore::moveStylusQuickMenuAction,
+            onSaveColors = settingsStore::setStylusQuickMenuColors,
+            onResetDefaults = settingsStore::resetStylusQuickMenuDefaults,
+            onDismiss = { showStylusMenuCustomizer = false }
+        )
     }
 }
 

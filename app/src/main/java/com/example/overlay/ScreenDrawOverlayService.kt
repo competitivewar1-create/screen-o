@@ -45,6 +45,7 @@ import com.example.model.MascotId
 import com.example.model.OverlayPaperStyle
 import com.example.model.PenStyle
 import com.example.model.SavedPenPreset
+import com.example.model.StylusQuickMenuAction
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
@@ -277,12 +278,8 @@ class ScreenDrawOverlayService : Service() {
                 onSelectionChanged = { hasSel -> updateLassoBarVisibility(hasSel) },
                 onProFeatureBlocked = { msg -> showToast(msg) },
                 onPenStrokeCommitted = { strokeId -> handleOverlayPenStrokeCommitted(strokeId) },
-                onRequestShortcutRing = {
-                    if (billingRepo.state.value.isPremium) {
-                        showShortcutRingPopup()
-                    } else {
-                        showToast("Pen Shortcut Ring requires ScreenInk Pro")
-                    }
+                onRequestShortcutRing = { anchorX, anchorY ->
+                    showShortcutRingPopup(anchorX, anchorY)
                 }
             ).apply {
                 setPremiumState(pro)
@@ -575,7 +572,7 @@ class ScreenDrawOverlayService : Service() {
                 ).apply { marginEnd = dp(5) }
                 setOnClickListener { onToolbarItemClicked(itemId) }
                 setOnLongClickListener {
-                    if (itemId == ToolbarItemId.PEN && billingRepo.state.value.isPremium) {
+                    if (itemId == ToolbarItemId.PEN) {
                         showShortcutRingPopup()
                         true
                     } else false
@@ -633,7 +630,7 @@ class ScreenDrawOverlayService : Service() {
                 }
                 setOnClickListener { onPenBoxSlotClicked(slot) }
                 setOnLongClickListener {
-                    if (slot == PenBoxSlot.PEN_NIB && isPro) {
+                    if (slot == PenBoxSlot.PEN_NIB) {
                         showShortcutRingPopup()
                         true
                     } else if (slot == PenBoxSlot.SHAPE_PEN_NIB) {
@@ -1128,23 +1125,77 @@ class ScreenDrawOverlayService : Service() {
         attachPopupPanel(panel)
     }
 
-    private fun showShortcutRingPopup() {
+    private fun showShortcutRingPopup(
+        anchorX: Float? = null,
+        anchorY: Float? = null,
+        isCustomizing: Boolean = false,
+    ) {
         val builder = currentPanelBuilder()
         val isPro = billingRepo.state.value.isPremium
+        val currentSettings = settingsStore.settings.value
         val panel = builder.buildShortcutRingPopup(
             isPremium = isPro,
             activeTool = activeTool,
+            activeColor = activeColor,
             autoCorrectEnabled = autoCorrectPenEnabled,
-            myPens = settingsStore.settings.value.myPens,
-            onSelectTool = { tool ->
-                selectDrawingTool(tool)
+            myPens = currentSettings.myPens,
+            customActions = currentSettings.stylusQuickMenuActions,
+            quickColors = currentSettings.stylusQuickMenuColors,
+            isCustomizing = isCustomizing,
+            onExecuteAction = { action ->
+                when (action) {
+                    StylusQuickMenuAction.PEN -> selectDrawingTool(OverlayTool.PEN)
+                    StylusQuickMenuAction.HIGHLIGHTER -> selectDrawingTool(OverlayTool.HIGHLIGHTER)
+                    StylusQuickMenuAction.ERASER -> selectDrawingTool(OverlayTool.ERASER)
+                    StylusQuickMenuAction.LASSO -> selectDrawingTool(OverlayTool.LASSO)
+                    StylusQuickMenuAction.LASER -> selectDrawingTool(OverlayTool.LASER)
+                    StylusQuickMenuAction.LINE -> selectDrawingTool(OverlayTool.LINE)
+                    StylusQuickMenuAction.ARROW -> selectDrawingTool(OverlayTool.ARROW)
+                    StylusQuickMenuAction.RECTANGLE -> selectDrawingTool(OverlayTool.RECT)
+                    StylusQuickMenuAction.CIRCLE -> selectDrawingTool(OverlayTool.CIRCLE)
+                    StylusQuickMenuAction.TEXT -> selectDrawingTool(OverlayTool.TEXT)
+                    StylusQuickMenuAction.STICKER -> selectDrawingTool(OverlayTool.STICKER)
+                    StylusQuickMenuAction.PAN -> toggleHandPassThrough(true)
+                    StylusQuickMenuAction.UNDO -> canvasView?.undoLastStroke()
+                    StylusQuickMenuAction.REDO -> canvasView?.redoLastStroke()
+                    StylusQuickMenuAction.TOGGLE_FULLSCREEN -> toggleMinimized(!isMinimized)
+                    StylusQuickMenuAction.RULER -> {
+                        val visible = canvasView?.toggleRuler() ?: false
+                        showToast(if (visible) "Ruler shown" else "Ruler hidden")
+                    }
+                    StylusQuickMenuAction.AUTO_CORRECT -> {
+                        autoCorrectPenEnabled = !autoCorrectPenEnabled
+                        settingsStore.setAutoCorrectHandwriting(autoCorrectPenEnabled)
+                    }
+                    StylusQuickMenuAction.CLEAR -> canvasView?.clearStrokes()
+                }
                 refreshToolbarStates()
+                dismissAllPopups()
+            },
+            onSelectColor = { color ->
+                activeColor = color
+                canvasView?.setStrokeColor(color)
+                if (activeTool == OverlayTool.HAND) selectDrawingTool(OverlayTool.PEN)
+                refreshToolbarStates()
+                dismissAllPopups()
+            },
+            onToggleCustomAction = { action ->
+                val ok = settingsStore.toggleStylusQuickMenuAction(action)
+                if (!ok) showToast("Keep 3 to 8 actions in Stylus Menu")
+                showShortcutRingPopup(anchorX, anchorY, isCustomizing = true)
+            },
+            onResetCustomMenu = {
+                settingsStore.resetStylusQuickMenuDefaults()
+                showShortcutRingPopup(anchorX, anchorY, isCustomizing = true)
+            },
+            onToggleCustomizeMode = {
+                showShortcutRingPopup(anchorX, anchorY, isCustomizing = !isCustomizing)
             },
             onToggleAutoCorrect = {
                 autoCorrectPenEnabled = !autoCorrectPenEnabled
                 settingsStore.setAutoCorrectHandwriting(autoCorrectPenEnabled)
                 refreshToolbarStates()
-                showShortcutRingPopup()
+                showShortcutRingPopup(anchorX, anchorY, isCustomizing = isCustomizing)
             },
             onApplyPreset = { preset ->
                 activeColor = preset.colorArgb
@@ -1157,12 +1208,11 @@ class ScreenDrawOverlayService : Service() {
                 canvasView?.setPenStyle(activePenStyle)
                 selectDrawingTool(OverlayTool.PEN)
                 refreshToolbarStates()
+                dismissAllPopups()
             },
-            onUndo = { canvasView?.undoLastStroke() },
-            onRedo = { canvasView?.redoLastStroke() },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelAt(panel, anchorX, anchorY)
     }
 
     private fun showHighlighterPopup() {
@@ -1270,10 +1320,7 @@ class ScreenDrawOverlayService : Service() {
                 showMorePopup()
             },
             onOpenAutoCorrect = { showAutoCorrectPopup() },
-            onOpenShortcutRing = {
-                if (!isPro) showToast("Pen Shortcut Ring requires ScreenInk Pro")
-                else showShortcutRingPopup()
-            },
+            onOpenShortcutRing = { showShortcutRingPopup() },
             onRedo = { canvasView?.redoLastStroke(); dismissAllPopups() },
             onScreenshotHide = { triggerScreenshotHideMode() },
             onOpenTimer = {
@@ -1342,16 +1389,30 @@ class ScreenDrawOverlayService : Service() {
     }
 
     private fun attachPopupPanel(panel: LinearLayout) {
+        attachPopupPanelAt(panel, null, null)
+    }
+
+    private fun attachPopupPanelAt(panel: LinearLayout, anchorX: Float?, anchorY: Float?) {
         dismissAllPopups()
         wakeSmartToolbar()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val panelW = minOf(screenW - dp(24), dp(370))
         val params = WindowManager.LayoutParams(
-            minOf(resources.displayMetrics.widthPixels - dp(24), dp(370)),
+            panelW,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.CENTER
+            if (anchorX != null && anchorY != null) {
+                gravity = Gravity.TOP or Gravity.START
+                val approxH = dp(240)
+                x = (anchorX.toInt() - panelW / 2).coerceIn(dp(12), (screenW - panelW - dp(12)).coerceAtLeast(dp(12)))
+                y = (anchorY.toInt() - approxH / 2).coerceIn(dp(24), (screenH - approxH - dp(24)).coerceAtLeast(dp(24)))
+            } else {
+                gravity = Gravity.CENTER
+            }
         }
         activePopupView = panel
         windowManager.addView(panel, params)

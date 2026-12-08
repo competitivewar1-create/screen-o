@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.example.model.EraserMode
@@ -50,7 +51,7 @@ class OverlayDrawingCanvasView(
     private val onSelectionChanged: (Boolean) -> Unit = {},
     private val onProFeatureBlocked: (String) -> Unit = {},
     private val onPenStrokeCommitted: (Long) -> Unit = {},
-    private val onRequestShortcutRing: () -> Unit = {},
+    private val onRequestShortcutRing: (Float, Float) -> Unit = { _, _ -> },
 ) : View(context) {
 
     private sealed interface OverlayItem {
@@ -156,9 +157,25 @@ class OverlayDrawingCanvasView(
     private var gestureDownX = 0f
     private var gestureDownY = 0f
 
-    // Hold-still straighten runnable
+    // Hold-still straighten & stylus long-press shortcut ring runnables
     private val mainHandler = Handler(Looper.getMainLooper())
     private val straightenRunnable = Runnable { straightenCurrentStroke() }
+    private var holdDownX = 0f
+    private var holdDownY = 0f
+    private var holdMovedBeyondSlop = false
+    private var shortcutHoldTriggered = false
+    private val shortcutRingRunnable = Runnable {
+        if (!shortcutHoldTriggered && !holdMovedBeyondSlop && maxPointersInGesture <= 1 && shortcutRingEnabled) {
+            shortcutHoldTriggered = true
+            mainHandler.removeCallbacks(straightenRunnable)
+            currentPoints.clear()
+            isDrawingShape = false
+            lassoPolygon.clear()
+            invalidate()
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onRequestShortcutRing(holdDownX, holdDownY)
+        }
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -487,10 +504,36 @@ class OverlayDrawingCanvasView(
         }
 
         if (isEraserTip) {
+            mainHandler.removeCallbacks(shortcutRingRunnable)
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
                 performErase(x, y)
             }
             return true
+        }
+
+        if (activeTool == OverlayTool.HAND) return false
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            shortcutHoldTriggered = false
+            holdMovedBeyondSlop = false
+            holdDownX = x
+            holdDownY = y
+            mainHandler.removeCallbacks(shortcutRingRunnable)
+            if (isStylus && shortcutRingEnabled) {
+                mainHandler.postDelayed(shortcutRingRunnable, 460L)
+            }
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            if (shortcutHoldTriggered) return true
+            if (hypot(x - holdDownX, y - holdDownY) > dpF(12f)) {
+                holdMovedBeyondSlop = true
+                mainHandler.removeCallbacks(shortcutRingRunnable)
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mainHandler.removeCallbacks(shortcutRingRunnable)
+            if (shortcutHoldTriggered) {
+                shortcutHoldTriggered = false
+                return true
+            }
         }
 
         when (activeTool) {
