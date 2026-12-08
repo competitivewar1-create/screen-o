@@ -8,7 +8,9 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import com.example.model.CustomThemeConfig
 
 private val DarkColorScheme = darkColorScheme(
     primary = TealBright,
@@ -54,10 +56,50 @@ private val LightColorScheme = lightColorScheme(
 fun PanDrawTheme(
     darkTheme: Boolean = false,
     dynamicColor: Boolean = false,
+    customTheme: CustomThemeConfig? = null,
     content: @Composable () -> Unit,
 ) {
     val colorScheme =
         when {
+            customTheme != null && customTheme.enabled -> {
+                val primary = Color(customTheme.primaryArgb)
+                val bg = Color(customTheme.backgroundArgb)
+                val surf = Color(customTheme.surfaceArgb)
+                val onPri = if (primary.luminance() > 0.52f) InkBlack else Color.White
+                if (customTheme.isDark) {
+                    darkColorScheme(
+                        primary = primary,
+                        onPrimary = onPri,
+                        primaryContainer = primary.copy(alpha = 0.25f),
+                        onPrimaryContainer = ChalkWhite,
+                        secondary = primary,
+                        onSecondary = onPri,
+                        background = bg,
+                        onBackground = ChalkWhite,
+                        surface = surf,
+                        onSurface = ChalkWhite,
+                        surfaceVariant = Color(0xFF1F3240),
+                        onSurfaceVariant = Color(0xFFB3CBD9),
+                        outline = primary.copy(alpha = 0.45f),
+                    )
+                } else {
+                    lightColorScheme(
+                        primary = primary,
+                        onPrimary = onPri,
+                        primaryContainer = primary.copy(alpha = 0.16f),
+                        onPrimaryContainer = InkBlack,
+                        secondary = primary,
+                        onSecondary = onPri,
+                        background = bg,
+                        onBackground = InkBlack,
+                        surface = surf,
+                        onSurface = InkBlack,
+                        surfaceVariant = bg,
+                        onSurfaceVariant = Color(0xFF476478),
+                        outline = primary.copy(alpha = 0.35f),
+                    )
+                }
+            }
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 val context = LocalContext.current
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

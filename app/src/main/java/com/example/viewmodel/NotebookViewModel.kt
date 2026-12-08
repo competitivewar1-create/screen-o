@@ -9,14 +9,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.DrawingSerializer
+import com.example.data.HandwritingAutoCorrectEngine
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.StudySuiteRepository
+import com.example.data.TextAutoCorrector
 import com.example.data.local.PanDrawDatabase
+import com.example.model.AppLanguage
 import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
 import com.example.model.EraserMode
+import com.example.model.HandwritingLanguageOption
 import com.example.model.LaserMode
 import com.example.model.LassoSelection
 import com.example.model.LinePattern
@@ -24,6 +28,7 @@ import com.example.model.NotebookFolderSummary
 import com.example.model.NotebookPageData
 import com.example.model.NotebookSummary
 import com.example.model.PenStyle
+import com.example.model.PendingHandwritingResult
 import com.example.model.RulerState
 import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
@@ -84,6 +89,9 @@ data class NotebookEditorUiState(
     val lassoSelection: LassoSelection? = null,
     val lassoPolygon: List<Offset> = emptyList(),
     val rulerState: RulerState = RulerState(),
+    val autoCorrectPenEnabled: Boolean = false,
+    val handwritingLanguageTag: String = HandwritingLanguageOption.AUTO.tag,
+    val pendingHandwriting: PendingHandwritingResult? = null,
     val isExporting: Boolean = false,
     val lastSavedAt: Long? = null,
 ) {
@@ -338,6 +346,21 @@ class NotebookViewModel(
                 pages = updatedPages,
                 saveToDownloads = saveToDownloads
             )
+            _uiState.update { it.copy(isExporting = false) }
+            onResult(result)
+        }
+    }
+
+    fun exportFolderAsPdf(
+        folderId: Long,
+        folderName: String,
+        saveToDownloads: Boolean = true,
+        onResult: (PdfExportResult?) -> Unit,
+    ) {
+        val repo = repository ?: return onResult(null)
+        _uiState.update { it.copy(isExporting = true) }
+        viewModelScope.launch {
+            val result = repo.exportFolderAsPdf(folderId, folderName, saveToDownloads)
             _uiState.update { it.copy(isExporting = false) }
             onResult(result)
         }
@@ -977,6 +1000,108 @@ class NotebookViewModel(
         scheduleAutoSave()
     }
 
+    fun toggleAutoCorrectPen() {
+        _uiState.update { it.copy(autoCorrectPenEnabled = !it.autoCorrectPenEnabled, pendingHandwriting = null) }
+    }
+
+    fun setHandwritingLanguageTag(tag: String) {
+        _uiState.update { it.copy(handwritingLanguageTag = tag) }
+    }
+
+    fun recognizeAndAutoCorrectStrokes(
+        context: Context,
+        strokeIds: Set<Long>? = null,
+        fallbackLanguage: AppLanguage = AppLanguage.EN,
+        onNoneFound: () -> Unit = {},
+    ) {
+        val state = _uiState.value
+        val targetStrokes = if (!strokeIds.isNullOrEmpty()) {
+            state.elements.filterIsInstance<DrawingElement.InkStroke>()
+                .filter { it.id in strokeIds && !it.isLaser && it.points.isNotEmpty() }
+        } else {
+            val sel = state.lassoSelection
+            if (sel != null) {
+                state.elements.filterIsInstance<DrawingElement.InkStroke>()
+                    .filter { it.id in sel.selectedIds && !it.isLaser && it.points.isNotEmpty() }
+            } else {
+                state.elements.filterIsInstance<DrawingElement.InkStroke>()
+                    .filter { !it.isLaser && it.points.isNotEmpty() }
+                    .takeLast(8)
+            }
+        }
+        if (targetStrokes.isEmpty()) {
+            onNoneFound()
+            return
+        }
+        viewModelScope.launch {
+            val engine = HandwritingAutoCorrectEngine(context.applicationContext)
+            val result = engine.recognizeAndAutoCorrect(
+                elements = targetStrokes,
+                languageTag = state.handwritingLanguageTag,
+                fallbackAppLanguage = fallbackLanguage
+            )
+            if (result == null || result.correctedText.isBlank()) {
+                onNoneFound()
+                return@launch
+            }
+            val minX = targetStrokes.flatMap { it.points }.minOf { it.x }
+            val minY = targetStrokes.flatMap { it.points }.minOf { it.y }
+            val maxY = targetStrokes.flatMap { it.points }.maxOf { it.y }
+            val estFont = (maxY - minY).coerceIn(22f, 54f)
+            _uiState.update { cur ->
+                cur.copy(
+                    pendingHandwriting = PendingHandwritingResult(
+                        sourceStrokeIds = targetStrokes.map { it.id }.toSet(),
+                        rawText = result.rawText,
+                        correctedText = result.correctedText,
+                        languageTag = result.languageTag,
+                        worldX = minX,
+                        worldY = maxY,
+                        fontSizeWorld = estFont,
+                        colorArgb = targetStrokes.last().colorArgb,
+                        usedMlKit = result.usedMlKit
+                    )
+                )
+            }
+        }
+    }
+
+    fun acceptPendingHandwriting(customEditedText: String? = null) {
+        val pending = _uiState.value.pendingHandwriting ?: return
+        val finalRaw = customEditedText ?: pending.correctedText
+        val cleanText = TextAutoCorrector.autoCorrect(finalRaw, pending.languageTag).ifBlank { finalRaw.trim() }
+        if (cleanText.isBlank()) {
+            dismissPendingHandwriting()
+            return
+        }
+        _uiState.update { state ->
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
+            val remaining = state.elements.filterNot { it.id in pending.sourceStrokeIds }
+            val textEl = DrawingElement.TextElement(
+                id = nextElementId++,
+                layerId = state.activeLayerId,
+                text = cleanText,
+                position = Offset(pending.worldX, pending.worldY),
+                fontSizeWorld = pending.fontSizeWorld,
+                colorArgb = pending.colorArgb,
+                alpha = state.inkOpacity,
+                hasBackdrop = true
+            )
+            state.copy(
+                elements = remaining + textEl,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                pendingHandwriting = null,
+                lassoSelection = null
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun dismissPendingHandwriting() {
+        _uiState.update { it.copy(pendingHandwriting = null) }
+    }
+
     fun clearPageInk() {
         _uiState.update { state ->
             if (state.elements.isEmpty()) return@update state
@@ -985,7 +1110,8 @@ class NotebookViewModel(
                 activeElement = null,
                 undoStack = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps),
                 redoStack = emptyList(),
-                lassoSelection = null
+                lassoSelection = null,
+                pendingHandwriting = null
             )
         }
         scheduleAutoSave()

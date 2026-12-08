@@ -207,47 +207,79 @@ object PdfUtils {
             val pageW = 1080
             val pageH = 1440
             pages.forEachIndexed { idx, page ->
-                val payload = runCatching { DrawingSerializer.decode(page.payloadJson) }.getOrNull()
-                val style = payload?.canvasStyle ?: page.canvasStyle
-                val elements = payload?.elements.orEmpty()
-                    .filterNot { it is DrawingElement.InkStroke && it.isLaser }
-
-                val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
-                val outPage = pdfDocument.startPage(pageInfo)
-                val canvas = outPage.canvas
-
-                val bg = when (style) {
-                    CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
-                    CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
-                    else -> CanvasPaperBg.toArgb()
-                }
-                canvas.drawColor(bg)
-
-                canvas.save()
-                canvas.translate(pageW / 2f, pageH / 2f)
-                ImageUtils.drawWorldGrid(
-                    canvas = canvas,
-                    canvasStyle = style,
-                    viewLeft = -pageW / 2f,
-                    viewTop = -pageH / 2f,
-                    viewRight = pageW / 2f,
-                    viewBottom = pageH / 2f,
-                    zoom = 1f
-                )
-                for (el in elements) {
-                    ImageUtils.drawElementToAndroidCanvas(canvas, el, 1f)
-                }
-                canvas.restore()
-
-                pdfDocument.finishPage(outPage)
+                renderNotebookPageToPdf(pdfDocument, pageW, pageH, idx + 1, page)
             }
-
             finalizePdfExport(context, pdfDocument, title, "notebook", saveToDownloads)
         } catch (_: Exception) {
             null
         } finally {
             runCatching { pdfDocument.close() }
         }
+    }
+
+    suspend fun exportFolderAsPdf(
+        context: Context,
+        folderName: String,
+        notebooksWithPages: List<Pair<String, List<NotebookPageData>>>,
+        saveToDownloads: Boolean = true,
+    ): PdfExportResult? = withContext(Dispatchers.IO) {
+        val allPages = notebooksWithPages.flatMap { it.second }
+        if (allPages.isEmpty()) return@withContext null
+        val pdfDocument = PdfDocument()
+        try {
+            val pageW = 1080
+            val pageH = 1440
+            allPages.forEachIndexed { idx, page ->
+                renderNotebookPageToPdf(pdfDocument, pageW, pageH, idx + 1, page)
+            }
+            finalizePdfExport(context, pdfDocument, folderName, "folder_merged", saveToDownloads)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    private fun renderNotebookPageToPdf(
+        pdfDocument: PdfDocument,
+        pageW: Int,
+        pageH: Int,
+        pageNumber: Int,
+        page: NotebookPageData,
+    ) {
+        val payload = runCatching { DrawingSerializer.decode(page.payloadJson) }.getOrNull()
+        val style = payload?.canvasStyle ?: page.canvasStyle
+        val elements = payload?.elements.orEmpty()
+            .filterNot { it is DrawingElement.InkStroke && it.isLaser }
+
+        val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, pageNumber).create()
+        val outPage = pdfDocument.startPage(pageInfo)
+        val canvas = outPage.canvas
+
+        val bg = when (style) {
+            CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
+            CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
+            else -> CanvasPaperBg.toArgb()
+        }
+        canvas.drawColor(bg)
+
+        canvas.save()
+        canvas.translate(pageW / 2f, pageH / 2f)
+        ImageUtils.drawWorldGrid(
+            canvas = canvas,
+            canvasStyle = style,
+            viewLeft = -pageW / 2f,
+            viewTop = -pageH / 2f,
+            viewRight = pageW / 2f,
+            viewBottom = pageH / 2f,
+            zoom = 1f
+        )
+        for (el in elements) {
+            ImageUtils.drawElementToAndroidCanvas(canvas, el, 1f)
+        }
+        canvas.restore()
+
+        pdfDocument.finishPage(outPage)
     }
 
     private fun finalizePdfExport(

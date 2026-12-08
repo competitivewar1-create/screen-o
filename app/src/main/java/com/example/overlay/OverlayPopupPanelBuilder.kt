@@ -11,23 +11,32 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.example.model.EraserMode
+import com.example.model.HandwritingLanguageOption
 import com.example.model.LaserMode
 import com.example.model.LinePattern
 import com.example.model.OverlayPaperStyle
 import com.example.model.PenStyle
+import com.example.model.SavedColorPalette
 import com.example.model.SavedPenPreset
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarSize
+import kotlin.math.roundToInt
 
 internal class OverlayPopupPanelBuilder(
     private val context: Context,
     private val isDark: Boolean,
+    private val panelOpacity: Float = 0.86f,
 ) {
-    private val bgColor = if (isDark) 0xF511212E.toInt() else 0xF8FFFFFF.toInt()
-    private val cardColor = if (isDark) 0xFF1A2F40.toInt() else 0xFFEBF4FB.toInt()
+    private val alphaByte = (panelOpacity.coerceIn(0.45f, 0.98f) * 255f).roundToInt()
+    private val bgColor = if (isDark) {
+        Color.argb(alphaByte, 15, 31, 44)
+    } else {
+        Color.argb(alphaByte, 248, 252, 255)
+    }
+    private val cardColor = if (isDark) 0xCC1E3548.toInt() else 0xDDE5F1FA.toInt()
     private val textPrimary = if (isDark) 0xFFF1F7FB.toInt() else 0xFF0F2433.toInt()
     private val accentTeal = 0xFF0B6E7A.toInt()
-    private val borderStroke = if (isDark) 0x6634D399 else 0x550B6E7A
+    private val borderStroke = if (isDark) 0x7734D399 else 0x660B6E7A
 
     fun createPanelContainer(title: String, onClose: () -> Unit): LinearLayout {
         val root = LinearLayout(context).apply {
@@ -121,18 +130,24 @@ internal class OverlayPopupPanelBuilder(
         activeWidthDp: Float,
         activeColor: Int,
         palette: IntArray,
+        savedPalettes: List<SavedColorPalette>,
         myPens: List<SavedPenPreset>,
+        autoCorrectEnabled: Boolean,
+        onToggleAutoCorrect: () -> Unit,
         onSelectStyle: (PenStyle) -> Unit,
         onSelectPattern: (LinePattern) -> Unit,
         onSelectWidth: (Float) -> Unit,
         onSelectColor: (Int) -> Unit,
+        onRefreshPalette: () -> Unit,
+        onSavePalette: () -> Unit,
+        onApplySavedPalette: (SavedColorPalette) -> Unit,
         onApplyPreset: (SavedPenPreset) -> Unit,
         onSaveCurrentToMyPens: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
         val root = createPanelContainer("Pen Studio", onClose)
 
-        root.addView(sectionLabel("Pen Style"))
+        root.addView(sectionLabel("Pen Style & Smart Ink"))
         val (styleScroll, styleRow) = chipRow()
         PenStyle.entries.forEach { st ->
             val locked = st.isPremium && !isPremium
@@ -140,6 +155,7 @@ internal class OverlayPopupPanelBuilder(
                 onSelectStyle(st)
             })
         }
+        styleRow.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
         root.addView(styleScroll)
 
         root.addView(sectionLabel("Line Pattern"))
@@ -158,14 +174,24 @@ internal class OverlayPopupPanelBuilder(
         }
         root.addView(wScroll)
 
-        root.addView(sectionLabel("Color"))
+        root.addView(sectionLabel("Color & Palettes (${savedPalettes.size}/${if (isPremium) 25 else 3})"))
         val (cScroll, cRow) = chipRow()
         palette.forEach { c ->
             cRow.addView(colorSwatch(c, c == activeColor) { onSelectColor(c) })
         }
+        cRow.addView(chip("🎲 Refresh", false) { onRefreshPalette() })
+        cRow.addView(chip("+ Save Pal", false) { onSavePalette() })
         root.addView(cScroll)
 
-        root.addView(sectionLabel("My Pens"))
+        if (savedPalettes.isNotEmpty()) {
+            val (spScroll, spRow) = chipRow()
+            savedPalettes.forEach { sp ->
+                spRow.addView(chip(sp.name, sp.colorsArgb.contains(activeColor)) { onApplySavedPalette(sp) })
+            }
+            root.addView(spScroll)
+        }
+
+        root.addView(sectionLabel("My Pens (${myPens.size}/${if (isPremium) 30 else 5})"))
         val (mpScroll, mpRow) = chipRow()
         mpRow.addView(chip("+ Save Pen", selected = false) { onSaveCurrentToMyPens() })
         myPens.forEach { preset ->
@@ -174,6 +200,80 @@ internal class OverlayPopupPanelBuilder(
             })
         }
         root.addView(mpScroll)
+        return root
+    }
+
+    fun buildAutoCorrectPopup(
+        autoCorrectEnabled: Boolean,
+        selectedLangTag: String,
+        onToggleAutoCorrect: () -> Unit,
+        onSelectLanguageTag: (String) -> Unit,
+        onConvertRecentInkNow: () -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val root = createPanelContainer("Any-Language Handwriting Auto-Correct", onClose)
+
+        val (toggleScroll, toggleRow) = chipRow()
+        toggleRow.addView(chip(if (autoCorrectEnabled) "Auto-Correct Pen: ON" else "Auto-Correct Pen: OFF", autoCorrectEnabled) {
+            onToggleAutoCorrect()
+        })
+        toggleRow.addView(chip("✍ Convert Recent Ink", false) {
+            onConvertRecentInkNow()
+        })
+        root.addView(toggleScroll)
+
+        root.addView(sectionLabel("Handwriting Language (ML Kit + Offline Spellcheck)"))
+        val (langScroll, langRow) = chipRow()
+        HandwritingLanguageOption.entries.forEach { opt ->
+            langRow.addView(chip(opt.displayLabel, selectedLangTag == opt.tag) {
+                onSelectLanguageTag(opt.tag)
+            })
+        }
+        root.addView(langScroll)
+        return root
+    }
+
+    fun buildShortcutRingPopup(
+        isPremium: Boolean,
+        activeTool: OverlayTool,
+        autoCorrectEnabled: Boolean,
+        myPens: List<SavedPenPreset>,
+        onSelectTool: (OverlayTool) -> Unit,
+        onToggleAutoCorrect: () -> Unit,
+        onApplyPreset: (SavedPenPreset) -> Unit,
+        onUndo: () -> Unit,
+        onRedo: () -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val root = createPanelContainer("Pen Shortcut Ring", onClose)
+
+        root.addView(sectionLabel("Quick Tools"))
+        val (r1Scroll, r1Row) = chipRow()
+        listOf(
+            OverlayTool.PEN to "✎ Pen",
+            OverlayTool.HIGHLIGHTER to "🖍 Hi",
+            OverlayTool.ERASER to "⌫ Erase",
+            OverlayTool.ARROW to "↗ Arrow",
+            OverlayTool.LINE to "╱ Line",
+            OverlayTool.LASSO to "➰ Lasso",
+            OverlayTool.TEXT to "T Text",
+        ).forEach { (tool, lbl) ->
+            r1Row.addView(chip(lbl, activeTool == tool) { onSelectTool(tool) })
+        }
+        r1Row.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
+        root.addView(r1Scroll)
+
+        root.addView(sectionLabel("Quick Undo / Redo & Saved Pens"))
+        val (r2Scroll, r2Row) = chipRow()
+        r2Row.addView(chip("↩ Undo", false) { onUndo() })
+        r2Row.addView(chip("↪ Redo", false) { onRedo() })
+        myPens.take(8).forEach { p ->
+            r2Row.addView(chip("• ${p.name}", false) { onApplyPreset(p) })
+        }
+        if (!isPremium) {
+            r2Row.addView(chip("Unlock 30 Pens in Pro", false, proLocked = true) { onClose() })
+        }
+        root.addView(r2Scroll)
         return root
     }
 
@@ -261,22 +361,35 @@ internal class OverlayPopupPanelBuilder(
         activeTool: OverlayTool,
         laserMode: LaserMode,
         angleSnap15: Boolean,
+        autoCorrectEnabled: Boolean,
+        toolbarOpacity: Float,
+        smartAutoFade: Boolean,
+        shrinkTwoTools: Boolean,
+        clearOnHand: Boolean,
         toolbarSize: ToolbarSize,
         dockEdge: ToolbarDockEdge,
+        customStickers: List<String>,
         onSelectTool: (OverlayTool) -> Unit,
         onSelectLaser: (LaserMode) -> Unit,
         onSelectSticker: (String) -> Unit,
+        onAddCustomSticker: () -> Unit,
         onToggleSnap15: () -> Unit,
+        onOpenAutoCorrect: () -> Unit,
+        onOpenShortcutRing: () -> Unit,
         onRedo: () -> Unit,
         onScreenshotHide: () -> Unit,
         onOpenTimer: () -> Unit,
         onSavePng: () -> Unit,
+        onCycleOpacity: () -> Unit,
+        onToggleSmartFade: () -> Unit,
+        onToggleShrinkTwoTools: () -> Unit,
+        onToggleClearOnHand: () -> Unit,
         onCycleBarSize: () -> Unit,
         onCycleDockEdge: () -> Unit,
         onStopOverlay: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("More Tools & Actions", onClose)
+        val root = createPanelContainer("More Tools & Smart Bar", onClose)
 
         root.addView(sectionLabel("Shapes & Smart Tools"))
         val (sScroll, sRow) = chipRow()
@@ -290,10 +403,12 @@ internal class OverlayPopupPanelBuilder(
         ).forEach { (tool, lbl) ->
             sRow.addView(chip(lbl, activeTool == tool) { onSelectTool(tool) })
         }
+        sRow.addView(chip("✍ Auto-Text", autoCorrectEnabled) { onOpenAutoCorrect() })
+        sRow.addView(chip("⭕ Ring", false, proLocked = !isPremium) { onOpenShortcutRing() })
         sRow.addView(chip(if (angleSnap15) "15° Snap: ON" else "15° Snap: OFF", angleSnap15) { onToggleSnap15() })
         root.addView(sScroll)
 
-        root.addView(sectionLabel("Laser & Stickers"))
+        root.addView(sectionLabel("Laser & Stickers (${customStickers.size}/${if (isPremium) 100 else 8})"))
         val (lScroll, lRow) = chipRow()
         lRow.addView(chip("Laser 1-Color", activeTool == OverlayTool.LASER && laserMode == LaserMode.SINGLE_COLOR) {
             onSelectLaser(LaserMode.SINGLE_COLOR)
@@ -301,10 +416,19 @@ internal class OverlayPopupPanelBuilder(
         lRow.addView(chip("Rainbow Laser", activeTool == OverlayTool.LASER && laserMode == LaserMode.RAINBOW) {
             onSelectLaser(LaserMode.RAINBOW)
         })
-        listOf("⭐", "💡", "✅", "❤️", "🎯", "🔥", "📌", "👏").forEach { glyph ->
+        lRow.addView(chip("+ Sticker", false) { onAddCustomSticker() })
+        customStickers.forEach { glyph ->
             lRow.addView(chip(glyph, false) { onSelectSticker(glyph) })
         }
         root.addView(lScroll)
+
+        root.addView(sectionLabel("Smart Transparent Bar"))
+        val (bScroll, bRow) = chipRow()
+        bRow.addView(chip("Glass: ${(toolbarOpacity * 100).roundToInt()}%", false) { onCycleOpacity() })
+        bRow.addView(chip(if (smartAutoFade) "Auto-Fade: ON" else "Auto-Fade: OFF", smartAutoFade) { onToggleSmartFade() })
+        bRow.addView(chip("2-Tool Pill", shrinkTwoTools, proLocked = !isPremium) { onToggleShrinkTwoTools() })
+        bRow.addView(chip("Clear on Hand", clearOnHand, proLocked = !isPremium) { onToggleClearOnHand() })
+        root.addView(bScroll)
 
         root.addView(sectionLabel("Overlay & Capture"))
         val (aScroll, aRow) = chipRow()

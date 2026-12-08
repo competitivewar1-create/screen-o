@@ -49,6 +49,8 @@ class OverlayDrawingCanvasView(
     private val onRequestTextAt: (Float, Float) -> Unit,
     private val onSelectionChanged: (Boolean) -> Unit = {},
     private val onProFeatureBlocked: (String) -> Unit = {},
+    private val onPenStrokeCommitted: (Long) -> Unit = {},
+    private val onRequestShortcutRing: () -> Unit = {},
 ) : View(context) {
 
     private sealed interface OverlayItem {
@@ -120,6 +122,7 @@ class OverlayDrawingCanvasView(
     private var inputDrawMode = InputDrawMode.FINGER_AND_PEN
     private var palmRejectionEnabled = true
     private var penButtonEraserEnabled = true
+    private var shortcutRingEnabled = true
 
     // Ruler overlay state
     var rulerVisible = false
@@ -174,10 +177,69 @@ class OverlayDrawingCanvasView(
         undoLimit = if (premium) 30 else 15
     }
 
-    fun setInputSettings(mode: InputDrawMode, palmRejection: Boolean, penBtnEraser: Boolean) {
+    fun setInputSettings(
+        mode: InputDrawMode,
+        palmRejection: Boolean,
+        penBtnEraser: Boolean,
+        shortcutRing: Boolean = true,
+    ) {
         inputDrawMode = mode
         palmRejectionEnabled = palmRejection
         penButtonEraserEnabled = penBtnEraser
+        shortcutRingEnabled = shortcutRing
+    }
+
+    fun getSelectedItemIds(): Set<Long> = selectedIds.toSet()
+
+    fun getStrokesForRecognition(strokeIds: Set<Long>? = null): Pair<Set<Long>, List<List<Pair<Float, Float>>>> {
+        val target = if (!strokeIds.isNullOrEmpty()) {
+            items.filterIsInstance<OverlayItem.StrokeItem>()
+                .filter { it.id in strokeIds && !it.isLaser && it.points.isNotEmpty() }
+        } else {
+            items.filterIsInstance<OverlayItem.StrokeItem>()
+                .filter { !it.isLaser && it.points.isNotEmpty() }
+                .takeLast(8)
+        }
+        return target.map { it.id }.toSet() to target.map { it.points }
+    }
+
+    fun getStrokesBounds(strokeIds: Set<Long>): Triple<Float, Float, Float>? {
+        val pts = items.filterIsInstance<OverlayItem.StrokeItem>()
+            .filter { it.id in strokeIds }
+            .flatMap { it.points }
+        if (pts.isEmpty()) return null
+        val minX = pts.minOf { it.first }
+        val minY = pts.minOf { it.second }
+        val maxY = pts.maxOf { it.second }
+        val sizePx = (maxY - minY).coerceIn(dpF(16f), dpF(42f))
+        return Triple(minX, maxY, sizePx)
+    }
+
+    fun replaceStrokesWithText(
+        strokeIds: Set<Long>,
+        text: String,
+        x: Float,
+        y: Float,
+        textSizePx: Float,
+    ) {
+        if (strokeIds.isEmpty() || text.isBlank()) return
+        pushUndoSnapshot()
+        val lastColor = items.filterIsInstance<OverlayItem.StrokeItem>()
+            .lastOrNull { it.id in strokeIds }?.color ?: activeColor
+        items.removeAll { it.id in strokeIds }
+        items.add(
+            OverlayItem.TextItem(
+                id = nextId++,
+                text = text,
+                x = x,
+                y = y,
+                color = lastColor,
+                textSizePx = textSizePx.coerceIn(dpF(16f), dpF(42f))
+            )
+        )
+        selectedIds.clear()
+        onSelectionChanged(false)
+        invalidate()
     }
 
     fun setTool(tool: OverlayTool) {
@@ -575,9 +637,10 @@ class OverlayDrawingCanvasView(
                             val isHighlighter = activeTool == OverlayTool.HIGHLIGHTER
                             val isLaser = activeTool == OverlayTool.LASER
                             if (!isLaser) pushUndoSnapshot()
+                            val committedId = nextId++
                             items.add(
                                 OverlayItem.StrokeItem(
-                                    id = nextId++,
+                                    id = committedId,
                                     points = currentPoints.toList(),
                                     color = activeColor,
                                     widthPx = when {
@@ -594,6 +657,9 @@ class OverlayDrawingCanvasView(
                                     createdAtMs = System.currentTimeMillis()
                                 )
                             )
+                            if (activeTool == OverlayTool.PEN && !isLaser) {
+                                onPenStrokeCommitted(committedId)
+                            }
                         }
                         currentPoints.clear()
                         invalidate()

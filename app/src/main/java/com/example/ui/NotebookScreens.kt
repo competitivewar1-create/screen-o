@@ -116,6 +116,12 @@ import com.example.ui.components.LassoSelectionActionBar
 import com.example.ui.components.StickersPopoverContent
 import androidx.compose.material3.OutlinedTextField
 
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.runtime.LaunchedEffect
+import com.example.model.SavedPenPreset
+import com.example.ui.components.HandwritingAutoCorrectBanner
+import kotlinx.coroutines.delay
+
 @Composable
 fun NotebooksLibraryTab(
     notebooks: List<NotebookSummary>,
@@ -126,6 +132,9 @@ fun NotebooksLibraryTab(
     folders: List<NotebookFolderSummary> = emptyList(),
     onCreateFolder: (name: String, colorArgb: Int) -> Unit = { _, _ -> },
     onDeleteFolder: (Long) -> Unit = {},
+    isPremium: Boolean = false,
+    onMergeFolderPdf: ((folderId: Long, folderName: String) -> Unit)? = null,
+    onOpenPremium: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -223,6 +232,23 @@ fun NotebooksLibraryTab(
                         },
                         modifier = Modifier.testTag("folder_chip_${folder.id}")
                     )
+                }
+                val activeFolder = folders.firstOrNull { it.id == selectedFolderId }
+                if (activeFolder != null && onMergeFolderPdf != null) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!isPremium) {
+                                onOpenPremium()
+                            } else {
+                                onMergeFolderPdf(activeFolder.id, activeFolder.name)
+                            }
+                        },
+                        modifier = Modifier.testTag("merge_folder_pdf_button")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isPremium) "Merge Folder PDF" else "🔒 Merge PDF")
+                    }
                 }
             }
 
@@ -539,6 +565,10 @@ fun NotebookEditorScreen(
     onNavigateBack: () -> Unit,
     isPremium: Boolean = false,
     settings: PersonalizationSettings = PersonalizationSettings(),
+    onSavePenPreset: (SavedPenPreset) -> Unit = {},
+    onSavePalette: (String, List<Int>) -> Unit = { _, _ -> },
+    onDeletePalette: (String) -> Unit = {},
+    onAddCustomSticker: (String) -> Unit = {},
     onOpenPremium: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -553,6 +583,22 @@ fun NotebookEditorScreen(
     var showBackgroundDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(settings.handwritingLanguageTag) {
+        viewModel.setHandwritingLanguageTag(settings.handwritingLanguageTag)
+    }
+
+    LaunchedEffect(uiState.elements.size, uiState.autoCorrectPenEnabled) {
+        if (!uiState.autoCorrectPenEnabled) return@LaunchedEffect
+        val lastStroke = uiState.elements.lastOrNull() as? com.example.model.DrawingElement.InkStroke
+        if (lastStroke != null && !lastStroke.isLaser && !lastStroke.isHighlighter) {
+            delay(1150L)
+            viewModel.recognizeAndAutoCorrectStrokes(
+                context = context,
+                fallbackLanguage = settings.language
+            )
+        }
+    }
 
     BackHandler {
         when {
@@ -820,12 +866,30 @@ fun NotebookEditorScreen(
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    uiState.pendingHandwriting?.let { pending ->
+                        HandwritingAutoCorrectBanner(
+                            pending = pending,
+                            onAccept = { edited -> viewModel.acceptPendingHandwriting(edited) },
+                            onDismiss = viewModel::dismissPendingHandwriting,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+
                     uiState.lassoSelection?.let { sel ->
                         LassoSelectionActionBar(
                             count = sel.selectedIds.size,
                             onDuplicate = viewModel::duplicateLassoSelection,
                             onDelete = viewModel::deleteLassoSelection,
                             onDone = viewModel::clearLassoSelection,
+                            onAutoCorrectText = {
+                                viewModel.recognizeAndAutoCorrectStrokes(
+                                    context = context,
+                                    fallbackLanguage = settings.language,
+                                    onNoneFound = {
+                                        scope.launch { snackbarHostState.showSnackbar("Draw or select handwritten words first") }
+                                    }
+                                )
+                            },
                             modifier = Modifier.padding(bottom = 6.dp)
                         )
                     }
@@ -856,6 +920,7 @@ fun NotebookEditorScreen(
                                 activeLinePattern = uiState.activeLinePattern,
                                 activeLaserMode = uiState.laserMode,
                                 activeEraserMode = uiState.eraserMode,
+                                myPens = settings.myPens,
                                 onSelectPenStyle = viewModel::selectPenStyle,
                                 onSelectLinePattern = viewModel::selectLinePattern,
                                 onSelectLaserMode = viewModel::selectLaserMode,
@@ -867,9 +932,40 @@ fun NotebookEditorScreen(
                                         viewModel.selectEraserMode(mode)
                                     }
                                 },
+                                onApplyPenPreset = { preset ->
+                                    viewModel.applyPenPreset(preset)
+                                    activePopover = ActivePopover.NONE
+                                },
+                                onSaveCurrentPen = {
+                                    onSavePenPreset(
+                                        SavedPenPreset(
+                                            id = "pen_${System.currentTimeMillis()}",
+                                            name = "${uiState.activePenStyle.name.take(4)} ${uiState.penWidth.roundToInt()}px",
+                                            colorArgb = uiState.selectedColor.toArgb(),
+                                            penStyle = uiState.activePenStyle,
+                                            linePattern = uiState.activeLinePattern,
+                                            strokeWidth = uiState.penWidth
+                                        )
+                                    )
+                                    scope.launch { snackbarHostState.showSnackbar("Saved pen to My Pens") }
+                                },
                                 onOpenPremium = {
                                     activePopover = ActivePopover.NONE
                                     onOpenPremium()
+                                },
+                                autoCorrectPenEnabled = uiState.autoCorrectPenEnabled,
+                                handwritingLanguageTag = uiState.handwritingLanguageTag,
+                                onToggleAutoCorrectPen = viewModel::toggleAutoCorrectPen,
+                                onSelectHandwritingLanguage = viewModel::setHandwritingLanguageTag,
+                                onConvertRecentInk = {
+                                    activePopover = ActivePopover.NONE
+                                    viewModel.recognizeAndAutoCorrectStrokes(
+                                        context = context,
+                                        fallbackLanguage = settings.language,
+                                        onNoneFound = {
+                                            scope.launch { snackbarHostState.showSnackbar("Write some strokes with Pen first") }
+                                        }
+                                    )
                                 }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
@@ -877,7 +973,15 @@ fun NotebookEditorScreen(
                                 inkOpacity = uiState.inkOpacity,
                                 recentColors = uiState.recentColors,
                                 onSelectColor = viewModel::selectColor,
-                                onOpacityChange = viewModel::updateInkOpacity
+                                onOpacityChange = viewModel::updateInkOpacity,
+                                isPremium = isPremium,
+                                savedPalettes = settings.savedPalettes,
+                                onSavePalette = onSavePalette,
+                                onDeletePalette = onDeletePalette,
+                                onOpenPremium = {
+                                    activePopover = ActivePopover.NONE
+                                    onOpenPremium()
+                                }
                             )
                             ActivePopover.SHAPES -> ShapesPopoverContent(
                                 activeShape = uiState.activeShape,
@@ -892,9 +996,16 @@ fun NotebookEditorScreen(
                             )
                             ActivePopover.STICKERS -> StickersPopoverContent(
                                 activeSticker = uiState.activeSticker,
+                                stickers = settings.customStickers,
+                                isPremium = isPremium,
                                 onSelectSticker = { glyph ->
                                     viewModel.selectSticker(glyph)
                                     activePopover = ActivePopover.NONE
+                                },
+                                onAddCustomSticker = onAddCustomSticker,
+                                onOpenPremium = {
+                                    activePopover = ActivePopover.NONE
+                                    onOpenPremium()
                                 }
                             )
                             else -> Unit
@@ -935,7 +1046,8 @@ fun NotebookEditorScreen(
                                 x = (dockDragOffset.x + delta.x).coerceIn(-maxXPx, maxXPx),
                                 y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
                             )
-                        }
+                        },
+                        barOpacity = settings.toolbarOpacity
                     )
                 }
             }

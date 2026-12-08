@@ -250,6 +250,12 @@ private fun ScreenInkApp(
         viewModel.setOverlayActive(overlayRunning)
     }
 
+    LaunchedEffect(settings, billingState.isPremium) {
+        if (overlayRunning) {
+            ScreenDrawOverlayService.start(activityContext)
+        }
+    }
+
     val overlayStartedMsg = localizedContext.getString(R.string.overlay_started_message)
     val overlayStoppedMsg = localizedContext.getString(R.string.overlay_stopped_message)
     val photoErrMsg = localizedContext.getString(R.string.photo_load_error)
@@ -406,7 +412,7 @@ private fun ScreenInkApp(
     }
 
     CompositionLocalProvider(LocalContext provides localizedContext) {
-        PanDrawTheme(darkTheme = darkTheme) {
+        PanDrawTheme(darkTheme = darkTheme, customTheme = settings.customTheme) {
             AnimatedContent(
                 targetState = uiState.currentDestination,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -525,7 +531,24 @@ private fun ScreenInkApp(
                                             viewModel.setDestination(AppDestination.NOTEBOOK_EDITOR)
                                         }
                                     }
-                                }
+                                },
+                                isPremium = billingState.isPremium,
+                                onMergeFolderPdf = { folderId, folderName ->
+                                    notebookViewModel.exportFolderAsPdf(folderId, folderName) { result ->
+                                        val uri = result?.shareUri
+                                        if (uri != null) {
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/pdf"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            activityContext.startActivity(Intent.createChooser(shareIntent, "Share Merged Folder PDF"))
+                                        } else {
+                                            scope.launch { snackbarHostState.showSnackbar("No notebooks in folder to merge") }
+                                        }
+                                    }
+                                },
+                                onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) }
                             )
                         },
                         timerContent = {
@@ -553,7 +576,10 @@ private fun ScreenInkApp(
                         },
                         isPremium = billingState.isPremium,
                         settings = settings,
-                        onSavePenPreset = settingsStore::addPenPreset,
+                        onSavePenPreset = { preset -> settingsStore.addPenPreset(preset, billingState.isPremium) },
+                        onSavePalette = { name, colors -> settingsStore.addColorPalette(name, colors, billingState.isPremium) },
+                        onDeletePalette = settingsStore::deleteColorPalette,
+                        onAddCustomSticker = { glyph -> settingsStore.addCustomSticker(glyph, billingState.isPremium) },
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) }
                     )
 
@@ -577,6 +603,10 @@ private fun ScreenInkApp(
                         },
                         isPremium = billingState.isPremium,
                         settings = settings,
+                        onSavePenPreset = { preset -> settingsStore.addPenPreset(preset, billingState.isPremium) },
+                        onSavePalette = { name, colors -> settingsStore.addColorPalette(name, colors, billingState.isPremium) },
+                        onDeletePalette = settingsStore::deleteColorPalette,
+                        onAddCustomSticker = { glyph -> settingsStore.addCustomSticker(glyph, billingState.isPremium) },
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) }
                     )
 

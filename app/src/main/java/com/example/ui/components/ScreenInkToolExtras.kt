@@ -49,14 +49,44 @@ import com.example.model.DrawingTool
 import com.example.model.InputDrawMode
 import com.example.ui.theme.GoldPremium
 
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import com.example.model.HandwritingLanguageOption
+import com.example.model.PendingHandwritingResult
+import com.example.model.defaultCustomStickers
+
 @Composable
 fun StickersPopoverContent(
     activeSticker: String,
+    stickers: List<String> = defaultCustomStickers(),
+    isPremium: Boolean = false,
     onSelectSticker: (String) -> Unit,
+    onAddCustomSticker: (String) -> Unit = {},
+    onOpenPremium: () -> Unit = {},
 ) {
-    val stickers = listOf("⭐", "💡", "✅", "❌", "❤️", "🎯", "📌", "🔥", "👏", "💯", "📐", "🔖")
+    var showAddDialog by remember { mutableStateOf(false) }
+    var customInput by remember { mutableStateOf("") }
+    val limit = if (isPremium) 100 else 8
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text = stringResource(R.string.tool_sticker), style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${stringResource(R.string.tool_sticker)} (${stickers.size}/$limit)",
+                style = MaterialTheme.typography.titleMedium
+            )
+            TextButton(
+                onClick = {
+                    if (stickers.size >= limit && !isPremium) onOpenPremium() else showAddDialog = true
+                },
+                modifier = Modifier.testTag("add_custom_sticker_button")
+            ) {
+                Text(if (stickers.size >= limit && !isPremium) "🔒 + Custom" else "+ Custom")
+            }
+        }
         stickers.chunked(4).forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { glyph ->
@@ -82,8 +112,44 @@ fun StickersPopoverContent(
                         }
                     }
                 }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
+
+    if (showAddDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            title = { Text("Add Custom Sticker") },
+            text = {
+                OutlinedTextField(
+                    value = customInput,
+                    onValueChange = { customInput = it },
+                    label = { Text("Emoji or short label (e.g. 🚀)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("custom_sticker_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = customInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddCustomSticker(trimmed)
+                            onSelectSticker(trimmed)
+                            customInput = ""
+                        }
+                        showAddDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_custom_sticker_button")
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
     }
 }
 
@@ -93,6 +159,7 @@ fun LassoSelectionActionBar(
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onDone: () -> Unit,
+    onAutoCorrectText: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     StudioPillSurface(modifier = modifier.testTag("lasso_action_bar")) {
@@ -107,6 +174,14 @@ fun LassoSelectionActionBar(
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
+            if (onAutoCorrectText != null) {
+                Button(
+                    onClick = onAutoCorrectText,
+                    modifier = Modifier.testTag("lasso_autocorrect_button")
+                ) {
+                    Text("✍ Auto-Text")
+                }
+            }
             OutlinedButton(onClick = onDuplicate, modifier = Modifier.testTag("lasso_duplicate_button")) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
@@ -122,6 +197,87 @@ fun LassoSelectionActionBar(
                 Text("Delete")
             }
             TextButton(onClick = onDone) { Text("Done") }
+        }
+    }
+}
+
+@Composable
+fun HandwritingAutoCorrectBanner(
+    pending: PendingHandwritingResult,
+    onAccept: (String) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var editedText by remember(pending) { mutableStateOf(pending.correctedText) }
+    val langLabel = HandwritingLanguageOption.entries
+        .firstOrNull { it.tag.equals(pending.languageTag, ignoreCase = true) }
+        ?.displayLabel ?: pending.languageTag
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .testTag("handwriting_autocorrect_banner")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "✍ Pen Auto-Correct • $langLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (pending.usedMlKit) "ML Kit" else "On-device",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (pending.rawText != pending.correctedText) {
+                Text(
+                    text = "Recognized: \"${pending.rawText}\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedTextField(
+                value = editedText,
+                onValueChange = { editedText = it },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("autocorrect_result_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("autocorrect_dismiss_button")
+                ) {
+                    Text("Keep Ink")
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { onAccept(editedText) },
+                    modifier = Modifier.testTag("autocorrect_apply_button")
+                ) {
+                    Text("Apply Text")
+                }
+            }
         }
     }
 }

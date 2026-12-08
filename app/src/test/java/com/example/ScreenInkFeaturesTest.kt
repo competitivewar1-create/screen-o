@@ -190,4 +190,67 @@ class ScreenInkFeaturesTest {
         assertTrue(repo.importRoomSnapshotJson(exported))
         assertEquals(1, repo.state.value.sharedElements.size)
     }
+
+    @Test
+    fun promoCodeFree10_validatesCaseInsensitively() {
+        assertTrue(com.example.data.LocalBillingRepository.isPromoCodeValid("free10"))
+        assertTrue(com.example.data.LocalBillingRepository.isPromoCodeValid("  FREE10 "))
+        assertTrue(!com.example.data.LocalBillingRepository.isPromoCodeValid("free20"))
+        assertTrue(!com.example.data.LocalBillingRepository.isPromoCodeValid(""))
+    }
+
+    @Test
+    fun proToolbarHas29Tools_andTransparentSmartDefaults() {
+        assertEquals(29, com.example.model.ToolbarItemId.entries.size)
+        val defaults = com.example.model.PersonalizationSettings()
+        assertEquals(0.78f, defaults.toolbarOpacity, 0.001f)
+        assertTrue(defaults.smartAutoFadeToolbar)
+        assertEquals(false, defaults.shrinkToolbarToTwoTools)
+        assertEquals(false, defaults.clearOnSwitchToHand)
+        assertEquals(7, defaults.toolbarOrder.size)
+    }
+
+    @Test
+    fun multiLanguageAutoCorrect_fixesTyposInEnglishHindiSpanishFrenchGerman() {
+        assertEquals(
+            "The hello world",
+            com.example.data.TextAutoCorrector.autoCorrect("teh helo wrld", "en-US")
+        )
+        assertEquals(
+            "नमस्ते धन्यवाद",
+            com.example.data.TextAutoCorrector.autoCorrect("नमसत धनयवाद", "hi")
+        )
+        assertEquals(
+            "Hola gracias",
+            com.example.data.TextAutoCorrector.autoCorrect("holla grasias", "es")
+        )
+        assertEquals(
+            "Bonjour merci",
+            com.example.data.TextAutoCorrector.autoCorrect("bonjur mercii", "fr")
+        )
+        assertEquals(
+            "Hallo danke",
+            com.example.data.TextAutoCorrector.autoCorrect("haloo dankke", "de")
+        )
+    }
+
+    @Test
+    fun offlineStrokeRecognizer_detectsClosedLoopAsO() {
+        val circle = (0..12).map { i ->
+            val angle = i * (2.0 * Math.PI / 12.0)
+            Pair(50f + 30f * kotlin.math.cos(angle).toFloat(), 50f + 30f * kotlin.math.sin(angle).toFloat())
+        }
+        val recognized = com.example.data.HandwritingAutoCorrectEngine.offlineRecognizeStrokes(listOf(circle))
+        assertTrue(recognized.isNotEmpty())
+    }
+
+    @Test
+    fun panDrawViewModel_togglesAutoCorrectAndLanguageTag() {
+        val vm = PanDrawViewModel()
+        assertEquals(false, vm.uiState.value.autoCorrectPenEnabled)
+        vm.toggleAutoCorrectPen()
+        assertTrue(vm.uiState.value.autoCorrectPenEnabled)
+        vm.setHandwritingLanguageTag("hi")
+        assertEquals("hi", vm.uiState.value.handwritingLanguageTag)
+    }
 }

@@ -139,6 +139,10 @@ import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.InkSwatchPalette
 import androidx.compose.material3.FilterChip
+import com.example.model.HandwritingLanguageOption
+import com.example.model.SavedColorPalette
+import com.example.model.defaultColorPalettes
+import androidx.compose.runtime.mutableIntStateOf
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -349,11 +353,13 @@ fun BottomStudioDock(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onDockDrag: (Offset) -> Unit,
+    barOpacity: Float = 0.94f,
     modifier: Modifier = Modifier,
 ) {
     val effectiveAlpha = if (activeTool == DrawingTool.HIGHLIGHTER) highlighterOpacity else inkOpacity
 
     StudioPillSurface(
+        alpha = barOpacity,
         modifier = modifier
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .widthIn(max = if (isTabletLayout) 1040.dp else 780.dp)
@@ -1230,6 +1236,11 @@ fun ColorPalettePopoverContent(
     recentColors: List<Color>,
     onSelectColor: (Color) -> Unit,
     onOpacityChange: (Float) -> Unit,
+    isPremium: Boolean = false,
+    savedPalettes: List<SavedColorPalette> = defaultColorPalettes(),
+    onSavePalette: (String, List<Int>) -> Unit = { _, _ -> },
+    onDeletePalette: (String) -> Unit = {},
+    onOpenPremium: () -> Unit = {},
 ) {
     val hsv = remember(selectedColor) {
         val arr = FloatArray(3)
@@ -1247,6 +1258,12 @@ fun ColorPalettePopoverContent(
     var hue by remember(selectedColor) { mutableFloatStateOf(hsv[0]) }
     var saturation by remember(selectedColor) { mutableFloatStateOf(hsv[1].coerceAtLeast(0.15f)) }
     var valueBrightness by remember(selectedColor) { mutableFloatStateOf(hsv[2].coerceAtLeast(0.25f)) }
+    var refreshCount by remember { mutableIntStateOf(0) }
+    var readyPalette by remember {
+        mutableStateOf(
+            defaultColorPalettes().first().colorsArgb
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val hexLabel = String.format("#%06X", selectedColor.toArgb() and 0xFFFFFF)
@@ -1416,6 +1433,114 @@ fun ColorPalettePopoverContent(
                 }
             }
         }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+        // Ready-Palette Refresh (2 free / Unlimited Pro) + Saved Palettes (3 free / 25 Pro)
+        val paletteCap = if (isPremium) 25 else 3
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Palettes (${savedPalettes.size}/$paletteCap)",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = {
+                        if (!isPremium && refreshCount >= 2) {
+                            onOpenPremium()
+                        } else {
+                            refreshCount += 1
+                            val seedHue = ((refreshCount * 53f) + hue) % 360f
+                            readyPalette = (0..4).map { step ->
+                                val h = (seedHue + step * 42f) % 360f
+                                android.graphics.Color.HSVToColor(floatArrayOf(h, 0.72f, 0.88f))
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("refresh_ready_palette_button")
+                ) {
+                    Text(if (!isPremium && refreshCount >= 2) "🔒 Refresh" else "↻ Refresh")
+                }
+                TextButton(
+                    onClick = {
+                        if (savedPalettes.size >= paletteCap && !isPremium) {
+                            onOpenPremium()
+                        } else {
+                            onSavePalette("Mix ${savedPalettes.size + 1}", readyPalette)
+                        }
+                    },
+                    modifier = Modifier.testTag("save_palette_button")
+                ) {
+                    Text(if (savedPalettes.size >= paletteCap && !isPremium) "🔒 + Save" else "+ Save")
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            readyPalette.forEach { argb ->
+                val col = Color(argb)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(col)
+                        .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        .clickable { onSelectColor(col) }
+                )
+            }
+        }
+
+        if (savedPalettes.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                savedPalettes.take(6).forEach { pal ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = pal.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            pal.colorsArgb.forEach { argb ->
+                                val col = Color(argb)
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(col)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        .clickable { onSelectColor(col) }
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onDeletePalette(pal.id) },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Delete palette",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1443,6 +1568,11 @@ fun StrokeWidthPopoverContent(
     onApplyPenPreset: (SavedPenPreset) -> Unit = {},
     onSaveCurrentPen: () -> Unit = {},
     onOpenPremium: () -> Unit = {},
+    autoCorrectPenEnabled: Boolean = false,
+    handwritingLanguageTag: String = HandwritingLanguageOption.AUTO.tag,
+    onToggleAutoCorrectPen: () -> Unit = {},
+    onSelectHandwritingLanguage: (String) -> Unit = {},
+    onConvertRecentInk: () -> Unit = {},
 ) {
     val range = when (activeTool) {
         DrawingTool.HIGHLIGHTER -> 10f..76f
@@ -1558,14 +1688,23 @@ fun StrokeWidthPopoverContent(
                     )
                 }
             }
+            val penCap = if (isPremium) 30 else 5
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.my_pens_title), style = MaterialTheme.typography.labelLarge)
-                TextButton(onClick = onSaveCurrentPen, modifier = Modifier.testTag("save_to_my_pens_button")) {
-                    Text("+ Save Pen")
+                Text(
+                    text = "${stringResource(R.string.my_pens_title)} (${myPens.size}/$penCap)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                TextButton(
+                    onClick = {
+                        if (myPens.size >= penCap && !isPremium) onOpenPremium() else onSaveCurrentPen()
+                    },
+                    modifier = Modifier.testTag("save_to_my_pens_button")
+                ) {
+                    Text(if (myPens.size >= penCap && !isPremium) "🔒 + Save Pen" else "+ Save Pen")
                 }
             }
             if (myPens.isNotEmpty()) {
@@ -1581,6 +1720,38 @@ fun StrokeWidthPopoverContent(
                             modifier = Modifier.testTag("my_pen_${preset.id}")
                         )
                     }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Handwriting Auto-Correct", style = MaterialTheme.typography.labelLarge)
+                TextButton(
+                    onClick = onConvertRecentInk,
+                    modifier = Modifier.testTag("convert_recent_ink_button")
+                ) {
+                    Text("Convert Ink")
+                }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = autoCorrectPenEnabled,
+                    onClick = onToggleAutoCorrectPen,
+                    label = { Text(if (autoCorrectPenEnabled) "✍ Auto-Text: ON" else "✍ Auto-Text: OFF") },
+                    modifier = Modifier.testTag("toggle_autocorrect_pen_chip")
+                )
+                HandwritingLanguageOption.entries.forEach { lang ->
+                    FilterChip(
+                        selected = handwritingLanguageTag == lang.tag,
+                        onClick = { onSelectHandwritingLanguage(lang.tag) },
+                        label = { Text(lang.displayLabel) }
+                    )
                 }
             }
         }
@@ -2039,12 +2210,14 @@ fun OverlayPermissionDialog(
 @Composable
 fun StudioPillSurface(
     modifier: Modifier = Modifier,
+    alpha: Float = 0.94f,
     content: @Composable () -> Unit,
 ) {
+    val safeAlpha = alpha.coerceIn(0.32f, 0.98f)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = safeAlpha),
         tonalElevation = 4.dp,
         shadowElevation = 8.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),

@@ -116,15 +116,47 @@ enum class OverlayPaperStyle(val isPremium: Boolean) {
     BLUEPRINT(true),
 }
 
-enum class ToolbarItemId {
-    HAND,
-    PEN,
-    HIGHLIGHTER,
-    PAPER,
-    ERASER,
-    UNDO,
-    MORE,
+enum class ToolbarItemId(val shortLabel: String, val iconGlyph: String) {
+    HAND("Hand", "✋"),
+    PEN("Pen", "✎"),
+    HIGHLIGHTER("Hi", "🖍"),
+    PAPER("Paper", "📄"),
+    ERASER("Erase", "⌫"),
+    UNDO("Undo", "↩"),
+    MORE("More", "•••"),
+    FOUNTAIN("Fountain", "✒"),
+    CALLIGRAPHY("Callig", "🖋"),
+    PENCIL("Pencil", "✏"),
+    LASER("Laser", "🔴"),
+    RAINBOW_LASER("Rainbow", "🌈"),
+    LASSO("Lasso", "➰"),
+    LINE("Line", "╱"),
+    ARROW("Arrow", "↗"),
+    DOUBLE_ARROW("2-Way", "↔"),
+    RECT("Rect", "▭"),
+    CIRCLE("Circle", "◯"),
+    TEXT("Text", "T"),
+    STICKERS("Sticker", "⭐"),
+    PIXEL_ERASER("PxErase", "🩹"),
+    CLEAR_ALL("Clear", "🗑"),
+    REDO("Redo", "↪"),
+    RULER("Ruler", "📏"),
+    AUTO_CORRECT("AutoTxt", "✍"),
+    PALETTE("Color", "🎨"),
+    TIMER("Timer", "⏱"),
+    HIDE_INK("Ink", "👁"),
+    SCREENSHOT("Snap", "📸"),
 }
+
+val defaultToolbarOrder: List<ToolbarItemId> = listOf(
+    ToolbarItemId.HAND,
+    ToolbarItemId.PEN,
+    ToolbarItemId.HIGHLIGHTER,
+    ToolbarItemId.PAPER,
+    ToolbarItemId.ERASER,
+    ToolbarItemId.UNDO,
+    ToolbarItemId.MORE,
+)
 
 enum class ToolbarDockEdge {
     FLOAT,
@@ -162,6 +194,48 @@ data class SavedPenPreset(
     val penStyle: PenStyle,
     val linePattern: LinePattern,
     val strokeWidth: Float,
+)
+
+data class SavedColorPalette(
+    val id: String,
+    val name: String,
+    val colorsArgb: List<Int>,
+)
+
+data class CustomThemeConfig(
+    val enabled: Boolean = false,
+    val name: String = "Custom Teal",
+    val primaryArgb: Int = 0xFF0B6E7A.toInt(),
+    val backgroundArgb: Int = 0xFFEBF4FB.toInt(),
+    val surfaceArgb: Int = 0xFFFFFFFF.toInt(),
+    val isDark: Boolean = false,
+)
+
+enum class HandwritingLanguageOption(val tag: String, val displayLabel: String) {
+    AUTO("auto", "Auto (Any)"),
+    EN("en-US", "English"),
+    HI("hi", "हिन्दी (Hindi)"),
+    ES("es", "Español"),
+    FR("fr", "Français"),
+    DE("de", "Deutsch"),
+    AR("ar", "العربية"),
+    JA("ja", "日本語"),
+    KO("ko", "한국어"),
+    ZH("zh", "中文"),
+    PT("pt", "Português"),
+    RU("ru", "Русский"),
+}
+
+data class PendingHandwritingResult(
+    val sourceStrokeIds: Set<Long>,
+    val rawText: String,
+    val correctedText: String,
+    val languageTag: String,
+    val worldX: Float,
+    val worldY: Float,
+    val fontSizeWorld: Float,
+    val colorArgb: Int,
+    val usedMlKit: Boolean,
 )
 
 data class RulerState(
@@ -360,12 +434,21 @@ data class PersonalizationSettings(
     val penButtonEraserEnabled: Boolean = true,
     val fingerScrollEnabled: Boolean = true,
     val penShortcutRingEnabled: Boolean = true,
-    val toolbarOrder: List<ToolbarItemId> = ToolbarItemId.entries.toList(),
+    val toolbarOrder: List<ToolbarItemId> = defaultToolbarOrder,
     val toolbarSize: ToolbarSize = ToolbarSize.MEDIUM,
     val toolbarDockEdge: ToolbarDockEdge = ToolbarDockEdge.FLOAT,
+    val toolbarOpacity: Float = 0.78f,
+    val smartAutoFadeToolbar: Boolean = true,
+    val shrinkToolbarToTwoTools: Boolean = false,
+    val clearOnSwitchToHand: Boolean = false,
     val selectedMascot: MascotId = MascotId.TEAL_FOX,
     val showMascotBubble: Boolean = true,
+    val autoCorrectHandwriting: Boolean = false,
+    val handwritingLanguageTag: String = HandwritingLanguageOption.AUTO.tag,
+    val customTheme: CustomThemeConfig = CustomThemeConfig(),
     val myPens: List<SavedPenPreset> = defaultPenPresets(),
+    val savedPalettes: List<SavedColorPalette> = defaultColorPalettes(),
+    val customStickers: List<String> = defaultCustomStickers(),
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(
@@ -373,6 +456,21 @@ fun defaultPenPresets(): List<SavedPenPreset> = listOf(
     SavedPenPreset("ink_black", "Slate Ink", InkBlack.toArgb(), PenStyle.NORMAL, LinePattern.SOLID, 5f),
     SavedPenPreset("coral_dash", "Coral Dashed", 0xFFFF5A36.toInt(), PenStyle.NORMAL, LinePattern.DASHED, 7f),
 )
+
+fun defaultColorPalettes(): List<SavedColorPalette> = listOf(
+    SavedColorPalette(
+        id = "ocean_studio",
+        name = "Ocean Studio",
+        colorsArgb = listOf(0xFF102A3A.toInt(), 0xFF0B6E7A.toInt(), 0xFF2CB1BC.toInt(), 0xFF38BDF8.toInt(), 0xFFFF5A36.toInt())
+    ),
+    SavedColorPalette(
+        id = "warm_study",
+        name = "Warm Highlight",
+        colorsArgb = listOf(0xFF1F2937.toInt(), 0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFF10B981.toInt(), 0xFF6366F1.toInt())
+    ),
+)
+
+fun defaultCustomStickers(): List<String> = listOf("⭐", "💡", "✅", "❤️", "🎯", "🔥", "📌", "👏")
 
 data class PanDrawUiState(
     val currentDestination: AppDestination = AppDestination.HOME,
@@ -427,6 +525,9 @@ data class PanDrawUiState(
     val lassoSelection: LassoSelection? = null,
     val lassoPolygon: List<Offset> = emptyList(),
     val rulerState: RulerState = RulerState(),
+    val autoCorrectPenEnabled: Boolean = false,
+    val handwritingLanguageTag: String = HandwritingLanguageOption.AUTO.tag,
+    val pendingHandwriting: PendingHandwritingResult? = null,
     val isExporting: Boolean = false,
     val isSavingHistory: Boolean = false,
 ) {

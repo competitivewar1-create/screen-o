@@ -12,10 +12,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.DrawingHistoryRepository
 import com.example.data.DrawingSerializer
+import com.example.data.HandwritingAutoCorrectEngine
 import com.example.data.LocalDrawingHistoryRepository
 import com.example.data.SerializedWhiteboardDraft
+import com.example.data.TextAutoCorrector
 import com.example.data.local.PanDrawDatabase
 import com.example.model.AppDestination
+import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
@@ -28,6 +31,7 @@ import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
 import com.example.model.PanDrawUiState
 import com.example.model.PenStyle
+import com.example.model.PendingHandwritingResult
 import com.example.model.RulerState
 import com.example.model.SavedDrawingSummary
 import com.example.model.SavedPenPreset
@@ -1474,6 +1478,108 @@ class PanDrawViewModel(
             )
         }
         scheduleAutoSave()
+    }
+
+    fun toggleAutoCorrectPen() {
+        _uiState.update { it.copy(autoCorrectPenEnabled = !it.autoCorrectPenEnabled, pendingHandwriting = null) }
+    }
+
+    fun setHandwritingLanguageTag(tag: String) {
+        _uiState.update { it.copy(handwritingLanguageTag = tag) }
+    }
+
+    fun recognizeAndAutoCorrectStrokes(
+        context: Context,
+        strokeIds: Set<Long>? = null,
+        fallbackLanguage: AppLanguage = AppLanguage.EN,
+        onNoneFound: () -> Unit = {},
+    ) {
+        val state = _uiState.value
+        val targetStrokes = if (!strokeIds.isNullOrEmpty()) {
+            state.elements.filterIsInstance<DrawingElement.InkStroke>()
+                .filter { it.id in strokeIds && !it.isLaser && it.points.isNotEmpty() }
+        } else {
+            val sel = state.lassoSelection
+            if (sel != null) {
+                state.elements.filterIsInstance<DrawingElement.InkStroke>()
+                    .filter { it.id in sel.selectedIds && !it.isLaser && it.points.isNotEmpty() }
+            } else {
+                state.elements.filterIsInstance<DrawingElement.InkStroke>()
+                    .filter { !it.isLaser && it.points.isNotEmpty() }
+                    .takeLast(8)
+            }
+        }
+        if (targetStrokes.isEmpty()) {
+            onNoneFound()
+            return
+        }
+        viewModelScope.launch {
+            val engine = HandwritingAutoCorrectEngine(context.applicationContext)
+            val result = engine.recognizeAndAutoCorrect(
+                elements = targetStrokes,
+                languageTag = state.handwritingLanguageTag,
+                fallbackAppLanguage = fallbackLanguage
+            )
+            if (result == null || result.correctedText.isBlank()) {
+                onNoneFound()
+                return@launch
+            }
+            val minX = targetStrokes.flatMap { it.points }.minOf { it.x }
+            val minY = targetStrokes.flatMap { it.points }.minOf { it.y }
+            val maxY = targetStrokes.flatMap { it.points }.maxOf { it.y }
+            val estFont = (maxY - minY).coerceIn(22f, 54f)
+            _uiState.update { cur ->
+                cur.copy(
+                    pendingHandwriting = PendingHandwritingResult(
+                        sourceStrokeIds = targetStrokes.map { it.id }.toSet(),
+                        rawText = result.rawText,
+                        correctedText = result.correctedText,
+                        languageTag = result.languageTag,
+                        worldX = minX,
+                        worldY = maxY,
+                        fontSizeWorld = estFont,
+                        colorArgb = targetStrokes.last().colorArgb,
+                        usedMlKit = result.usedMlKit
+                    )
+                )
+            }
+        }
+    }
+
+    fun acceptPendingHandwriting(customEditedText: String? = null) {
+        val pending = _uiState.value.pendingHandwriting ?: return
+        val finalRaw = customEditedText ?: pending.correctedText
+        val cleanText = TextAutoCorrector.autoCorrect(finalRaw, pending.languageTag).ifBlank { finalRaw.trim() }
+        if (cleanText.isBlank()) {
+            dismissPendingHandwriting()
+            return
+        }
+        _uiState.update { state ->
+            val nextUndo = (state.undoStack + listOf(state.elements)).takeLast(maxUndoSteps)
+            val remaining = state.elements.filterNot { it.id in pending.sourceStrokeIds }
+            val textEl = DrawingElement.TextElement(
+                id = nextElementId++,
+                layerId = state.activeLayerId,
+                text = cleanText,
+                position = Offset(pending.worldX, pending.worldY),
+                fontSizeWorld = pending.fontSizeWorld,
+                colorArgb = pending.colorArgb,
+                alpha = state.inkOpacity,
+                hasBackdrop = true
+            )
+            state.copy(
+                elements = remaining + textEl,
+                undoStack = nextUndo,
+                redoStack = emptyList(),
+                pendingHandwriting = null,
+                lassoSelection = null
+            )
+        }
+        scheduleAutoSave()
+    }
+
+    fun dismissPendingHandwriting() {
+        _uiState.update { it.copy(pendingHandwriting = null) }
     }
 
     fun setExporting(exporting: Boolean) {

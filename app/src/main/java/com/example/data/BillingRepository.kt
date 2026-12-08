@@ -25,13 +25,14 @@ interface BillingRepository {
     val undoStepLimit: Int
     fun selectPlan(plan: BillingPlanId)
     fun launchPurchaseFlow(plan: BillingPlanId)
+    fun redeemPromoCode(code: String): Boolean
     fun restorePurchases()
     fun revokeDemoPremium()
     fun clearStatusMessage()
 }
 
 /**
- * Play Billing-ready entitlement manager.
+ * Play Billing-ready entitlement manager + promo code unlock ("free10").
  * When Google Play Billing Console SKUs (screenink_pro_monthly, screenink_pro_yearly,
  * screenink_pro_lifetime) are published, swap purchase/query calls with BillingClient.
  */
@@ -72,6 +73,27 @@ class LocalBillingRepository(context: Context) : BillingRepository {
         }
     }
 
+    override fun redeemPromoCode(code: String): Boolean {
+        if (isPromoCodeValid(code)) {
+            prefs.edit()
+                .putBoolean(KEY_IS_PREMIUM, true)
+                .putString(KEY_ACTIVE_PRODUCT, PRODUCT_PROMO_FREE10)
+                .apply()
+            _state.update {
+                it.copy(
+                    isPremium = true,
+                    activeProductId = PRODUCT_PROMO_FREE10,
+                    statusMessage = "Code FREE10 activated! All ScreenInk Pro features are now unlocked."
+                )
+            }
+            return true
+        }
+        _state.update {
+            it.copy(statusMessage = "Invalid activation code. Try FREE10 to unlock Pro features.")
+        }
+        return false
+    }
+
     override fun restorePurchases() {
         val hasSaved = prefs.getBoolean(KEY_IS_PREMIUM, false)
         val savedProduct = prefs.getString(KEY_ACTIVE_PRODUCT, null)
@@ -109,5 +131,10 @@ class LocalBillingRepository(context: Context) : BillingRepository {
     companion object {
         private const val KEY_IS_PREMIUM = "is_premium"
         private const val KEY_ACTIVE_PRODUCT = "active_product_id"
+        const val PROMO_CODE_FREE10 = "free10"
+        const val PRODUCT_PROMO_FREE10 = "promo_free10"
+
+        fun isPromoCodeValid(code: String): Boolean =
+            code.trim().lowercase() == PROMO_CODE_FREE10
     }
 }

@@ -4,16 +4,22 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.CustomThemeConfig
+import com.example.model.HandwritingLanguageOption
 import com.example.model.InputDrawMode
 import com.example.model.LinePattern
 import com.example.model.MascotId
 import com.example.model.PenStyle
 import com.example.model.PersonalizationSettings
+import com.example.model.SavedColorPalette
 import com.example.model.SavedPenPreset
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
+import com.example.model.defaultColorPalettes
+import com.example.model.defaultCustomStickers
 import com.example.model.defaultPenPresets
+import com.example.model.defaultToolbarOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +67,7 @@ class ScreenInkSettingsStore(context: Context) {
     }
 
     fun setThemeMode(mode: AppThemeMode) = updateAndPersist { it.copy(themeMode = mode) }
+    fun setCustomTheme(config: CustomThemeConfig) = updateAndPersist { it.copy(customTheme = config) }
     fun setLanguage(language: AppLanguage) = updateAndPersist { it.copy(language = language) }
     fun setInputDrawMode(mode: InputDrawMode) = updateAndPersist { it.copy(inputDrawMode = mode) }
     fun setPalmRejection(enabled: Boolean) = updateAndPersist { it.copy(palmRejectionEnabled = enabled) }
@@ -69,8 +76,14 @@ class ScreenInkSettingsStore(context: Context) {
     fun setPenShortcutRing(enabled: Boolean) = updateAndPersist { it.copy(penShortcutRingEnabled = enabled) }
     fun setToolbarSize(size: ToolbarSize) = updateAndPersist { it.copy(toolbarSize = size) }
     fun setToolbarDockEdge(edge: ToolbarDockEdge) = updateAndPersist { it.copy(toolbarDockEdge = edge) }
+    fun setToolbarOpacity(opacity: Float) = updateAndPersist { it.copy(toolbarOpacity = opacity.coerceIn(0.32f, 0.98f)) }
+    fun setSmartAutoFadeToolbar(enabled: Boolean) = updateAndPersist { it.copy(smartAutoFadeToolbar = enabled) }
+    fun setShrinkToolbarToTwoTools(shrink: Boolean) = updateAndPersist { it.copy(shrinkToolbarToTwoTools = shrink) }
+    fun setClearOnSwitchToHand(clear: Boolean) = updateAndPersist { it.copy(clearOnSwitchToHand = clear) }
     fun setSelectedMascot(mascot: MascotId) = updateAndPersist { it.copy(selectedMascot = mascot) }
     fun setShowMascotBubble(show: Boolean) = updateAndPersist { it.copy(showMascotBubble = show) }
+    fun setAutoCorrectHandwriting(enabled: Boolean) = updateAndPersist { it.copy(autoCorrectHandwriting = enabled) }
+    fun setHandwritingLanguageTag(tag: String) = updateAndPersist { it.copy(handwritingLanguageTag = tag) }
 
     fun moveToolbarItem(index: Int, delta: Int) {
         updateAndPersist { cur ->
@@ -83,21 +96,95 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
-    fun resetToolbarOrder() = updateAndPersist {
-        it.copy(toolbarOrder = ToolbarItemId.entries.toList())
+    /**
+     * Toggle any of the 29 tools on/off on the floating toolbar (up to 7 Free / 29 Pro).
+     */
+    fun toggleToolbarTool(item: ToolbarItemId, isPremium: Boolean): Boolean {
+        val curList = _settings.value.toolbarOrder
+        if (item in curList) {
+            if (curList.size <= 2) return false
+            updateAndPersist { cur -> cur.copy(toolbarOrder = cur.toolbarOrder - item) }
+            return true
+        }
+        val maxTools = if (isPremium) 29 else 7
+        if (curList.size >= maxTools) return false
+        updateAndPersist { cur -> cur.copy(toolbarOrder = cur.toolbarOrder + item) }
+        return true
     }
 
-    fun addPenPreset(preset: SavedPenPreset) {
+    fun enableAllToolbarTools(isPremium: Boolean) {
+        val cap = if (isPremium) 29 else 7
         updateAndPersist { cur ->
-            val updated = (listOf(preset) + cur.myPens.filterNot { it.id == preset.id }).take(10)
+            val merged = (cur.toolbarOrder + ToolbarItemId.entries).distinct().take(cap)
+            cur.copy(toolbarOrder = merged)
+        }
+    }
+
+    fun resetToolbarOrder() = updateAndPersist {
+        it.copy(toolbarOrder = defaultToolbarOrder)
+    }
+
+    /** Save pen preset (up to 5 Free / 30 Pro). */
+    fun addPenPreset(preset: SavedPenPreset, isPremium: Boolean = true): Boolean {
+        val limit = if (isPremium) 30 else 5
+        updateAndPersist { cur ->
+            val updated = (listOf(preset) + cur.myPens.filterNot { it.id == preset.id }).take(limit)
             cur.copy(myPens = updated)
         }
+        return true
     }
 
     fun deletePenPreset(id: String) {
         updateAndPersist { cur ->
             val remaining = cur.myPens.filterNot { it.id == id }
             cur.copy(myPens = remaining.ifEmpty { defaultPenPresets() })
+        }
+    }
+
+    /** Save custom 5-color palette (up to 3 Free / 25 Pro). */
+    fun addColorPalette(name: String, colorsArgb: List<Int>, isPremium: Boolean): Boolean {
+        val limit = if (isPremium) 25 else 3
+        val cleanColors = colorsArgb.take(5)
+        if (cleanColors.isEmpty()) return false
+        val current = _settings.value.savedPalettes
+        if (current.size >= limit && current.none { it.name.equals(name.trim(), ignoreCase = true) }) {
+            return false
+        }
+        val palette = SavedColorPalette(
+            id = "pal_${System.currentTimeMillis()}",
+            name = name.trim().ifBlank { "Palette ${current.size + 1}" },
+            colorsArgb = cleanColors
+        )
+        updateAndPersist { cur ->
+            cur.copy(savedPalettes = (listOf(palette) + cur.savedPalettes).take(limit))
+        }
+        return true
+    }
+
+    fun deleteColorPalette(id: String) {
+        updateAndPersist { cur ->
+            val remaining = cur.savedPalettes.filterNot { it.id == id }
+            cur.copy(savedPalettes = remaining.ifEmpty { defaultColorPalettes() })
+        }
+    }
+
+    /** Save custom sticker (up to 8 Free / 100 Pro). */
+    fun addCustomSticker(glyph: String, isPremium: Boolean): Boolean {
+        val clean = glyph.trim()
+        if (clean.isBlank()) return false
+        val limit = if (isPremium) 100 else 8
+        val current = _settings.value.customStickers
+        if (clean !in current && current.size >= limit) return false
+        updateAndPersist { cur ->
+            cur.copy(customStickers = (listOf(clean) + cur.customStickers.filterNot { it == clean }).take(limit))
+        }
+        return true
+    }
+
+    fun deleteCustomSticker(glyph: String) {
+        updateAndPersist { cur ->
+            val remaining = cur.customStickers.filterNot { it == glyph }
+            cur.copy(customStickers = remaining.ifEmpty { defaultCustomStickers() })
         }
     }
 
@@ -126,6 +213,29 @@ class ScreenInkSettingsStore(context: Context) {
             }
         }.toString()
 
+        val palettesJson = JSONArray().apply {
+            s.savedPalettes.forEach { pal ->
+                put(
+                    JSONObject().apply {
+                        put("id", pal.id)
+                        put("name", pal.name)
+                        put("colors", JSONArray(pal.colorsArgb))
+                    }
+                )
+            }
+        }.toString()
+
+        val stickersJson = JSONArray(s.customStickers).toString()
+
+        val customThemeJson = JSONObject().apply {
+            put("enabled", s.customTheme.enabled)
+            put("name", s.customTheme.name)
+            put("primaryArgb", s.customTheme.primaryArgb)
+            put("backgroundArgb", s.customTheme.backgroundArgb)
+            put("surfaceArgb", s.customTheme.surfaceArgb)
+            put("isDark", s.customTheme.isDark)
+        }.toString()
+
         prefs.edit()
             .putString(KEY_THEME, s.themeMode.name)
             .putString(KEY_LANGUAGE, s.language.name)
@@ -137,9 +247,18 @@ class ScreenInkSettingsStore(context: Context) {
             .putString(KEY_TOOLBAR_ORDER, orderCsv)
             .putString(KEY_TOOLBAR_SIZE, s.toolbarSize.name)
             .putString(KEY_TOOLBAR_DOCK, s.toolbarDockEdge.name)
+            .putFloat(KEY_TOOLBAR_OPACITY, s.toolbarOpacity)
+            .putBoolean(KEY_TOOLBAR_AUTOFADE, s.smartAutoFadeToolbar)
+            .putBoolean(KEY_TOOLBAR_SHRINK2, s.shrinkToolbarToTwoTools)
+            .putBoolean(KEY_CLEAR_ON_HAND, s.clearOnSwitchToHand)
             .putString(KEY_MASCOT, s.selectedMascot.name)
             .putBoolean(KEY_SHOW_MASCOT, s.showMascotBubble)
+            .putBoolean(KEY_AUTOCORRECT_HW, s.autoCorrectHandwriting)
+            .putString(KEY_HW_LANG_TAG, s.handwritingLanguageTag)
+            .putString(KEY_CUSTOM_THEME, customThemeJson)
             .putString(KEY_MY_PENS, pensJson)
+            .putString(KEY_SAVED_PALETTES, palettesJson)
+            .putString(KEY_CUSTOM_STICKERS, stickersJson)
             .apply()
     }
 
@@ -161,10 +280,8 @@ class ScreenInkSettingsStore(context: Context) {
         val parsedOrder = rawOrder?.split(",")
             ?.mapNotNull { token -> runCatching { ToolbarItemId.valueOf(token) }.getOrNull() }
             ?.distinct()
-            ?.let { existing ->
-                existing + ToolbarItemId.entries.filter { it !in existing }
-            }
-            ?: ToolbarItemId.entries.toList()
+            ?.ifEmpty { null }
+            ?: defaultToolbarOrder
 
         val rawPens = prefs.getString(KEY_MY_PENS, null)
         val parsedPens = if (!rawPens.isNullOrBlank()) {
@@ -184,6 +301,48 @@ class ScreenInkSettingsStore(context: Context) {
             }.getOrNull()?.ifEmpty { null }
         } else null
 
+        val rawPalettes = prefs.getString(KEY_SAVED_PALETTES, null)
+        val parsedPalettes = if (!rawPalettes.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(rawPalettes)
+                (0 until arr.length()).mapNotNull { idx ->
+                    val obj = arr.getJSONObject(idx)
+                    val colsArr = obj.optJSONArray("colors")
+                    val cols = if (colsArr != null) {
+                        (0 until colsArr.length()).map { colsArr.optInt(it) }
+                    } else emptyList()
+                    SavedColorPalette(
+                        id = obj.optString("id", "pal_$idx"),
+                        name = obj.optString("name", "Palette ${idx + 1}"),
+                        colorsArgb = cols
+                    )
+                }
+            }.getOrNull()?.ifEmpty { null }
+        } else null
+
+        val rawStickers = prefs.getString(KEY_CUSTOM_STICKERS, null)
+        val parsedStickers = if (!rawStickers.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(rawStickers)
+                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+            }.getOrNull()?.ifEmpty { null }
+        } else null
+
+        val rawCustomTheme = prefs.getString(KEY_CUSTOM_THEME, null)
+        val parsedCustomTheme = if (!rawCustomTheme.isNullOrBlank()) {
+            runCatching {
+                val obj = JSONObject(rawCustomTheme)
+                CustomThemeConfig(
+                    enabled = obj.optBoolean("enabled", false),
+                    name = obj.optString("name", "Custom Teal"),
+                    primaryArgb = obj.optInt("primaryArgb", 0xFF0B6E7A.toInt()),
+                    backgroundArgb = obj.optInt("backgroundArgb", 0xFFEBF4FB.toInt()),
+                    surfaceArgb = obj.optInt("surfaceArgb", 0xFFFFFFFF.toInt()),
+                    isDark = obj.optBoolean("isDark", false)
+                )
+            }.getOrNull() ?: CustomThemeConfig()
+        } else CustomThemeConfig()
+
         return PersonalizationSettings(
             themeMode = theme,
             language = lang,
@@ -195,9 +354,19 @@ class ScreenInkSettingsStore(context: Context) {
             toolbarOrder = parsedOrder,
             toolbarSize = size,
             toolbarDockEdge = dock,
+            toolbarOpacity = prefs.getFloat(KEY_TOOLBAR_OPACITY, 0.78f).coerceIn(0.32f, 0.98f),
+            smartAutoFadeToolbar = prefs.getBoolean(KEY_TOOLBAR_AUTOFADE, true),
+            shrinkToolbarToTwoTools = prefs.getBoolean(KEY_TOOLBAR_SHRINK2, false),
+            clearOnSwitchToHand = prefs.getBoolean(KEY_CLEAR_ON_HAND, false),
             selectedMascot = mascot,
             showMascotBubble = prefs.getBoolean(KEY_SHOW_MASCOT, true),
-            myPens = parsedPens ?: defaultPenPresets()
+            autoCorrectHandwriting = prefs.getBoolean(KEY_AUTOCORRECT_HW, false),
+            handwritingLanguageTag = prefs.getString(KEY_HW_LANG_TAG, HandwritingLanguageOption.AUTO.tag)
+                ?: HandwritingLanguageOption.AUTO.tag,
+            customTheme = parsedCustomTheme,
+            myPens = parsedPens ?: defaultPenPresets(),
+            savedPalettes = parsedPalettes ?: defaultColorPalettes(),
+            customStickers = parsedStickers ?: defaultCustomStickers()
         )
     }
 
@@ -216,8 +385,17 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_TOOLBAR_ORDER = "toolbar_order"
         private const val KEY_TOOLBAR_SIZE = "toolbar_size"
         private const val KEY_TOOLBAR_DOCK = "toolbar_dock"
+        private const val KEY_TOOLBAR_OPACITY = "toolbar_opacity"
+        private const val KEY_TOOLBAR_AUTOFADE = "toolbar_autofade"
+        private const val KEY_TOOLBAR_SHRINK2 = "toolbar_shrink2"
+        private const val KEY_CLEAR_ON_HAND = "clear_on_hand"
         private const val KEY_MASCOT = "selected_mascot"
         private const val KEY_SHOW_MASCOT = "show_mascot_bubble"
+        private const val KEY_AUTOCORRECT_HW = "autocorrect_hw"
+        private const val KEY_HW_LANG_TAG = "hw_lang_tag"
+        private const val KEY_CUSTOM_THEME = "custom_theme_json"
         private const val KEY_MY_PENS = "my_pens_json"
+        private const val KEY_SAVED_PALETTES = "saved_palettes_json"
+        private const val KEY_CUSTOM_STICKERS = "custom_stickers_json"
     }
 }

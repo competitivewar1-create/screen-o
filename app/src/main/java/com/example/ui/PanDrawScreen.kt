@@ -97,6 +97,10 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 
+import androidx.compose.runtime.LaunchedEffect
+import com.example.ui.components.HandwritingAutoCorrectBanner
+import kotlinx.coroutines.delay
+
 @Composable
 fun PanDrawScreen(
     viewModel: PanDrawViewModel,
@@ -107,6 +111,9 @@ fun PanDrawScreen(
     isPremium: Boolean = false,
     settings: PersonalizationSettings = PersonalizationSettings(),
     onSavePenPreset: (SavedPenPreset) -> Unit = {},
+    onSavePalette: (String, List<Int>) -> Unit = { _, _ -> },
+    onDeletePalette: (String) -> Unit = {},
+    onAddCustomSticker: (String) -> Unit = {},
     onOpenPremium: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -120,6 +127,22 @@ fun PanDrawScreen(
     var showShortcutRing by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize(1080, 1920)) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(settings.handwritingLanguageTag) {
+        viewModel.setHandwritingLanguageTag(settings.handwritingLanguageTag)
+    }
+
+    LaunchedEffect(uiState.elements.size, uiState.autoCorrectPenEnabled) {
+        if (!uiState.autoCorrectPenEnabled) return@LaunchedEffect
+        val lastStroke = uiState.elements.lastOrNull() as? com.example.model.DrawingElement.InkStroke
+        if (lastStroke != null && !lastStroke.isLaser && !lastStroke.isHighlighter) {
+            delay(1150L)
+            viewModel.recognizeAndAutoCorrectStrokes(
+                context = context,
+                fallbackLanguage = settings.language
+            )
+        }
+    }
 
     val savedMsg = stringResource(R.string.export_saved_message)
     val historySavedMsg = stringResource(R.string.history_saved_message)
@@ -678,12 +701,30 @@ fun PanDrawScreen(
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    uiState.pendingHandwriting?.let { pending ->
+                        HandwritingAutoCorrectBanner(
+                            pending = pending,
+                            onAccept = { edited -> viewModel.acceptPendingHandwriting(edited) },
+                            onDismiss = viewModel::dismissPendingHandwriting,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+
                     uiState.lassoSelection?.let { sel ->
                         LassoSelectionActionBar(
                             count = sel.selectedIds.size,
                             onDuplicate = viewModel::duplicateLassoSelection,
                             onDelete = viewModel::deleteLassoSelection,
                             onDone = viewModel::clearLassoSelection,
+                            onAutoCorrectText = {
+                                viewModel.recognizeAndAutoCorrectStrokes(
+                                    context = context,
+                                    fallbackLanguage = settings.language,
+                                    onNoneFound = {
+                                        scope.launch { snackbarHostState.showSnackbar("Draw or select handwritten words first") }
+                                    }
+                                )
+                            },
                             modifier = Modifier.padding(bottom = 6.dp)
                         )
                     }
@@ -746,6 +787,20 @@ fun PanDrawScreen(
                                 onOpenPremium = {
                                     activePopover = ActivePopover.NONE
                                     onOpenPremium()
+                                },
+                                autoCorrectPenEnabled = uiState.autoCorrectPenEnabled,
+                                handwritingLanguageTag = uiState.handwritingLanguageTag,
+                                onToggleAutoCorrectPen = viewModel::toggleAutoCorrectPen,
+                                onSelectHandwritingLanguage = viewModel::setHandwritingLanguageTag,
+                                onConvertRecentInk = {
+                                    activePopover = ActivePopover.NONE
+                                    viewModel.recognizeAndAutoCorrectStrokes(
+                                        context = context,
+                                        fallbackLanguage = settings.language,
+                                        onNoneFound = {
+                                            scope.launch { snackbarHostState.showSnackbar("Write some strokes with Pen first") }
+                                        }
+                                    )
                                 }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
@@ -753,7 +808,15 @@ fun PanDrawScreen(
                                 inkOpacity = uiState.inkOpacity,
                                 recentColors = uiState.recentColors,
                                 onSelectColor = viewModel::selectColor,
-                                onOpacityChange = viewModel::updateInkOpacity
+                                onOpacityChange = viewModel::updateInkOpacity,
+                                isPremium = isPremium,
+                                savedPalettes = settings.savedPalettes,
+                                onSavePalette = onSavePalette,
+                                onDeletePalette = onDeletePalette,
+                                onOpenPremium = {
+                                    activePopover = ActivePopover.NONE
+                                    onOpenPremium()
+                                }
                             )
                             ActivePopover.SHAPES -> ShapesPopoverContent(
                                 activeShape = uiState.activeShape,
@@ -768,9 +831,16 @@ fun PanDrawScreen(
                             )
                             ActivePopover.STICKERS -> StickersPopoverContent(
                                 activeSticker = uiState.activeSticker,
+                                stickers = settings.customStickers,
+                                isPremium = isPremium,
                                 onSelectSticker = { glyph ->
                                     viewModel.selectSticker(glyph)
                                     activePopover = ActivePopover.NONE
+                                },
+                                onAddCustomSticker = onAddCustomSticker,
+                                onOpenPremium = {
+                                    activePopover = ActivePopover.NONE
+                                    onOpenPremium()
                                 }
                             )
                             else -> Unit
@@ -811,7 +881,8 @@ fun PanDrawScreen(
                                 x = (dockDragOffset.x + delta.x).coerceIn(-maxXPx, maxXPx),
                                 y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
                             )
-                        }
+                        },
+                        barOpacity = settings.toolbarOpacity
                     )
                 }
             }

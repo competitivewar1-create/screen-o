@@ -52,6 +52,11 @@ interface StudySuiteRepository {
         pages: List<NotebookPageData>,
         saveToDownloads: Boolean,
     ): PdfExportResult?
+    suspend fun exportFolderAsPdf(
+        folderId: Long,
+        folderName: String,
+        saveToDownloads: Boolean = true,
+    ): PdfExportResult? = null
 
     // PDF Studio
     val pdfDocuments: Flow<List<PdfDocumentSummary>>
@@ -272,6 +277,24 @@ class LocalStudySuiteRepository(
         pages = pages,
         saveToDownloads = saveToDownloads
     )
+
+    override suspend fun exportFolderAsPdf(
+        folderId: Long,
+        folderName: String,
+        saveToDownloads: Boolean,
+    ): PdfExportResult? = withContext(Dispatchers.IO) {
+        val folderNotebooks = notebookDao.getNotebooksInFolder(folderId)
+        val notebooksWithPages = folderNotebooks.map { nb ->
+            nb.title to notebookDao.getPagesForNotebook(nb.id).map { it.toDomain() }
+        }.filter { it.second.isNotEmpty() }
+        if (notebooksWithPages.isEmpty()) return@withContext null
+        PdfUtils.exportFolderAsPdf(
+            context = context,
+            folderName = folderName,
+            notebooksWithPages = notebooksWithPages,
+            saveToDownloads = saveToDownloads
+        )
+    }
 
     override val pdfDocuments: Flow<List<PdfDocumentSummary>> =
         pdfDao.observeAll().map { list ->

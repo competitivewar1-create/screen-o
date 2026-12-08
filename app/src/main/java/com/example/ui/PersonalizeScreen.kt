@@ -62,6 +62,17 @@ import com.example.model.ToolbarSize
 import com.example.ui.components.MascotAvatar
 import com.example.ui.components.ThemeModeSegmentedRow
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Slider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.example.model.HandwritingLanguageOption
+import kotlin.math.roundToInt
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonalizeScreen(
@@ -108,6 +119,77 @@ fun PersonalizeScreen(
                             themeMode = settings.themeMode,
                             onSelectThemeMode = onSelectTheme
                         )
+                        ToggleSettingRow(
+                            label = "Custom Theme Creator" + if (!isPremium) " (Pro)" else "",
+                            checked = settings.customTheme.enabled,
+                            onCheckedChange = { enabled ->
+                                if (!isPremium) {
+                                    onOpenPremium()
+                                } else {
+                                    settingsStore.setCustomTheme(settings.customTheme.copy(enabled = enabled))
+                                }
+                            }
+                        )
+                        if (settings.customTheme.enabled) {
+                            val accentSwatches = listOf(
+                                0xFF0B6E7A.toInt(), 0xFF2563EB.toInt(), 0xFF7C3AED.toInt(),
+                                0xFFDB2777.toInt(), 0xFFEA580C.toInt(), 0xFF16A34A.toInt()
+                            )
+                            val bgSwatches = listOf(
+                                0xFFEBF4FB.toInt() to 0xFFFFFFFF.toInt(),
+                                0xFFFDF2F8.toInt() to 0xFFFFFFFF.toInt(),
+                                0xFFF0FDF4.toInt() to 0xFFFFFFFF.toInt(),
+                                0xFF0F172A.toInt() to 0xFF1E293B.toInt(),
+                                0xFF18181B.toInt() to 0xFF27272A.toInt(),
+                            )
+                            Text("Accent Primary Color", style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                accentSwatches.forEach { argb ->
+                                    val selected = settings.customTheme.primaryArgb == argb
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(argb))
+                                            .border(
+                                                width = if (selected) 3.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                                shape = CircleShape
+                                            )
+                                            .clickable {
+                                                settingsStore.setCustomTheme(settings.customTheme.copy(primaryArgb = argb))
+                                            }
+                                    )
+                                }
+                            }
+                            Text("Canvas & Surface Tone", style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                bgSwatches.forEachIndexed { idx, (bgArgb, surfArgb) ->
+                                    val isDarkPreset = idx >= 3
+                                    val selected = settings.customTheme.backgroundArgb == bgArgb
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(bgArgb))
+                                            .border(
+                                                width = if (selected) 3.dp else 1.5.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                shape = CircleShape
+                                            )
+                                            .clickable {
+                                                settingsStore.setCustomTheme(
+                                                    settings.customTheme.copy(
+                                                        backgroundArgb = bgArgb,
+                                                        surfaceArgb = surfArgb,
+                                                        isDark = isDarkPreset
+                                                    )
+                                                )
+                                            }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -123,6 +205,34 @@ fun PersonalizeScreen(
                                     onClick = { settingsStore.setLanguage(lang) },
                                     label = { Text(lang.nativeLabel) },
                                     modifier = Modifier.testTag("lang_chip_${lang.code}")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Any-Language Pen Handwriting Auto-Correct
+                item {
+                    SectionCard(title = "Pen Auto-Correct (Any Language)") {
+                        ToggleSettingRow(
+                            label = "Enable Auto-Correct for handwritten pen text by default",
+                            checked = settings.autoCorrectHandwriting,
+                            onCheckedChange = { settingsStore.setAutoCorrectHandwriting(it) }
+                        )
+                        Text(
+                            text = "Recognition & Spell-Check Language",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HandwritingLanguageOption.entries.forEach { option ->
+                                FilterChip(
+                                    selected = settings.handwritingLanguageTag == option.tag,
+                                    onClick = { settingsStore.setHandwritingLanguageTag(option.tag) },
+                                    label = { Text(option.displayLabel) },
+                                    modifier = Modifier.testTag("hw_lang_chip_${option.tag}")
                                 )
                             }
                         }
@@ -171,8 +281,44 @@ fun PersonalizeScreen(
                 }
 
                 item {
-                    SectionCard(title = stringResource(R.string.personalize_toolbar)) {
+                    SectionCard(title = "Transparent & Smart Floating Bar") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Glass Transparency Opacity", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = "${(settings.toolbarOpacity * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = settings.toolbarOpacity,
+                                onValueChange = { settingsStore.setToolbarOpacity(it) },
+                                valueRange = 0.32f..0.98f,
+                                modifier = Modifier.testTag("toolbar_opacity_slider")
+                            )
+                            ToggleSettingRow(
+                                label = "Smart Auto-Fade (dims gently when idle, brightens on touch)",
+                                checked = settings.smartAutoFadeToolbar,
+                                onCheckedChange = { settingsStore.setSmartAutoFadeToolbar(it) }
+                            )
+                            ToggleSettingRow(
+                                label = "Shrink floating toolbar to 2 tools" + if (!isPremium) " (Pro)" else "",
+                                checked = settings.shrinkToolbarToTwoTools,
+                                onCheckedChange = { shrink ->
+                                    if (!isPremium && shrink) onOpenPremium() else settingsStore.setShrinkToolbarToTwoTools(shrink)
+                                }
+                            )
+                            ToggleSettingRow(
+                                label = "Clear screen ink when switching to Use Screen" + if (!isPremium) " (Pro)" else "",
+                                checked = settings.clearOnSwitchToHand,
+                                onCheckedChange = { clear ->
+                                    if (!isPremium && clear) onOpenPremium() else settingsStore.setClearOnSwitchToHand(clear)
+                                }
+                            )
                             Text("Toolbar Size", style = MaterialTheme.typography.labelLarge)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ToolbarSize.entries.forEach { size ->
@@ -196,33 +342,56 @@ fun PersonalizeScreen(
                                     )
                                 }
                             }
+
+                            val cap = if (isPremium) 29 else 7
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Overlay Button Order", style = MaterialTheme.typography.labelLarge)
-                                OutlinedButton(onClick = settingsStore::resetToolbarOrder) {
-                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Reset")
+                                Text(
+                                    text = "Overlay Tools (${settings.toolbarOrder.size}/$cap)",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = {
+                                        if (!isPremium) onOpenPremium() else settingsStore.enableAllToolbarTools(true)
+                                    }) {
+                                        Text(if (isPremium) "All 29" else "🔒 All 29")
+                                    }
+                                    OutlinedButton(onClick = settingsStore::resetToolbarOrder) {
+                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
+                            Text(
+                                text = "Enabled on Floating Bar (tap arrows to reorder)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             settings.toolbarOrder.forEachIndexed { index, item ->
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "${index + 1}. ${item.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = true,
+                                                onCheckedChange = {
+                                                    settingsStore.toggleToolbarTool(item, isPremium)
+                                                }
+                                            )
+                                            Text(
+                                                text = "${index + 1}. ${item.shortLabel}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                         Row {
                                             IconButton(
                                                 onClick = { settingsStore.moveToolbarItem(index, -1) },
@@ -236,6 +405,43 @@ fun PersonalizeScreen(
                                             ) {
                                                 Icon(Icons.Default.ArrowDownward, contentDescription = "Move down")
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                            val disabledTools = ToolbarItemId.entries.filter { it !in settings.toolbarOrder }
+                            if (disabledTools.isNotEmpty()) {
+                                Text(
+                                    text = "Available to Add (${disabledTools.size} more)",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                disabledTools.forEach { item ->
+                                    val canAdd = settings.toolbarOrder.size < cap
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                if (!canAdd && !isPremium) {
+                                                    onOpenPremium()
+                                                } else {
+                                                    settingsStore.toggleToolbarTool(item, isPremium)
+                                                }
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(item.shortLabel, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                text = if (!canAdd && !isPremium) "🔒 Pro" else "+ Add",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                     }
                                 }
