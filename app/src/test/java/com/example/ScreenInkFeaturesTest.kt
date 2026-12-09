@@ -288,5 +288,14 @@ class ScreenInkFeaturesTest {
         )
         assertTrue(com.example.model.AppDestination.CAPTURE_VAULT in com.example.model.AppDestination.entries)
     }
+
+    @Test
+    fun floatingButtonStyles_andUnlimitedToolCustomization_areConfigured() {
+        val defaults = com.example.model.PersonalizationSettings()
+        assertEquals(6, com.example.model.FloatingButtonStyle.entries.size)
+        assertEquals(com.example.model.FloatingButtonStyle.SPLIT_CAPSULE, defaults.floatingButtonStyle)
+        assertEquals(4, com.example.model.PenStyle.entries.size)
+        assertTrue(com.example.model.PenStyle.PENCIL in com.example.model.PenStyle.entries)
+    }
 }
 

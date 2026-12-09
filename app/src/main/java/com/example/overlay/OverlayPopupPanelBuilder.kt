@@ -9,8 +9,11 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import com.example.model.EraserMode
+import com.example.model.FloatingButtonStyle
 import com.example.model.HandwritingLanguageOption
 import com.example.model.LaserMode
 import com.example.model.LinePattern
@@ -20,14 +23,16 @@ import com.example.model.SavedColorPalette
 import com.example.model.SavedPenPreset
 import com.example.model.StylusQuickMenuAction
 import com.example.model.ToolbarDockEdge
+import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.model.overlayPaperColorOptions
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal class OverlayPopupPanelBuilder(
     private val context: Context,
     private val isDark: Boolean,
-    private val panelOpacity: Float = 0.86f,
+    private val panelOpacity: Float = 0.88f,
 ) {
     private val alphaByte = (panelOpacity.coerceIn(0.45f, 0.98f) * 255f).roundToInt()
     private val bgColor = if (isDark) {
@@ -37,13 +42,22 @@ internal class OverlayPopupPanelBuilder(
     }
     private val cardColor = if (isDark) 0xCC1E3548.toInt() else 0xDDE5F1FA.toInt()
     private val textPrimary = if (isDark) 0xFFF1F7FB.toInt() else 0xFF0F2433.toInt()
+    private val textSecondary = if (isDark) 0xFF9FB8C9.toInt() else 0xFF476275.toInt()
     private val accentTeal = 0xFF0B6E7A.toInt()
-    private val borderStroke = if (isDark) 0x7734D399 else 0x660B6E7A
+    private val borderStroke = if (isDark) 0x8834D399.toInt() else 0x660B6E7A.toInt()
 
-    fun createPanelContainer(title: String, onClose: () -> Unit): LinearLayout {
+    /**
+     * Creates a frosted glass popup panel with a header and a vertically scrollable body
+     * so even full customizers (HSV sliders + size + palettes + saved presets) fit cleanly
+     * on any screen size without clipping off-screen.
+     */
+    fun createPanelContainer(
+        title: String,
+        onClose: () -> Unit,
+    ): Pair<LinearLayout, LinearLayout> {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(13), dp(11), dp(13), dp(11))
             background = GradientDrawable().apply {
                 setColor(bgColor)
                 cornerRadius = dp(22).toFloat()
@@ -54,6 +68,7 @@ internal class OverlayPopupPanelBuilder(
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(4))
         }
         header.addView(TextView(context).apply {
             text = title
@@ -64,12 +79,35 @@ internal class OverlayPopupPanelBuilder(
         })
         header.addView(chip("✕", selected = false, onClick = onClose))
         root.addView(header)
-        return root
+
+        val maxBodyH = (context.resources.displayMetrics.heightPixels * 0.56f).roundToInt().coerceAtLeast(dp(220))
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(body)
+        // Enforce bounded height when panels are tall
+        scroll.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.height > maxBodyH) {
+                v.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    maxBodyH
+                )
+            }
+        }
+        root.addView(scroll)
+        return root to body
     }
 
     fun sectionLabel(text: String): TextView = TextView(context).apply {
         this.text = text
-        setTextColor(if (isDark) 0xFF9FB8C9.toInt() else 0xFF476275.toInt())
+        setTextColor(textSecondary)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         typeface = Typeface.DEFAULT_BOLD
         setPadding(0, dp(8), 0, dp(4))
@@ -103,7 +141,7 @@ internal class OverlayPopupPanelBuilder(
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6) }
+            ).apply { marginEnd = dp(6); bottomMargin = dp(2) }
             background = GradientDrawable().apply {
                 setColor(if (selected) accentTeal else cardColor)
                 cornerRadius = dp(14).toFloat()
@@ -115,13 +153,264 @@ internal class OverlayPopupPanelBuilder(
     fun colorSwatch(colorArgb: Int, selected: Boolean, onClick: () -> Unit): View {
         return View(context).apply {
             val size = dp(28)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(7) }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(colorArgb)
-                setStroke(dp(if (selected) 3 else 1), if (selected) accentTeal else 0x44000000)
+                setStroke(dp(if (selected) 3 else 1), if (selected) accentTeal else 0x55000000)
             }
             setOnClickListener { onClick() }
+        }
+    }
+
+    /**
+     * Smooth live thickness slider with preset chips + continuous 1dp..maxDp SeekBar.
+     */
+    private fun addThicknessControl(
+        container: LinearLayout,
+        label: String,
+        minDp: Int,
+        maxDp: Int,
+        currentDp: Float,
+        presets: List<Pair<Float, String>>,
+        onLiveChange: (Float) -> Unit,
+        onCommitted: (Float) -> Unit,
+    ) {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(context).apply {
+            text = label
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val valueTv = TextView(context).apply {
+            text = "${currentDp.roundToInt()} dp"
+            setTextColor(accentTeal)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        header.addView(valueTv)
+        container.addView(header)
+
+        val (wScroll, wRow) = chipRow()
+        presets.forEach { (w, lbl) ->
+            wRow.addView(chip(lbl, abs(currentDp - w) < 1.5f) {
+                onLiveChange(w)
+                onCommitted(w)
+            })
+        }
+        container.addView(wScroll)
+
+        val seek = SeekBar(context).apply {
+            max = (maxDp - minDp).coerceAtLeast(1)
+            progress = (currentDp.roundToInt() - minDp).coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val v = (minDp + progress).toFloat()
+                    valueTv.text = "${v.roundToInt()} dp"
+                    if (fromUser) onLiveChange(v)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val v = (minDp + (seekBar?.progress ?: 0)).toFloat()
+                    onCommitted(v)
+                }
+            })
+        }
+        container.addView(seek)
+    }
+
+    /**
+     * Smooth live percentage SeekBar (e.g. Ink/Highlighter Opacity 15%..100%).
+     */
+    private fun addOpacityControl(
+        container: LinearLayout,
+        label: String,
+        minPct: Int,
+        maxPct: Int,
+        currentOpacity: Float,
+        onLiveChange: (Float) -> Unit,
+        onCommitted: (Float) -> Unit,
+    ) {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(context).apply {
+            text = label
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val pctNow = (currentOpacity * 100f).roundToInt().coerceIn(minPct, maxPct)
+        val valueTv = TextView(context).apply {
+            text = "$pctNow%"
+            setTextColor(accentTeal)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        header.addView(valueTv)
+        container.addView(header)
+
+        val seek = SeekBar(context).apply {
+            max = (maxPct - minPct).coerceAtLeast(1)
+            progress = (pctNow - minPct).coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val pct = minPct + progress
+                    valueTv.text = "$pct%"
+                    if (fromUser) onLiveChange(pct / 100f)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val pct = minPct + (seekBar?.progress ?: 0)
+                    onCommitted(pct / 100f)
+                }
+            })
+        }
+        container.addView(seek)
+    }
+
+    /**
+     * Unlimited HSV Custom Color Picker right inside every drawing tool popup!
+     * Lets users mix any 16M color (Hue + Saturation + Brightness) with instant live preview
+     * and one-tap pinning to the active palette swatches.
+     */
+    private fun addUnlimitedColorBlock(
+        container: LinearLayout,
+        activeColor: Int,
+        palette: IntArray,
+        onLiveColor: (Int) -> Unit,
+        onSelectColor: (Int) -> Unit,
+        onPinCustomColor: ((Int) -> Unit)? = null,
+        extraActions: ((LinearLayout) -> Unit)? = null,
+    ) {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(activeColor, hsv)
+        var hue = hsv[0]
+        var sat = hsv[1].coerceAtLeast(0.15f)
+        var bri = hsv[2].coerceAtLeast(0.15f)
+        var currentColor = activeColor
+
+        val titleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        titleRow.addView(TextView(context).apply {
+            text = "Colors & Unlimited Custom Mixer"
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val previewDot = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(6) }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(currentColor)
+                setStroke(dp(1), 0x66000000)
+            }
+        }
+        val hexTv = TextView(context).apply {
+            text = String.format("#%06X", currentColor and 0xFFFFFF)
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.MONOSPACE
+        }
+        titleRow.addView(previewDot)
+        titleRow.addView(hexTv)
+        container.addView(titleRow)
+
+        val (cScroll, cRow) = chipRow()
+        palette.forEach { c ->
+            cRow.addView(colorSwatch(c, c == activeColor) { onSelectColor(c) })
+        }
+        extraActions?.invoke(cRow)
+        container.addView(cScroll)
+
+        // Spectrum Hue Gradient Strip + Hue / Sat / Bright SeekBars
+        val spectrum = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(8)
+            ).apply { topMargin = dp(6); bottomMargin = dp(2) }
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.RED, Color.YELLOW, Color.GREEN,
+                    Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED
+                )
+            ).apply { cornerRadius = dp(4).toFloat() }
+        }
+        container.addView(spectrum)
+
+        fun updateMixedColor(fromUser: Boolean) {
+            currentColor = Color.HSVToColor(floatArrayOf(hue, sat, bri))
+            (previewDot.background as? GradientDrawable)?.setColor(currentColor)
+            hexTv.text = String.format("#%06X", currentColor and 0xFFFFFF)
+            if (fromUser) onLiveColor(currentColor)
+        }
+
+        fun sliderRow(label: String, maxVal: Int, initVal: Int, onChange: (Int, Boolean) -> Unit) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(context).apply {
+                text = label
+                setTextColor(textSecondary)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT)
+            })
+            val sb = SeekBar(context).apply {
+                max = maxVal
+                progress = initVal.coerceIn(0, maxVal)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                        onChange(p, fromUser)
+                    }
+
+                    override fun onStartTrackingTouch(s: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(s: SeekBar?) {
+                        onSelectColor(currentColor)
+                    }
+                })
+            }
+            row.addView(sb)
+            container.addView(row)
+        }
+
+        sliderRow("Hue", 360, hue.roundToInt()) { p, u ->
+            hue = p.toFloat()
+            updateMixedColor(u)
+        }
+        sliderRow("Sat", 100, (sat * 100f).roundToInt()) { p, u ->
+            sat = (p / 100f).coerceIn(0f, 1f)
+            updateMixedColor(u)
+        }
+        sliderRow("Bright", 90, ((bri - 0.1f) * 100f).roundToInt()) { p, u ->
+            bri = (0.1f + p / 100f).coerceIn(0.1f, 1f)
+            updateMixedColor(u)
+        }
+
+        if (onPinCustomColor != null) {
+            val (pinScroll, pinRow) = chipRow()
+            pinRow.addView(chip("+ Add Color to Bar Swatches", false) {
+                onPinCustomColor(currentColor)
+            })
+            container.addView(pinScroll)
         }
     }
 
@@ -130,16 +419,24 @@ internal class OverlayPopupPanelBuilder(
         activeStyle: PenStyle,
         activePattern: LinePattern,
         activeWidthDp: Float,
+        activeOpacity: Float,
         activeColor: Int,
         palette: IntArray,
         savedPalettes: List<SavedColorPalette>,
         myPens: List<SavedPenPreset>,
         autoCorrectEnabled: Boolean,
+        angleSnap15: Boolean,
         onToggleAutoCorrect: () -> Unit,
+        onToggleAngleSnap15: () -> Unit,
         onSelectStyle: (PenStyle) -> Unit,
         onSelectPattern: (LinePattern) -> Unit,
+        onLiveWidth: (Float) -> Unit,
         onSelectWidth: (Float) -> Unit,
+        onLiveOpacity: (Float) -> Unit,
+        onSelectOpacity: (Float) -> Unit,
+        onLiveColor: (Int) -> Unit,
         onSelectColor: (Int) -> Unit,
+        onPinCustomColor: (Int) -> Unit,
         onRefreshPalette: () -> Unit,
         onSavePalette: () -> Unit,
         onApplySavedPalette: (SavedColorPalette) -> Unit,
@@ -147,61 +444,266 @@ internal class OverlayPopupPanelBuilder(
         onSaveCurrentToMyPens: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Pen Studio", onClose)
+        val titleName = when (activeStyle) {
+            PenStyle.FOUNTAIN -> "Fountain Pen Options"
+            PenStyle.CALLIGRAPHY -> "Calligraphy Nib Options"
+            PenStyle.PENCIL -> "Pencil Sketch Options"
+            PenStyle.NORMAL -> "Pen Studio & Customizer"
+        }
+        val (root, body) = createPanelContainer(titleName, onClose)
 
-        root.addView(sectionLabel("Pen Style & Smart Ink"))
+        body.addView(sectionLabel("Pen Nib & Smart Features"))
         val (styleScroll, styleRow) = chipRow()
         PenStyle.entries.forEach { st ->
-            val locked = st.isPremium && !isPremium
-            styleRow.addView(chip(st.name.lowercase().replaceFirstChar { it.uppercase() }, activeStyle == st, locked) {
+            styleRow.addView(chip(st.name.lowercase().replaceFirstChar { it.uppercase() }, activeStyle == st) {
                 onSelectStyle(st)
             })
         }
         styleRow.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
-        root.addView(styleScroll)
+        styleRow.addView(chip(if (angleSnap15) "15° Snap ✓" else "15° Snap", angleSnap15) { onToggleAngleSnap15() })
+        body.addView(styleScroll)
 
-        root.addView(sectionLabel("Line Pattern"))
+        body.addView(sectionLabel("Line Pattern"))
         val (patScroll, patRow) = chipRow()
         LinePattern.entries.forEach { pat ->
             patRow.addView(chip(pat.name.lowercase().replaceFirstChar { it.uppercase() }, activePattern == pat) {
                 onSelectPattern(pat)
             })
         }
-        root.addView(patScroll)
+        body.addView(patScroll)
 
-        root.addView(sectionLabel("Thickness"))
-        val (wScroll, wRow) = chipRow()
-        listOf(3f to "Fine", 6f to "Medium", 11f to "Bold", 17f to "Marker").forEach { (w, lbl) ->
-            wRow.addView(chip(lbl, kotlin.math.abs(activeWidthDp - w) < 1.5f) { onSelectWidth(w) })
-        }
-        root.addView(wScroll)
+        addThicknessControl(
+            container = body,
+            label = "Tip Thickness (1–48 dp)",
+            minDp = 1,
+            maxDp = 48,
+            currentDp = activeWidthDp,
+            presets = listOf(2f to "Fine", 5f to "Medium", 10f to "Bold", 18f to "Brush", 28f to "Poster"),
+            onLiveChange = onLiveWidth,
+            onCommitted = onSelectWidth
+        )
 
-        root.addView(sectionLabel("Color & Palettes (${savedPalettes.size}/${if (isPremium) 25 else 3})"))
-        val (cScroll, cRow) = chipRow()
-        palette.forEach { c ->
-            cRow.addView(colorSwatch(c, c == activeColor) { onSelectColor(c) })
-        }
-        cRow.addView(chip("🎲 Refresh", false) { onRefreshPalette() })
-        cRow.addView(chip("+ Save Pal", false) { onSavePalette() })
-        root.addView(cScroll)
+        addOpacityControl(
+            container = body,
+            label = "Ink Opacity",
+            minPct = 15,
+            maxPct = 100,
+            currentOpacity = activeOpacity,
+            onLiveChange = onLiveOpacity,
+            onCommitted = onSelectOpacity
+        )
+
+        addUnlimitedColorBlock(
+            container = body,
+            activeColor = activeColor,
+            palette = palette,
+            onLiveColor = onLiveColor,
+            onSelectColor = onSelectColor,
+            onPinCustomColor = onPinCustomColor,
+            extraActions = { row ->
+                row.addView(chip("🎲 Mix", false) { onRefreshPalette() })
+                row.addView(chip("+ Save Pal", false) { onSavePalette() })
+            }
+        )
 
         if (savedPalettes.isNotEmpty()) {
+            body.addView(sectionLabel("Saved Palettes (${savedPalettes.size})"))
             val (spScroll, spRow) = chipRow()
             savedPalettes.forEach { sp ->
                 spRow.addView(chip(sp.name, sp.colorsArgb.contains(activeColor)) { onApplySavedPalette(sp) })
             }
-            root.addView(spScroll)
+            body.addView(spScroll)
         }
 
-        root.addView(sectionLabel("My Pens (${myPens.size}/${if (isPremium) 30 else 5})"))
+        body.addView(sectionLabel("Saved Custom Pens (${myPens.size})"))
         val (mpScroll, mpRow) = chipRow()
-        mpRow.addView(chip("+ Save Pen", selected = false) { onSaveCurrentToMyPens() })
+        mpRow.addView(chip("+ Save Current Pen", selected = false) { onSaveCurrentToMyPens() })
         myPens.forEach { preset ->
             mpRow.addView(chip(preset.name, selected = preset.colorArgb == activeColor && preset.penStyle == activeStyle) {
                 onApplyPreset(preset)
             })
         }
-        root.addView(mpScroll)
+        body.addView(mpScroll)
+        return root
+    }
+
+    fun buildHighlighterPopup(
+        activeOpacity: Float,
+        activeWidthDp: Float,
+        activeColor: Int,
+        palette: IntArray,
+        onLiveOpacity: (Float) -> Unit,
+        onOpacity: (Float) -> Unit,
+        onLiveWidth: (Float) -> Unit,
+        onWidth: (Float) -> Unit,
+        onLiveColor: (Int) -> Unit,
+        onColor: (Int) -> Unit,
+        onPinCustomColor: (Int) -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val (root, body) = createPanelContainer("Highlighter Studio", onClose)
+
+        addOpacityControl(
+            container = body,
+            label = "Highlighter Transparency",
+            minPct = 15,
+            maxPct = 85,
+            currentOpacity = activeOpacity,
+            onLiveChange = onLiveOpacity,
+            onCommitted = onOpacity
+        )
+
+        addThicknessControl(
+            container = body,
+            label = "Chisel Tip Size",
+            minDp = 4,
+            maxDp = 56,
+            currentDp = activeWidthDp,
+            presets = listOf(6f to "Narrow", 12f to "Wide", 20f to "Broad", 32f to "Banner"),
+            onLiveChange = onLiveWidth,
+            onCommitted = onWidth
+        )
+
+        addUnlimitedColorBlock(
+            container = body,
+            activeColor = activeColor,
+            palette = palette,
+            onLiveColor = onLiveColor,
+            onSelectColor = onColor,
+            onPinCustomColor = onPinCustomColor
+        )
+        return root
+    }
+
+    fun buildShapePopup(
+        activeShape: OverlayTool,
+        activePattern: LinePattern,
+        activeWidthDp: Float,
+        activeColor: Int,
+        angleSnap15: Boolean,
+        palette: IntArray,
+        onSelectShape: (OverlayTool) -> Unit,
+        onSelectPattern: (LinePattern) -> Unit,
+        onToggleAngleSnap15: () -> Unit,
+        onLiveWidth: (Float) -> Unit,
+        onSelectWidth: (Float) -> Unit,
+        onLiveColor: (Int) -> Unit,
+        onSelectColor: (Int) -> Unit,
+        onPinCustomColor: (Int) -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val (root, body) = createPanelContainer("Shape & Geometry Options", onClose)
+
+        body.addView(sectionLabel("Select Shape"))
+        val (sScroll, sRow) = chipRow()
+        listOf(
+            OverlayTool.LINE to "╱ Line",
+            OverlayTool.ARROW to "↗ Arrow",
+            OverlayTool.RECT to "▭ Rectangle",
+            OverlayTool.CIRCLE to "◯ Circle",
+        ).forEach { (tool, lbl) ->
+            sRow.addView(chip(lbl, activeShape == tool) { onSelectShape(tool) })
+        }
+        body.addView(sScroll)
+
+        body.addView(sectionLabel("Stroke Pattern & Snap"))
+        val (pScroll, pRow) = chipRow()
+        LinePattern.entries.forEach { pat ->
+            pRow.addView(chip(pat.name.lowercase().replaceFirstChar { it.uppercase() }, activePattern == pat) {
+                onSelectPattern(pat)
+            })
+        }
+        pRow.addView(chip(if (angleSnap15) "15° Snap: ON" else "15° Snap: OFF", angleSnap15) {
+            onToggleAngleSnap15()
+        })
+        body.addView(pScroll)
+
+        addThicknessControl(
+            container = body,
+            label = "Shape Stroke Width",
+            minDp = 2,
+            maxDp = 36,
+            currentDp = activeWidthDp,
+            presets = listOf(3f to "Thin", 6f to "Medium", 12f to "Bold", 20f to "Heavy"),
+            onLiveChange = onLiveWidth,
+            onCommitted = onSelectWidth
+        )
+
+        addUnlimitedColorBlock(
+            container = body,
+            activeColor = activeColor,
+            palette = palette,
+            onLiveColor = onLiveColor,
+            onSelectColor = onSelectColor,
+            onPinCustomColor = onPinCustomColor
+        )
+        return root
+    }
+
+    fun buildLaserPopup(
+        activeLaserMode: LaserMode,
+        activeWidthDp: Float,
+        activeColor: Int,
+        palette: IntArray,
+        onSelectLaserMode: (LaserMode) -> Unit,
+        onLiveWidth: (Float) -> Unit,
+        onSelectWidth: (Float) -> Unit,
+        onLiveColor: (Int) -> Unit,
+        onSelectColor: (Int) -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val (root, body) = createPanelContainer("Laser Pointer Options", onClose)
+
+        body.addView(sectionLabel("Trail Style"))
+        val (mScroll, mRow) = chipRow()
+        mRow.addView(chip("🔴 Single Glow", activeLaserMode == LaserMode.SINGLE_COLOR) {
+            onSelectLaserMode(LaserMode.SINGLE_COLOR)
+        })
+        mRow.addView(chip("🌈 Rainbow Trail", activeLaserMode == LaserMode.RAINBOW) {
+            onSelectLaserMode(LaserMode.RAINBOW)
+        })
+        body.addView(mScroll)
+
+        addThicknessControl(
+            container = body,
+            label = "Beam Size",
+            minDp = 3,
+            maxDp = 32,
+            currentDp = activeWidthDp,
+            presets = listOf(4f to "Fine", 8f to "Beam", 14f to "Saber"),
+            onLiveChange = onLiveWidth,
+            onCommitted = onSelectWidth
+        )
+
+        addUnlimitedColorBlock(
+            container = body,
+            activeColor = activeColor,
+            palette = palette,
+            onLiveColor = onLiveColor,
+            onSelectColor = onSelectColor
+        )
+        return root
+    }
+
+    fun buildStickerPopup(
+        customStickers: List<String>,
+        onSelectSticker: (String) -> Unit,
+        onAddCustomSticker: () -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val (root, body) = createPanelContainer("Stickers & Stamps (${customStickers.size})", onClose)
+        val (topScroll, topRow) = chipRow()
+        topRow.addView(chip("+ Add Custom Emoji / Text", true) { onAddCustomSticker() })
+        body.addView(topScroll)
+
+        body.addView(sectionLabel("Tap Any Sticker to Stamp"))
+        customStickers.chunked(6).forEach { chunk ->
+            val (sScroll, sRow) = chipRow()
+            chunk.forEach { glyph ->
+                sRow.addView(chip(glyph, false) { onSelectSticker(glyph) })
+            }
+            body.addView(sScroll)
+        }
         return root
     }
 
@@ -213,7 +715,7 @@ internal class OverlayPopupPanelBuilder(
         onConvertRecentInkNow: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Any-Language Handwriting Auto-Correct", onClose)
+        val (root, body) = createPanelContainer("Any-Language Handwriting Auto-Correct", onClose)
 
         val (toggleScroll, toggleRow) = chipRow()
         toggleRow.addView(chip(if (autoCorrectEnabled) "Auto-Correct Pen: ON" else "Auto-Correct Pen: OFF", autoCorrectEnabled) {
@@ -222,16 +724,16 @@ internal class OverlayPopupPanelBuilder(
         toggleRow.addView(chip("✍ Convert Recent Ink", false) {
             onConvertRecentInkNow()
         })
-        root.addView(toggleScroll)
+        body.addView(toggleScroll)
 
-        root.addView(sectionLabel("Handwriting Language (ML Kit + Offline Spellcheck)"))
+        body.addView(sectionLabel("Handwriting Language (ML Kit + Offline Spellcheck)"))
         val (langScroll, langRow) = chipRow()
         HandwritingLanguageOption.entries.forEach { opt ->
             langRow.addView(chip(opt.displayLabel, selectedLangTag == opt.tag) {
                 onSelectLanguageTag(opt.tag)
             })
         }
-        root.addView(langScroll)
+        body.addView(langScroll)
         return root
     }
 
@@ -251,14 +753,15 @@ internal class OverlayPopupPanelBuilder(
         onToggleCustomizeMode: () -> Unit,
         onToggleAutoCorrect: () -> Unit,
         onApplyPreset: (SavedPenPreset) -> Unit,
+        onOpenFloatingButtonCustomizer: (() -> Unit)? = null,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer(
-            if (isCustomizing) "Customize Stylus Menu" else "Stylus Quick Menu",
+        val (root, body) = createPanelContainer(
+            if (isCustomizing) "Customize Quick Point Menu" else "Quick Point Menu",
             onClose
         )
 
-        root.addView(sectionLabel("Your Quick Tools (${customActions.size}/8)"))
+        body.addView(sectionLabel("Your Quick Tools (${customActions.size})"))
         customActions.chunked(4).forEach { chunk ->
             val (scroll, row) = chipRow()
             chunk.forEach { act ->
@@ -280,77 +783,43 @@ internal class OverlayPopupPanelBuilder(
                 }
                 row.addView(chip("${act.glyph} ${act.shortLabel}", isSelected) { onExecuteAction(act) })
             }
-            root.addView(scroll)
+            body.addView(scroll)
         }
 
-        root.addView(sectionLabel("Quick Colors & Edit"))
+        body.addView(sectionLabel("Quick Colors & Menu Edit"))
         val (cScroll, cRow) = chipRow()
         quickColors.forEach { argb ->
             cRow.addView(colorSwatch(argb, argb == activeColor) { onSelectColor(argb) })
         }
-        cRow.addView(chip(if (isCustomizing) "✓ Done" else "⚙ Edit", isCustomizing) { onToggleCustomizeMode() })
-        root.addView(cScroll)
+        cRow.addView(chip(if (isCustomizing) "✓ Done" else "⚙ Edit Tools", isCustomizing) { onToggleCustomizeMode() })
+        if (onOpenFloatingButtonCustomizer != null) {
+            cRow.addView(chip("🔘 Button Types", false) { onOpenFloatingButtonCustomizer() })
+        }
+        body.addView(cScroll)
 
         if (isCustomizing) {
-            root.addView(sectionLabel("Tap Actions to Add / Remove (3–8)"))
-            StylusQuickMenuAction.entries.chunked(4).forEach { chunk ->
+            body.addView(sectionLabel("Tap Any Action to Add / Remove (All 18 Available)"))
+            StylusQuickMenuAction.entries.chunked(3).forEach { chunk ->
                 val (scroll, row) = chipRow()
                 chunk.forEach { act ->
                     row.addView(chip("${act.glyph} ${act.shortLabel}", act in customActions) {
                         onToggleCustomAction(act)
                     })
                 }
-                root.addView(scroll)
+                body.addView(scroll)
             }
             val (rScroll, rRow) = chipRow()
             rRow.addView(chip("↺ Reset Default", false) { onResetCustomMenu() })
-            root.addView(rScroll)
+            body.addView(rScroll)
         } else if (myPens.isNotEmpty()) {
-            root.addView(sectionLabel("Saved Pens"))
+            body.addView(sectionLabel("Saved Pens (${myPens.size})"))
             val (r2Scroll, r2Row) = chipRow()
             r2Row.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
-            myPens.take(6).forEach { p ->
+            myPens.take(10).forEach { p ->
                 r2Row.addView(chip("• ${p.name}", false) { onApplyPreset(p) })
             }
-            if (!isPremium) {
-                r2Row.addView(chip("30 Pens in Pro", false, proLocked = true) { onClose() })
-            }
-            root.addView(r2Scroll)
+            body.addView(r2Scroll)
         }
-        return root
-    }
-
-    fun buildHighlighterPopup(
-        activeOpacity: Float,
-        activeWidthDp: Float,
-        activeColor: Int,
-        palette: IntArray,
-        onOpacity: (Float) -> Unit,
-        onWidth: (Float) -> Unit,
-        onColor: (Int) -> Unit,
-        onClose: () -> Unit,
-    ): LinearLayout {
-        val root = createPanelContainer("Highlighter", onClose)
-        root.addView(sectionLabel("Opacity"))
-        val (oScroll, oRow) = chipRow()
-        listOf(0.25f to "25%", 0.38f to "38%", 0.55f to "55%", 0.72f to "72%").forEach { (op, lbl) ->
-            oRow.addView(chip(lbl, kotlin.math.abs(activeOpacity - op) < 0.08f) { onOpacity(op) })
-        }
-        root.addView(oScroll)
-
-        root.addView(sectionLabel("Tip Size"))
-        val (wScroll, wRow) = chipRow()
-        listOf(6f to "Narrow", 11f to "Wide", 17f to "Broad").forEach { (w, lbl) ->
-            wRow.addView(chip(lbl, kotlin.math.abs(activeWidthDp - w) < 1.5f) { onWidth(w) })
-        }
-        root.addView(wScroll)
-
-        root.addView(sectionLabel("Tint"))
-        val (cScroll, cRow) = chipRow()
-        palette.forEach { c ->
-            cRow.addView(colorSwatch(c, c == activeColor) { onColor(c) })
-        }
-        root.addView(cScroll)
         return root
     }
 
@@ -366,31 +835,34 @@ internal class OverlayPopupPanelBuilder(
         onToggleRuler: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Paper, Color & Ruler", onClose)
-        root.addView(sectionLabel("Background Sheet"))
+        val (root, body) = createPanelContainer("Paper, Color & Ruler", onClose)
+        body.addView(sectionLabel("Background Sheet"))
         val (pScroll, pRow) = chipRow()
         OverlayPaperStyle.entries.forEach { paper ->
             val locked = paper.isPremium && !isPremium
             val label = paper.name.lowercase().replace("_", " ").replaceFirstChar { it.uppercase() }
             pRow.addView(chip(label, activePaper == paper, locked) { onSelectPaper(paper) })
         }
-        root.addView(pScroll)
+        body.addView(pScroll)
 
-        root.addView(sectionLabel("Paper Color (Auto-switches from Transparent)"))
+        body.addView(sectionLabel("Paper Color (Auto-switches from Transparent)"))
         val (cScroll, cRow) = chipRow()
         overlayPaperColorOptions.forEach { (_, argb) ->
             cRow.addView(colorSwatch(argb, activePaperColorArgb == argb) { onSelectPaperColor(argb) })
         }
-        root.addView(cScroll)
+        body.addView(cScroll)
 
-        root.addView(sectionLabel("Paper Opacity"))
-        val (opScroll, opRow) = chipRow()
-        listOf(0.65f to "65%", 0.85f to "85%", 0.92f to "92%", 1.0f to "Solid").forEach { (op, lbl) ->
-            opRow.addView(chip(lbl, kotlin.math.abs(activePaperOpacity - op) < 0.06f) { onSelectPaperOpacity(op) })
-        }
-        root.addView(opScroll)
+        addOpacityControl(
+            container = body,
+            label = "Paper Opacity",
+            minPct = 45,
+            maxPct = 100,
+            currentOpacity = activePaperOpacity,
+            onLiveChange = onSelectPaperOpacity,
+            onCommitted = onSelectPaperOpacity
+        )
 
-        root.addView(sectionLabel("Geometry Aid"))
+        body.addView(sectionLabel("Geometry Aid"))
         val (rScroll, rRow) = chipRow()
         rRow.addView(
             chip(
@@ -399,7 +871,7 @@ internal class OverlayPopupPanelBuilder(
                 proLocked = !isPremium
             ) { onToggleRuler() }
         )
-        root.addView(rScroll)
+        body.addView(rScroll)
         return root
     }
 
@@ -413,39 +885,122 @@ internal class OverlayPopupPanelBuilder(
         onSaveToPhotos: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Capture Screen, Paper & PDF", onClose)
+        val (root, body) = createPanelContainer("Capture Screen, Paper & PDF", onClose)
 
-        root.addView(sectionLabel("Save Directly Inside App Vault"))
+        body.addView(sectionLabel("Save Directly Inside App Vault"))
         val (capScroll, capRow) = chipRow()
         capRow.addView(chip("📱 Screen Shot", true) { onCaptureScreen() })
         capRow.addView(chip("📄 Paper Shot", true) { onCapturePaper() })
-        root.addView(capScroll)
+        body.addView(capScroll)
 
-        root.addView(sectionLabel("Stored Captures ($captureCount)"))
+        body.addView(sectionLabel("Stored Captures ($captureCount)"))
         val (vaultScroll, vaultRow) = chipRow()
         vaultRow.addView(chip("🗂 Open Vault / Make PDF ($captureCount)", false) { onOpenCaptureVault() })
         vaultRow.addView(chip("🎨 Paper Color", false) { onOpenPaperColors() })
-        root.addView(vaultScroll)
+        body.addView(vaultScroll)
 
-        root.addView(sectionLabel("System & Photos"))
+        body.addView(sectionLabel("System & Photos"))
         val (sysScroll, sysRow) = chipRow()
         sysRow.addView(chip("👁 Hide Bar 3.5s", false) { onHideBarForScreenshot() })
         sysRow.addView(chip("💾 Save PNG to Photos", false) { onSaveToPhotos() })
-        root.addView(sysScroll)
+        body.addView(sysScroll)
         return root
     }
 
     fun buildEraserPopup(
         activeMode: EraserMode,
+        activeWidthDp: Float,
         onSelectMode: (EraserMode) -> Unit,
+        onLiveWidth: (Float) -> Unit,
+        onSelectWidth: (Float) -> Unit,
+        onUndo: () -> Unit,
+        onRedo: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Eraser Mode", onClose)
+        val (root, body) = createPanelContainer("Eraser Options", onClose)
+
+        body.addView(sectionLabel("Eraser Mode"))
         val (eScroll, eRow) = chipRow()
-        eRow.addView(chip("Pixel", activeMode == EraserMode.PIXEL) { onSelectMode(EraserMode.PIXEL) })
-        eRow.addView(chip("Stroke", activeMode == EraserMode.STROKE) { onSelectMode(EraserMode.STROKE) })
-        eRow.addView(chip("Clear All", false) { onSelectMode(EraserMode.CLEAR_ALL) })
-        root.addView(eScroll)
+        eRow.addView(chip("🩹 Pixel", activeMode == EraserMode.PIXEL) { onSelectMode(EraserMode.PIXEL) })
+        eRow.addView(chip("⌫ Stroke", activeMode == EraserMode.STROKE) { onSelectMode(EraserMode.STROKE) })
+        eRow.addView(chip("🗑 Clear All", false) { onSelectMode(EraserMode.CLEAR_ALL) })
+        body.addView(eScroll)
+
+        addThicknessControl(
+            container = body,
+            label = "Eraser Tip Size",
+            minDp = 6,
+            maxDp = 72,
+            currentDp = activeWidthDp,
+            presets = listOf(8f to "Fine", 16f to "Medium", 28f to "Wide", 48f to "Jumbo"),
+            onLiveChange = onLiveWidth,
+            onCommitted = onSelectWidth
+        )
+
+        body.addView(sectionLabel("Quick History"))
+        val (hScroll, hRow) = chipRow()
+        hRow.addView(chip("↩ Undo", false) { onUndo() })
+        hRow.addView(chip("↪ Redo", false) { onRedo() })
+        body.addView(hScroll)
+        return root
+    }
+
+    /**
+     * Live Floating Button Type & Overlay Tool Customizer — add any of the 29 tools
+     * and switch between all 6 Floating Button Types right inside the active overlay!
+     */
+    fun buildFloatingButtonCustomizePopup(
+        activeButtonStyle: FloatingButtonStyle,
+        enabledTools: List<ToolbarItemId>,
+        quickMenuActions: List<StylusQuickMenuAction>,
+        onSelectButtonStyle: (FloatingButtonStyle) -> Unit,
+        onToggleToolbarTool: (ToolbarItemId) -> Unit,
+        onEnableAllToolbarTools: () -> Unit,
+        onResetToolbarTools: () -> Unit,
+        onToggleQuickAction: (StylusQuickMenuAction) -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val (root, body) = createPanelContainer("Floating Button & Tools Customizer", onClose)
+
+        body.addView(sectionLabel("Floating Button Types (${FloatingButtonStyle.entries.size})"))
+        FloatingButtonStyle.entries.chunked(3).forEach { chunk ->
+            val (bScroll, bRow) = chipRow()
+            chunk.forEach { style ->
+                bRow.addView(chip("${style.glyph} ${style.displayName}", style == activeButtonStyle) {
+                    onSelectButtonStyle(style)
+                })
+            }
+            body.addView(bScroll)
+        }
+
+        body.addView(sectionLabel("Floating Toolbar Tools (${enabledTools.size}/${ToolbarItemId.entries.size}) — Tap to Add/Remove"))
+        val (bulkScroll, bulkRow) = chipRow()
+        bulkRow.addView(chip("+ Enable All 29", enabledTools.size == ToolbarItemId.entries.size) {
+            onEnableAllToolbarTools()
+        })
+        bulkRow.addView(chip("↺ Reset Default", false) { onResetToolbarTools() })
+        body.addView(bulkScroll)
+
+        ToolbarItemId.entries.chunked(3).forEach { chunk ->
+            val (tScroll, tRow) = chipRow()
+            chunk.forEach { item ->
+                tRow.addView(chip("${item.iconGlyph} ${item.shortLabel}", item in enabledTools) {
+                    onToggleToolbarTool(item)
+                })
+            }
+            body.addView(tScroll)
+        }
+
+        body.addView(sectionLabel("Floating Button Quick Menu (${quickMenuActions.size}/${StylusQuickMenuAction.entries.size})"))
+        StylusQuickMenuAction.entries.chunked(3).forEach { chunk ->
+            val (qScroll, qRow) = chipRow()
+            chunk.forEach { act ->
+                qRow.addView(chip("${act.glyph} ${act.shortLabel}", act in quickMenuActions) {
+                    onToggleQuickAction(act)
+                })
+            }
+            body.addView(qScroll)
+        }
         return root
     }
 
@@ -461,6 +1016,8 @@ internal class OverlayPopupPanelBuilder(
         clearOnHand: Boolean,
         toolbarSize: ToolbarSize,
         dockEdge: ToolbarDockEdge,
+        floatingButtonStyle: FloatingButtonStyle,
+        enabledToolsCount: Int,
         customStickers: List<String>,
         onSelectTool: (OverlayTool) -> Unit,
         onSelectLaser: (LaserMode) -> Unit,
@@ -469,6 +1026,7 @@ internal class OverlayPopupPanelBuilder(
         onToggleSnap15: () -> Unit,
         onOpenAutoCorrect: () -> Unit,
         onOpenShortcutRing: () -> Unit,
+        onOpenFloatingCustomizer: () -> Unit,
         onRedo: () -> Unit,
         onOpenCaptureMenu: () -> Unit,
         onScreenshotHide: () -> Unit,
@@ -483,9 +1041,15 @@ internal class OverlayPopupPanelBuilder(
         onStopOverlay: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("More Tools & Smart Bar", onClose)
+        val (root, body) = createPanelContainer("More Tools & Floating Setup", onClose)
 
-        root.addView(sectionLabel("Shapes & Smart Tools"))
+        body.addView(sectionLabel("Floating Button & Toolbar Add-Ons"))
+        val (custScroll, custRow) = chipRow()
+        custRow.addView(chip("🔘 Type: ${floatingButtonStyle.displayName}", true) { onOpenFloatingCustomizer() })
+        custRow.addView(chip("+ Add Tools ($enabledToolsCount/29)", true) { onOpenFloatingCustomizer() })
+        body.addView(custScroll)
+
+        body.addView(sectionLabel("Shapes & Smart Tools"))
         val (sScroll, sRow) = chipRow()
         listOf(
             OverlayTool.ARROW to "Arrow",
@@ -498,11 +1062,11 @@ internal class OverlayPopupPanelBuilder(
             sRow.addView(chip(lbl, activeTool == tool) { onSelectTool(tool) })
         }
         sRow.addView(chip("✍ Auto-Text", autoCorrectEnabled) { onOpenAutoCorrect() })
-        sRow.addView(chip("⭕ Ring", false, proLocked = !isPremium) { onOpenShortcutRing() })
+        sRow.addView(chip("⭕ Ring", false) { onOpenShortcutRing() })
         sRow.addView(chip(if (angleSnap15) "15° Snap: ON" else "15° Snap: OFF", angleSnap15) { onToggleSnap15() })
-        root.addView(sScroll)
+        body.addView(sScroll)
 
-        root.addView(sectionLabel("Laser & Stickers (${customStickers.size}/${if (isPremium) 100 else 8})"))
+        body.addView(sectionLabel("Laser & Stickers (${customStickers.size})"))
         val (lScroll, lRow) = chipRow()
         lRow.addView(chip("Laser 1-Color", activeTool == OverlayTool.LASER && laserMode == LaserMode.SINGLE_COLOR) {
             onSelectLaser(LaserMode.SINGLE_COLOR)
@@ -514,17 +1078,17 @@ internal class OverlayPopupPanelBuilder(
         customStickers.forEach { glyph ->
             lRow.addView(chip(glyph, false) { onSelectSticker(glyph) })
         }
-        root.addView(lScroll)
+        body.addView(lScroll)
 
-        root.addView(sectionLabel("Smart Transparent Bar"))
+        body.addView(sectionLabel("Smart Transparent Bar"))
         val (bScroll, bRow) = chipRow()
         bRow.addView(chip("Glass: ${(toolbarOpacity * 100).roundToInt()}%", false) { onCycleOpacity() })
         bRow.addView(chip(if (smartAutoFade) "Auto-Fade: ON" else "Auto-Fade: OFF", smartAutoFade) { onToggleSmartFade() })
         bRow.addView(chip("2-Tool Pill", shrinkTwoTools, proLocked = !isPremium) { onToggleShrinkTwoTools() })
         bRow.addView(chip("Clear on Hand", clearOnHand, proLocked = !isPremium) { onToggleClearOnHand() })
-        root.addView(bScroll)
+        body.addView(bScroll)
 
-        root.addView(sectionLabel("Overlay & Capture"))
+        body.addView(sectionLabel("Overlay & Capture"))
         val (aScroll, aRow) = chipRow()
         aRow.addView(chip("Redo", false) { onRedo() })
         aRow.addView(chip("📸 Capture & PDF", true) { onOpenCaptureMenu() })
@@ -534,7 +1098,7 @@ internal class OverlayPopupPanelBuilder(
         aRow.addView(chip("Size: ${toolbarSize.name.first()}", false) { onCycleBarSize() })
         aRow.addView(chip("Dock: ${dockEdge.name}", false) { onCycleDockEdge() })
         aRow.addView(chip("Close", false) { onStopOverlay() })
-        root.addView(aScroll)
+        body.addView(aScroll)
 
         return root
     }

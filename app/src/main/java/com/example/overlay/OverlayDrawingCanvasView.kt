@@ -118,6 +118,7 @@ class OverlayDrawingCanvasView(
     private var activeSticker = "⭐"
     private var activeColor = 0xFF0B6E7A.toInt()
     private var strokeWidthPx = dpF(5f)
+    private var penOpacity = 1f
     private var highlighterAlpha = 95
     private var angleSnap15 = true
     private var isPremium = false
@@ -329,6 +330,10 @@ class OverlayDrawingCanvasView(
 
     fun setAngleSnap15(enabled: Boolean) {
         angleSnap15 = enabled
+    }
+
+    fun setInkOpacity(opacity: Float) {
+        penOpacity = opacity.coerceIn(0.15f, 1.0f)
     }
 
     fun setHighlighterOpacity(opacity: Float) {
@@ -725,7 +730,7 @@ class OverlayDrawingCanvasView(
                                         isLaser -> strokeWidthPx * 1.4f
                                         else -> strokeWidthPx
                                     },
-                                    alpha = if (isHighlighter) highlighterAlpha else 255,
+                                    alpha = if (isHighlighter) highlighterAlpha else (penOpacity * 255f).roundToInt(),
                                     penStyle = if (isHighlighter || isLaser) PenStyle.NORMAL else activePenStyle,
                                     linePattern = if (isHighlighter || isLaser) LinePattern.SOLID else activeLinePattern,
                                     isHighlighter = isHighlighter,
@@ -903,7 +908,7 @@ class OverlayDrawingCanvasView(
                     points = currentPoints,
                     color = activeColor,
                     widthPx = if (isHi) strokeWidthPx * 2.4f else strokeWidthPx,
-                    alpha = if (isHi) highlighterAlpha else 255,
+                    alpha = if (isHi) highlighterAlpha else (penOpacity * 255f).roundToInt(),
                     penStyle = if (isHi) PenStyle.NORMAL else activePenStyle,
                     linePattern = if (isHi) LinePattern.SOLID else activeLinePattern
                 )

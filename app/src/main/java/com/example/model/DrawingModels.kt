@@ -254,6 +254,19 @@ enum class ToolbarSize {
     LARGE,
 }
 
+enum class FloatingButtonStyle(
+    val displayName: String,
+    val subtitle: String,
+    val glyph: String,
+) {
+    SPLIT_CAPSULE("Split Hub", "2-zone pill: Quick Menu | Expand Bar", "🎨"),
+    GLASS_PILL("Glass Pill", "Frosted capsule with mascot & exit", "🦊"),
+    ORB_BUBBLE("Circle Orb", "Compact round orb with badge", "⭕"),
+    NEON_RING("Neon Ring", "Minimal glow ring for fullscreen", "💠"),
+    EDGE_HANDLE("Edge Tab", "Slim edge pull tab out of the way", "▎◀"),
+    MINI_DOCK("Mini Strip", "4-action strip: Pen, Erase, Menu, Bar", "✎"),
+}
+
 enum class MascotId(val displayName: String, val isPremium: Boolean) {
     TEAL_FOX("Teal Fox", false),
     CLOUD_OWL("Cloud Owl", false),
@@ -553,6 +566,7 @@ data class PersonalizationSettings(
     val enabledHomeModules: List<HomeWorkspaceModule> = defaultEnabledHomeModules,
     val overlayPaperColorArgb: Int = 0xFFFAF8F2.toInt(),
     val overlayPaperAlpha: Float = 0.92f,
+    val floatingButtonStyle: FloatingButtonStyle = FloatingButtonStyle.SPLIT_CAPSULE,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

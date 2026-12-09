@@ -106,7 +106,6 @@ fun StickersPopoverContent(
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
-    val limit = if (isPremium) 100 else 8
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -115,16 +114,14 @@ fun StickersPopoverContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${stringResource(R.string.tool_sticker)} (${stickers.size}/$limit)",
+                text = "${stringResource(R.string.tool_sticker)} (${stickers.size})",
                 style = MaterialTheme.typography.titleMedium
             )
             TextButton(
-                onClick = {
-                    if (stickers.size >= limit && !isPremium) onOpenPremium() else showAddDialog = true
-                },
+                onClick = { showAddDialog = true },
                 modifier = Modifier.testTag("add_custom_sticker_button")
             ) {
-                Text(if (stickers.size >= limit && !isPremium) "🔒 + Custom" else "+ Custom")
+                Text("+ Custom")
             }
         }
         stickers.chunked(4).forEach { row ->
@@ -685,7 +682,7 @@ fun StylusMenuCustomizerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Radial Wheel Order (${activeActions.size}/8 • Min 3)",
+                    text = "Radial Wheel Order (${activeActions.size}/18 • Min 3)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -749,7 +746,7 @@ fun StylusMenuCustomizerDialog(
                 HorizontalDivider()
 
                 Text(
-                    text = "Quick Color Dots (${activeColors.size}/6)",
+                    text = "Quick Color Dots (${activeColors.size}/12)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -773,7 +770,7 @@ fun StylusMenuCustomizerDialog(
                                     val next = if (selected) {
                                         if (activeColors.size > 1) activeColors - argb else activeColors
                                     } else {
-                                        (activeColors + argb).takeLast(6)
+                                        (activeColors + argb).takeLast(12)
                                     }
                                     onSaveColors(next)
                                 }

@@ -467,21 +467,39 @@ fun BottomStudioDock(
                         icon = Icons.Default.Edit,
                         label = stringResource(R.string.tool_pen),
                         selected = activeTool == DrawingTool.PEN,
-                        onClick = { onSelectTool(DrawingTool.PEN) },
+                        onClick = {
+                            if (activeTool == DrawingTool.PEN) {
+                                onTogglePopover(ActivePopover.STROKE_SIZE)
+                            } else {
+                                onSelectTool(DrawingTool.PEN)
+                            }
+                        },
                         testTag = "tool_pen_button"
                     )
                     ToolChipButton(
                         icon = Icons.Default.Draw,
                         label = stringResource(R.string.tool_calligraphy),
                         selected = activeTool == DrawingTool.CALLIGRAPHY,
-                        onClick = { onSelectTool(DrawingTool.CALLIGRAPHY) },
+                        onClick = {
+                            if (activeTool == DrawingTool.CALLIGRAPHY) {
+                                onTogglePopover(ActivePopover.STROKE_SIZE)
+                            } else {
+                                onSelectTool(DrawingTool.CALLIGRAPHY)
+                            }
+                        },
                         testTag = "tool_calligraphy_button"
                     )
                     ToolChipButton(
                         icon = Icons.Default.Brush,
                         label = stringResource(R.string.tool_highlighter),
                         selected = activeTool == DrawingTool.HIGHLIGHTER,
-                        onClick = { onSelectTool(DrawingTool.HIGHLIGHTER) },
+                        onClick = {
+                            if (activeTool == DrawingTool.HIGHLIGHTER) {
+                                onTogglePopover(ActivePopover.STROKE_SIZE)
+                            } else {
+                                onSelectTool(DrawingTool.HIGHLIGHTER)
+                            }
+                        },
                         testTag = "tool_highlighter_button"
                     )
                     if (isTabletLayout) {
@@ -489,21 +507,39 @@ fun BottomStudioDock(
                             icon = Icons.Outlined.HorizontalRule,
                             label = stringResource(R.string.shape_line),
                             selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.LINE,
-                            onClick = { onSelectShape(ShapeType.LINE) },
+                            onClick = {
+                                if (activeTool == DrawingTool.SHAPE && activeShape == ShapeType.LINE) {
+                                    onTogglePopover(ActivePopover.SHAPES)
+                                } else {
+                                    onSelectShape(ShapeType.LINE)
+                                }
+                            },
                             testTag = "tablet_shape_line_button"
                         )
                         ToolChipButton(
                             icon = Icons.Default.CropSquare,
                             label = stringResource(R.string.shape_rect),
                             selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.RECTANGLE,
-                            onClick = { onSelectShape(ShapeType.RECTANGLE) },
+                            onClick = {
+                                if (activeTool == DrawingTool.SHAPE && activeShape == ShapeType.RECTANGLE) {
+                                    onTogglePopover(ActivePopover.SHAPES)
+                                } else {
+                                    onSelectShape(ShapeType.RECTANGLE)
+                                }
+                            },
                             testTag = "tablet_shape_rect_button"
                         )
                         ToolChipButton(
                             icon = Icons.Default.Circle,
                             label = stringResource(R.string.shape_oval),
                             selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.OVAL,
-                            onClick = { onSelectShape(ShapeType.OVAL) },
+                            onClick = {
+                                if (activeTool == DrawingTool.SHAPE && activeShape == ShapeType.OVAL) {
+                                    onTogglePopover(ActivePopover.SHAPES)
+                                } else {
+                                    onSelectShape(ShapeType.OVAL)
+                                }
+                            },
                             testTag = "tablet_shape_oval_button"
                         )
                         ToolChipButton(
@@ -511,7 +547,15 @@ fun BottomStudioDock(
                             label = stringResource(R.string.shape_arrow),
                             selected = activeTool == DrawingTool.SHAPE &&
                                 (activeShape == ShapeType.ARROW || activeShape == ShapeType.DOUBLE_ARROW),
-                            onClick = { onSelectShape(ShapeType.ARROW) },
+                            onClick = {
+                                if (activeTool == DrawingTool.SHAPE &&
+                                    (activeShape == ShapeType.ARROW || activeShape == ShapeType.DOUBLE_ARROW)
+                                ) {
+                                    onTogglePopover(ActivePopover.SHAPES)
+                                } else {
+                                    onSelectShape(ShapeType.ARROW)
+                                }
+                            },
                             testTag = "tablet_shape_arrow_button"
                         )
                         StudioIconButton(
@@ -540,21 +584,39 @@ fun BottomStudioDock(
                         icon = Icons.Default.TextFields,
                         label = stringResource(R.string.tool_text),
                         selected = activeTool == DrawingTool.TEXT,
-                        onClick = { onSelectTool(DrawingTool.TEXT) },
+                        onClick = {
+                            if (activeTool == DrawingTool.TEXT) {
+                                onTogglePopover(ActivePopover.STROKE_SIZE)
+                            } else {
+                                onSelectTool(DrawingTool.TEXT)
+                            }
+                        },
                         testTag = "tool_text_button"
                     )
                     ToolChipButton(
                         icon = Icons.Default.AutoFixHigh,
                         label = stringResource(R.string.tool_eraser),
                         selected = activeTool == DrawingTool.ERASER,
-                        onClick = { onSelectTool(DrawingTool.ERASER) },
+                        onClick = {
+                            if (activeTool == DrawingTool.ERASER) {
+                                onTogglePopover(ActivePopover.STROKE_SIZE)
+                            } else {
+                                onSelectTool(DrawingTool.ERASER)
+                            }
+                        },
                         testTag = "tool_eraser_button"
                     )
                     ToolChipButton(
                         icon = Icons.Default.CenterFocusStrong,
                         label = stringResource(R.string.tool_laser),
                         selected = activeTool == DrawingTool.LASER,
-                        onClick = { onSelectTool(DrawingTool.LASER) },
+                        onClick = {
+                            if (activeTool == DrawingTool.LASER) {
+                                onTogglePopover(ActivePopover.STROKE_SIZE)
+                            } else {
+                                onSelectTool(DrawingTool.LASER)
+                            }
+                        },
                         testTag = "tool_laser_button"
                     )
                     ToolChipButton(
@@ -1473,6 +1535,10 @@ fun ColorPalettePopoverContent(
         )
     }
 
+    var hexInput by remember(selectedColor) {
+        mutableStateOf(String.format("#%06X", selectedColor.toArgb() and 0xFFFFFF))
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val hexLabel = String.format("#%06X", selectedColor.toArgb() and 0xFFFFFF)
         Row(
@@ -1501,6 +1567,33 @@ fun ColorPalettePopoverContent(
                         .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                 )
             }
+        }
+
+        // Exact Hex Color Entry
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = hexInput,
+                onValueChange = { raw ->
+                    val sanitized = raw.trim().take(9)
+                    hexInput = sanitized
+                    val clean = sanitized.removePrefix("#")
+                    if (clean.length == 6 || clean.length == 8) {
+                        runCatching {
+                            val parsed = android.graphics.Color.parseColor("#$clean")
+                            onSelectColor(Color(parsed))
+                        }
+                    }
+                },
+                label = { Text("Hex Color (#RRGGBB)") },
+                singleLine = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("custom_hex_input")
+            )
         }
 
         // Curated Swatches
@@ -1607,7 +1700,7 @@ fun ColorPalettePopoverContent(
                 val c = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, newVal)))
                 onSelectColor(c)
             },
-            valueRange = 0.1f..1f,
+            valueRange = 0.05f..1f,
             modifier = Modifier.testTag("custom_brightness_slider")
         )
 
@@ -1628,7 +1721,10 @@ fun ColorPalettePopoverContent(
 
         if (recentColors.isNotEmpty()) {
             Text("Recent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 recentColors.forEach { recent ->
                     Box(
                         modifier = Modifier
@@ -1644,46 +1740,36 @@ fun ColorPalettePopoverContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
-        // Ready-Palette Refresh (2 free / Unlimited Pro) + Saved Palettes (3 free / 25 Pro)
-        val paletteCap = if (isPremium) 25 else 3
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Palettes (${savedPalettes.size}/$paletteCap)",
+                text = "Unlimited Palettes (${savedPalettes.size})",
                 style = MaterialTheme.typography.labelLarge
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(
                     onClick = {
-                        if (!isPremium && refreshCount >= 2) {
-                            onOpenPremium()
-                        } else {
-                            refreshCount += 1
-                            val seedHue = ((refreshCount * 53f) + hue) % 360f
-                            readyPalette = (0..4).map { step ->
-                                val h = (seedHue + step * 42f) % 360f
-                                android.graphics.Color.HSVToColor(floatArrayOf(h, 0.72f, 0.88f))
-                            }
+                        refreshCount += 1
+                        val seedHue = ((refreshCount * 53f) + hue) % 360f
+                        readyPalette = (0..4).map { step ->
+                            val h = (seedHue + step * 42f) % 360f
+                            android.graphics.Color.HSVToColor(floatArrayOf(h, 0.72f, 0.88f))
                         }
                     },
                     modifier = Modifier.testTag("refresh_ready_palette_button")
                 ) {
-                    Text(if (!isPremium && refreshCount >= 2) "🔒 Refresh" else "↻ Refresh")
+                    Text("↻ Refresh")
                 }
                 TextButton(
                     onClick = {
-                        if (savedPalettes.size >= paletteCap && !isPremium) {
-                            onOpenPremium()
-                        } else {
-                            onSavePalette("Mix ${savedPalettes.size + 1}", readyPalette)
-                        }
+                        onSavePalette("Mix ${savedPalettes.size + 1}", readyPalette)
                     },
                     modifier = Modifier.testTag("save_palette_button")
                 ) {
-                    Text(if (savedPalettes.size >= paletteCap && !isPremium) "🔒 + Save" else "+ Save")
+                    Text("+ Save")
                 }
             }
         }
@@ -1708,7 +1794,7 @@ fun ColorPalettePopoverContent(
 
         if (savedPalettes.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                savedPalettes.take(6).forEach { pal ->
+                savedPalettes.forEach { pal ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1785,6 +1871,9 @@ fun StrokeWidthPopoverContent(
     gradientSecondaryColor: Color = Color(0xFF8B5CF6),
     onToggleGradientInk: () -> Unit = {},
     onSelectGradientSecondaryColor: (Color) -> Unit = {},
+    onSelectColor: ((Color) -> Unit)? = null,
+    onInkOpacityChange: ((Float) -> Unit)? = null,
+    onOpenColorPicker: (() -> Unit)? = null,
 ) {
     val range = when (activeTool) {
         DrawingTool.HIGHLIGHTER -> 10f..76f
@@ -1793,6 +1882,14 @@ fun StrokeWidthPopoverContent(
         DrawingTool.TEXT -> 14f..72f
         else -> 2f..44f
     }
+    val titleLabel = when (activeTool) {
+        DrawingTool.TEXT -> "Text Options & Size"
+        DrawingTool.HIGHLIGHTER -> "Highlighter Options"
+        DrawingTool.ERASER -> "Eraser Options & Size"
+        DrawingTool.LASER -> "Laser Trail Options"
+        DrawingTool.CALLIGRAPHY -> "Calligraphy & Brush"
+        else -> "Pen, Nib & Customizer"
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1800,7 +1897,7 @@ fun StrokeWidthPopoverContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (activeTool == DrawingTool.TEXT) "Text Size" else stringResource(R.string.action_stroke_size),
+                text = titleLabel,
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
@@ -1844,6 +1941,48 @@ fun StrokeWidthPopoverContent(
             modifier = Modifier.testTag("stroke_width_slider")
         )
 
+        if (activeTool != DrawingTool.ERASER && onSelectColor != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Quick Color & Custom", style = MaterialTheme.typography.labelLarge)
+                if (onOpenColorPicker != null) {
+                    TextButton(
+                        onClick = onOpenColorPicker,
+                        modifier = Modifier.testTag("inline_open_color_picker_button")
+                    ) {
+                        Text("🎨 Unlimited Mixer")
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                InkSwatchPalette.forEachIndexed { idx, sw ->
+                    val picked = sw == selectedColor
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(sw)
+                            .border(
+                                width = if (picked) 2.5.dp else 1.dp,
+                                color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                shape = CircleShape
+                            )
+                            .clickable { onSelectColor(sw) }
+                            .testTag("inline_swatch_$idx")
+                    )
+                }
+            }
+        }
+
         if (activeTool == DrawingTool.HIGHLIGHTER) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1870,21 +2009,42 @@ fun StrokeWidthPopoverContent(
                 ),
                 modifier = Modifier.testTag("highlighter_opacity_slider")
             )
+        } else if (activeTool != DrawingTool.ERASER && onInkOpacityChange != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Ink Opacity",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "${(inkOpacity * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = inkOpacity,
+                onValueChange = onInkOpacityChange,
+                valueRange = 0.15f..1f,
+                modifier = Modifier.testTag("inline_ink_opacity_slider")
+            )
         }
 
         if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.CALLIGRAPHY) {
-            Text("Pen Style", style = MaterialTheme.typography.labelLarge)
+            Text("Pen & Pencil Style", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PenStyle.entries.forEach { st ->
-                    val locked = st.isPremium && !isPremium
                     val lbl = st.name.lowercase().replaceFirstChar { it.uppercase() }
                     FilterChip(
                         selected = activePenStyle == st,
-                        onClick = { if (locked) onOpenPremium() else onSelectPenStyle(st) },
-                        label = { Text(if (locked) "🔒 $lbl" else lbl) },
+                        onClick = { onSelectPenStyle(st) },
+                        label = { Text(lbl) },
                         modifier = Modifier.testTag("pen_style_${st.name.lowercase()}")
                     )
                 }
@@ -1914,7 +2074,7 @@ fun StrokeWidthPopoverContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("End Color:", style = MaterialTheme.typography.labelSmall)
-                    InkSwatchPalette.take(7).forEachIndexed { idx, sw ->
+                    InkSwatchPalette.forEachIndexed { idx, sw ->
                         val picked = sw == gradientSecondaryColor
                         Box(
                             modifier = Modifier
@@ -1932,23 +2092,20 @@ fun StrokeWidthPopoverContent(
                     }
                 }
             }
-            val penCap = if (isPremium) 30 else 5
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${stringResource(R.string.my_pens_title)} (${myPens.size}/$penCap)",
+                    text = "${stringResource(R.string.my_pens_title)} (${myPens.size})",
                     style = MaterialTheme.typography.labelLarge
                 )
                 TextButton(
-                    onClick = {
-                        if (myPens.size >= penCap && !isPremium) onOpenPremium() else onSaveCurrentPen()
-                    },
+                    onClick = onSaveCurrentPen,
                     modifier = Modifier.testTag("save_to_my_pens_button")
                 ) {
-                    Text(if (myPens.size >= penCap && !isPremium) "🔒 + Save Pen" else "+ Save Pen")
+                    Text("+ Save Pen")
                 }
             }
             if (myPens.isNotEmpty()) {

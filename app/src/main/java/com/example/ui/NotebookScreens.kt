@@ -1083,7 +1083,10 @@ fun NotebookEditorScreen(
                                             scope.launch { snackbarHostState.showSnackbar("Write some strokes with Pen first") }
                                         }
                                     )
-                                }
+                                },
+                                onSelectColor = viewModel::selectColor,
+                                onInkOpacityChange = viewModel::updateInkOpacity,
+                                onOpenColorPicker = { activePopover = ActivePopover.COLOR_PALETTE }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,

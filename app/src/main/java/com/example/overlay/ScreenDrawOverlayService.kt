@@ -49,6 +49,7 @@ import com.example.data.ScreenInkSettingsStore
 import com.example.model.AppThemeMode
 import com.example.model.CaptureKind
 import com.example.model.EraserMode
+import com.example.model.FloatingButtonStyle
 import com.example.model.LaserMode
 import com.example.model.LinePattern
 import com.example.model.MascotId
@@ -60,6 +61,7 @@ import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.util.ImageUtils
+import android.view.ViewConfiguration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -144,12 +146,13 @@ class ScreenDrawOverlayService : Service() {
     private var canvasParams: WindowManager.LayoutParams? = null
     private var controlPill: LinearLayout? = null
     private var expandedRow: LinearLayout? = null
-    private var minimizedPill: TextView? = null
+    private var minimizedPill: LinearLayout? = null
     private var controlParams: WindowManager.LayoutParams? = null
     private var toolScrollView: HorizontalScrollView? = null
     private var toolRow: LinearLayout? = null
     private var lassoActionBar: LinearLayout? = null
     private var activePopupView: LinearLayout? = null
+    private var lastAnchorView: View? = null
     private var textInputOverlay: LinearLayout? = null
     private var timerOverlayView: LinearLayout? = null
     private var timerDisplayView: TextView? = null
@@ -169,6 +172,7 @@ class ScreenDrawOverlayService : Service() {
     private var activeEraserMode = EraserMode.STROKE
     private var activePaperStyle = OverlayPaperStyle.TRANSPARENT
     private var activeWidthDp = 6f
+    private var inkOpacity = 1f
     private var highlighterOpacity = 0.38f
     private var angleSnap15 = true
     private var customScrollWidthPx = -1
@@ -337,6 +341,7 @@ class ScreenDrawOverlayService : Service() {
             shortcutRing = s.penShortcutRingEnabled
         )
         applyFloatingBarGlassAppearance()
+        rebuildFloatingButtonContent()
         toolRow?.let { populateToolbarButtons(it) }
         refreshToolbarStates()
         scheduleSmartAutoFade()
@@ -488,13 +493,7 @@ class ScreenDrawOverlayService : Service() {
             cornerRadius = dp(26).toFloat()
             setStroke(dp(1), borderCol)
         }
-        val s = settingsStore.settings.value
-        val miniAlpha = ((s.toolbarOpacity.coerceIn(0.45f, 0.98f)) * 255f).roundToInt()
-        minimizedPill?.background = GradientDrawable().apply {
-            setColor(Color.argb(miniAlpha, 11, 110, 122))
-            cornerRadius = dp(24).toFloat()
-            setStroke(dp(1), 0xAAFFFFFF.toInt())
-        }
+        minimizedPill?.let { rebuildFloatingButtonContent() }
     }
 
     private fun wakeSmartToolbar() {
@@ -527,19 +526,15 @@ class ScreenDrawOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val mini = TextView(this).apply {
-            text = "⛶ Exit Fullscreen"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+        val miniContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             elevation = dp(10).toFloat()
             visibility = View.GONE
-            contentDescription = "Exit fullscreen and expand ScreenInk toolbar"
         }
-        attachDragOrClickListener(mini) { toggleMinimized(false) }
-        minimizedPill = mini
-        wrapper.addView(mini)
+        minimizedPill = miniContainer
+        rebuildFloatingButtonContent()
+        wrapper.addView(miniContainer)
 
         val expanded = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -555,11 +550,14 @@ class ScreenDrawOverlayService : Service() {
             setPadding(dp(6), dp(8), dp(6), dp(8))
             contentDescription = "Drag floating toolbar"
         }
-        attachDragOrClickListener(grip) {
-            wakeSmartToolbar()
-            isToolbarLocked = !isToolbarLocked
-            showToast(if (isToolbarLocked) "Toolbar position locked" else "Toolbar position unlocked")
-        }
+        attachDragOrClickListener(
+            target = grip,
+            onClick = {
+                wakeSmartToolbar()
+                isToolbarLocked = !isToolbarLocked
+                showToast(if (isToolbarLocked) "Toolbar position locked" else "Toolbar position unlocked")
+            }
+        )
         expanded.addView(grip)
 
         val scrollWidth = resolveToolbarScrollWidthPx(s.toolbarSize)
@@ -630,6 +628,209 @@ class ScreenDrawOverlayService : Service() {
         return wrapper
     }
 
+    private fun rebuildFloatingButtonContent() {
+        val host = minimizedPill ?: return
+        host.removeAllViews()
+        val s = settingsStore.settings.value
+        val dark = isDarkUi()
+        val miniAlpha = ((s.toolbarOpacity.coerceIn(0.45f, 0.98f)) * 255f).roundToInt()
+        val pillBg = Color.argb(miniAlpha, 11, 110, 122)
+        val glassBg = resolveGlassBackgroundColor()
+        val mascot = mascotEmoji(s.selectedMascot)
+        val textCol = if (dark) Color.WHITE else 0xFF0F2433.toInt()
+
+        when (s.floatingButtonStyle) {
+            FloatingButtonStyle.SPLIT_CAPSULE -> {
+                host.setPadding(dp(4), dp(4), dp(4), dp(4))
+                host.background = GradientDrawable().apply {
+                    setColor(glassBg)
+                    cornerRadius = dp(26).toFloat()
+                    setStroke(dp(1), if (dark) 0x8834D399.toInt() else 0x880B6E7A.toInt())
+                }
+                val menuZone = TextView(this).apply {
+                    text = "$mascot Tools ▾"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(11), dp(7), dp(11), dp(7))
+                    background = GradientDrawable().apply {
+                        setColor(pillBg)
+                        cornerRadius = dp(20).toFloat()
+                    }
+                    contentDescription = "Open Quick Menu & Floating Button Options"
+                }
+                attachDragOrClickListener(
+                    target = menuZone,
+                    onClick = { showFloatingButtonQuickHub(menuZone) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(menuZone) }
+                )
+                val expandZone = TextView(this).apply {
+                    text = "⛶ Bar"
+                    setTextColor(textCol)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    contentDescription = "Expand ScreenInk toolbar"
+                }
+                attachDragOrClickListener(
+                    target = expandZone,
+                    onClick = { toggleMinimized(false) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(expandZone) }
+                )
+                host.addView(menuZone)
+                host.addView(expandZone)
+            }
+            FloatingButtonStyle.GLASS_PILL -> {
+                host.setPadding(0, 0, 0, 0)
+                host.background = GradientDrawable().apply {
+                    setColor(pillBg)
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(1), 0xAAFFFFFF.toInt())
+                }
+                val pillBtn = TextView(this).apply {
+                    text = "$mascot ⛶ Exit Fullscreen"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    contentDescription = "Tap to expand toolbar, long press for Quick Menu & Button Types"
+                }
+                attachDragOrClickListener(
+                    target = pillBtn,
+                    onClick = { toggleMinimized(false) },
+                    onLongClick = { showFloatingButtonQuickHub(pillBtn) }
+                )
+                host.addView(pillBtn)
+            }
+            FloatingButtonStyle.ORB_BUBBLE -> {
+                val orbSize = dp(52)
+                host.setPadding(0, 0, 0, 0)
+                host.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(pillBg)
+                    setStroke(dp(3), activeColor)
+                }
+                val orb = TextView(this).apply {
+                    text = mascot
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                    layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
+                    contentDescription = "Tap for Floating Quick Menu, long press to expand"
+                }
+                attachDragOrClickListener(
+                    target = orb,
+                    onClick = { showFloatingButtonQuickHub(orb) },
+                    onLongClick = { toggleMinimized(false) }
+                )
+                host.addView(orb)
+            }
+            FloatingButtonStyle.NEON_RING -> {
+                val ringSize = dp(46)
+                host.setPadding(0, 0, 0, 0)
+                host.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb((miniAlpha * 0.68f).roundToInt(), 10, 20, 32))
+                    setStroke(dp(3), activeColor)
+                }
+                val ring = TextView(this).apply {
+                    text = "✦"
+                    setTextColor(activeColor)
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    layoutParams = LinearLayout.LayoutParams(ringSize, ringSize)
+                    contentDescription = "Tap to expand, long press for Quick Menu"
+                }
+                attachDragOrClickListener(
+                    target = ring,
+                    onClick = { toggleMinimized(false) },
+                    onLongClick = { showFloatingButtonQuickHub(ring) }
+                )
+                host.addView(ring)
+            }
+            FloatingButtonStyle.EDGE_HANDLE -> {
+                host.setPadding(0, 0, 0, 0)
+                host.background = GradientDrawable().apply {
+                    setColor(pillBg)
+                    cornerRadii = floatArrayOf(
+                        dp(18).toFloat(), dp(18).toFloat(),
+                        dp(18).toFloat(), dp(18).toFloat(),
+                        dp(18).toFloat(), dp(18).toFloat(),
+                        dp(18).toFloat(), dp(18).toFloat()
+                    )
+                    setStroke(dp(1), 0xAAFFFFFF.toInt())
+                }
+                val tab = TextView(this).apply {
+                    text = "▎◀\n$mascot"
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(8), dp(12), dp(8), dp(12))
+                    contentDescription = "Edge pull tab: tap to expand, long press for Quick Menu"
+                }
+                attachDragOrClickListener(
+                    target = tab,
+                    onClick = { toggleMinimized(false) },
+                    onLongClick = { showFloatingButtonQuickHub(tab) }
+                )
+                host.addView(tab)
+            }
+            FloatingButtonStyle.MINI_DOCK -> {
+                host.setPadding(dp(6), dp(4), dp(6), dp(4))
+                host.background = GradientDrawable().apply {
+                    setColor(glassBg)
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(1), if (dark) 0x8834D399.toInt() else 0x880B6E7A.toInt())
+                }
+                fun stripBtn(txt: String, desc: String, accentBg: Boolean = false, click: (View) -> Unit, longClick: ((View) -> Unit)? = null): TextView {
+                    return TextView(this).apply {
+                        text = txt
+                        setTextColor(if (accentBg) Color.WHITE else textCol)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(dp(9), dp(7), dp(9), dp(7))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = dp(4) }
+                        background = GradientDrawable().apply {
+                            setColor(if (accentBg) pillBg else if (dark) 0x44FFFFFF else 0x220B6E7A)
+                            cornerRadius = dp(16).toFloat()
+                        }
+                        contentDescription = desc
+                        attachDragOrClickListener(
+                            target = this,
+                            onClick = { click(this) },
+                            onLongClick = longClick?.let { lc -> { lc(this) } }
+                        )
+                    }
+                }
+                host.addView(stripBtn("✎", "Pen options", accentBg = true, click = { anchor ->
+                    if (isHandPassThrough) toggleHandPassThrough(false)
+                    activeTool = OverlayTool.PEN
+                    canvasView?.setTool(OverlayTool.PEN)
+                    showPenPopup(anchor)
+                }))
+                host.addView(stripBtn("⌫", "Eraser options", click = { anchor ->
+                    if (isHandPassThrough) toggleHandPassThrough(false)
+                    activeTool = OverlayTool.ERASER
+                    canvasView?.setTool(OverlayTool.ERASER)
+                    showEraserPopup(anchor)
+                }))
+                host.addView(stripBtn("🎨+", "Floating tools & menu", click = { anchor ->
+                    showFloatingButtonQuickHub(anchor)
+                }, longClick = { anchor ->
+                    showFloatingButtonCustomizerPopup(anchor)
+                }))
+                host.addView(stripBtn("⛶", "Expand full bar", click = { toggleMinimized(false) }))
+            }
+        }
+        controlPill?.let { pill ->
+            controlParams?.let { params -> runCatching { windowManager.updateViewLayout(pill, params) } }
+        }
+    }
+
     private fun populateToolbarButtons(row: LinearLayout) {
         row.removeAllViews()
         toolbarButtons.clear()
@@ -657,16 +858,34 @@ class ScreenDrawOverlayService : Service() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(5) }
-                setOnClickListener { onToolbarItemClicked(itemId) }
-                setOnLongClickListener {
-                    if (itemId == ToolbarItemId.PEN) {
-                        showShortcutRingPopup()
-                        true
-                    } else false
+                setOnClickListener { view -> onToolbarItemClicked(itemId, view) }
+                setOnLongClickListener { view ->
+                    onToolbarItemClicked(itemId, view)
+                    true
                 }
             }
             toolbarButtons[itemId] = btn
             row.addView(btn)
+        }
+        if (!s.shrinkToolbarToTwoTools) {
+            row.addView(buildAddToolChip(dark))
+        }
+    }
+
+    private fun buildAddToolChip(dark: Boolean): TextView = TextView(this).apply {
+        text = "+ Tools"
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        background = GradientDrawable().apply {
+            setColor(if (dark) 0xEE0E7490.toInt() else 0xEE0B6E7A.toInt())
+            cornerRadius = dp(16).toFloat()
+        }
+        contentDescription = "Add tools and change Floating Button Type"
+        setOnClickListener { anchor ->
+            wakeSmartToolbar()
+            showFloatingButtonCustomizerPopup(anchor)
         }
     }
 
@@ -679,6 +898,8 @@ class ScreenDrawOverlayService : Service() {
             setBackgroundColor(if (dark) 0x44FFFFFF else 0x3364748B)
         }
 
+        val s = settingsStore.settings.value
+
         // Quick Hand pass-through + Undo / Redo right on the Pen Box
         listOf(ToolbarItemId.HAND, ToolbarItemId.UNDO, ToolbarItemId.REDO).forEach { id ->
             val btn = TextView(this).apply {
@@ -689,7 +910,7 @@ class ScreenDrawOverlayService : Service() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(3) }
-                setOnClickListener { onToolbarItemClicked(id) }
+                setOnClickListener { view -> onToolbarItemClicked(id, view) }
             }
             toolbarButtons[id] = btn
             row.addView(btn)
@@ -700,12 +921,12 @@ class ScreenDrawOverlayService : Service() {
         val slots = listOf(
             PenBoxSlot.FAVORITES to "Open Pen Box Favorites & My Pens",
             PenBoxSlot.TEXT_BOX to "Text annotation tool",
-            PenBoxSlot.PEN_NIB to "Pen tool (tap again for nibs & line style)",
-            PenBoxSlot.HIGHLIGHTER_NIB to "Highlighter tool (tap again for opacity)",
-            PenBoxSlot.ERASER_NIB to "Eraser tool (tap again for Pixel/Stroke/Clear)",
+            PenBoxSlot.PEN_NIB to "Pen tool (tap again for nibs, unlimited colors & thickness)",
+            PenBoxSlot.HIGHLIGHTER_NIB to "Highlighter tool (tap again for opacity & color)",
+            PenBoxSlot.ERASER_NIB to "Eraser tool (tap again for Pixel/Stroke/Size/Clear)",
             PenBoxSlot.LASSO_NIB to "Lasso selection tool",
-            PenBoxSlot.SHAPE_PEN_NIB to "Shape pen (Line/Arrow/Rect/Circle)",
-            PenBoxSlot.LASER_PEN_NIB to "Laser pointer trail tool",
+            PenBoxSlot.SHAPE_PEN_NIB to "Shape pen (tap again for Line/Arrow/Rect/Circle & color)",
+            PenBoxSlot.LASER_PEN_NIB to "Laser pointer trail tool (tap again for color/rainbow)",
         )
         slots.forEach { (slot, desc) ->
             val iv = ImageView(this).apply {
@@ -715,15 +936,17 @@ class ScreenDrawOverlayService : Service() {
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(36)).apply {
                     marginEnd = dp(3)
                 }
-                setOnClickListener { onPenBoxSlotClicked(slot) }
-                setOnLongClickListener {
-                    if (slot == PenBoxSlot.PEN_NIB) {
-                        showShortcutRingPopup()
-                        true
-                    } else if (slot == PenBoxSlot.SHAPE_PEN_NIB) {
-                        showMorePopup()
-                        true
-                    } else false
+                setOnClickListener { view -> onPenBoxSlotClicked(slot, view) }
+                setOnLongClickListener { view ->
+                    when (slot) {
+                        PenBoxSlot.PEN_NIB -> showPenPopup(view)
+                        PenBoxSlot.HIGHLIGHTER_NIB -> showHighlighterPopup(view)
+                        PenBoxSlot.ERASER_NIB -> showEraserPopup(view)
+                        PenBoxSlot.SHAPE_PEN_NIB -> showShapePopup(view)
+                        PenBoxSlot.LASER_PEN_NIB -> showLaserPopup(view)
+                        else -> showFloatingButtonQuickHub(view)
+                    }
+                    true
                 }
             }
             penBoxButtons[slot] = iv
@@ -771,6 +994,7 @@ class ScreenDrawOverlayService : Service() {
                         if (isHandPassThrough) toggleHandPassThrough(false)
                         activeColor = color
                         canvasView?.setStrokeColor(color)
+                        rebuildFloatingButtonContent()
                         toolRow?.let { populateToolbarButtons(it) }
                         refreshToolbarStates()
                     }
@@ -787,10 +1011,10 @@ class ScreenDrawOverlayService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(if (dark) 0xFFFDE047.toInt() else 0xFF0B6E7A.toInt())
             setPadding(dp(4), dp(6), dp(6), dp(6))
-            contentDescription = "Open Pen Box palettes & nib styles"
-            setOnClickListener {
+            contentDescription = "Open Pen Box palettes, custom colors & nib styles"
+            setOnClickListener { anchor ->
                 wakeSmartToolbar()
-                if (activePopupView != null) dismissAllPopups() else showPenPopup()
+                if (activePopupView != null) dismissAllPopups() else showPenPopup(anchor)
             }
         }
         row.addView(paletteStar)
@@ -825,8 +1049,18 @@ class ScreenDrawOverlayService : Service() {
 
         row.addView(dividerView())
 
-        // Right studio extras: Auto-Text, Snap & PDF Capture, Paper, More
-        listOf(ToolbarItemId.AUTO_CORRECT, ToolbarItemId.SCREENSHOT, ToolbarItemId.PAPER, ToolbarItemId.MORE).forEach { id ->
+        // Honor all extra user-enabled tools from s.toolbarOrder so adding tools in Personalize or Overlay ALWAYS renders them!
+        val alreadyShownInPenBox = setOf(
+            ToolbarItemId.HAND, ToolbarItemId.UNDO, ToolbarItemId.REDO,
+            ToolbarItemId.PEN, ToolbarItemId.HIGHLIGHTER, ToolbarItemId.ERASER,
+            ToolbarItemId.LASSO, ToolbarItemId.LASER, ToolbarItemId.TEXT,
+            ToolbarItemId.AUTO_CORRECT, ToolbarItemId.SCREENSHOT, ToolbarItemId.PAPER, ToolbarItemId.MORE
+        )
+        val customAddedTools = s.toolbarOrder.filter { it !in alreadyShownInPenBox }
+        val rightExtras = (listOf(ToolbarItemId.AUTO_CORRECT, ToolbarItemId.SCREENSHOT, ToolbarItemId.PAPER) +
+            customAddedTools + ToolbarItemId.MORE).distinct()
+
+        rightExtras.forEach { id ->
             val btn = TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -835,37 +1069,36 @@ class ScreenDrawOverlayService : Service() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(4) }
-                setOnClickListener { onToolbarItemClicked(id) }
+                setOnClickListener { view -> onToolbarItemClicked(id, view) }
             }
             toolbarButtons[id] = btn
             row.addView(btn)
         }
+        row.addView(buildAddToolChip(dark))
     }
 
-    private fun onPenBoxSlotClicked(slot: PenBoxSlot) {
+    private fun onPenBoxSlotClicked(slot: PenBoxSlot, anchorView: View) {
         wakeSmartToolbar()
         when (slot) {
-            PenBoxSlot.FAVORITES -> if (activePopupView != null) dismissAllPopups() else showPenPopup()
-            PenBoxSlot.TEXT_BOX -> onToolbarItemClicked(ToolbarItemId.TEXT)
-            PenBoxSlot.PEN_NIB -> onToolbarItemClicked(ToolbarItemId.PEN)
-            PenBoxSlot.HIGHLIGHTER_NIB -> onToolbarItemClicked(ToolbarItemId.HIGHLIGHTER)
-            PenBoxSlot.ERASER_NIB -> onToolbarItemClicked(ToolbarItemId.ERASER)
-            PenBoxSlot.LASSO_NIB -> onToolbarItemClicked(ToolbarItemId.LASSO)
+            PenBoxSlot.FAVORITES -> if (activePopupView != null) dismissAllPopups() else showPenPopup(anchorView)
+            PenBoxSlot.TEXT_BOX -> onToolbarItemClicked(ToolbarItemId.TEXT, anchorView)
+            PenBoxSlot.PEN_NIB -> onToolbarItemClicked(ToolbarItemId.PEN, anchorView)
+            PenBoxSlot.HIGHLIGHTER_NIB -> onToolbarItemClicked(ToolbarItemId.HIGHLIGHTER, anchorView)
+            PenBoxSlot.ERASER_NIB -> onToolbarItemClicked(ToolbarItemId.ERASER, anchorView)
+            PenBoxSlot.LASSO_NIB -> onToolbarItemClicked(ToolbarItemId.LASSO, anchorView)
             PenBoxSlot.SHAPE_PEN_NIB -> {
                 if (isHandPassThrough) toggleHandPassThrough(false)
-                val shapeCycle = listOf(OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE)
-                val idx = shapeCycle.indexOf(activeTool)
-                val nextShape = if (idx == -1) OverlayTool.LINE else shapeCycle[(idx + 1) % shapeCycle.size]
-                selectDrawingTool(nextShape)
-                val label = when (nextShape) {
-                    OverlayTool.LINE -> "Line"
-                    OverlayTool.ARROW -> "Arrow"
-                    OverlayTool.RECT -> "Rectangle"
-                    else -> "Circle"
+                val shapeTools = setOf(OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE)
+                if (activeTool in shapeTools && activePopupView == null) {
+                    showShapePopup(anchorView)
+                } else {
+                    dismissAllPopups()
+                    val shapeToActivate = if (activeTool in shapeTools) activeTool else OverlayTool.ARROW
+                    selectDrawingTool(shapeToActivate)
+                    showShapePopup(anchorView)
                 }
-                showToast("Shape: $label")
             }
-            PenBoxSlot.LASER_PEN_NIB -> onToolbarItemClicked(ToolbarItemId.LASER)
+            PenBoxSlot.LASER_PEN_NIB -> onToolbarItemClicked(ToolbarItemId.LASER, anchorView)
         }
         refreshToolbarStates()
     }
@@ -877,15 +1110,16 @@ class ScreenDrawOverlayService : Service() {
         canvasView?.setTool(tool)
     }
 
-    private fun onToolbarItemClicked(itemId: ToolbarItemId) {
+    private fun onToolbarItemClicked(itemId: ToolbarItemId, anchorView: View? = null) {
         wakeSmartToolbar()
+        lastAnchorView = anchorView
         val pro = billingRepo.state.value.isPremium
         when (itemId) {
             ToolbarItemId.HAND -> toggleHandPassThrough(!isHandPassThrough)
             ToolbarItemId.PEN -> {
                 if (isHandPassThrough) toggleHandPassThrough(false)
                 if (activeTool == OverlayTool.PEN && activePopupView == null) {
-                    showPenPopup()
+                    showPenPopup(anchorView)
                 } else {
                     dismissAllPopups()
                     activeTool = OverlayTool.PEN
@@ -895,7 +1129,7 @@ class ScreenDrawOverlayService : Service() {
             ToolbarItemId.HIGHLIGHTER -> {
                 if (isHandPassThrough) toggleHandPassThrough(false)
                 if (activeTool == OverlayTool.HIGHLIGHTER && activePopupView == null) {
-                    showHighlighterPopup()
+                    showHighlighterPopup(anchorView)
                 } else {
                     dismissAllPopups()
                     activeTool = OverlayTool.HIGHLIGHTER
@@ -903,75 +1137,112 @@ class ScreenDrawOverlayService : Service() {
                 }
             }
             ToolbarItemId.PAPER -> {
-                if (activePopupView != null) dismissAllPopups() else showPaperPopup()
+                if (activePopupView != null) dismissAllPopups() else showPaperPopup(anchorView)
             }
             ToolbarItemId.ERASER -> {
                 if (isHandPassThrough) toggleHandPassThrough(false)
                 if (activeTool == OverlayTool.ERASER && activePopupView == null) {
-                    showEraserPopup()
+                    showEraserPopup(anchorView)
                 } else {
                     dismissAllPopups()
                     activeTool = OverlayTool.ERASER
-                    canvasView?.setEraserMode(EraserMode.STROKE)
+                    canvasView?.setEraserMode(activeEraserMode)
                     canvasView?.setTool(OverlayTool.ERASER)
                 }
             }
             ToolbarItemId.UNDO -> canvasView?.undoLastStroke()
             ToolbarItemId.REDO -> canvasView?.redoLastStroke()
-            ToolbarItemId.MORE -> if (activePopupView != null) dismissAllPopups() else showMorePopup()
+            ToolbarItemId.MORE -> if (activePopupView != null) dismissAllPopups() else showMorePopup(anchorView)
             ToolbarItemId.FOUNTAIN -> {
-                if (!pro) showToast("Fountain nib requires ScreenInk Pro")
-                else {
-                    activePenStyle = PenStyle.FOUNTAIN
-                    canvasView?.setPenStyle(PenStyle.FOUNTAIN)
+                val alreadyActive = activeTool == OverlayTool.PEN && activePenStyle == PenStyle.FOUNTAIN
+                activePenStyle = PenStyle.FOUNTAIN
+                canvasView?.setPenStyle(PenStyle.FOUNTAIN)
+                if (alreadyActive && activePopupView == null) {
+                    showPenPopup(anchorView)
+                } else {
                     selectDrawingTool(OverlayTool.PEN)
                 }
             }
             ToolbarItemId.CALLIGRAPHY -> {
-                if (!pro) showToast("Calligraphy nib requires ScreenInk Pro")
-                else {
-                    activePenStyle = PenStyle.CALLIGRAPHY
-                    canvasView?.setPenStyle(PenStyle.CALLIGRAPHY)
+                val alreadyActive = activeTool == OverlayTool.PEN && activePenStyle == PenStyle.CALLIGRAPHY
+                activePenStyle = PenStyle.CALLIGRAPHY
+                canvasView?.setPenStyle(PenStyle.CALLIGRAPHY)
+                if (alreadyActive && activePopupView == null) {
+                    showPenPopup(anchorView)
+                } else {
                     selectDrawingTool(OverlayTool.PEN)
                 }
             }
             ToolbarItemId.PENCIL -> {
-                if (!pro) showToast("Pencil nib requires ScreenInk Pro")
-                else {
-                    activePenStyle = PenStyle.PENCIL
-                    canvasView?.setPenStyle(PenStyle.PENCIL)
+                val alreadyActive = activeTool == OverlayTool.PEN && activePenStyle == PenStyle.PENCIL
+                activePenStyle = PenStyle.PENCIL
+                canvasView?.setPenStyle(PenStyle.PENCIL)
+                if (alreadyActive && activePopupView == null) {
+                    showPenPopup(anchorView)
+                } else {
                     selectDrawingTool(OverlayTool.PEN)
                 }
             }
             ToolbarItemId.LASER -> {
+                val alreadyActive = activeTool == OverlayTool.LASER && activeLaserMode == LaserMode.SINGLE_COLOR
                 activeLaserMode = LaserMode.SINGLE_COLOR
                 canvasView?.setLaserMode(LaserMode.SINGLE_COLOR)
-                selectDrawingTool(OverlayTool.LASER)
+                if (alreadyActive && activePopupView == null) {
+                    showLaserPopup(anchorView)
+                } else {
+                    selectDrawingTool(OverlayTool.LASER)
+                }
             }
             ToolbarItemId.RAINBOW_LASER -> {
+                val alreadyActive = activeTool == OverlayTool.LASER && activeLaserMode == LaserMode.RAINBOW
                 activeLaserMode = LaserMode.RAINBOW
                 canvasView?.setLaserMode(LaserMode.RAINBOW)
-                selectDrawingTool(OverlayTool.LASER)
+                if (alreadyActive && activePopupView == null) {
+                    showLaserPopup(anchorView)
+                } else {
+                    selectDrawingTool(OverlayTool.LASER)
+                }
             }
             ToolbarItemId.LASSO -> selectDrawingTool(OverlayTool.LASSO)
-            ToolbarItemId.LINE -> selectDrawingTool(OverlayTool.LINE)
-            ToolbarItemId.ARROW, ToolbarItemId.DOUBLE_ARROW -> selectDrawingTool(OverlayTool.ARROW)
-            ToolbarItemId.RECT -> selectDrawingTool(OverlayTool.RECT)
-            ToolbarItemId.CIRCLE -> selectDrawingTool(OverlayTool.CIRCLE)
+            ToolbarItemId.LINE -> {
+                if (activeTool == OverlayTool.LINE && activePopupView == null) showShapePopup(anchorView)
+                else selectDrawingTool(OverlayTool.LINE)
+            }
+            ToolbarItemId.ARROW, ToolbarItemId.DOUBLE_ARROW -> {
+                if (activeTool == OverlayTool.ARROW && activePopupView == null) showShapePopup(anchorView)
+                else selectDrawingTool(OverlayTool.ARROW)
+            }
+            ToolbarItemId.RECT -> {
+                if (activeTool == OverlayTool.RECT && activePopupView == null) showShapePopup(anchorView)
+                else selectDrawingTool(OverlayTool.RECT)
+            }
+            ToolbarItemId.CIRCLE -> {
+                if (activeTool == OverlayTool.CIRCLE && activePopupView == null) showShapePopup(anchorView)
+                else selectDrawingTool(OverlayTool.CIRCLE)
+            }
             ToolbarItemId.TEXT -> selectDrawingTool(OverlayTool.TEXT)
-            ToolbarItemId.STICKERS -> selectDrawingTool(OverlayTool.STICKER)
+            ToolbarItemId.STICKERS -> {
+                if (activeTool == OverlayTool.STICKER && activePopupView == null) {
+                    showStickerPopup(anchorView)
+                } else {
+                    selectDrawingTool(OverlayTool.STICKER)
+                    showStickerPopup(anchorView)
+                }
+            }
             ToolbarItemId.PIXEL_ERASER -> {
+                val alreadyActive = activeTool == OverlayTool.ERASER && activeEraserMode == EraserMode.PIXEL
                 activeEraserMode = EraserMode.PIXEL
                 canvasView?.setEraserMode(EraserMode.PIXEL)
-                selectDrawingTool(OverlayTool.ERASER)
+                if (alreadyActive && activePopupView == null) showEraserPopup(anchorView)
+                else selectDrawingTool(OverlayTool.ERASER)
             }
             ToolbarItemId.CLEAR_ALL -> canvasView?.clearStrokes()
             ToolbarItemId.RULER -> {
                 if (!pro) showToast("Interactive Ruler requires ScreenInk Pro")
                 else canvasView?.toggleRuler()
             }
-            ToolbarItemId.AUTO_CORRECT -> showAutoCorrectPopup()
-            ToolbarItemId.PALETTE -> showPenPopup()
+            ToolbarItemId.AUTO_CORRECT -> showAutoCorrectPopup(anchorView)
+            ToolbarItemId.PALETTE -> showPenPopup(anchorView)
             ToolbarItemId.TIMER -> {
                 if (!pro) showToast("Screen Stopwatch & Countdown requires ScreenInk Pro")
                 else toggleTimerOverlay()
@@ -980,7 +1251,7 @@ class ScreenDrawOverlayService : Service() {
                 isInkVisible = !isInkVisible
                 canvasView?.visibility = if (isInkVisible) View.VISIBLE else View.GONE
             }
-            ToolbarItemId.SCREENSHOT -> showCapturePopup()
+            ToolbarItemId.SCREENSHOT -> showCapturePopup(anchorView)
         }
         refreshToolbarStates()
     }
@@ -1093,7 +1364,21 @@ class ScreenDrawOverlayService : Service() {
     private fun currentPanelBuilder(): OverlayPopupPanelBuilder =
         OverlayPopupPanelBuilder(this, isDarkUi(), settingsStore.settings.value.toolbarOpacity)
 
-    private fun showPenPopup() {
+    private fun pinCustomColorToBar(colorArgb: Int) {
+        if (!inkPalette.contains(colorArgb)) {
+            val next = (listOf(colorArgb) + inkPalette.toList()).distinct().take(10).toIntArray()
+            inkPalette = next
+        }
+        activeColor = colorArgb
+        canvasView?.setStrokeColor(colorArgb)
+        rebuildFloatingButtonContent()
+        toolRow?.let { populateToolbarButtons(it) }
+        refreshToolbarStates()
+        showToast("Color pinned to toolbar")
+    }
+
+    private fun showPenPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val isPro = billingRepo.state.value.isPremium
         val s = settingsStore.settings.value
@@ -1102,77 +1387,104 @@ class ScreenDrawOverlayService : Service() {
             activeStyle = activePenStyle,
             activePattern = activeLinePattern,
             activeWidthDp = activeWidthDp,
+            activeOpacity = inkOpacity,
             activeColor = activeColor,
             palette = inkPalette,
             savedPalettes = s.savedPalettes,
             myPens = s.myPens,
             autoCorrectEnabled = autoCorrectPenEnabled,
+            angleSnap15 = angleSnap15,
             onToggleAutoCorrect = {
                 autoCorrectPenEnabled = !autoCorrectPenEnabled
                 settingsStore.setAutoCorrectHandwriting(autoCorrectPenEnabled)
                 refreshToolbarStates()
                 showToast(if (autoCorrectPenEnabled) "Auto-Correct Pen ON" else "Auto-Correct Pen OFF")
-                showPenPopup()
+                showPenPopup(anchorView)
+            },
+            onToggleAngleSnap15 = {
+                angleSnap15 = !angleSnap15
+                canvasView?.setAngleSnap15(angleSnap15)
+                showPenPopup(anchorView)
             },
             onSelectStyle = { style ->
-                if (style.isPremium && !isPro) {
-                    showToast("${style.name.lowercase()} nib requires ScreenInk Pro")
-                } else {
-                    activePenStyle = style
-                    canvasView?.setPenStyle(style)
-                    showPenPopup()
-                }
+                activePenStyle = style
+                canvasView?.setPenStyle(style)
+                refreshToolbarStates()
+                showPenPopup(anchorView)
             },
             onSelectPattern = { pat ->
                 activeLinePattern = pat
                 canvasView?.setLinePattern(pat)
-                showPenPopup()
+                showPenPopup(anchorView)
+            },
+            onLiveWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
             },
             onSelectWidth = { w ->
                 activeWidthDp = w
                 canvasView?.setStrokeWidthDp(w)
-                showPenPopup()
+                showPenPopup(anchorView)
+            },
+            onLiveOpacity = { op ->
+                inkOpacity = op
+                canvasView?.setInkOpacity(op)
+            },
+            onSelectOpacity = { op ->
+                inkOpacity = op
+                canvasView?.setInkOpacity(op)
+            },
+            onLiveColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
             },
             onSelectColor = { c ->
                 activeColor = c
                 canvasView?.setStrokeColor(c)
-                showPenPopup()
+                rebuildFloatingButtonContent()
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showPenPopup(anchorView)
+            },
+            onPinCustomColor = { c ->
+                pinCustomColorToBar(c)
+                showPenPopup(anchorView)
             },
             onRefreshPalette = {
-                if (!isPro && paletteRefreshCount >= 2) {
-                    showToast("Free includes 2 refreshes; unlock unlimited in Pro")
-                } else {
-                    paletteRefreshCount++
-                    inkPalette = readyPaletteSets[paletteRefreshCount % readyPaletteSets.size].copyOf()
-                    activeColor = inkPalette.first()
-                    canvasView?.setStrokeColor(activeColor)
-                    showPenPopup()
-                }
+                paletteRefreshCount++
+                inkPalette = readyPaletteSets[paletteRefreshCount % readyPaletteSets.size].copyOf()
+                activeColor = inkPalette.first()
+                canvasView?.setStrokeColor(activeColor)
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showPenPopup(anchorView)
             },
             onSavePalette = {
-                val ok = settingsStore.addColorPalette("Custom ${s.savedPalettes.size + 1}", inkPalette.take(5), isPro)
-                showToast(if (ok) "Palette saved" else "Save up to 25 palettes in Pro")
-                showPenPopup()
+                settingsStore.addColorPalette("Custom ${s.savedPalettes.size + 1}", inkPalette.take(8), isPro)
+                showToast("Palette saved")
+                showPenPopup(anchorView)
             },
             onApplySavedPalette = { pal ->
                 val base = pal.colorsArgb + listOf(0xFF0F2433.toInt(), 0xFFFFFFFF.toInt(), 0xFFF59E0B.toInt())
                 inkPalette = base.take(8).toIntArray()
                 activeColor = inkPalette.first()
                 canvasView?.setStrokeColor(activeColor)
-                showPenPopup()
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showPenPopup(anchorView)
             },
             onApplyPreset = { preset ->
                 activeColor = preset.colorArgb
                 activeWidthDp = preset.strokeWidth
                 activeLinePattern = preset.linePattern
-                val resolvedStyle = if (preset.penStyle.isPremium && !isPro) PenStyle.NORMAL else preset.penStyle
-                activePenStyle = resolvedStyle
+                activePenStyle = preset.penStyle
                 canvasView?.setStrokeColor(activeColor)
                 canvasView?.setStrokeWidthDp(activeWidthDp)
                 canvasView?.setLinePattern(activeLinePattern)
-                canvasView?.setPenStyle(resolvedStyle)
+                canvasView?.setPenStyle(activePenStyle)
                 showToast("Applied ${preset.name}")
                 dismissAllPopups()
+                refreshToolbarStates()
             },
             onSaveCurrentToMyPens = {
                 val preset = SavedPenPreset(
@@ -1183,16 +1495,17 @@ class ScreenDrawOverlayService : Service() {
                     linePattern = activeLinePattern,
                     strokeWidth = activeWidthDp
                 )
-                settingsStore.addPenPreset(preset, isPremium = isPro)
+                settingsStore.addPenPreset(preset, isPremium = true)
                 showToast("Saved to My Pens")
-                showPenPopup()
+                showPenPopup(anchorView)
             },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
     }
 
-    private fun showAutoCorrectPopup() {
+    private fun showAutoCorrectPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val s = settingsStore.settings.value
         val panel = builder.buildAutoCorrectPopup(
@@ -1202,11 +1515,11 @@ class ScreenDrawOverlayService : Service() {
                 autoCorrectPenEnabled = !autoCorrectPenEnabled
                 settingsStore.setAutoCorrectHandwriting(autoCorrectPenEnabled)
                 refreshToolbarStates()
-                showAutoCorrectPopup()
+                showAutoCorrectPopup(anchorView)
             },
             onSelectLanguageTag = { tag ->
                 settingsStore.setHandwritingLanguageTag(tag)
-                showAutoCorrectPopup()
+                showAutoCorrectPopup(anchorView)
             },
             onConvertRecentInkNow = {
                 dismissAllPopups()
@@ -1214,7 +1527,69 @@ class ScreenDrawOverlayService : Service() {
             },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
+    }
+
+    private fun showFloatingButtonQuickHub(anchorView: View?) {
+        lastAnchorView = anchorView
+        val loc = IntArray(2)
+        if (anchorView != null) {
+            anchorView.getLocationOnScreen(loc)
+            showShortcutRingPopup(
+                anchorX = loc[0] + anchorView.width / 2f,
+                anchorY = loc[1] + anchorView.height / 2f,
+                isCustomizing = false
+            )
+        } else {
+            showShortcutRingPopup(null, null, isCustomizing = false)
+        }
+    }
+
+    private fun showFloatingButtonCustomizerPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
+        val builder = currentPanelBuilder()
+        val s = settingsStore.settings.value
+        val panel = builder.buildFloatingButtonCustomizePopup(
+            activeButtonStyle = s.floatingButtonStyle,
+            enabledTools = s.toolbarOrder,
+            quickMenuActions = s.stylusQuickMenuActions,
+            onSelectButtonStyle = { style ->
+                settingsStore.setFloatingButtonStyle(style)
+                rebuildFloatingButtonContent()
+                showToast("Floating Button: ${style.displayName}")
+                showFloatingButtonCustomizerPopup(anchorView)
+            },
+            onToggleToolbarTool = { item ->
+                val ok = settingsStore.toggleToolbarTool(item, isPremium = true)
+                if (!ok) {
+                    showToast("Keep at least 2 tools on toolbar")
+                } else {
+                    toolRow?.let { populateToolbarButtons(it) }
+                    refreshToolbarStates()
+                }
+                showFloatingButtonCustomizerPopup(anchorView)
+            },
+            onEnableAllToolbarTools = {
+                settingsStore.enableAllToolbarTools(isPremium = true)
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showToast("All 29 tools added to floating bar")
+                showFloatingButtonCustomizerPopup(anchorView)
+            },
+            onResetToolbarTools = {
+                settingsStore.resetToolbarOrder()
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showFloatingButtonCustomizerPopup(anchorView)
+            },
+            onToggleQuickAction = { action ->
+                val ok = settingsStore.toggleStylusQuickMenuAction(action)
+                if (!ok) showToast("Keep at least 3 actions in Quick Menu")
+                showFloatingButtonCustomizerPopup(anchorView)
+            },
+            onClose = { dismissAllPopups() }
+        )
+        attachPopupPanelNearView(panel, anchorView)
     }
 
     private fun showShortcutRingPopup(
@@ -1268,12 +1643,13 @@ class ScreenDrawOverlayService : Service() {
                 activeColor = color
                 canvasView?.setStrokeColor(color)
                 if (activeTool == OverlayTool.HAND) selectDrawingTool(OverlayTool.PEN)
+                rebuildFloatingButtonContent()
                 refreshToolbarStates()
                 dismissAllPopups()
             },
             onToggleCustomAction = { action ->
                 val ok = settingsStore.toggleStylusQuickMenuAction(action)
-                if (!ok) showToast("Keep 3 to 8 actions in Stylus Menu")
+                if (!ok) showToast("Keep at least 3 actions in Quick Menu")
                 showShortcutRingPopup(anchorX, anchorY, isCustomizing = true)
             },
             onResetCustomMenu = {
@@ -1302,27 +1678,176 @@ class ScreenDrawOverlayService : Service() {
                 refreshToolbarStates()
                 dismissAllPopups()
             },
+            onOpenFloatingButtonCustomizer = {
+                showFloatingButtonCustomizerPopup(lastAnchorView ?: minimizedPill)
+            },
             onClose = { dismissAllPopups() }
         )
         attachPopupPanelAt(panel, anchorX, anchorY)
     }
 
-    private fun showHighlighterPopup() {
+    private fun showHighlighterPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val panel = builder.buildHighlighterPopup(
             activeOpacity = highlighterOpacity,
             activeWidthDp = activeWidthDp,
             activeColor = activeColor,
             palette = inkPalette,
-            onOpacity = { op -> highlighterOpacity = op; canvasView?.setHighlighterOpacity(op); showHighlighterPopup() },
-            onWidth = { w -> activeWidthDp = w; canvasView?.setStrokeWidthDp(w); showHighlighterPopup() },
-            onColor = { c -> activeColor = c; canvasView?.setStrokeColor(c); showHighlighterPopup() },
+            onLiveOpacity = { op ->
+                highlighterOpacity = op
+                canvasView?.setHighlighterOpacity(op)
+            },
+            onOpacity = { op ->
+                highlighterOpacity = op
+                canvasView?.setHighlighterOpacity(op)
+            },
+            onLiveWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+            },
+            onWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+                showHighlighterPopup(anchorView)
+            },
+            onLiveColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+            },
+            onColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+                rebuildFloatingButtonContent()
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showHighlighterPopup(anchorView)
+            },
+            onPinCustomColor = { c ->
+                pinCustomColorToBar(c)
+                showHighlighterPopup(anchorView)
+            },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
     }
 
-    private fun showPaperPopup() {
+    private fun showShapePopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
+        val builder = currentPanelBuilder()
+        val panel = builder.buildShapePopup(
+            activeShape = activeTool,
+            activePattern = activeLinePattern,
+            activeWidthDp = activeWidthDp,
+            activeColor = activeColor,
+            angleSnap15 = angleSnap15,
+            palette = inkPalette,
+            onSelectShape = { tool ->
+                if (isHandPassThrough) toggleHandPassThrough(false)
+                activeTool = tool
+                canvasView?.setTool(tool)
+                refreshToolbarStates()
+                showShapePopup(anchorView)
+            },
+            onSelectPattern = { pat ->
+                activeLinePattern = pat
+                canvasView?.setLinePattern(pat)
+                showShapePopup(anchorView)
+            },
+            onToggleAngleSnap15 = {
+                angleSnap15 = !angleSnap15
+                canvasView?.setAngleSnap15(angleSnap15)
+                showShapePopup(anchorView)
+            },
+            onLiveWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+            },
+            onSelectWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+                showShapePopup(anchorView)
+            },
+            onLiveColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+            },
+            onSelectColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+                rebuildFloatingButtonContent()
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showShapePopup(anchorView)
+            },
+            onPinCustomColor = { c ->
+                pinCustomColorToBar(c)
+                showShapePopup(anchorView)
+            },
+            onClose = { dismissAllPopups() }
+        )
+        attachPopupPanelNearView(panel, anchorView)
+    }
+
+    private fun showLaserPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
+        val builder = currentPanelBuilder()
+        val panel = builder.buildLaserPopup(
+            activeLaserMode = activeLaserMode,
+            activeWidthDp = activeWidthDp,
+            activeColor = activeColor,
+            palette = inkPalette,
+            onSelectLaserMode = { mode ->
+                activeLaserMode = mode
+                canvasView?.setLaserMode(mode)
+                refreshToolbarStates()
+                showLaserPopup(anchorView)
+            },
+            onLiveWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+            },
+            onSelectWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+                showLaserPopup(anchorView)
+            },
+            onLiveColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+            },
+            onSelectColor = { c ->
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+                showLaserPopup(anchorView)
+            },
+            onClose = { dismissAllPopups() }
+        )
+        attachPopupPanelNearView(panel, anchorView)
+    }
+
+    private fun showStickerPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
+        val builder = currentPanelBuilder()
+        val panel = builder.buildStickerPopup(
+            customStickers = settingsStore.settings.value.customStickers,
+            onSelectSticker = { glyph ->
+                if (isHandPassThrough) toggleHandPassThrough(false)
+                activeTool = OverlayTool.STICKER
+                canvasView?.setStickerGlyph(glyph)
+                canvasView?.setTool(OverlayTool.STICKER)
+                refreshToolbarStates()
+                dismissAllPopups()
+                showToast("Tap screen to stamp $glyph")
+            },
+            onAddCustomSticker = { showAddStickerPopup() },
+            onClose = { dismissAllPopups() }
+        )
+        attachPopupPanelNearView(panel, anchorView)
+    }
+
+    private fun showPaperPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val isPro = billingRepo.state.value.isPremium
         val s = settingsStore.settings.value
@@ -1339,7 +1864,7 @@ class ScreenDrawOverlayService : Service() {
                     activePaperStyle = paper
                     canvasView?.setPaperStyle(paper)
                     refreshToolbarStates()
-                    showPaperPopup()
+                    showPaperPopup(anchorView)
                 }
             },
             onSelectPaperColor = { colorArgb ->
@@ -1350,7 +1875,7 @@ class ScreenDrawOverlayService : Service() {
                 }
                 canvasView?.setPaperColor(colorArgb)
                 refreshToolbarStates()
-                showPaperPopup()
+                showPaperPopup(anchorView)
             },
             onSelectPaperOpacity = { opacity ->
                 settingsStore.setOverlayPaperAlpha(opacity)
@@ -1360,22 +1885,22 @@ class ScreenDrawOverlayService : Service() {
                 }
                 canvasView?.setPaperOpacity(opacity)
                 refreshToolbarStates()
-                showPaperPopup()
             },
             onToggleRuler = {
                 if (!isPro) {
                     showToast("Interactive Ruler requires ScreenInk Pro")
                 } else {
                     canvasView?.toggleRuler()
-                    showPaperPopup()
+                    showPaperPopup(anchorView)
                 }
             },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
     }
 
-    private fun showCapturePopup() {
+    private fun showCapturePopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val panel = builder.buildCapturePopup(
             captureCount = captureRepo.captures.value.size,
@@ -1388,7 +1913,7 @@ class ScreenDrawOverlayService : Service() {
                 capturePaperToVault()
             },
             onHideBarForScreenshot = { triggerScreenshotHideMode() },
-            onOpenPaperColors = { showPaperPopup() },
+            onOpenPaperColors = { showPaperPopup(anchorView) },
             onOpenCaptureVault = {
                 dismissAllPopups()
                 openCaptureVaultInApp()
@@ -1399,24 +1924,39 @@ class ScreenDrawOverlayService : Service() {
             },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
     }
 
-    private fun showEraserPopup() {
+    private fun showEraserPopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val panel = builder.buildEraserPopup(
             activeMode = activeEraserMode,
+            activeWidthDp = activeWidthDp,
             onSelectMode = { mode ->
                 activeEraserMode = if (mode == EraserMode.CLEAR_ALL) EraserMode.STROKE else mode
                 canvasView?.setEraserMode(mode)
+                refreshToolbarStates()
                 dismissAllPopups()
             },
+            onLiveWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+            },
+            onSelectWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+                showEraserPopup(anchorView)
+            },
+            onUndo = { canvasView?.undoLastStroke() },
+            onRedo = { canvasView?.redoLastStroke() },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
     }
 
-    private fun showMorePopup() {
+    private fun showMorePopup(anchorView: View? = lastAnchorView) {
+        lastAnchorView = anchorView
         val builder = currentPanelBuilder()
         val isPro = billingRepo.state.value.isPremium
         val s = settingsStore.settings.value
@@ -1432,6 +1972,8 @@ class ScreenDrawOverlayService : Service() {
             clearOnHand = s.clearOnSwitchToHand,
             toolbarSize = s.toolbarSize,
             dockEdge = s.toolbarDockEdge,
+            floatingButtonStyle = s.floatingButtonStyle,
+            enabledToolsCount = s.toolbarOrder.size,
             customStickers = s.customStickers,
             onSelectTool = { t ->
                 selectDrawingTool(t)
@@ -1459,12 +2001,13 @@ class ScreenDrawOverlayService : Service() {
             onToggleSnap15 = {
                 angleSnap15 = !angleSnap15
                 canvasView?.setAngleSnap15(angleSnap15)
-                showMorePopup()
+                showMorePopup(anchorView)
             },
-            onOpenAutoCorrect = { showAutoCorrectPopup() },
-            onOpenShortcutRing = { showShortcutRingPopup() },
+            onOpenAutoCorrect = { showAutoCorrectPopup(anchorView) },
+            onOpenShortcutRing = { showFloatingButtonQuickHub(anchorView) },
+            onOpenFloatingCustomizer = { showFloatingButtonCustomizerPopup(anchorView) },
             onRedo = { canvasView?.redoLastStroke(); dismissAllPopups() },
-            onOpenCaptureMenu = { showCapturePopup() },
+            onOpenCaptureMenu = { showCapturePopup(anchorView) },
             onScreenshotHide = { triggerScreenshotHideMode() },
             onOpenTimer = {
                 if (!isPro) {
@@ -1480,12 +2023,12 @@ class ScreenDrawOverlayService : Service() {
                 val next = levels.firstOrNull { it > s.toolbarOpacity + 0.05f } ?: levels.first()
                 settingsStore.setToolbarOpacity(next)
                 applyFloatingBarGlassAppearance()
-                showMorePopup()
+                showMorePopup(anchorView)
             },
             onToggleSmartFade = {
                 settingsStore.setSmartAutoFadeToolbar(!s.smartAutoFadeToolbar)
                 scheduleSmartAutoFade()
-                showMorePopup()
+                showMorePopup(anchorView)
             },
             onToggleShrinkTwoTools = {
                 if (!isPro) {
@@ -1494,7 +2037,7 @@ class ScreenDrawOverlayService : Service() {
                     settingsStore.setShrinkToolbarToTwoTools(!s.shrinkToolbarToTwoTools)
                     toolRow?.let { populateToolbarButtons(it) }
                     refreshToolbarStates()
-                    showMorePopup()
+                    showMorePopup(anchorView)
                 }
             },
             onToggleClearOnHand = {
@@ -1502,7 +2045,7 @@ class ScreenDrawOverlayService : Service() {
                     showToast("Clear on Hand requires ScreenInk Pro")
                 } else {
                     settingsStore.setClearOnSwitchToHand(!s.clearOnSwitchToHand)
-                    showMorePopup()
+                    showMorePopup(anchorView)
                 }
             },
             onCycleBarSize = {
@@ -1511,7 +2054,7 @@ class ScreenDrawOverlayService : Service() {
                 settingsStore.setToolbarSize(next)
                 customScrollWidthPx = -1
                 applyToolbarWidth(resolveToolbarScrollWidthPx(next))
-                showMorePopup()
+                showMorePopup(anchorView)
             },
             onCycleDockEdge = {
                 val all = ToolbarDockEdge.entries
@@ -1523,16 +2066,66 @@ class ScreenDrawOverlayService : Service() {
                     params.y = pos.second
                     controlPill?.let { runCatching { windowManager.updateViewLayout(it, params) } }
                 }
-                showMorePopup()
+                showMorePopup(anchorView)
             },
             onStopOverlay = { stopSelf() },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanel(panel)
+        attachPopupPanelNearView(panel, anchorView)
     }
 
     private fun attachPopupPanel(panel: LinearLayout) {
         attachPopupPanelAt(panel, null, null)
+    }
+
+    private fun attachPopupPanelNearView(panel: LinearLayout, anchor: View?) {
+        val target = anchor ?: controlPill
+        if (target == null || !target.isAttachedToWindow) {
+            attachPopupPanelAt(panel, null, null)
+            return
+        }
+        dismissAllPopups()
+        wakeSmartToolbar()
+        val loc = IntArray(2)
+        target.getLocationOnScreen(loc)
+        val anchorLeft = loc[0]
+        val anchorTop = loc[1]
+        val anchorBottom = anchorTop + target.height
+        val anchorCenterX = anchorLeft + target.width / 2
+
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(320)
+        val panelW = minOf(screenW - dp(20), dp(370))
+        val openBelow = anchorTop < screenH / 2
+        val approxPanelH = dp(280)
+
+        val initialY = if (openBelow) {
+            (anchorBottom + dp(8)).coerceIn(dp(16), (screenH - dp(180)).coerceAtLeast(dp(16)))
+        } else {
+            (anchorTop - approxPanelH - dp(8)).coerceIn(dp(16), (screenH - approxPanelH - dp(16)).coerceAtLeast(dp(16)))
+        }
+        val params = WindowManager.LayoutParams(
+            panelW,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (anchorCenterX - panelW / 2).coerceIn(dp(10), (screenW - panelW - dp(10)).coerceAtLeast(dp(10)))
+            y = initialY
+        }
+        panel.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (!openBelow && v.height > 0 && v.isAttachedToWindow) {
+                val refinedY = (anchorTop - v.height - dp(8)).coerceIn(dp(12), (screenH - v.height - dp(12)).coerceAtLeast(dp(12)))
+                if (abs(params.y - refinedY) > dp(4)) {
+                    params.y = refinedY
+                    runCatching { windowManager.updateViewLayout(v, params) }
+                }
+            }
+        }
+        activePopupView = panel
+        windowManager.addView(panel, params)
     }
 
     private fun attachPopupPanelAt(panel: LinearLayout, anchorX: Float?, anchorY: Float?) {
@@ -1540,7 +2133,7 @@ class ScreenDrawOverlayService : Service() {
         wakeSmartToolbar()
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val panelW = minOf(screenW - dp(24), dp(370))
+        val panelW = minOf(screenW - dp(20), dp(370))
         val params = WindowManager.LayoutParams(
             panelW,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1550,9 +2143,9 @@ class ScreenDrawOverlayService : Service() {
         ).apply {
             if (anchorX != null && anchorY != null) {
                 gravity = Gravity.TOP or Gravity.START
-                val approxH = dp(240)
-                x = (anchorX.toInt() - panelW / 2).coerceIn(dp(12), (screenW - panelW - dp(12)).coerceAtLeast(dp(12)))
-                y = (anchorY.toInt() - approxH / 2).coerceIn(dp(24), (screenH - approxH - dp(24)).coerceAtLeast(dp(24)))
+                val approxH = dp(260)
+                x = (anchorX.toInt() - panelW / 2).coerceIn(dp(10), (screenW - panelW - dp(10)).coerceAtLeast(dp(10)))
+                y = (anchorY.toInt() - approxH / 2).coerceIn(dp(16), (screenH - approxH - dp(16)).coerceAtLeast(dp(16)))
             } else {
                 gravity = Gravity.CENTER
             }
@@ -2111,12 +2704,24 @@ class ScreenDrawOverlayService : Service() {
         if (pill != null && params != null) runCatching { windowManager.updateViewLayout(pill, params) }
     }
 
-    private fun attachDragOrClickListener(target: View, onClick: (() -> Unit)?) {
+    private fun attachDragOrClickListener(
+        target: View,
+        onClick: (() -> Unit)?,
+        onLongClick: (() -> Unit)? = null,
+    ) {
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
         var initialTouchY = 0f
         var moved = false
+        var longPressed = false
+        val longPressHandler = Handler(mainLooper)
+        val longPressRunnable = Runnable {
+            if (!moved && onLongClick != null) {
+                longPressed = true
+                onLongClick()
+            }
+        }
         target.setOnTouchListener { _, event ->
             val params = controlParams ?: return@setOnTouchListener false
             val pill = controlPill ?: return@setOnTouchListener false
@@ -2128,6 +2733,13 @@ class ScreenDrawOverlayService : Service() {
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     moved = false
+                    longPressed = false
+                    if (onLongClick != null) {
+                        longPressHandler.postDelayed(
+                            longPressRunnable,
+                            ViewConfiguration.getLongPressTimeout().toLong()
+                        )
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -2135,18 +2747,20 @@ class ScreenDrawOverlayService : Service() {
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (!isToolbarLocked && (abs(dx) > 6 || abs(dy) > 6)) {
                         moved = true
+                        longPressHandler.removeCallbacks(longPressRunnable)
                         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
                         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(320)
-                        params.x = (initialX + dx).coerceIn(0, max(0, screenW - dp(72)))
-                        params.y = (initialY + dy).coerceIn(0, max(0, screenH - dp(64)))
+                        params.x = (initialX + dx).coerceIn(0, max(0, screenW - dp(56)))
+                        params.y = (initialY + dy).coerceIn(0, max(0, screenH - dp(56)))
                         runCatching { windowManager.updateViewLayout(pill, params) }
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    longPressHandler.removeCallbacks(longPressRunnable)
+                    if (!moved && !longPressed && event.actionMasked == MotionEvent.ACTION_UP) {
                         onClick?.invoke()
-                    } else {
+                    } else if (moved) {
                         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
                         if (params.x < dp(24)) params.x = dp(6)
                         else if (params.x > screenW - pill.width - dp(24)) params.x = max(0, screenW - pill.width - dp(6))

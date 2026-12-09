@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CustomThemeConfig
+import com.example.model.FloatingButtonStyle
 import com.example.model.HandwritingLanguageOption
 import com.example.model.HomeWorkspaceModule
 import com.example.model.InputDrawMode
@@ -118,6 +119,10 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(overlayPaperAlpha = alpha.coerceIn(0.45f, 1.0f))
     }
 
+    fun setFloatingButtonStyle(style: FloatingButtonStyle) = updateAndPersist {
+        it.copy(floatingButtonStyle = style)
+    }
+
     fun moveToolbarItem(index: Int, delta: Int) {
         updateAndPersist { cur ->
             val list = cur.toolbarOrder.toMutableList()
@@ -130,25 +135,23 @@ class ScreenInkSettingsStore(context: Context) {
     }
 
     /**
-     * Toggle any of the 29 tools on/off on the floating toolbar (up to 7 Free / 29 Pro).
+     * Toggle any of the 29 tools on/off on the floating toolbar freely.
      */
-    fun toggleToolbarTool(item: ToolbarItemId, isPremium: Boolean): Boolean {
+    fun toggleToolbarTool(item: ToolbarItemId, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
         val curList = _settings.value.toolbarOrder
         if (item in curList) {
             if (curList.size <= 2) return false
             updateAndPersist { cur -> cur.copy(toolbarOrder = cur.toolbarOrder - item) }
             return true
         }
-        val maxTools = if (isPremium) 29 else 7
-        if (curList.size >= maxTools) return false
+        if (curList.size >= ToolbarItemId.entries.size) return false
         updateAndPersist { cur -> cur.copy(toolbarOrder = cur.toolbarOrder + item) }
         return true
     }
 
-    fun enableAllToolbarTools(isPremium: Boolean) {
-        val cap = if (isPremium) 29 else 7
+    fun enableAllToolbarTools(@Suppress("UNUSED_PARAMETER") isPremium: Boolean = true) {
         updateAndPersist { cur ->
-            val merged = (cur.toolbarOrder + ToolbarItemId.entries).distinct().take(cap)
+            val merged = (cur.toolbarOrder + ToolbarItemId.entries).distinct()
             cur.copy(toolbarOrder = merged)
         }
     }
@@ -157,7 +160,7 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(toolbarOrder = defaultToolbarOrder)
     }
 
-    /** Toggle one of the 18 actions on/off in the Stylus Long-Press Radial Menu (min 3, max 8). */
+    /** Toggle any of the 18 actions on/off in the Quick Point / Floating Menu (min 3). */
     fun toggleStylusQuickMenuAction(action: StylusQuickMenuAction): Boolean {
         val current = _settings.value.stylusQuickMenuActions
         if (action in current) {
@@ -165,7 +168,6 @@ class ScreenInkSettingsStore(context: Context) {
             updateAndPersist { cur -> cur.copy(stylusQuickMenuActions = cur.stylusQuickMenuActions - action) }
             return true
         }
-        if (current.size >= 8) return false
         updateAndPersist { cur -> cur.copy(stylusQuickMenuActions = cur.stylusQuickMenuActions + action) }
         return true
     }
@@ -182,7 +184,7 @@ class ScreenInkSettingsStore(context: Context) {
     }
 
     fun setStylusQuickMenuColors(colorsArgb: List<Int>) {
-        val cleaned = colorsArgb.distinct().take(6).ifEmpty { defaultStylusQuickMenuColors }
+        val cleaned = colorsArgb.distinct().take(12).ifEmpty { defaultStylusQuickMenuColors }
         updateAndPersist { cur -> cur.copy(stylusQuickMenuColors = cleaned) }
     }
 
@@ -193,11 +195,10 @@ class ScreenInkSettingsStore(context: Context) {
         )
     }
 
-    /** Save pen preset (up to 5 Free / 30 Pro). */
-    fun addPenPreset(preset: SavedPenPreset, isPremium: Boolean = true): Boolean {
-        val limit = if (isPremium) 30 else 5
+    /** Save unlimited custom pen presets. */
+    fun addPenPreset(preset: SavedPenPreset, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
         updateAndPersist { cur ->
-            val updated = (listOf(preset) + cur.myPens.filterNot { it.id == preset.id }).take(limit)
+            val updated = listOf(preset) + cur.myPens.filterNot { it.id == preset.id }
             cur.copy(myPens = updated)
         }
         return true
@@ -210,22 +211,18 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
-    /** Save custom 5-color palette (up to 3 Free / 25 Pro). */
-    fun addColorPalette(name: String, colorsArgb: List<Int>, isPremium: Boolean): Boolean {
-        val limit = if (isPremium) 25 else 3
-        val cleanColors = colorsArgb.take(5)
+    /** Save custom color palettes without frustrating walls. */
+    fun addColorPalette(name: String, colorsArgb: List<Int>, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
+        val cleanColors = colorsArgb.distinct().take(12)
         if (cleanColors.isEmpty()) return false
         val current = _settings.value.savedPalettes
-        if (current.size >= limit && current.none { it.name.equals(name.trim(), ignoreCase = true) }) {
-            return false
-        }
         val palette = SavedColorPalette(
             id = "pal_${System.currentTimeMillis()}",
             name = name.trim().ifBlank { "Palette ${current.size + 1}" },
             colorsArgb = cleanColors
         )
         updateAndPersist { cur ->
-            cur.copy(savedPalettes = (listOf(palette) + cur.savedPalettes).take(limit))
+            cur.copy(savedPalettes = listOf(palette) + cur.savedPalettes)
         }
         return true
     }
@@ -237,15 +234,12 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
-    /** Save custom sticker (up to 8 Free / 100 Pro). */
-    fun addCustomSticker(glyph: String, isPremium: Boolean): Boolean {
+    /** Save custom stickers freely. */
+    fun addCustomSticker(glyph: String, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
         val clean = glyph.trim()
         if (clean.isBlank()) return false
-        val limit = if (isPremium) 100 else 8
-        val current = _settings.value.customStickers
-        if (clean !in current && current.size >= limit) return false
         updateAndPersist { cur ->
-            cur.copy(customStickers = (listOf(clean) + cur.customStickers.filterNot { it == clean }).take(limit))
+            cur.copy(customStickers = listOf(clean) + cur.customStickers.filterNot { it == clean })
         }
         return true
     }
@@ -350,6 +344,7 @@ class ScreenInkSettingsStore(context: Context) {
             .putString(KEY_ENABLED_HOME_MODULES, enabledModulesCsv)
             .putInt(KEY_OVERLAY_PAPER_COLOR, s.overlayPaperColorArgb)
             .putFloat(KEY_OVERLAY_PAPER_ALPHA, s.overlayPaperAlpha)
+            .putString(KEY_FLOATING_BUTTON_STYLE, s.floatingButtonStyle.name)
             .apply()
     }
 
@@ -454,7 +449,6 @@ class ScreenInkSettingsStore(context: Context) {
         val parsedStylusMenu = rawStylusMenu?.split(",")
             ?.mapNotNull { token -> runCatching { StylusQuickMenuAction.valueOf(token) }.getOrNull() }
             ?.distinct()
-            ?.take(8)
             ?.ifEmpty { null }
             ?: defaultStylusQuickMenuActions
 
@@ -463,7 +457,7 @@ class ScreenInkSettingsStore(context: Context) {
             runCatching {
                 val arr = JSONArray(rawStylusColors)
                 (0 until arr.length()).map { arr.optInt(it) }
-            }.getOrNull()?.take(6)?.ifEmpty { null }
+            }.getOrNull()?.take(12)?.ifEmpty { null }
         } else null
 
         val rawEnabledModules = prefs.getString(KEY_ENABLED_HOME_MODULES, null)
@@ -505,6 +499,9 @@ class ScreenInkSettingsStore(context: Context) {
             enabledHomeModules = parsedEnabledModules,
             overlayPaperColorArgb = prefs.getInt(KEY_OVERLAY_PAPER_COLOR, 0xFFFAF8F2.toInt()),
             overlayPaperAlpha = prefs.getFloat(KEY_OVERLAY_PAPER_ALPHA, 0.92f).coerceIn(0.45f, 1.0f),
+            floatingButtonStyle = prefs.getString(KEY_FLOATING_BUTTON_STYLE, FloatingButtonStyle.SPLIT_CAPSULE.name)
+                ?.let { runCatching { FloatingButtonStyle.valueOf(it) }.getOrNull() }
+                ?: FloatingButtonStyle.SPLIT_CAPSULE,
         )
     }
 
@@ -543,5 +540,6 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_ENABLED_HOME_MODULES = "enabled_home_modules"
         private const val KEY_OVERLAY_PAPER_COLOR = "overlay_paper_color"
         private const val KEY_OVERLAY_PAPER_ALPHA = "overlay_paper_alpha"
+        private const val KEY_FLOATING_BUTTON_STYLE = "floating_button_style"
     }
 }

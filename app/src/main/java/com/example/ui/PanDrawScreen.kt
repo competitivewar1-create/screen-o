@@ -923,7 +923,10 @@ fun PanDrawScreen(
                                 gradientInkEnabled = uiState.gradientInkEnabled,
                                 gradientSecondaryColor = uiState.gradientSecondaryColor,
                                 onToggleGradientInk = viewModel::toggleGradientInk,
-                                onSelectGradientSecondaryColor = viewModel::setGradientSecondaryColor
+                                onSelectGradientSecondaryColor = viewModel::setGradientSecondaryColor,
+                                onSelectColor = viewModel::selectColor,
+                                onInkOpacityChange = viewModel::updateInkOpacity,
+                                onOpenColorPicker = { activePopover = ActivePopover.COLOR_PALETTE }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,

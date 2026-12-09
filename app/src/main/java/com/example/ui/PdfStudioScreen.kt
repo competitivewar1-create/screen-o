@@ -714,7 +714,10 @@ fun PdfEditorScreen(
                                     } else {
                                         viewModel.selectEraserMode(mode)
                                     }
-                                }
+                                },
+                                onSelectColor = viewModel::selectColor,
+                                onInkOpacityChange = viewModel::updateInkOpacity,
+                                onOpenColorPicker = { activePopover = ActivePopover.COLOR_PALETTE }
                             )
                             ActivePopover.COLOR_PALETTE -> ColorPalettePopoverContent(
                                 selectedColor = uiState.selectedColor,

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +54,7 @@ import com.example.R
 import com.example.data.ScreenInkSettingsStore
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.FloatingButtonStyle
 import com.example.model.InputDrawMode
 import com.example.model.MascotId
 import com.example.model.PersonalizationSettings
@@ -285,15 +287,75 @@ fun PersonalizeScreen(
                                 onClick = { showStylusMenuCustomizer = true },
                                 modifier = Modifier.fillMaxWidth().testTag("customize_stylus_menu_button")
                             ) {
-                                Text("Customize Stylus Point Menu (${settings.stylusQuickMenuActions.size}/8 tools)")
+                                Text("Customize Stylus Point Menu (${settings.stylusQuickMenuActions.size}/18 tools)")
                             }
                         }
                     }
                 }
 
                 item {
-                    SectionCard(title = "Transparent & Smart Floating Bar") {
+                    SectionCard(title = "Floating Button Types & Smart Bar") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Floating Button Type", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = "Tap floating button to switch Pen / Touch, long-press for quick options",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FloatingButtonStyle.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { style ->
+                                        val selected = settings.floatingButtonStyle == style
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            border = BorderStroke(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { settingsStore.setFloatingButtonStyle(style) }
+                                                .testTag("floating_btn_style_${style.name.lowercase()}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(text = style.glyph, style = MaterialTheme.typography.titleMedium)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = style.displayName,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                                        maxLines = 1
+                                                    )
+                                                    Text(
+                                                        text = style.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                if (selected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = "Selected floating button type",
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -359,7 +421,7 @@ fun PersonalizeScreen(
                                 }
                             }
 
-                            val cap = if (isPremium) 29 else 7
+                            val cap = ToolbarItemId.entries.size
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -371,9 +433,9 @@ fun PersonalizeScreen(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OutlinedButton(onClick = {
-                                        if (!isPremium) onOpenPremium() else settingsStore.enableAllToolbarTools(true)
+                                        settingsStore.enableAllToolbarTools(true)
                                     }) {
-                                        Text(if (isPremium) "All 29" else "🔒 All 29")
+                                        Text("All 29")
                                     }
                                     OutlinedButton(onClick = settingsStore::resetToolbarOrder) {
                                         Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -399,7 +461,7 @@ fun PersonalizeScreen(
                                             Checkbox(
                                                 checked = true,
                                                 onCheckedChange = {
-                                                    settingsStore.toggleToolbarTool(item, isPremium)
+                                                    settingsStore.toggleToolbarTool(item, true)
                                                 }
                                             )
                                             Text(
@@ -432,7 +494,6 @@ fun PersonalizeScreen(
                                     style = MaterialTheme.typography.labelLarge
                                 )
                                 disabledTools.forEach { item ->
-                                    val canAdd = settings.toolbarOrder.size < cap
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -440,12 +501,9 @@ fun PersonalizeScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
-                                                if (!canAdd && !isPremium) {
-                                                    onOpenPremium()
-                                                } else {
-                                                    settingsStore.toggleToolbarTool(item, isPremium)
-                                                }
+                                                settingsStore.toggleToolbarTool(item, true)
                                             }
+                                            .testTag("add_overlay_tool_${item.name.lowercase()}")
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -454,7 +512,7 @@ fun PersonalizeScreen(
                                         ) {
                                             Text(item.shortLabel, style = MaterialTheme.typography.bodyMedium)
                                             Text(
-                                                text = if (!canAdd && !isPremium) "🔒 Pro" else "+ Add",
+                                                text = "+ Add",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
