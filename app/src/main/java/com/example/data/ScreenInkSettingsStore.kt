@@ -6,6 +6,7 @@ import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CustomThemeConfig
 import com.example.model.HandwritingLanguageOption
+import com.example.model.HomeWorkspaceModule
 import com.example.model.InputDrawMode
 import com.example.model.LinePattern
 import com.example.model.MascotId
@@ -19,6 +20,7 @@ import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.model.defaultColorPalettes
 import com.example.model.defaultCustomStickers
+import com.example.model.defaultEnabledHomeModules
 import com.example.model.defaultPenPresets
 import com.example.model.defaultStylusQuickMenuActions
 import com.example.model.defaultStylusQuickMenuColors
@@ -90,6 +92,23 @@ class ScreenInkSettingsStore(context: Context) {
     fun setHandwritingLanguageTag(tag: String) = updateAndPersist { it.copy(handwritingLanguageTag = tag) }
     fun setPenBoxLayoutEnabled(enabled: Boolean) = updateAndPersist { it.copy(penBoxLayoutEnabled = enabled) }
     fun setFeatureFlags(flags: FeatureFlags) = updateAndPersist { it.copy(featureFlags = flags) }
+
+    fun setEnabledHomeModules(modules: List<HomeWorkspaceModule>) {
+        val cleaned = modules.distinct().ifEmpty { listOf(HomeWorkspaceModule.WHITEBOARD) }
+        updateAndPersist { it.copy(enabledHomeModules = cleaned) }
+    }
+
+    fun toggleHomeWorkspaceModule(module: HomeWorkspaceModule): Boolean {
+        val current = _settings.value.enabledHomeModules
+        return if (module in current) {
+            if (current.size <= 1) return false
+            updateAndPersist { cur -> cur.copy(enabledHomeModules = cur.enabledHomeModules - module) }
+            true
+        } else {
+            updateAndPersist { cur -> cur.copy(enabledHomeModules = cur.enabledHomeModules + module) }
+            true
+        }
+    }
 
     fun moveToolbarItem(index: Int, delta: Int) {
         updateAndPersist { cur ->
@@ -290,6 +309,7 @@ class ScreenInkSettingsStore(context: Context) {
 
         val stylusMenuCsv = s.stylusQuickMenuActions.joinToString(",") { it.name }
         val stylusColorsJson = JSONArray(s.stylusQuickMenuColors).toString()
+        val enabledModulesCsv = s.enabledHomeModules.joinToString(",") { it.name }
 
         prefs.edit()
             .putString(KEY_THEME, s.themeMode.name)
@@ -319,6 +339,7 @@ class ScreenInkSettingsStore(context: Context) {
             .putString(KEY_FEATURE_FLAGS, flagsJson)
             .putString(KEY_STYLUS_MENU_ACTIONS, stylusMenuCsv)
             .putString(KEY_STYLUS_MENU_COLORS, stylusColorsJson)
+            .putString(KEY_ENABLED_HOME_MODULES, enabledModulesCsv)
             .apply()
     }
 
@@ -435,6 +456,13 @@ class ScreenInkSettingsStore(context: Context) {
             }.getOrNull()?.take(6)?.ifEmpty { null }
         } else null
 
+        val rawEnabledModules = prefs.getString(KEY_ENABLED_HOME_MODULES, null)
+        val parsedEnabledModules = rawEnabledModules?.split(",")
+            ?.mapNotNull { token -> runCatching { HomeWorkspaceModule.valueOf(token) }.getOrNull() }
+            ?.distinct()
+            ?.ifEmpty { null }
+            ?: defaultEnabledHomeModules
+
         return PersonalizationSettings(
             themeMode = theme,
             language = lang,
@@ -464,6 +492,7 @@ class ScreenInkSettingsStore(context: Context) {
             featureFlags = parsedFlags,
             stylusQuickMenuActions = parsedStylusMenu,
             stylusQuickMenuColors = parsedStylusColors ?: defaultStylusQuickMenuColors,
+            enabledHomeModules = parsedEnabledModules,
         )
     }
 
@@ -499,5 +528,6 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_FEATURE_FLAGS = "feature_flags_json"
         private const val KEY_STYLUS_MENU_ACTIONS = "stylus_menu_actions"
         private const val KEY_STYLUS_MENU_COLORS = "stylus_menu_colors"
+        private const val KEY_ENABLED_HOME_MODULES = "enabled_home_modules"
     }
 }

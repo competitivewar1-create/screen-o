@@ -46,6 +46,7 @@ import com.example.data.ScreenInkSettingsStore
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
 import com.example.model.HomeTab
+import com.example.model.defaultEnabledHomeModules
 import com.example.overlay.ScreenDrawOverlayService
 import com.example.ui.AllFeaturesScreen
 import com.example.ui.FriendRoomScreen
@@ -427,7 +428,15 @@ private fun ScreenInkApp(
                         onComplete = {
                             settingsStore.completeOnboarding()
                             viewModel.setDestination(AppDestination.HOME)
-                        }
+                        },
+                        settings = settings,
+                        onToggleHomeModule = { module -> settingsStore.toggleHomeWorkspaceModule(module) },
+                        onSelectAllModules = { settingsStore.setEnabledHomeModules(defaultEnabledHomeModules) },
+                        onSelectInputMode = { mode -> settingsStore.confirmFirstStartInputMode(mode) },
+                        onToggleAutoCorrect = settingsStore::setAutoCorrectHandwriting,
+                        onToggleStylusMenu = settingsStore::setPenShortcutRing,
+                        onToggleSmartFadeBar = settingsStore::setSmartAutoFadeToolbar,
+                        onSelectThemeMode = ::updateThemeMode
                     )
 
                     AppDestination.HOME -> HomeScreen(
@@ -436,6 +445,7 @@ private fun ScreenInkApp(
                         isOverlayActive = uiState.isOverlayActive,
                         isPremium = billingState.isPremium,
                         selectedMascot = settings.selectedMascot,
+                        enabledModules = settings.enabledHomeModules,
                         drawingHistory = drawingHistory,
                         autoSaveDraft = autoSaveDraft,
                         studyTodayMinutes = timerState.todayMinutes,
@@ -456,6 +466,8 @@ private fun ScreenInkApp(
                                 toggleOverlay(true)
                             }
                         },
+                        onToggleHomeModule = { module -> settingsStore.toggleHomeWorkspaceModule(module) },
+                        onEnableAllHomeModules = { settingsStore.setEnabledHomeModules(defaultEnabledHomeModules) },
                         onOpenFriendRoom = { viewModel.setDestination(AppDestination.FRIEND_ROOM) },
                         onOpenPersonalize = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onOpenAllFeatures = { viewModel.setDestination(AppDestination.ALL_FEATURES) },

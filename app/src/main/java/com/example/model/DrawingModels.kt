@@ -482,6 +482,17 @@ data class StudyTimerUiState(
     val recentSessions: List<StudySessionRecord> = emptyList(),
 )
 
+enum class HomeWorkspaceModule(val title: String, val subtitle: String) {
+    OVERLAY("Floating Overlay", "Draw over any app or screen"),
+    WHITEBOARD("Whiteboard Canvas", "Infinite paper, layers & vector tools"),
+    PDF_STUDIO("PDF Studio", "Annotate, highlight & export PDFs"),
+    NOTEBOOKS("Smart Notebooks", "Folders, ruled pages & PDF merge"),
+    STUDY_TIMER("Focus Timer", "Pomodoro timer & daily study log"),
+    FRIEND_ROOM("Draw Together", "Local live room & shared strokes"),
+}
+
+val defaultEnabledHomeModules: List<HomeWorkspaceModule> = HomeWorkspaceModule.entries.toList()
+
 data class PersonalizationSettings(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val language: AppLanguage = AppLanguage.EN,
@@ -510,6 +521,7 @@ data class PersonalizationSettings(
     val featureFlags: com.example.platform.FeatureFlags = com.example.platform.FeatureFlags(),
     val stylusQuickMenuActions: List<StylusQuickMenuAction> = defaultStylusQuickMenuActions,
     val stylusQuickMenuColors: List<Int> = defaultStylusQuickMenuColors,
+    val enabledHomeModules: List<HomeWorkspaceModule> = defaultEnabledHomeModules,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

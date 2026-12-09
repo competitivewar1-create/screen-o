@@ -265,4 +265,14 @@ class ScreenInkFeaturesTest {
         assertEquals(18, com.example.model.StylusQuickMenuAction.entries.size)
         assertEquals(6, defaults.stylusQuickMenuColors.size)
     }
+
+    @Test
+    fun homeWorkspaceModules_allSixEnabledByDefault() {
+        val defaults = com.example.model.PersonalizationSettings()
+        assertEquals(6, com.example.model.HomeWorkspaceModule.entries.size)
+        assertEquals(
+            com.example.model.HomeWorkspaceModule.entries.toList(),
+            defaults.enabledHomeModules
+        )
+    }
 }
