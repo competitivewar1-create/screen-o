@@ -31,8 +31,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -316,6 +318,7 @@ fun PanDrawScreen(
                 strokeSmoothingEnabled = settings.featureFlags.strokeSmoothingEnabled,
                 pressureSensitivityEnabled = settings.featureFlags.pressureSensitivityEnabled,
                 onStrokePressure = viewModel::recordStrokePressure,
+                isFullscreen = uiState.isUiHidden,
                 onViewportSized = { size ->
                     canvasSize = size
                     viewModel.onViewportSized(size)
@@ -614,7 +617,18 @@ fun PanDrawScreen(
                 )
             }
 
-            // 6. Focus Mode Restore Pill
+            // 6. Fullscreen Mode Restore & Quick Menu Pill + Hint
+            var showFullscreenHint by remember { mutableStateOf(false) }
+            LaunchedEffect(uiState.isUiHidden) {
+                if (uiState.isUiHidden) {
+                    showFullscreenHint = true
+                    delay(2800L)
+                    showFullscreenHint = false
+                } else {
+                    showFullscreenHint = false
+                }
+            }
+
             AnimatedVisibility(
                 visible = uiState.isUiHidden,
                 enter = fadeIn(),
@@ -622,14 +636,53 @@ fun PanDrawScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(12.dp)
             ) {
                 StudioPillSurface {
-                    StudioIconButton(
-                        icon = Icons.Default.Visibility,
-                        contentDescription = stringResource(R.string.action_show_ui),
-                        onClick = viewModel::toggleUiHidden,
-                        testTag = "show_ui_button"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        StudioIconButton(
+                            icon = Icons.Default.Tune,
+                            contentDescription = "Open Quick Point Menu",
+                            onClick = {
+                                shortcutRingAnchor = null
+                                showShortcutRing = true
+                            },
+                            tint = MaterialTheme.colorScheme.primary,
+                            testTag = "fullscreen_quick_menu_button"
+                        )
+                        StudioIconButton(
+                            icon = Icons.Default.FullscreenExit,
+                            contentDescription = stringResource(R.string.action_show_ui),
+                            onClick = viewModel::toggleUiHidden,
+                            testTag = "show_ui_button"
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showFullscreenHint && uiState.isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 4.dp
+                ) {
+                    Text(
+                        text = "Fullscreen • Long-press anywhere for Quick Menu",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -954,7 +1007,11 @@ fun PanDrawScreen(
                         barOpacity = settings.toolbarOpacity,
                         showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
                         onQuickSelectColor = viewModel::selectColor,
-                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
+                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth,
+                        onToggleFullscreen = {
+                            activePopover = ActivePopover.NONE
+                            viewModel.toggleUiHidden()
+                        }
                     )
                 }
             }

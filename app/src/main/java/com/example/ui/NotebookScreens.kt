@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
@@ -616,9 +618,11 @@ fun NotebookEditorScreen(
     BackHandler {
         when {
             uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
+            showShortcutRing -> showShortcutRing = false
             showBackgroundDialog -> showBackgroundDialog = false
             showClearDialog -> showClearDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
+            isUiHidden -> isUiHidden = false
             else -> {
                 viewModel.flushSaveNow()
                 onNavigateBack()
@@ -667,6 +671,7 @@ fun NotebookEditorScreen(
                 lassoSelection = uiState.lassoSelection,
                 lassoPolygon = uiState.lassoPolygon,
                 rulerState = uiState.rulerState,
+                isFullscreen = isUiHidden,
                 onViewportSized = viewModel::onViewportSized,
                 onPanZoom = viewModel::panAndZoom,
                 onStartStroke = { pt ->
@@ -700,6 +705,17 @@ fun NotebookEditorScreen(
                 onExpireLasers = viewModel::expireOldLaserStrokes
             )
 
+            var showFullscreenHint by remember { mutableStateOf(false) }
+            LaunchedEffect(isUiHidden) {
+                if (isUiHidden) {
+                    showFullscreenHint = true
+                    delay(2800L)
+                    showFullscreenHint = false
+                } else {
+                    showFullscreenHint = false
+                }
+            }
+
             AnimatedVisibility(
                 visible = isUiHidden,
                 enter = fadeIn(),
@@ -707,14 +723,53 @@ fun NotebookEditorScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(12.dp)
             ) {
                 StudioPillSurface {
-                    StudioIconButton(
-                        icon = Icons.Default.Visibility,
-                        contentDescription = stringResource(R.string.action_show_ui),
-                        onClick = { isUiHidden = false },
-                        testTag = "notebook_show_ui_button"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        StudioIconButton(
+                            icon = Icons.Default.Tune,
+                            contentDescription = "Open Quick Point Menu",
+                            onClick = {
+                                shortcutRingAnchor = null
+                                showShortcutRing = true
+                            },
+                            tint = MaterialTheme.colorScheme.primary,
+                            testTag = "notebook_fullscreen_quick_menu_button"
+                        )
+                        StudioIconButton(
+                            icon = Icons.Default.FullscreenExit,
+                            contentDescription = stringResource(R.string.action_show_ui),
+                            onClick = { isUiHidden = false },
+                            testTag = "notebook_show_ui_button"
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showFullscreenHint && isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 4.dp
+                ) {
+                    Text(
+                        text = "Fullscreen • Long-press anywhere for Quick Menu",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -745,7 +800,12 @@ fun NotebookEditorScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StudioPillSurface {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                StudioPillSurface(modifier = Modifier.weight(1f)) {
                     Row(
                         modifier = Modifier
                             .horizontalScroll(rememberScrollState())
@@ -822,6 +882,18 @@ fun NotebookEditorScreen(
                             testTag = "notebook_clear_page_button"
                         )
                     }
+                }
+                StudioPillSurface {
+                    StudioIconButton(
+                        icon = Icons.Default.Fullscreen,
+                        contentDescription = stringResource(R.string.action_hide_ui),
+                        onClick = {
+                            activePopover = ActivePopover.NONE
+                            isUiHidden = true
+                        },
+                        testTag = "notebook_fullscreen_button"
+                    )
+                }
                 }
 
                 // Multi-page selector pills + Auto-saved status
@@ -1095,7 +1167,11 @@ fun NotebookEditorScreen(
                         barOpacity = settings.toolbarOpacity,
                         showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
                         onQuickSelectColor = viewModel::selectColor,
-                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
+                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth,
+                        onToggleFullscreen = {
+                            activePopover = ActivePopover.NONE
+                            isUiHidden = true
+                        }
                     )
                 }
             }

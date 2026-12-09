@@ -142,11 +142,13 @@ fun PanDrawCanvas(
     strokeSmoothingEnabled: Boolean = true,
     pressureSensitivityEnabled: Boolean = true,
     onStrokePressure: (Float) -> Unit = {},
+    isFullscreen: Boolean = false,
 ) {
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(zoom)
     val latestPan by rememberUpdatedState(panOffset)
     val latestLocked by rememberUpdatedState(isCanvasLocked)
+    val latestFullscreen by rememberUpdatedState(isFullscreen)
     val latestPremium by rememberUpdatedState(isPremium)
     val latestInputMode by rememberUpdatedState(inputDrawMode)
     val latestPalmRejection by rememberUpdatedState(palmRejectionEnabled)
@@ -254,7 +256,9 @@ fun PanDrawCanvas(
                     }
 
                     val holdSlopPx = viewConfiguration.touchSlop.coerceAtLeast(18f) * 1.4f
-                    val canStylusLongPress = firstDown.type == PointerType.Stylus && !isStylusEraser && latestShortcutRing
+                    val canLongPressMenu = !isStylusEraser &&
+                        latestShortcutRing &&
+                        (firstDown.type == PointerType.Stylus || latestFullscreen || initialTool == DrawingTool.PAN)
 
                     if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestPremium && latestFingerScroll)) {
                         var movedDistance = 0f
@@ -262,7 +266,7 @@ fun PanDrawCanvas(
                         var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
                         val gestureStartMs = nowMs
                         var ringOpened = false
-                        val holdJob: Job? = if (canStylusLongPress) {
+                        val holdJob: Job? = if (canLongPressMenu) {
                             scope.launch {
                                 delay(460L)
                                 if (!ringOpened && maxPointers == 1 && movedDistance <= holdSlopPx) {
@@ -363,7 +367,7 @@ fun PanDrawCanvas(
                         var maxPointers = 1
                         val gestureStartMs = nowMs
                         var ringOpened = false
-                        val holdJob: Job? = if (canStylusLongPress) {
+                        val holdJob: Job? = if (canLongPressMenu) {
                             scope.launch {
                                 delay(460L)
                                 if (!ringOpened && !isTransforming && maxPointers == 1 && movedDistance <= holdSlopPx) {
@@ -433,9 +437,9 @@ fun PanDrawCanvas(
                         fun scheduleHoldDetector(currentScreenPos: Offset, forLongPressMenu: Boolean) {
                             holdJob?.cancel()
                             val supportsStraighten = initialTool == DrawingTool.PEN || initialTool == DrawingTool.CALLIGRAPHY
-                            if (!supportsStraighten && !(forLongPressMenu && canStylusLongPress)) return
+                            if (!supportsStraighten && !(forLongPressMenu && canLongPressMenu)) return
                             holdJob = scope.launch {
-                                if (forLongPressMenu && canStylusLongPress && totalSingleDistance <= holdSlopPx) {
+                                if (forLongPressMenu && canLongPressMenu && totalSingleDistance <= holdSlopPx) {
                                     delay(460L)
                                     if (strokeStarted && !isTransforming && !ringOpened && totalSingleDistance <= holdSlopPx) {
                                         ringOpened = true

@@ -126,6 +126,7 @@ class OverlayDrawingCanvasView(
     private var palmRejectionEnabled = true
     private var penButtonEraserEnabled = true
     private var shortcutRingEnabled = true
+    private var isFullscreenMode = false
 
     // Ruler overlay state
     var rulerVisible = false
@@ -206,6 +207,10 @@ class OverlayDrawingCanvasView(
         palmRejectionEnabled = palmRejection
         penButtonEraserEnabled = penBtnEraser
         shortcutRingEnabled = shortcutRing
+    }
+
+    fun setFullscreenMode(fullscreen: Boolean) {
+        isFullscreenMode = fullscreen
     }
 
     fun getSelectedItemIds(): Set<Long> = selectedIds.toSet()
@@ -548,12 +553,12 @@ class OverlayDrawingCanvasView(
             holdDownX = x
             holdDownY = y
             mainHandler.removeCallbacks(shortcutRingRunnable)
-            if (isStylus && shortcutRingEnabled) {
+            if (shortcutRingEnabled && (isStylus || isFullscreenMode || activeTool == OverlayTool.LASER)) {
                 mainHandler.postDelayed(shortcutRingRunnable, 460L)
             }
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (shortcutHoldTriggered) return true
-            if (hypot(x - holdDownX, y - holdDownY) > dpF(12f)) {
+            if (hypot(x - holdDownX, y - holdDownY) > dpF(16f)) {
                 holdMovedBeyondSlop = true
                 mainHandler.removeCallbacks(shortcutRingRunnable)
             }

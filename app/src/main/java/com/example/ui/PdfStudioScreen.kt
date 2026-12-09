@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +47,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
@@ -67,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +109,7 @@ import com.example.ui.components.StudioPillSurface
 import com.example.ui.components.StudioPopoverContainer
 import com.example.ui.components.TextAnnotationDialog
 import com.example.viewmodel.PdfStudioViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -347,6 +353,7 @@ fun PdfEditorScreen(
             showExportDialog -> showExportDialog = false
             showPageToolsDialog -> showPageToolsDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
+            isUiHidden -> isUiHidden = false
             else -> {
                 viewModel.persistCurrentPdf()
                 onNavigateBack()
@@ -417,7 +424,8 @@ fun PdfEditorScreen(
                 onOpenShortcutRing = { pt ->
                     shortcutRingAnchor = pt
                     showShortcutRing = true
-                }
+                },
+                isFullscreen = isUiHidden
             )
 
             if (uiState.isLoadingPage) {
@@ -437,6 +445,17 @@ fun PdfEditorScreen(
                 )
             }
 
+            var showFullscreenHint by remember { mutableStateOf(false) }
+            LaunchedEffect(isUiHidden) {
+                if (isUiHidden) {
+                    showFullscreenHint = true
+                    delay(2800L)
+                    showFullscreenHint = false
+                } else {
+                    showFullscreenHint = false
+                }
+            }
+
             AnimatedVisibility(
                 visible = isUiHidden,
                 enter = fadeIn(),
@@ -444,14 +463,53 @@ fun PdfEditorScreen(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(12.dp)
             ) {
                 StudioPillSurface {
-                    StudioIconButton(
-                        icon = Icons.Default.Visibility,
-                        contentDescription = stringResource(R.string.action_show_ui),
-                        onClick = { isUiHidden = false },
-                        testTag = "pdf_show_ui_button"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    ) {
+                        StudioIconButton(
+                            icon = Icons.Default.Tune,
+                            contentDescription = "Open Quick Point Menu",
+                            onClick = {
+                                shortcutRingAnchor = null
+                                showShortcutRing = true
+                            },
+                            tint = MaterialTheme.colorScheme.primary,
+                            testTag = "pdf_fullscreen_quick_menu_button"
+                        )
+                        StudioIconButton(
+                            icon = Icons.Default.FullscreenExit,
+                            contentDescription = stringResource(R.string.action_show_ui),
+                            onClick = { isUiHidden = false },
+                            testTag = "pdf_show_ui_button"
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showFullscreenHint && isUiHidden,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    tonalElevation = 4.dp
+                ) {
+                    Text(
+                        text = "Fullscreen • Long-press anywhere for Quick Menu",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -467,9 +525,16 @@ fun PdfEditorScreen(
                     .displayCutoutPadding()
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-            StudioPillSurface {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+            StudioPillSurface(modifier = Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -554,11 +619,23 @@ fun PdfEditorScreen(
                     }
                 }
             }
+            StudioPillSurface {
+                StudioIconButton(
+                    icon = Icons.Default.Fullscreen,
+                    contentDescription = stringResource(R.string.action_hide_ui),
+                    onClick = {
+                        activePopover = ActivePopover.NONE
+                        isUiHidden = true
+                    },
+                    testTag = "pdf_fullscreen_button"
+                )
+            }
+            }
             }
 
             // Auto-saved status indicator badge
             AnimatedVisibility(
-                visible = uiState.lastSavedAt != null,
+                visible = uiState.lastSavedAt != null && !isUiHidden,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -706,7 +783,11 @@ fun PdfEditorScreen(
                         barOpacity = settings.toolbarOpacity,
                         showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
                         onQuickSelectColor = viewModel::selectColor,
-                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth
+                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth,
+                        onToggleFullscreen = {
+                            activePopover = ActivePopover.NONE
+                            isUiHidden = true
+                        }
                     )
                 }
             }

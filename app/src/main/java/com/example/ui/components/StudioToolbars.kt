@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -193,19 +194,23 @@ fun TopStudioBar(
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         val isWide = maxWidth >= 600.dp
-        val scrollModifier = if (isWide) {
-            Modifier.fillMaxWidth()
-        } else {
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        }
 
         Row(
-            modifier = scrollModifier,
-            horizontalArrangement = if (isWide) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Row(
+                modifier = if (isWide) {
+                    Modifier.weight(1f)
+                } else {
+                    Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                },
+                horizontalArrangement = if (isWide) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // Left cluster: Back + Studio & Grid + Photo Import + Layers
             StudioPillSurface {
                 Row(
@@ -334,13 +339,18 @@ fun TopStudioBar(
                             testTag = "open_ai_studio_button"
                         )
                     }
-                    StudioIconButton(
-                        icon = Icons.Default.VisibilityOff,
-                        contentDescription = stringResource(R.string.action_hide_ui),
-                        onClick = onHideUi,
-                        testTag = "hide_ui_button"
-                    )
                 }
+            }
+            }
+
+            // Pinned Fullscreen toggle pill — always visible without horizontal scrolling
+            StudioPillSurface {
+                StudioIconButton(
+                    icon = Icons.Default.Fullscreen,
+                    contentDescription = stringResource(R.string.action_hide_ui),
+                    onClick = onHideUi,
+                    testTag = "hide_ui_button"
+                )
             }
         }
     }
@@ -372,6 +382,7 @@ fun BottomStudioDock(
     showPenBoxQuickStrip: Boolean = false,
     onQuickSelectColor: ((Color) -> Unit)? = null,
     onQuickSelectStrokeWidth: ((Float) -> Unit)? = null,
+    onToggleFullscreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val effectiveAlpha = if (activeTool == DrawingTool.HIGHLIGHTER) highlighterOpacity else inkOpacity
@@ -407,6 +418,14 @@ fun BottomStudioDock(
                         tint = if (!isDrawingVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         testTag = "minimized_visibility_button"
                     )
+                    if (onToggleFullscreen != null) {
+                        StudioIconButton(
+                            icon = Icons.Default.Fullscreen,
+                            contentDescription = stringResource(R.string.action_hide_ui),
+                            onClick = onToggleFullscreen,
+                            testTag = "minimized_fullscreen_button"
+                        )
+                    }
                     StudioIconButton(
                         icon = Icons.Default.OpenInFull,
                         contentDescription = stringResource(R.string.action_expand_toolbar),
@@ -659,6 +678,14 @@ fun BottomStudioDock(
                         onClick = onZoomIn,
                         testTag = "zoom_in_button"
                     )
+                    if (onToggleFullscreen != null) {
+                        StudioIconButton(
+                            icon = Icons.Default.Fullscreen,
+                            contentDescription = stringResource(R.string.action_hide_ui),
+                            onClick = onToggleFullscreen,
+                            testTag = "dock_fullscreen_button"
+                        )
+                    }
                     StudioIconButton(
                         icon = Icons.Default.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.action_minimize_toolbar),

@@ -528,14 +528,14 @@ class ScreenDrawOverlayService : Service() {
         }
 
         val mini = TextView(this).apply {
-            text = "${mascotEmoji(s.selectedMascot)} ScreenInk"
+            text = "⛶ Exit Fullscreen"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(14), dp(10), dp(14), dp(10))
             elevation = dp(10).toFloat()
             visibility = View.GONE
-            contentDescription = "Expand ScreenInk toolbar"
+            contentDescription = "Exit fullscreen and expand ScreenInk toolbar"
         }
         attachDragOrClickListener(mini) { toggleMinimized(false) }
         minimizedPill = mini
@@ -593,11 +593,22 @@ class ScreenDrawOverlayService : Service() {
         eyeToggleBtn = eye
         expanded.addView(eye)
 
+        val fullscreenBtn = TextView(this).apply {
+            text = "⛶"
+            setTextColor(textCol)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(6), dp(6), dp(6))
+            contentDescription = "Fullscreen canvas & long-press menu"
+            setOnClickListener { toggleMinimized(true) }
+        }
+        expanded.addView(fullscreenBtn)
+
         val collapseBtn = TextView(this).apply {
             text = mascotEmoji(s.selectedMascot)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            contentDescription = "Collapse toolbar to mascot pill"
+            setPadding(dp(4), dp(6), dp(6), dp(6))
+            contentDescription = "Collapse toolbar to fullscreen pill"
             setOnClickListener { toggleMinimized(true) }
         }
         expanded.addView(collapseBtn)
@@ -1071,8 +1082,12 @@ class ScreenDrawOverlayService : Service() {
         wakeSmartToolbar()
         isMinimized = minimize
         if (minimize) dismissAllPopups()
+        canvasView?.setFullscreenMode(minimize)
         expandedRow?.visibility = if (minimize) View.GONE else View.VISIBLE
         minimizedPill?.visibility = if (minimize) View.VISIBLE else View.GONE
+        if (minimize) {
+            showToast("Fullscreen • Long-press anywhere for Quick Menu")
+        }
     }
 
     private fun currentPanelBuilder(): OverlayPopupPanelBuilder =
@@ -1875,7 +1890,12 @@ class ScreenDrawOverlayService : Service() {
         isScreenCapturing = true
         runCatching {
             val intent = Intent(this, OverlayScreenCaptureActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
             }
             startActivity(intent)
         }.onFailure {
@@ -1907,7 +1927,7 @@ class ScreenDrawOverlayService : Service() {
                 lassoActionBar?.visibility = View.INVISIBLE
                 timerOverlayView?.visibility = View.INVISIBLE
 
-                delay(240L)
+                delay(380L)
 
                 val metrics = resources.displayMetrics
                 val width = metrics.widthPixels.coerceAtLeast(320)
