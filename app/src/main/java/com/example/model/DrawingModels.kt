@@ -20,6 +20,7 @@ enum class AppDestination {
     ALL_FEATURES,
     PREMIUM,
     FUTURE_FEATURES,
+    CAPTURE_VAULT,
 }
 
 enum class PaperSize(val label: String, val ratioWidth: Float, val ratioHeight: Float) {
@@ -123,6 +124,34 @@ enum class OverlayPaperStyle(val isPremium: Boolean) {
     MUSIC_STAFF(true),
     BLUEPRINT(true),
 }
+
+enum class CaptureKind(val label: String) {
+    SCREEN("Screen"),
+    PAPER("Paper"),
+}
+
+data class OverlayCaptureItem(
+    val id: String,
+    val title: String,
+    val kind: CaptureKind,
+    val filePath: String,
+    val paperColorArgb: Int?,
+    val createdAt: Long,
+    val width: Int,
+    val height: Int,
+)
+
+val overlayPaperColorOptions: List<Pair<String, Int>> = listOf(
+    "Ivory" to 0xFFFAF8F2.toInt(),
+    "White" to 0xFFFFFFFF.toInt(),
+    "Mint" to 0xFFE6F4EA.toInt(),
+    "Cream" to 0xFFFEF3C7.toInt(),
+    "Sky" to 0xFFE0F2FE.toInt(),
+    "Lavender" to 0xFFF3E8FF.toInt(),
+    "Slate" to 0xFF1E293B.toInt(),
+    "Obsidian" to 0xFF0F172A.toInt(),
+    "Blueprint" to 0xFF0E2942.toInt(),
+)
 
 enum class ToolbarItemId(val shortLabel: String, val iconGlyph: String) {
     HAND("Hand", "✋"),
@@ -522,6 +551,8 @@ data class PersonalizationSettings(
     val stylusQuickMenuActions: List<StylusQuickMenuAction> = defaultStylusQuickMenuActions,
     val stylusQuickMenuColors: List<Int> = defaultStylusQuickMenuColors,
     val enabledHomeModules: List<HomeWorkspaceModule> = defaultEnabledHomeModules,
+    val overlayPaperColorArgb: Int = 0xFFFAF8F2.toInt(),
+    val overlayPaperAlpha: Float = 0.92f,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

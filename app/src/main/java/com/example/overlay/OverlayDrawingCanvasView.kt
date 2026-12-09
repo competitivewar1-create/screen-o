@@ -113,6 +113,8 @@ class OverlayDrawingCanvasView(
     private var activeLaserMode = LaserMode.SINGLE_COLOR
     private var activeEraserMode = EraserMode.STROKE
     private var activePaperStyle = OverlayPaperStyle.TRANSPARENT
+    private var paperColorArgb = 0xFFFAF8F2.toInt()
+    private var paperOpacity = 0.92f
     private var activeSticker = "⭐"
     private var activeColor = 0xFF0B6E7A.toInt()
     private var strokeWidthPx = dpF(5f)
@@ -291,6 +293,33 @@ class OverlayDrawingCanvasView(
     fun setPaperStyle(style: OverlayPaperStyle) {
         activePaperStyle = style
         invalidate()
+    }
+
+    fun setPaperColor(colorArgb: Int) {
+        paperColorArgb = colorArgb
+        invalidate()
+    }
+
+    fun setPaperOpacity(opacity: Float) {
+        paperOpacity = opacity.coerceIn(0.45f, 1.0f)
+        invalidate()
+    }
+
+    fun renderPaperBitmap(): android.graphics.Bitmap {
+        val w = width.coerceAtLeast(resources.displayMetrics.widthPixels).coerceAtLeast(320)
+        val h = height.coerceAtLeast(resources.displayMetrics.heightPixels).coerceAtLeast(320)
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        val prevStyle = activePaperStyle
+        val prevOpacity = paperOpacity
+        if (activePaperStyle == OverlayPaperStyle.TRANSPARENT) {
+            activePaperStyle = OverlayPaperStyle.BLANK
+        }
+        paperOpacity = 1f
+        draw(c)
+        activePaperStyle = prevStyle
+        paperOpacity = prevOpacity
+        return bitmap
     }
 
     fun setAngleSnap15(enabled: Boolean) {
@@ -905,18 +934,27 @@ class OverlayDrawingCanvasView(
 
     private fun drawPaperBackground(canvas: Canvas) {
         if (activePaperStyle == OverlayPaperStyle.TRANSPARENT) return
-        val bgColor = when (activePaperStyle) {
-            OverlayPaperStyle.BLUEPRINT -> 0xEA0E2942.toInt()
-            else -> 0xEAFAFBFD.toInt()
+        val baseRgb = if (activePaperStyle == OverlayPaperStyle.BLUEPRINT && paperColorArgb == 0xFFFAF8F2.toInt()) {
+            0xFF0E2942.toInt()
+        } else {
+            paperColorArgb
         }
+        val alphaByte = (paperOpacity.coerceIn(0.45f, 1.0f) * 255f).roundToInt()
+        val bgColor = Color.argb(alphaByte, Color.red(baseRgb), Color.green(baseRgb), Color.blue(baseRgb))
         canvas.drawColor(bgColor)
 
+        val luma = (0.299f * Color.red(baseRgb) + 0.587f * Color.green(baseRgb) + 0.114f * Color.blue(baseRgb)) / 255f
+        val isDarkPaper = luma < 0.45f
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeWidth = dpF(1f)
-            color = if (activePaperStyle == OverlayPaperStyle.BLUEPRINT) 0x3A7DD3FC else 0x330B6E7A
+            color = when {
+                activePaperStyle == OverlayPaperStyle.BLUEPRINT -> 0x447DD3FC
+                isDarkPaper -> 0x3CE2E8F0
+                else -> 0x330B6E7A
+            }
         }
-        val w = width.toFloat()
-        val h = height.toFloat()
+        val w = (width.takeIf { it > 0 } ?: canvas.width).toFloat()
+        val h = (height.takeIf { it > 0 } ?: canvas.height).toFloat()
         val step = dpF(28f)
         when (activePaperStyle) {
             OverlayPaperStyle.LINED -> {
@@ -933,7 +971,7 @@ class OverlayDrawingCanvasView(
                 while (y < h) { canvas.drawLine(0f, y, w, y, linePaint); y += step }
             }
             OverlayPaperStyle.DOT_MATRIX -> {
-                fillPaint.color = 0x550B6E7A
+                fillPaint.color = if (isDarkPaper) 0x55E2E8F0 else 0x550B6E7A
                 var x = step
                 while (x < w) {
                     var y = step

@@ -1,5 +1,6 @@
 package com.example.overlay
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,9 +15,16 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.AudioManager
+import android.media.ImageReader
 import android.media.ToneGenerator
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.provider.Settings
 import android.util.TypedValue
@@ -36,8 +44,10 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.HandwritingAutoCorrectEngine
 import com.example.data.LocalBillingRepository
+import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
 import com.example.model.AppThemeMode
+import com.example.model.CaptureKind
 import com.example.model.EraserMode
 import com.example.model.LaserMode
 import com.example.model.LinePattern
@@ -60,6 +70,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -70,6 +85,10 @@ class ScreenDrawOverlayService : Service() {
         private const val CHANNEL_ID = "pandraw_overlay_channel"
         private const val NOTIFICATION_ID = 4091
         private const val ACTION_STOP = "com.example.overlay.ACTION_STOP"
+        private const val ACTION_MEDIA_PROJECTION_RESULT = "com.example.overlay.ACTION_MEDIA_PROJECTION_RESULT"
+        private const val ACTION_MEDIA_PROJECTION_CANCELLED = "com.example.overlay.ACTION_MEDIA_PROJECTION_CANCELLED"
+        private const val EXTRA_RESULT_CODE = "extra_result_code"
+        private const val EXTRA_RESULT_DATA = "extra_result_data"
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -87,6 +106,30 @@ class ScreenDrawOverlayService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, ScreenDrawOverlayService::class.java))
         }
+
+        fun deliverScreenCapturePermission(context: Context, resultCode: Int, data: Intent) {
+            val intent = Intent(context, ScreenDrawOverlayService::class.java).apply {
+                action = ACTION_MEDIA_PROJECTION_RESULT
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun notifyScreenCaptureCancelled(context: Context) {
+            val intent = Intent(context, ScreenDrawOverlayService::class.java).apply {
+                action = ACTION_MEDIA_PROJECTION_CANCELLED
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -94,6 +137,8 @@ class ScreenDrawOverlayService : Service() {
     private lateinit var settingsStore: ScreenInkSettingsStore
     private lateinit var billingRepo: LocalBillingRepository
     private lateinit var handwritingEngine: HandwritingAutoCorrectEngine
+    private lateinit var captureRepo: OverlayCaptureRepository
+    private var isScreenCapturing = false
 
     private var canvasView: OverlayDrawingCanvasView? = null
     private var canvasParams: WindowManager.LayoutParams? = null
@@ -170,6 +215,7 @@ class ScreenDrawOverlayService : Service() {
         settingsStore = ScreenInkSettingsStore(this)
         billingRepo = LocalBillingRepository(this)
         handwritingEngine = HandwritingAutoCorrectEngine(this)
+        captureRepo = OverlayCaptureRepository.getInstance(this)
         autoCorrectPenEnabled = settingsStore.settings.value.autoCorrectHandwriting
         customScrollWidthPx = overlayPrefs.getInt("bar_custom_w", -1)
         startForegroundWithNotification()
@@ -182,9 +228,32 @@ class ScreenDrawOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_MEDIA_PROJECTION_CANCELLED -> {
+                isScreenCapturing = false
+                showToast("Screen capture cancelled")
+                return START_STICKY
+            }
+            ACTION_MEDIA_PROJECTION_RESULT -> {
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(EXTRA_RESULT_DATA)
+                }
+                if (resultCode == Activity.RESULT_OK && resultData != null) {
+                    captureScreenFrameWithProjection(resultCode, resultData)
+                } else {
+                    isScreenCapturing = false
+                    showToast("Screen capture permission not granted")
+                }
+                return START_STICKY
+            }
         }
         syncSettingsToCanvas()
         return START_STICKY
@@ -207,7 +276,7 @@ class ScreenDrawOverlayService : Service() {
         controlPill = null
     }
 
-    private fun startForegroundWithNotification() {
+    private fun buildOverlayNotification(): Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
@@ -226,7 +295,7 @@ class ScreenDrawOverlayService : Service() {
             Intent(this, ScreenDrawOverlayService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE
         )
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_edit)
             .setContentTitle(getString(R.string.overlay_notification_title))
             .setContentText(getString(R.string.overlay_notification_text))
@@ -234,7 +303,10 @@ class ScreenDrawOverlayService : Service() {
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Turn Off", stopIntent)
             .setOngoing(true)
             .build()
+    }
 
+    private fun startForegroundWithNotification() {
+        val notification = buildOverlayNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -256,6 +328,8 @@ class ScreenDrawOverlayService : Service() {
         val pro = billingRepo.state.value.isPremium
         autoCorrectPenEnabled = s.autoCorrectHandwriting
         canvasView?.setPremiumState(pro)
+        canvasView?.setPaperColor(s.overlayPaperColorArgb)
+        canvasView?.setPaperOpacity(s.overlayPaperAlpha)
         canvasView?.setInputSettings(
             mode = s.inputDrawMode,
             palmRejection = s.palmRejectionEnabled,
@@ -283,6 +357,8 @@ class ScreenDrawOverlayService : Service() {
                 }
             ).apply {
                 setPremiumState(pro)
+                setPaperColor(s.overlayPaperColorArgb)
+                setPaperOpacity(s.overlayPaperAlpha)
                 setInputSettings(s.inputDrawMode, s.palmRejectionEnabled, s.penButtonEraserEnabled, s.penShortcutRingEnabled)
                 setStrokeColor(activeColor)
                 setStrokeWidthDp(activeWidthDp)
@@ -738,8 +814,8 @@ class ScreenDrawOverlayService : Service() {
 
         row.addView(dividerView())
 
-        // Right studio extras: Auto-Text, Paper, More
-        listOf(ToolbarItemId.AUTO_CORRECT, ToolbarItemId.PAPER, ToolbarItemId.MORE).forEach { id ->
+        // Right studio extras: Auto-Text, Snap & PDF Capture, Paper, More
+        listOf(ToolbarItemId.AUTO_CORRECT, ToolbarItemId.SCREENSHOT, ToolbarItemId.PAPER, ToolbarItemId.MORE).forEach { id ->
             val btn = TextView(this).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -893,7 +969,7 @@ class ScreenDrawOverlayService : Service() {
                 isInkVisible = !isInkVisible
                 canvasView?.visibility = if (isInkVisible) View.VISIBLE else View.GONE
             }
-            ToolbarItemId.SCREENSHOT -> triggerScreenshotHideMode()
+            ToolbarItemId.SCREENSHOT -> showCapturePopup()
         }
         refreshToolbarStates()
     }
@@ -916,6 +992,7 @@ class ScreenDrawOverlayService : Service() {
                 ToolbarItemId.UNDO -> Triple("↩", false, false)
                 ToolbarItemId.MORE -> Triple("•••", activeTool !in setOf(OverlayTool.PEN, OverlayTool.HIGHLIGHTER, OverlayTool.ERASER), false)
                 ToolbarItemId.AUTO_CORRECT -> Triple("✍ AutoTxt", autoCorrectPenEnabled, false)
+                ToolbarItemId.SCREENSHOT -> Triple("📸 Snap", false, false)
                 ToolbarItemId.RULER -> Triple("📏 Ruler", canvasView?.rulerVisible == true, false)
                 ToolbarItemId.FOUNTAIN -> Triple("✒ Fnt", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.FOUNTAIN, false)
                 ToolbarItemId.CALLIGRAPHY -> Triple("🖋 Cal", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.CALLIGRAPHY, false)
@@ -1233,9 +1310,12 @@ class ScreenDrawOverlayService : Service() {
     private fun showPaperPopup() {
         val builder = currentPanelBuilder()
         val isPro = billingRepo.state.value.isPremium
+        val s = settingsStore.settings.value
         val panel = builder.buildPaperPopup(
             isPremium = isPro,
             activePaper = activePaperStyle,
+            activePaperColorArgb = s.overlayPaperColorArgb,
+            activePaperOpacity = s.overlayPaperAlpha,
             rulerVisible = canvasView?.rulerVisible == true,
             onSelectPaper = { paper ->
                 if (paper.isPremium && !isPro) {
@@ -1247,6 +1327,26 @@ class ScreenDrawOverlayService : Service() {
                     showPaperPopup()
                 }
             },
+            onSelectPaperColor = { colorArgb ->
+                settingsStore.setOverlayPaperColorArgb(colorArgb)
+                if (activePaperStyle == OverlayPaperStyle.TRANSPARENT) {
+                    activePaperStyle = OverlayPaperStyle.BLANK
+                    canvasView?.setPaperStyle(OverlayPaperStyle.BLANK)
+                }
+                canvasView?.setPaperColor(colorArgb)
+                refreshToolbarStates()
+                showPaperPopup()
+            },
+            onSelectPaperOpacity = { opacity ->
+                settingsStore.setOverlayPaperAlpha(opacity)
+                if (activePaperStyle == OverlayPaperStyle.TRANSPARENT) {
+                    activePaperStyle = OverlayPaperStyle.BLANK
+                    canvasView?.setPaperStyle(OverlayPaperStyle.BLANK)
+                }
+                canvasView?.setPaperOpacity(opacity)
+                refreshToolbarStates()
+                showPaperPopup()
+            },
             onToggleRuler = {
                 if (!isPro) {
                     showToast("Interactive Ruler requires ScreenInk Pro")
@@ -1254,6 +1354,33 @@ class ScreenDrawOverlayService : Service() {
                     canvasView?.toggleRuler()
                     showPaperPopup()
                 }
+            },
+            onClose = { dismissAllPopups() }
+        )
+        attachPopupPanel(panel)
+    }
+
+    private fun showCapturePopup() {
+        val builder = currentPanelBuilder()
+        val panel = builder.buildCapturePopup(
+            captureCount = captureRepo.captures.value.size,
+            onCaptureScreen = {
+                dismissAllPopups()
+                requestScreenCaptureToVault()
+            },
+            onCapturePaper = {
+                dismissAllPopups()
+                capturePaperToVault()
+            },
+            onHideBarForScreenshot = { triggerScreenshotHideMode() },
+            onOpenPaperColors = { showPaperPopup() },
+            onOpenCaptureVault = {
+                dismissAllPopups()
+                openCaptureVaultInApp()
+            },
+            onSaveToPhotos = {
+                saveOverlayPng()
+                dismissAllPopups()
             },
             onClose = { dismissAllPopups() }
         )
@@ -1322,6 +1449,7 @@ class ScreenDrawOverlayService : Service() {
             onOpenAutoCorrect = { showAutoCorrectPopup() },
             onOpenShortcutRing = { showShortcutRingPopup() },
             onRedo = { canvasView?.redoLastStroke(); dismissAllPopups() },
+            onOpenCaptureMenu = { showCapturePopup() },
             onScreenshotHide = { triggerScreenshotHideMode() },
             onOpenTimer = {
                 if (!isPro) {
@@ -1720,14 +1848,222 @@ class ScreenDrawOverlayService : Service() {
         input.requestFocus()
     }
 
+    private fun capturePaperToVault() {
+        val view = canvasView ?: return
+        val paperColor = settingsStore.settings.value.overlayPaperColorArgb
+        val bitmap = view.renderPaperBitmap()
+        serviceScope.launch {
+            val saved = captureRepo.saveCapture(
+                bitmap = bitmap,
+                kind = CaptureKind.PAPER,
+                paperColorArgb = paperColor
+            )
+            bitmap.recycle()
+            if (saved != null) {
+                showToast("Paper saved to App Vault (${captureRepo.captures.value.size}) • Ready for PDF")
+            } else {
+                showToast("Could not save paper capture")
+            }
+        }
+    }
+
+    private fun requestScreenCaptureToVault() {
+        if (isScreenCapturing) {
+            showToast("Capture already in progress...")
+            return
+        }
+        isScreenCapturing = true
+        runCatching {
+            val intent = Intent(this, OverlayScreenCaptureActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            startActivity(intent)
+        }.onFailure {
+            isScreenCapturing = false
+            showToast("Could not open screen capture prompt")
+        }
+    }
+
+    private fun captureScreenFrameWithProjection(resultCode: Int, data: Intent) {
+        serviceScope.launch {
+            var prevControlVis = View.VISIBLE
+            var prevLassoVis = View.GONE
+            var prevTimerVis = View.VISIBLE
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        buildOverlayNotification(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                }
+
+                dismissAllPopups()
+                prevControlVis = controlPill?.visibility ?: View.VISIBLE
+                prevLassoVis = lassoActionBar?.visibility ?: View.GONE
+                prevTimerVis = timerOverlayView?.visibility ?: View.VISIBLE
+
+                controlPill?.visibility = View.INVISIBLE
+                lassoActionBar?.visibility = View.INVISIBLE
+                timerOverlayView?.visibility = View.INVISIBLE
+
+                delay(240L)
+
+                val metrics = resources.displayMetrics
+                val width = metrics.widthPixels.coerceAtLeast(320)
+                val height = metrics.heightPixels.coerceAtLeast(320)
+                val densityDpi = metrics.densityDpi.coerceAtLeast(160)
+
+                val capturedBitmap = withContext(Dispatchers.Default) {
+                    acquireSingleScreenFrame(resultCode, data, width, height, densityDpi)
+                }
+
+                // Restore overlay UI right after frame acquisition
+                controlPill?.visibility = prevControlVis
+                lassoActionBar?.visibility = prevLassoVis
+                timerOverlayView?.visibility = prevTimerVis
+                wakeSmartToolbar()
+
+                if (capturedBitmap != null) {
+                    val saved = captureRepo.saveCapture(
+                        bitmap = capturedBitmap,
+                        kind = CaptureKind.SCREEN,
+                        paperColorArgb = if (activePaperStyle != OverlayPaperStyle.TRANSPARENT) {
+                            settingsStore.settings.value.overlayPaperColorArgb
+                        } else null
+                    )
+                    capturedBitmap.recycle()
+                    if (saved != null) {
+                        showToast("Screen captured to App Vault (${captureRepo.captures.value.size}) • Ready for PDF")
+                    } else {
+                        showToast("Could not store screen capture")
+                    }
+                } else {
+                    showToast("Screen capture timed out — try again")
+                }
+            } catch (_: SecurityException) {
+                showToast("Screen capture permission denied by system")
+            } catch (_: Exception) {
+                showToast("Screen capture failed")
+            } finally {
+                controlPill?.visibility = prevControlVis
+                lassoActionBar?.visibility = prevLassoVis
+                timerOverlayView?.visibility = prevTimerVis
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            buildOverlayNotification(),
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        )
+                    }
+                }
+                isScreenCapturing = false
+            }
+        }
+    }
+
+    private suspend fun acquireSingleScreenFrame(
+        resultCode: Int,
+        data: Intent,
+        width: Int,
+        height: Int,
+        densityDpi: Int,
+    ): Bitmap? {
+        val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return null
+        val projection: MediaProjection = runCatching {
+            projectionManager.getMediaProjection(resultCode, data)
+        }.getOrNull() ?: return null
+
+        val thread = HandlerThread("ScreenInkCaptureThread").apply { start() }
+        val handler = Handler(thread.looper)
+        var imageReader: ImageReader? = null
+        var virtualDisplay: VirtualDisplay? = null
+        val projectionCallback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                runCatching { virtualDisplay?.release() }
+                runCatching { imageReader?.close() }
+            }
+        }
+
+        return try {
+            projection.registerCallback(projectionCallback, handler)
+            val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            imageReader = reader
+            virtualDisplay = projection.createVirtualDisplay(
+                "ScreenInkCapture",
+                width,
+                height,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                handler
+            )
+
+            withTimeoutOrNull(2500L) {
+                suspendCancellableCoroutine<Bitmap?> { cont ->
+                    val captured = AtomicBoolean(false)
+                    reader.setOnImageAvailableListener({ imgReader ->
+                        if (captured.get()) return@setOnImageAvailableListener
+                        val image = runCatching { imgReader.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+                        try {
+                            if (captured.compareAndSet(false, true)) {
+                                val plane = image.planes.firstOrNull()
+                                if (plane != null) {
+                                    val buffer = plane.buffer
+                                    val pixelStride = plane.pixelStride
+                                    val rowStride = plane.rowStride
+                                    val rowPadding = (rowStride - pixelStride * width).coerceAtLeast(0)
+                                    val paddedWidth = width + rowPadding / pixelStride
+                                    val rawBitmap = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+                                    rawBitmap.copyPixelsFromBuffer(buffer)
+                                    val cropped = if (paddedWidth != width) {
+                                        Bitmap.createBitmap(rawBitmap, 0, 0, width, height).also {
+                                            rawBitmap.recycle()
+                                        }
+                                    } else {
+                                        rawBitmap
+                                    }
+                                    if (cont.isActive) cont.resume(cropped)
+                                } else {
+                                    if (cont.isActive) cont.resume(null)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            if (cont.isActive) cont.resume(null)
+                        } finally {
+                            runCatching { image.close() }
+                        }
+                    }, handler)
+                    cont.invokeOnCancellation {
+                        runCatching { reader.setOnImageAvailableListener(null, null) }
+                    }
+                }
+            }
+        } finally {
+            runCatching { imageReader?.setOnImageAvailableListener(null, null) }
+            runCatching { virtualDisplay?.release() }
+            runCatching { imageReader?.close() }
+            runCatching { projection.unregisterCallback(projectionCallback) }
+            runCatching { projection.stop() }
+            runCatching { thread.quitSafely() }
+        }
+    }
+
+    private fun openCaptureVaultInApp() {
+        runCatching {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_ACTION, MainActivity.ACTION_OPEN_CAPTURE_VAULT)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(intent)
+        }
+    }
+
     private fun saveOverlayPng() {
         val view = canvasView ?: return
-        val w = view.width.coerceAtLeast(320)
-        val h = view.height.coerceAtLeast(320)
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bitmap)
-        c.drawColor(0xFFEBF4FB.toInt())
-        view.draw(c)
+        val bitmap = view.renderPaperBitmap()
         serviceScope.launch {
             val saved = ImageUtils.saveBitmapToGallery(this@ScreenDrawOverlayService, bitmap)
             bitmap.recycle()

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
@@ -112,7 +113,9 @@ import kotlin.math.roundToInt
 fun PdfLibraryTab(
     documents: List<PdfDocumentSummary>,
     isImporting: Boolean,
+    captureCount: Int = 0,
     onImportPdf: () -> Unit,
+    onOpenCaptureVault: () -> Unit = {},
     onOpenPdf: (Long) -> Unit,
     onDeletePdf: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -141,24 +144,34 @@ fun PdfLibraryTab(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Annotate multi-page PDFs with vector ink, highlights, shapes, and export",
+                        text = "Annotate multi-page PDFs or convert stored Screen/Paper captures",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Button(
-                    onClick = onImportPdf,
-                    enabled = !isImporting,
-                    modifier = Modifier.testTag("import_pdf_button")
-                ) {
-                    if (isImporting) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = onOpenCaptureVault,
+                        modifier = Modifier.testTag("pdf_from_captures_button")
+                    ) {
+                        Icon(Icons.Default.Collections, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Captures ($captureCount)")
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.pdf_import_button))
+                    Button(
+                        onClick = onImportPdf,
+                        enabled = !isImporting,
+                        modifier = Modifier.testTag("import_pdf_button")
+                    ) {
+                        if (isImporting) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.pdf_import_button))
+                    }
                 }
             }
 

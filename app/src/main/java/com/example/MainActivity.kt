@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.LocalBillingRepository
 import com.example.data.LocalFriendRoomRepository
+import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
@@ -49,6 +50,7 @@ import com.example.model.HomeTab
 import com.example.model.defaultEnabledHomeModules
 import com.example.overlay.ScreenDrawOverlayService
 import com.example.ui.AllFeaturesScreen
+import com.example.ui.CaptureVaultScreen
 import com.example.ui.FriendRoomScreen
 import com.example.ui.FutureFeaturesAndBackupScreen
 import com.example.ui.HomeScreen
@@ -94,6 +96,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_ACTION = "com.example.EXTRA_ACTION"
         const val ACTION_REQUEST_OVERLAY = "request_overlay"
         const val ACTION_OPEN_NOTEBOOKS = "open_notebooks"
+        const val ACTION_OPEN_CAPTURE_VAULT = "open_capture_vault"
     }
 
     private val pendingLaunchAction = mutableStateOf<String?>(null)
@@ -132,6 +135,7 @@ private fun ScreenInkApp(
     val settingsStore = remember(activityContext) { ScreenInkSettingsStore(activityContext.applicationContext) }
     val billingRepo = remember(activityContext) { LocalBillingRepository(activityContext.applicationContext) }
     val friendRoomRepo = remember { LocalFriendRoomRepository() }
+    val captureRepo = remember(activityContext) { OverlayCaptureRepository.getInstance(activityContext.applicationContext) }
 
     val viewModel: PanDrawViewModel = viewModel(
         factory = remember(activityContext.applicationContext) {
@@ -170,6 +174,7 @@ private fun ScreenInkApp(
     val notebookEditorState by notebookViewModel.uiState.collectAsStateWithLifecycle()
     val timerState by studyTimerViewModel.uiState.collectAsStateWithLifecycle()
     val overlayRunning by ScreenDrawOverlayService.isRunning.collectAsStateWithLifecycle()
+    val captures by captureRepo.captures.collectAsStateWithLifecycle()
 
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showFirstStartDialog by remember { mutableStateOf(false) }
@@ -242,6 +247,12 @@ private fun ScreenInkApp(
                 settingsStore.completeOnboarding()
                 viewModel.selectHomeTab(HomeTab.NOTEBOOKS)
                 viewModel.setDestination(AppDestination.HOME)
+                onConsumeLaunchAction()
+            }
+            MainActivity.ACTION_OPEN_CAPTURE_VAULT -> {
+                settingsStore.completeOnboarding()
+                captureRepo.reload()
+                viewModel.setDestination(AppDestination.CAPTURE_VAULT)
                 onConsumeLaunchAction()
             }
             else -> Unit
@@ -345,6 +356,7 @@ private fun ScreenInkApp(
                 Lifecycle.Event.ON_RESUME -> {
                     hasOverlayPerm = Settings.canDrawOverlays(activityContext)
                     studyTimerViewModel.syncWithClock()
+                    captureRepo.reload()
                     if (awaitingOverlaySettingsReturn) {
                         awaitingOverlaySettingsReturn = false
                         if (Settings.canDrawOverlays(activityContext) && onboardingCompleted) {
@@ -450,6 +462,7 @@ private fun ScreenInkApp(
                         autoSaveDraft = autoSaveDraft,
                         studyTodayMinutes = timerState.todayMinutes,
                         isTimerRunning = timerState.isRunning,
+                        captureCount = captures.size,
                         snackbarHostState = snackbarHostState,
                         onSelectTab = { tab ->
                             viewModel.selectHomeTab(tab)
@@ -468,6 +481,7 @@ private fun ScreenInkApp(
                         },
                         onToggleHomeModule = { module -> settingsStore.toggleHomeWorkspaceModule(module) },
                         onEnableAllHomeModules = { settingsStore.setEnabledHomeModules(defaultEnabledHomeModules) },
+                        onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
                         onOpenFriendRoom = { viewModel.setDestination(AppDestination.FRIEND_ROOM) },
                         onOpenPersonalize = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onOpenAllFeatures = { viewModel.setDestination(AppDestination.ALL_FEATURES) },
@@ -501,7 +515,9 @@ private fun ScreenInkApp(
                             PdfLibraryTab(
                                 documents = pdfDocuments,
                                 isImporting = pdfEditorState.isImporting,
+                                captureCount = captures.size,
                                 onImportPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                                onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
                                 onOpenPdf = { docId ->
                                     pdfViewModel.openPdf(docId) { ok ->
                                         if (ok) {
@@ -701,6 +717,93 @@ private fun ScreenInkApp(
                             viewModel.restoreVersionSnapshot(version)
                         },
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onBack = { viewModel.setDestination(AppDestination.HOME) }
+                    )
+
+                    AppDestination.CAPTURE_VAULT -> CaptureVaultScreen(
+                        captures = captures,
+                        snackbarHostState = snackbarHostState,
+                        onRenameCapture = { id, title ->
+                            scope.launch { captureRepo.renameCapture(id, title) }
+                        },
+                        onDeleteCapture = { id ->
+                            scope.launch {
+                                captureRepo.deleteCapture(id)
+                                snackbarHostState.showSnackbar("Capture deleted")
+                            }
+                        },
+                        onSaveToPhotos = { item ->
+                            scope.launch {
+                                val ok = captureRepo.saveToPhotosGallery(item)
+                                snackbarHostState.showSnackbar(
+                                    if (ok) "Saved to Pictures/ScreenInk" else "Could not save image"
+                                )
+                            }
+                        },
+                        onShareImage = { item ->
+                            scope.launch {
+                                val uri = captureRepo.getShareImageUri(item)
+                                if (uri != null) {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    activityContext.startActivity(Intent.createChooser(shareIntent, "Share Capture"))
+                                } else {
+                                    snackbarHostState.showSnackbar("Capture file not found")
+                                }
+                            }
+                        },
+                        onAnnotateInWhiteboard = { item ->
+                            scope.launch {
+                                val bmp = captureRepo.loadCaptureBitmap(item)
+                                if (bmp != null) {
+                                    prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
+                                    viewModel.openNewWhiteboard(importedPhoto = bmp)
+                                } else {
+                                    snackbarHostState.showSnackbar(photoErrMsg)
+                                }
+                            }
+                        },
+                        onCreatePdf = { title, orderedItems, openInStudio ->
+                            scope.launch {
+                                val result = captureRepo.exportCapturesAsPdf(title, orderedItems, saveToDownloads = true)
+                                val uri = result?.shareUri
+                                if (result == null || uri == null) {
+                                    snackbarHostState.showSnackbar("Could not create PDF")
+                                    return@launch
+                                }
+                                if (openInStudio) {
+                                    pdfViewModel.importPdf(uri) { docId ->
+                                        if (docId != null) {
+                                            prefs.edit()
+                                                .putLong(KEY_LAST_PDF_ID, docId)
+                                                .putString(KEY_LAST_DEST, AppDestination.PDF_EDITOR.name)
+                                                .apply()
+                                            viewModel.setDestination(AppDestination.PDF_EDITOR)
+                                        } else {
+                                            scope.launch { snackbarHostState.showSnackbar("Saved PDF to Downloads/ScreenInk") }
+                                        }
+                                    }
+                                } else {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/pdf"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    activityContext.startActivity(Intent.createChooser(shareIntent, "Share Captures PDF"))
+                                    snackbarHostState.showSnackbar("PDF saved to Downloads/ScreenInk")
+                                }
+                            }
+                        },
+                        onStartOverlay = {
+                            if (uiState.isOverlayActive) {
+                                scope.launch { snackbarHostState.showSnackbar("Overlay is already active") }
+                            } else {
+                                toggleOverlay(true)
+                            }
+                        },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )
 

@@ -275,4 +275,18 @@ class ScreenInkFeaturesTest {
             defaults.enabledHomeModules
         )
     }
+
+    @Test
+    fun overlayPaperColors_andCaptureVaultTypesAreConfigured() {
+        val defaults = com.example.model.PersonalizationSettings()
+        assertEquals(0xFFFAF8F2.toInt(), defaults.overlayPaperColorArgb)
+        assertEquals(0.92f, defaults.overlayPaperAlpha, 0.001f)
+        assertTrue(com.example.model.overlayPaperColorOptions.size >= 9)
+        assertEquals(
+            listOf(com.example.model.CaptureKind.SCREEN, com.example.model.CaptureKind.PAPER),
+            com.example.model.CaptureKind.entries.toList()
+        )
+        assertTrue(com.example.model.AppDestination.CAPTURE_VAULT in com.example.model.AppDestination.entries)
+    }
 }
+

@@ -110,6 +110,14 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
+    fun setOverlayPaperColorArgb(colorArgb: Int) = updateAndPersist {
+        it.copy(overlayPaperColorArgb = colorArgb)
+    }
+
+    fun setOverlayPaperAlpha(alpha: Float) = updateAndPersist {
+        it.copy(overlayPaperAlpha = alpha.coerceIn(0.45f, 1.0f))
+    }
+
     fun moveToolbarItem(index: Int, delta: Int) {
         updateAndPersist { cur ->
             val list = cur.toolbarOrder.toMutableList()
@@ -340,6 +348,8 @@ class ScreenInkSettingsStore(context: Context) {
             .putString(KEY_STYLUS_MENU_ACTIONS, stylusMenuCsv)
             .putString(KEY_STYLUS_MENU_COLORS, stylusColorsJson)
             .putString(KEY_ENABLED_HOME_MODULES, enabledModulesCsv)
+            .putInt(KEY_OVERLAY_PAPER_COLOR, s.overlayPaperColorArgb)
+            .putFloat(KEY_OVERLAY_PAPER_ALPHA, s.overlayPaperAlpha)
             .apply()
     }
 
@@ -493,6 +503,8 @@ class ScreenInkSettingsStore(context: Context) {
             stylusQuickMenuActions = parsedStylusMenu,
             stylusQuickMenuColors = parsedStylusColors ?: defaultStylusQuickMenuColors,
             enabledHomeModules = parsedEnabledModules,
+            overlayPaperColorArgb = prefs.getInt(KEY_OVERLAY_PAPER_COLOR, 0xFFFAF8F2.toInt()),
+            overlayPaperAlpha = prefs.getFloat(KEY_OVERLAY_PAPER_ALPHA, 0.92f).coerceIn(0.45f, 1.0f),
         )
     }
 
@@ -529,5 +541,7 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_STYLUS_MENU_ACTIONS = "stylus_menu_actions"
         private const val KEY_STYLUS_MENU_COLORS = "stylus_menu_colors"
         private const val KEY_ENABLED_HOME_MODULES = "enabled_home_modules"
+        private const val KEY_OVERLAY_PAPER_COLOR = "overlay_paper_color"
+        private const val KEY_OVERLAY_PAPER_ALPHA = "overlay_paper_alpha"
     }
 }

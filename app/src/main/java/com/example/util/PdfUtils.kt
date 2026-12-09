@@ -241,6 +241,64 @@ object PdfUtils {
     }
 
     /**
+     * Converts an ordered list of stored capture image files into a multi-page PDF document.
+     */
+    suspend fun exportImagesAsPdf(
+        context: Context,
+        title: String,
+        imagePaths: List<String>,
+        saveToDownloads: Boolean = true,
+    ): PdfExportResult? = withContext(Dispatchers.IO) {
+        val validFiles = imagePaths.map { File(it) }.filter { it.exists() }
+        if (validFiles.isEmpty()) return@withContext null
+        val pdfDocument = PdfDocument()
+        try {
+            var pageNum = 0
+            for (imgFile in validFiles) {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(imgFile.absolutePath, bounds)
+                val rawW = bounds.outWidth
+                val rawH = bounds.outHeight
+                if (rawW <= 0 || rawH <= 0) continue
+
+                var sample = 1
+                while (kotlin.math.max(rawW, rawH) / sample > 2048) {
+                    sample *= 2
+                }
+                val bmp = android.graphics.BitmapFactory.decodeFile(
+                    imgFile.absolutePath,
+                    android.graphics.BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                ) ?: continue
+
+                val pageW = 1080
+                val pageH = ((pageW.toFloat() / bmp.width.coerceAtLeast(1)) * bmp.height)
+                    .roundToInt()
+                    .coerceIn(720, 2200)
+                val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, ++pageNum).create()
+                val page = pdfDocument.startPage(pageInfo)
+                page.canvas.drawColor(Color.WHITE)
+                page.canvas.drawBitmap(
+                    bmp,
+                    Rect(0, 0, bmp.width, bmp.height),
+                    Rect(0, 0, pageW, pageH),
+                    null
+                )
+                bmp.recycle()
+                pdfDocument.finishPage(page)
+            }
+            if (pageNum == 0) return@withContext null
+            finalizePdfExport(context, pdfDocument, title, "captures", saveToDownloads)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    /**
      * Reorders pages inside an existing stored PDF file using a custom 0-based index sequence.
      */
     suspend fun reorderPdfPages(

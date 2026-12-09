@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Groups
@@ -139,6 +140,7 @@ fun HomeScreen(
     autoSaveDraft: WhiteboardDraftSummary?,
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
+    captureCount: Int = 0,
     snackbarHostState: SnackbarHostState,
     onSelectTab: (HomeTab) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
@@ -146,6 +148,7 @@ fun HomeScreen(
     onStartButtonClicked: () -> Unit = { onToggleOverlay(!isOverlayActive) },
     onToggleHomeModule: (HomeWorkspaceModule) -> Unit = {},
     onEnableAllHomeModules: () -> Unit = {},
+    onOpenCaptureVault: () -> Unit = {},
     onOpenFriendRoom: () -> Unit = {},
     onOpenPersonalize: () -> Unit = {},
     onOpenAllFeatures: () -> Unit = {},
@@ -285,9 +288,11 @@ fun HomeScreen(
                                 autoSaveDraft = autoSaveDraft,
                                 studyTodayMinutes = studyTodayMinutes,
                                 isTimerRunning = isTimerRunning,
+                                captureCount = captureCount,
                                 onSelectThemeMode = onSelectThemeMode,
                                 onStartButtonClicked = onStartButtonClicked,
                                 onOpenCustomizeHome = { showCustomizeDialog = true },
+                                onOpenCaptureVault = onOpenCaptureVault,
                                 onOpenFriendRoom = onOpenFriendRoom,
                                 onOpenNotebooks = { onSelectTab(HomeTab.NOTEBOOKS) },
                                 onOpenPdfStudio = { onSelectTab(HomeTab.PDF_STUDIO) },
@@ -336,9 +341,11 @@ private fun StudioDashboardContent(
     autoSaveDraft: WhiteboardDraftSummary?,
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
+    captureCount: Int,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onStartButtonClicked: () -> Unit,
     onOpenCustomizeHome: () -> Unit,
+    onOpenCaptureVault: () -> Unit,
     onOpenFriendRoom: () -> Unit,
     onOpenNotebooks: () -> Unit,
     onOpenPdfStudio: () -> Unit,
@@ -397,7 +404,9 @@ private fun StudioDashboardContent(
                         isPremium = isPremium,
                         studyTodayMinutes = studyTodayMinutes,
                         isTimerRunning = isTimerRunning,
+                        captureCount = captureCount,
                         onOpenCustomizeHome = onOpenCustomizeHome,
+                        onOpenCaptureVault = onOpenCaptureVault,
                         onOpenWhiteboard = onOpenWhiteboard,
                         onAnnotateScreenshot = onAnnotateScreenshot,
                         onOpenNotebooks = onOpenNotebooks,
@@ -469,7 +478,9 @@ private fun StudioDashboardContent(
                         isPremium = isPremium,
                         studyTodayMinutes = studyTodayMinutes,
                         isTimerRunning = isTimerRunning,
+                        captureCount = captureCount,
                         onOpenCustomizeHome = onOpenCustomizeHome,
+                        onOpenCaptureVault = onOpenCaptureVault,
                         onOpenWhiteboard = onOpenWhiteboard,
                         onAnnotateScreenshot = onAnnotateScreenshot,
                         onOpenNotebooks = onOpenNotebooks,
@@ -808,7 +819,9 @@ private fun BentoWorkspaceSection(
     isPremium: Boolean,
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
+    captureCount: Int,
     onOpenCustomizeHome: () -> Unit,
+    onOpenCaptureVault: () -> Unit,
     onOpenWhiteboard: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onOpenNotebooks: () -> Unit,
@@ -882,6 +895,17 @@ private fun BentoWorkspaceSection(
 
         // Dynamic Studio Modules Grid (Honors User Onboarding Selection)
         val activeStudioTiles = buildList {
+            add(
+                StudioTileSpec(
+                    icon = Icons.Default.Collections,
+                    title = "Capture Vault",
+                    subtitle = if (captureCount == 0) "Screen & Paper → PDF" else "$captureCount stored • Make PDF",
+                    badge = if (captureCount > 0) "$captureCount" else "VAULT",
+                    accent = Color(0xFF0284C7),
+                    testTag = "home_capture_vault_card",
+                    onClick = onOpenCaptureVault
+                )
+            )
             if (HomeWorkspaceModule.NOTEBOOKS in enabledModules) {
                 add(
                     StudioTileSpec(

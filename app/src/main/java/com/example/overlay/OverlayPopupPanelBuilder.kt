@@ -21,6 +21,7 @@ import com.example.model.SavedPenPreset
 import com.example.model.StylusQuickMenuAction
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarSize
+import com.example.model.overlayPaperColorOptions
 import kotlin.math.roundToInt
 
 internal class OverlayPopupPanelBuilder(
@@ -356,12 +357,16 @@ internal class OverlayPopupPanelBuilder(
     fun buildPaperPopup(
         isPremium: Boolean,
         activePaper: OverlayPaperStyle,
+        activePaperColorArgb: Int,
+        activePaperOpacity: Float,
         rulerVisible: Boolean,
         onSelectPaper: (OverlayPaperStyle) -> Unit,
+        onSelectPaperColor: (Int) -> Unit,
+        onSelectPaperOpacity: (Float) -> Unit,
         onToggleRuler: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val root = createPanelContainer("Paper & Ruler", onClose)
+        val root = createPanelContainer("Paper, Color & Ruler", onClose)
         root.addView(sectionLabel("Background Sheet"))
         val (pScroll, pRow) = chipRow()
         OverlayPaperStyle.entries.forEach { paper ->
@@ -370,6 +375,20 @@ internal class OverlayPopupPanelBuilder(
             pRow.addView(chip(label, activePaper == paper, locked) { onSelectPaper(paper) })
         }
         root.addView(pScroll)
+
+        root.addView(sectionLabel("Paper Color (Auto-switches from Transparent)"))
+        val (cScroll, cRow) = chipRow()
+        overlayPaperColorOptions.forEach { (_, argb) ->
+            cRow.addView(colorSwatch(argb, activePaperColorArgb == argb) { onSelectPaperColor(argb) })
+        }
+        root.addView(cScroll)
+
+        root.addView(sectionLabel("Paper Opacity"))
+        val (opScroll, opRow) = chipRow()
+        listOf(0.65f to "65%", 0.85f to "85%", 0.92f to "92%", 1.0f to "Solid").forEach { (op, lbl) ->
+            opRow.addView(chip(lbl, kotlin.math.abs(activePaperOpacity - op) < 0.06f) { onSelectPaperOpacity(op) })
+        }
+        root.addView(opScroll)
 
         root.addView(sectionLabel("Geometry Aid"))
         val (rScroll, rRow) = chipRow()
@@ -381,6 +400,38 @@ internal class OverlayPopupPanelBuilder(
             ) { onToggleRuler() }
         )
         root.addView(rScroll)
+        return root
+    }
+
+    fun buildCapturePopup(
+        captureCount: Int,
+        onCaptureScreen: () -> Unit,
+        onCapturePaper: () -> Unit,
+        onHideBarForScreenshot: () -> Unit,
+        onOpenPaperColors: () -> Unit,
+        onOpenCaptureVault: () -> Unit,
+        onSaveToPhotos: () -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val root = createPanelContainer("Capture Screen, Paper & PDF", onClose)
+
+        root.addView(sectionLabel("Save Directly Inside App Vault"))
+        val (capScroll, capRow) = chipRow()
+        capRow.addView(chip("📱 Screen Shot", true) { onCaptureScreen() })
+        capRow.addView(chip("📄 Paper Shot", true) { onCapturePaper() })
+        root.addView(capScroll)
+
+        root.addView(sectionLabel("Stored Captures ($captureCount)"))
+        val (vaultScroll, vaultRow) = chipRow()
+        vaultRow.addView(chip("🗂 Open Vault / Make PDF ($captureCount)", false) { onOpenCaptureVault() })
+        vaultRow.addView(chip("🎨 Paper Color", false) { onOpenPaperColors() })
+        root.addView(vaultScroll)
+
+        root.addView(sectionLabel("System & Photos"))
+        val (sysScroll, sysRow) = chipRow()
+        sysRow.addView(chip("👁 Hide Bar 3.5s", false) { onHideBarForScreenshot() })
+        sysRow.addView(chip("💾 Save PNG to Photos", false) { onSaveToPhotos() })
+        root.addView(sysScroll)
         return root
     }
 
@@ -419,6 +470,7 @@ internal class OverlayPopupPanelBuilder(
         onOpenAutoCorrect: () -> Unit,
         onOpenShortcutRing: () -> Unit,
         onRedo: () -> Unit,
+        onOpenCaptureMenu: () -> Unit,
         onScreenshotHide: () -> Unit,
         onOpenTimer: () -> Unit,
         onSavePng: () -> Unit,
@@ -475,7 +527,8 @@ internal class OverlayPopupPanelBuilder(
         root.addView(sectionLabel("Overlay & Capture"))
         val (aScroll, aRow) = chipRow()
         aRow.addView(chip("Redo", false) { onRedo() })
-        aRow.addView(chip("📸 Hide 3.5s", false) { onScreenshotHide() })
+        aRow.addView(chip("📸 Capture & PDF", true) { onOpenCaptureMenu() })
+        aRow.addView(chip("👁 Hide 3.5s", false) { onScreenshotHide() })
         aRow.addView(chip("⏱ Timer", false, proLocked = !isPremium) { onOpenTimer() })
         aRow.addView(chip("💾 Save PNG", false) { onSavePng() })
         aRow.addView(chip("Size: ${toolbarSize.name.first()}", false) { onCycleBarSize() })
