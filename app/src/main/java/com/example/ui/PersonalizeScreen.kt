@@ -75,8 +75,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import com.example.model.HandwritingLanguageOption
 import kotlin.math.roundToInt
 
@@ -294,11 +298,13 @@ fun PersonalizeScreen(
                 }
 
                 item {
-                    SectionCard(title = "Floating Button Types & Smart Bar") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionCard(title = "Floating Button Studio & Smart Bar") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            FloatingButtonLivePreviewCard(settings = settings)
+
                             Text("Floating Button Type", style = MaterialTheme.typography.labelLarge)
                             Text(
-                                text = "Tap floating button to switch Pen / Touch, long-press for quick options",
+                                text = "Tap floating button for All-In-One Hub, long-press to customize, double-tap to switch Draw / Screen",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -318,6 +324,7 @@ fun PersonalizeScreen(
                                             ),
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .clickable { settingsStore.setFloatingButtonStyle(style) }
                                                 .testTag("floating_btn_style_${style.name.lowercase()}")
@@ -333,13 +340,15 @@ fun PersonalizeScreen(
                                                         text = style.displayName,
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                                        maxLines = 1
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
                                                         text = style.subtitle,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                                 if (selected) {
@@ -356,6 +365,127 @@ fun PersonalizeScreen(
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Floating Button Size", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = "${settings.floatingButtonSizeDp} dp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = settings.floatingButtonSizeDp.toFloat(),
+                                onValueChange = { settingsStore.setFloatingButtonSizeDp(it.roundToInt()) },
+                                valueRange = 44f..78f,
+                                modifier = Modifier.testTag("floating_btn_size_slider")
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Compact" to 46, "Standard" to 54, "Large" to 64, "XL" to 74).forEach { (label, dpVal) ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(settings.floatingButtonSizeDp - dpVal) <= 2,
+                                        onClick = { settingsStore.setFloatingButtonSizeDp(dpVal) },
+                                        label = { Text("$label (${dpVal}dp)") },
+                                        modifier = Modifier.testTag("floating_btn_size_chip_$dpVal")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Floating Button Opacity", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = "${(settings.floatingButtonOpacity * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = settings.floatingButtonOpacity,
+                                onValueChange = { settingsStore.setFloatingButtonOpacity(it) },
+                                valueRange = 0.35f..1.0f,
+                                modifier = Modifier.testTag("floating_btn_opacity_slider")
+                            )
+
+                            Text("Floating Button Accent Color", style = MaterialTheme.typography.labelLarge)
+                            val floatingAccents = listOf(
+                                0xFF0B6E7A.toInt(),
+                                0xFF2563EB.toInt(),
+                                0xFF7C3AED.toInt(),
+                                0xFFEC4899.toInt(),
+                                0xFFFF5A36.toInt(),
+                                0xFF059669.toInt(),
+                                0xFFF59E0B.toInt(),
+                                0xFF0F172A.toInt(),
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                floatingAccents.forEach { argb ->
+                                    val selected = settings.floatingButtonAccentArgb == argb
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable { settingsStore.setFloatingButtonAccentArgb(argb) }
+                                            .testTag("floating_btn_accent_${Integer.toHexString(argb)}")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(if (selected) 36.dp else 30.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(argb))
+                                                .border(
+                                                    width = if (selected) 3.dp else 1.5.dp,
+                                                    color = if (selected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.8f),
+                                                    shape = CircleShape
+                                                )
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected floating button color",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            ToggleSettingRow(
+                                label = "Show Floating Button labels & Draw/Screen badge",
+                                checked = settings.floatingButtonShowLabel,
+                                onCheckedChange = { settingsStore.setFloatingButtonShowLabel(it) }
+                            )
+                            ToggleSettingRow(
+                                label = "Snap Floating Button cleanly to screen edge after drag",
+                                checked = settings.floatingButtonEdgeSnap,
+                                onCheckedChange = { settingsStore.setFloatingButtonEdgeSnap(it) }
+                            )
+                            ToggleSettingRow(
+                                label = "Double-tap Floating Button to toggle Draw ↔ Screen",
+                                checked = settings.floatingButtonDoubleTapToggle,
+                                onCheckedChange = { settingsStore.setFloatingButtonDoubleTapToggle(it) }
+                            )
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -656,5 +786,267 @@ private fun ToggleSettingRow(
             modifier = Modifier.weight(1f).padding(end = 8.dp)
         )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun FloatingButtonLivePreviewCard(
+    settings: PersonalizationSettings,
+) {
+    var previewDrawMode by remember { mutableStateOf(true) }
+    val accentColor = Color(settings.floatingButtonAccentArgb)
+    val scale = (settings.floatingButtonSizeDp / 54f).coerceIn(0.82f, 1.38f)
+    val buttonAlpha = settings.floatingButtonOpacity.coerceIn(0.35f, 1f)
+    val stateColor = if (previewDrawMode) Color(0xFF10B981) else accentColor
+    val toolGlyph = if (previewDrawMode) "✎" else "✋"
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("floating_button_live_preview_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Live Overlay Preview • ${settings.floatingButtonStyle.displayName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${settings.floatingButtonSizeDp}dp • ${(buttonAlpha * 100).roundToInt()}% opacity • Tap preview to test mode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                FilterChip(
+                    selected = previewDrawMode,
+                    onClick = { previewDrawMode = !previewDrawMode },
+                    label = { Text(if (previewDrawMode) "✎ Draw" else "✋ Screen") },
+                    modifier = Modifier.testTag("floating_btn_preview_mode_chip")
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF0F172A),
+                                Color(0xFF1E293B),
+                                accentColor.copy(alpha = 0.45f)
+                            )
+                        )
+                    )
+                    .clickable { previewDrawMode = !previewDrawMode }
+            ) {
+                when (settings.floatingButtonStyle) {
+                    FloatingButtonStyle.SPLIT_CAPSULE -> {
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = Color(0xFF0F172A).copy(alpha = buttonAlpha),
+                            border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.8f)),
+                            modifier = Modifier.height((46f * scale).dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = stateColor,
+                                    modifier = Modifier.size((32f * scale).dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(toolGlyph, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (settings.floatingButtonShowLabel) {
+                                    Text(
+                                        text = if (previewDrawMode) "Draw" else "App",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                        .border(1.5.dp, Color.White, CircleShape)
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier.size((30f * scale).dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("⊞", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    FloatingButtonStyle.GLASS_PILL -> {
+                        Surface(
+                            shape = RoundedCornerShape(26.dp),
+                            color = Color(0xFF132238).copy(alpha = (buttonAlpha * 0.88f).coerceIn(0.35f, 0.96f)),
+                            border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                            modifier = Modifier.height((44f * scale).dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(toolGlyph, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                if (settings.floatingButtonShowLabel) {
+                                    Text(
+                                        text = if (previewDrawMode) "Hub • Draw" else "Hub • Screen",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                        .border(1.5.dp, Color.White, CircleShape)
+                                )
+                            }
+                        }
+                    }
+
+                    FloatingButtonStyle.ORB_BUBBLE -> {
+                        val orbSize = settings.floatingButtonSizeDp.dp
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(orbSize)
+                                .alpha(buttonAlpha)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(accentColor, Color(0xFF0F172A))
+                                    )
+                                )
+                                .border(2.5.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size((settings.floatingButtonSizeDp * 0.62f).dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                            ) {
+                                Text(toolGlyph, color = Color.White, fontSize = (16f * scale).sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    FloatingButtonStyle.NEON_RING -> {
+                        val ringSize = settings.floatingButtonSizeDp.dp
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(ringSize)
+                                .alpha(buttonAlpha)
+                                .clip(CircleShape)
+                                .background(Color(0xFF06101D).copy(alpha = 0.88f))
+                                .border(3.dp, accentColor, CircleShape)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(toolGlyph, color = Color.White, fontSize = (15f * scale).sp, fontWeight = FontWeight.Bold)
+                                if (settings.floatingButtonShowLabel) {
+                                    Text(
+                                        text = if (previewDrawMode) "INK" else "APP",
+                                        color = Color(0xFFBAE6FD),
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    FloatingButtonStyle.EDGE_HANDLE -> {
+                        Box(
+                            contentAlignment = Alignment.CenterEnd,
+                            modifier = Modifier.fillMaxWidth().padding(end = 6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                                color = accentColor.copy(alpha = buttonAlpha),
+                                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .width((36f * scale).dp)
+                                    .height((66f * scale).dp)
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(4.dp)
+                                ) {
+                                    Text(toolGlyph, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    Text("◀", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    FloatingButtonStyle.MINI_DOCK -> {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color(0xFF0F172A).copy(alpha = buttonAlpha),
+                            border = BorderStroke(1.5.dp, accentColor.copy(alpha = 0.7f)),
+                            modifier = Modifier.height((44f * scale).dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    toolGlyph to stateColor,
+                                    "⌫" to Color.White.copy(alpha = 0.14f),
+                                    "📸" to Color.White.copy(alpha = 0.14f),
+                                    "🎛" to accentColor,
+                                    "⊞" to Color.White.copy(alpha = 0.18f),
+                                ).forEach { (glyph, bg) ->
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size((32f * scale).dp)
+                                            .clip(CircleShape)
+                                            .background(bg)
+                                    ) {
+                                        Text(glyph, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

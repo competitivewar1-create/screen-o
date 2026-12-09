@@ -39,8 +39,19 @@ class ScreenInkSettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private var isWritingSelf = false
     private val _settings = MutableStateFlow(loadPersonalization())
     val settings: StateFlow<PersonalizationSettings> = _settings.asStateFlow()
+
+    private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!isWritingSelf) {
+            _settings.value = loadPersonalization()
+        }
+    }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(prefChangeListener)
+    }
 
     private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
@@ -121,6 +132,30 @@ class ScreenInkSettingsStore(context: Context) {
 
     fun setFloatingButtonStyle(style: FloatingButtonStyle) = updateAndPersist {
         it.copy(floatingButtonStyle = style)
+    }
+
+    fun setFloatingButtonSizeDp(sizeDp: Int) = updateAndPersist {
+        it.copy(floatingButtonSizeDp = sizeDp.coerceIn(44, 78))
+    }
+
+    fun setFloatingButtonOpacity(opacity: Float) = updateAndPersist {
+        it.copy(floatingButtonOpacity = opacity.coerceIn(0.35f, 1.0f))
+    }
+
+    fun setFloatingButtonAccentArgb(argb: Int) = updateAndPersist {
+        it.copy(floatingButtonAccentArgb = argb)
+    }
+
+    fun setFloatingButtonShowLabel(show: Boolean) = updateAndPersist {
+        it.copy(floatingButtonShowLabel = show)
+    }
+
+    fun setFloatingButtonEdgeSnap(snap: Boolean) = updateAndPersist {
+        it.copy(floatingButtonEdgeSnap = snap)
+    }
+
+    fun setFloatingButtonDoubleTapToggle(enabled: Boolean) = updateAndPersist {
+        it.copy(floatingButtonDoubleTapToggle = enabled)
     }
 
     fun moveToolbarItem(index: Int, delta: Int) {
@@ -313,39 +348,50 @@ class ScreenInkSettingsStore(context: Context) {
         val stylusColorsJson = JSONArray(s.stylusQuickMenuColors).toString()
         val enabledModulesCsv = s.enabledHomeModules.joinToString(",") { it.name }
 
-        prefs.edit()
-            .putString(KEY_THEME, s.themeMode.name)
-            .putString(KEY_LANGUAGE, s.language.name)
-            .putString(KEY_INPUT_MODE, s.inputDrawMode.name)
-            .putBoolean(KEY_PALM_REJECTION, s.palmRejectionEnabled)
-            .putBoolean(KEY_PEN_BTN_ERASER, s.penButtonEraserEnabled)
-            .putBoolean(KEY_FINGER_SCROLL, s.fingerScrollEnabled)
-            .putBoolean(KEY_SHORTCUT_RING, s.penShortcutRingEnabled)
-            .putString(KEY_TOOLBAR_ORDER, orderCsv)
-            .putString(KEY_TOOLBAR_SIZE, s.toolbarSize.name)
-            .putString(KEY_TOOLBAR_DOCK, s.toolbarDockEdge.name)
-            .putFloat(KEY_TOOLBAR_OPACITY, s.toolbarOpacity)
-            .putBoolean(KEY_TOOLBAR_AUTOFADE, s.smartAutoFadeToolbar)
-            .putBoolean(KEY_TOOLBAR_SHRINK2, s.shrinkToolbarToTwoTools)
-            .putBoolean(KEY_CLEAR_ON_HAND, s.clearOnSwitchToHand)
-            .putString(KEY_MASCOT, s.selectedMascot.name)
-            .putBoolean(KEY_SHOW_MASCOT, s.showMascotBubble)
-            .putBoolean(KEY_AUTOCORRECT_HW, s.autoCorrectHandwriting)
-            .putString(KEY_HW_LANG_TAG, s.handwritingLanguageTag)
-            .putString(KEY_CUSTOM_THEME, customThemeJson)
-            .putString(KEY_MY_PENS, pensJson)
-            .putString(KEY_SAVED_PALETTES, palettesJson)
-            .putString(KEY_CUSTOM_STICKERS, stickersJson)
-            .putInt(KEY_SCHEMA_VERSION, s.schemaVersion)
-            .putBoolean(KEY_PEN_BOX_ENABLED, s.penBoxLayoutEnabled)
-            .putString(KEY_FEATURE_FLAGS, flagsJson)
-            .putString(KEY_STYLUS_MENU_ACTIONS, stylusMenuCsv)
-            .putString(KEY_STYLUS_MENU_COLORS, stylusColorsJson)
-            .putString(KEY_ENABLED_HOME_MODULES, enabledModulesCsv)
-            .putInt(KEY_OVERLAY_PAPER_COLOR, s.overlayPaperColorArgb)
-            .putFloat(KEY_OVERLAY_PAPER_ALPHA, s.overlayPaperAlpha)
-            .putString(KEY_FLOATING_BUTTON_STYLE, s.floatingButtonStyle.name)
-            .apply()
+        isWritingSelf = true
+        try {
+            prefs.edit()
+                .putString(KEY_THEME, s.themeMode.name)
+                .putString(KEY_LANGUAGE, s.language.name)
+                .putString(KEY_INPUT_MODE, s.inputDrawMode.name)
+                .putBoolean(KEY_PALM_REJECTION, s.palmRejectionEnabled)
+                .putBoolean(KEY_PEN_BTN_ERASER, s.penButtonEraserEnabled)
+                .putBoolean(KEY_FINGER_SCROLL, s.fingerScrollEnabled)
+                .putBoolean(KEY_SHORTCUT_RING, s.penShortcutRingEnabled)
+                .putString(KEY_TOOLBAR_ORDER, orderCsv)
+                .putString(KEY_TOOLBAR_SIZE, s.toolbarSize.name)
+                .putString(KEY_TOOLBAR_DOCK, s.toolbarDockEdge.name)
+                .putFloat(KEY_TOOLBAR_OPACITY, s.toolbarOpacity)
+                .putBoolean(KEY_TOOLBAR_AUTOFADE, s.smartAutoFadeToolbar)
+                .putBoolean(KEY_TOOLBAR_SHRINK2, s.shrinkToolbarToTwoTools)
+                .putBoolean(KEY_CLEAR_ON_HAND, s.clearOnSwitchToHand)
+                .putString(KEY_MASCOT, s.selectedMascot.name)
+                .putBoolean(KEY_SHOW_MASCOT, s.showMascotBubble)
+                .putBoolean(KEY_AUTOCORRECT_HW, s.autoCorrectHandwriting)
+                .putString(KEY_HW_LANG_TAG, s.handwritingLanguageTag)
+                .putString(KEY_CUSTOM_THEME, customThemeJson)
+                .putString(KEY_MY_PENS, pensJson)
+                .putString(KEY_SAVED_PALETTES, palettesJson)
+                .putString(KEY_CUSTOM_STICKERS, stickersJson)
+                .putInt(KEY_SCHEMA_VERSION, s.schemaVersion)
+                .putBoolean(KEY_PEN_BOX_ENABLED, s.penBoxLayoutEnabled)
+                .putString(KEY_FEATURE_FLAGS, flagsJson)
+                .putString(KEY_STYLUS_MENU_ACTIONS, stylusMenuCsv)
+                .putString(KEY_STYLUS_MENU_COLORS, stylusColorsJson)
+                .putString(KEY_ENABLED_HOME_MODULES, enabledModulesCsv)
+                .putInt(KEY_OVERLAY_PAPER_COLOR, s.overlayPaperColorArgb)
+                .putFloat(KEY_OVERLAY_PAPER_ALPHA, s.overlayPaperAlpha)
+                .putString(KEY_FLOATING_BUTTON_STYLE, s.floatingButtonStyle.name)
+                .putInt(KEY_FLOATING_BUTTON_SIZE_DP, s.floatingButtonSizeDp)
+                .putFloat(KEY_FLOATING_BUTTON_OPACITY, s.floatingButtonOpacity)
+                .putInt(KEY_FLOATING_BUTTON_ACCENT, s.floatingButtonAccentArgb)
+                .putBoolean(KEY_FLOATING_BUTTON_LABEL, s.floatingButtonShowLabel)
+                .putBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, s.floatingButtonEdgeSnap)
+                .putBoolean(KEY_FLOATING_BUTTON_DBL_TAP, s.floatingButtonDoubleTapToggle)
+                .apply()
+        } finally {
+            isWritingSelf = false
+        }
     }
 
     private fun loadPersonalization(): PersonalizationSettings {
@@ -502,6 +548,12 @@ class ScreenInkSettingsStore(context: Context) {
             floatingButtonStyle = prefs.getString(KEY_FLOATING_BUTTON_STYLE, FloatingButtonStyle.SPLIT_CAPSULE.name)
                 ?.let { runCatching { FloatingButtonStyle.valueOf(it) }.getOrNull() }
                 ?: FloatingButtonStyle.SPLIT_CAPSULE,
+            floatingButtonSizeDp = prefs.getInt(KEY_FLOATING_BUTTON_SIZE_DP, 54).coerceIn(44, 78),
+            floatingButtonOpacity = prefs.getFloat(KEY_FLOATING_BUTTON_OPACITY, 0.90f).coerceIn(0.35f, 1.0f),
+            floatingButtonAccentArgb = prefs.getInt(KEY_FLOATING_BUTTON_ACCENT, 0xFF0B6E7A.toInt()),
+            floatingButtonShowLabel = prefs.getBoolean(KEY_FLOATING_BUTTON_LABEL, true),
+            floatingButtonEdgeSnap = prefs.getBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, true),
+            floatingButtonDoubleTapToggle = prefs.getBoolean(KEY_FLOATING_BUTTON_DBL_TAP, true),
         )
     }
 
@@ -541,5 +593,11 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_OVERLAY_PAPER_COLOR = "overlay_paper_color"
         private const val KEY_OVERLAY_PAPER_ALPHA = "overlay_paper_alpha"
         private const val KEY_FLOATING_BUTTON_STYLE = "floating_button_style"
+        private const val KEY_FLOATING_BUTTON_SIZE_DP = "floating_button_size_dp"
+        private const val KEY_FLOATING_BUTTON_OPACITY = "floating_button_opacity"
+        private const val KEY_FLOATING_BUTTON_ACCENT = "floating_button_accent"
+        private const val KEY_FLOATING_BUTTON_LABEL = "floating_button_label"
+        private const val KEY_FLOATING_BUTTON_EDGE_SNAP = "floating_button_edge_snap"
+        private const val KEY_FLOATING_BUTTON_DBL_TAP = "floating_button_dbl_tap"
     }
 }

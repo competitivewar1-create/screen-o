@@ -259,12 +259,12 @@ enum class FloatingButtonStyle(
     val subtitle: String,
     val glyph: String,
 ) {
-    SPLIT_CAPSULE("Split Hub", "2-zone pill: Quick Menu | Expand Bar", "🎨"),
-    GLASS_PILL("Glass Pill", "Frosted capsule with mascot & exit", "🦊"),
-    ORB_BUBBLE("Circle Orb", "Compact round orb with badge", "⭕"),
-    NEON_RING("Neon Ring", "Minimal glow ring for fullscreen", "💠"),
-    EDGE_HANDLE("Edge Tab", "Slim edge pull tab out of the way", "▎◀"),
-    MINI_DOCK("Mini Strip", "4-action strip: Pen, Erase, Menu, Bar", "✎"),
+    SPLIT_CAPSULE("Split Hub", "Quick Hub pill + Expand bar toggle", "🎛"),
+    GLASS_PILL("Glass Pill", "Sleek frosted pill with tool & status", "💊"),
+    ORB_BUBBLE("Assistive Orb", "Concentric round orb with color halo", "🔘"),
+    NEON_RING("Neon Halo", "Glowing minimal ring for fullscreen", "💠"),
+    EDGE_HANDLE("Edge Tab", "Slim edge handle docked neatly aside", "▎◀"),
+    MINI_DOCK("Quick Strip", "Live Pen, Erase, Capture, Hub & Bar", "⚡"),
 }
 
 enum class MascotId(val displayName: String, val isPremium: Boolean) {
@@ -567,6 +567,12 @@ data class PersonalizationSettings(
     val overlayPaperColorArgb: Int = 0xFFFAF8F2.toInt(),
     val overlayPaperAlpha: Float = 0.92f,
     val floatingButtonStyle: FloatingButtonStyle = FloatingButtonStyle.SPLIT_CAPSULE,
+    val floatingButtonSizeDp: Int = 54,
+    val floatingButtonOpacity: Float = 0.90f,
+    val floatingButtonAccentArgb: Int = 0xFF0B6E7A.toInt(),
+    val floatingButtonShowLabel: Boolean = true,
+    val floatingButtonEdgeSnap: Boolean = true,
+    val floatingButtonDoubleTapToggle: Boolean = true,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

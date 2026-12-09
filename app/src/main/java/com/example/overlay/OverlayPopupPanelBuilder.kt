@@ -946,24 +946,199 @@ internal class OverlayPopupPanelBuilder(
     }
 
     /**
-     * Live Floating Button Type & Overlay Tool Customizer — add any of the 29 tools
-     * and switch between all 6 Floating Button Types right inside the active overlay!
+     * Redesigned All-In-One Floating Hub opened from the Floating Button:
+     * Mode toggle, Expand Bar, Live Color & Size, Instant Tools, Paper/Capture, and Customizer access.
+     */
+    fun buildFloatingHubPopup(
+        isHandPassThrough: Boolean,
+        isInkVisible: Boolean,
+        activeTool: OverlayTool,
+        activePenStyle: PenStyle,
+        activeColor: Int,
+        activeWidthDp: Float,
+        autoCorrectEnabled: Boolean,
+        floatingButtonStyle: FloatingButtonStyle,
+        palette: IntArray,
+        myPens: List<SavedPenPreset>,
+        quickActions: List<StylusQuickMenuAction>,
+        captureCount: Int,
+        onToggleHandPassThrough: () -> Unit,
+        onExpandFullBar: () -> Unit,
+        onOpenFloatingCustomizer: () -> Unit,
+        onSelectToolWithOptions: (OverlayTool, PenStyle?) -> Unit,
+        onOpenPenColorMixer: () -> Unit,
+        onSelectColor: (Int) -> Unit,
+        onSelectWidth: (Float) -> Unit,
+        onUndo: () -> Unit,
+        onRedo: () -> Unit,
+        onClearAll: () -> Unit,
+        onOpenPaper: () -> Unit,
+        onOpenCapture: () -> Unit,
+        onToggleRuler: () -> Unit,
+        onToggleAutoCorrect: () -> Unit,
+        onToggleInkVisibility: () -> Unit,
+        onApplyPreset: (SavedPenPreset) -> Unit,
+        onExecuteQuickAction: (StylusQuickMenuAction) -> Unit,
+        onStopOverlay: () -> Unit,
+        onClose: () -> Unit,
+    ): LinearLayout {
+        val (root, body) = createPanelContainer("⚡ ScreenInk Floating Hub", onClose)
+
+        // 1. Primary Mode & Bar Switch Row
+        body.addView(sectionLabel("Quick Controls (${floatingButtonStyle.displayName})"))
+        val (topScroll, topRow) = chipRow()
+        topRow.addView(
+            chip(
+                if (isHandPassThrough) "✋ Using Screen (Tap to Draw)" else "✎ Draw Mode (Tap for Screen)",
+                selected = !isHandPassThrough
+            ) { onToggleHandPassThrough() }
+        )
+        topRow.addView(chip("⛶ Expand Bar", false) { onExpandFullBar() })
+        topRow.addView(chip("🎛 Customize Button", true) { onOpenFloatingCustomizer() })
+        body.addView(topScroll)
+
+        // 2. Live Ink Color + Quick Sizes + Undo/Redo
+        body.addView(sectionLabel("Quick Color, Size & History"))
+        val (colScroll, colRow) = chipRow()
+        palette.forEach { argb ->
+            colRow.addView(colorSwatch(argb, argb == activeColor) { onSelectColor(argb) })
+        }
+        colRow.addView(chip("🌈 Mixer", false) { onOpenPenColorMixer() })
+        body.addView(colScroll)
+
+        val (histScroll, histRow) = chipRow()
+        listOf(3f to "0.5 Fine", 6f to "0.7 Med", 11f to "1.2 Bold", 18f to "Heavy").forEach { (w, lbl) ->
+            histRow.addView(chip(lbl, abs(activeWidthDp - w) < 1.8f) { onSelectWidth(w) })
+        }
+        histRow.addView(chip("↩ Undo", false) { onUndo() })
+        histRow.addView(chip("↪ Redo", false) { onRedo() })
+        histRow.addView(chip("🗑 Clear", false) { onClearAll() })
+        body.addView(histScroll)
+
+        // 3. All Writing, Drawing & Shape Tools (opens contextual options directly)
+        body.addView(sectionLabel("Tools (Tap for Tool & Options)"))
+        val toolRows = listOf(
+            listOf(
+                Triple("✎ Pen", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.NORMAL) {
+                    onSelectToolWithOptions(OverlayTool.PEN, PenStyle.NORMAL)
+                },
+                Triple("✏ Pencil", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.PENCIL) {
+                    onSelectToolWithOptions(OverlayTool.PEN, PenStyle.PENCIL)
+                },
+                Triple("✒ Fountain", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.FOUNTAIN) {
+                    onSelectToolWithOptions(OverlayTool.PEN, PenStyle.FOUNTAIN)
+                },
+                Triple("🖍 Highlight", !isHandPassThrough && activeTool == OverlayTool.HIGHLIGHTER) {
+                    onSelectToolWithOptions(OverlayTool.HIGHLIGHTER, null)
+                }
+            ),
+            listOf(
+                Triple("⌫ Eraser", !isHandPassThrough && activeTool == OverlayTool.ERASER) {
+                    onSelectToolWithOptions(OverlayTool.ERASER, null)
+                },
+                Triple("↗ Shapes", !isHandPassThrough && activeTool in setOf(OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE)) {
+                    onSelectToolWithOptions(OverlayTool.ARROW, null)
+                },
+                Triple("🔴 Laser", !isHandPassThrough && activeTool == OverlayTool.LASER) {
+                    onSelectToolWithOptions(OverlayTool.LASER, null)
+                },
+                Triple("T Text", !isHandPassThrough && activeTool == OverlayTool.TEXT) {
+                    onSelectToolWithOptions(OverlayTool.TEXT, null)
+                }
+            ),
+            listOf(
+                Triple("⭐ Sticker", !isHandPassThrough && activeTool == OverlayTool.STICKER) {
+                    onSelectToolWithOptions(OverlayTool.STICKER, null)
+                },
+                Triple("➰ Lasso", !isHandPassThrough && activeTool == OverlayTool.LASSO) {
+                    onSelectToolWithOptions(OverlayTool.LASSO, null)
+                },
+                Triple("📄 Paper Color", false) { onOpenPaper() },
+                Triple("📸 Shot ($captureCount)", true) { onOpenCapture() }
+            )
+        )
+        toolRows.forEach { rowItems ->
+            val (tScroll, tRow) = chipRow()
+            rowItems.forEach { (lbl, sel, act) ->
+                tRow.addView(chip(lbl, sel) { act() })
+            }
+            body.addView(tScroll)
+        }
+
+        // 4. Smart Aids & Custom Pinned Actions
+        body.addView(sectionLabel("Smart Aids & Pinned Actions"))
+        val (aidScroll, aidRow) = chipRow()
+        aidRow.addView(chip("📏 Ruler", false) { onToggleRuler() })
+        aidRow.addView(chip("✍ AutoTxt", autoCorrectEnabled) { onToggleAutoCorrect() })
+        aidRow.addView(chip(if (isInkVisible) "👁 Hide Ink" else "👁 Show Ink", !isInkVisible) { onToggleInkVisibility() })
+        aidRow.addView(chip("✕ Close Overlay", false) { onStopOverlay() })
+        body.addView(aidScroll)
+
+        if (quickActions.isNotEmpty()) {
+            val (qScroll, qRow) = chipRow()
+            quickActions.forEach { act ->
+                qRow.addView(chip("${act.glyph} ${act.shortLabel}", false) { onExecuteQuickAction(act) })
+            }
+            body.addView(qScroll)
+        }
+
+        if (myPens.isNotEmpty()) {
+            body.addView(sectionLabel("My Saved Pens (${myPens.size})"))
+            val (pScroll, pRow) = chipRow()
+            myPens.forEach { preset ->
+                pRow.addView(chip("• ${preset.name}", false) { onApplyPreset(preset) })
+            }
+            body.addView(pScroll)
+        }
+
+        return root
+    }
+
+    /**
+     * Live Floating Button Type & Full Overlay Customizer — customize style, size, opacity,
+     * accent color, label badge, edge snap, double-tap, all 29 toolbar tools & all 18 quick actions!
      */
     fun buildFloatingButtonCustomizePopup(
         activeButtonStyle: FloatingButtonStyle,
+        buttonSizeDp: Int,
+        buttonOpacity: Float,
+        buttonAccentArgb: Int,
+        showLabel: Boolean,
+        edgeSnap: Boolean,
+        doubleTapToggle: Boolean,
+        isMinimized: Boolean,
         enabledTools: List<ToolbarItemId>,
         quickMenuActions: List<StylusQuickMenuAction>,
         onSelectButtonStyle: (FloatingButtonStyle) -> Unit,
+        onLiveSizeDp: (Int) -> Unit,
+        onCommitSizeDp: (Int) -> Unit,
+        onLiveOpacity: (Float) -> Unit,
+        onCommitOpacity: (Float) -> Unit,
+        onSelectAccentColor: (Int) -> Unit,
+        onToggleShowLabel: () -> Unit,
+        onToggleEdgeSnap: () -> Unit,
+        onToggleDoubleTap: () -> Unit,
+        onSwitchMinimizedMode: (Boolean) -> Unit,
         onToggleToolbarTool: (ToolbarItemId) -> Unit,
         onEnableAllToolbarTools: () -> Unit,
         onResetToolbarTools: () -> Unit,
         onToggleQuickAction: (StylusQuickMenuAction) -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val (root, body) = createPanelContainer("Floating Button & Tools Customizer", onClose)
+        val (root, body) = createPanelContainer("🎛 Customize Floating Button & Tools", onClose)
 
-        body.addView(sectionLabel("Floating Button Types (${FloatingButtonStyle.entries.size})"))
-        FloatingButtonStyle.entries.chunked(3).forEach { chunk ->
+        // Instant Mode Toggle so user sees Floating Button live immediately
+        val (modeScroll, modeRow) = chipRow()
+        modeRow.addView(
+            chip(
+                if (isMinimized) "🔘 Viewing Floating Button (Tap to Expand Bar)" else "✨ Preview Floating Button Mode Now",
+                selected = isMinimized
+            ) { onSwitchMinimizedMode(!isMinimized) }
+        )
+        body.addView(modeScroll)
+
+        body.addView(sectionLabel("1. Floating Button Type (Tap Any Style to Apply Live)"))
+        FloatingButtonStyle.entries.chunked(2).forEach { chunk ->
             val (bScroll, bRow) = chipRow()
             chunk.forEach { style ->
                 bRow.addView(chip("${style.glyph} ${style.displayName}", style == activeButtonStyle) {
@@ -973,7 +1148,56 @@ internal class OverlayPopupPanelBuilder(
             body.addView(bScroll)
         }
 
-        body.addView(sectionLabel("Floating Toolbar Tools (${enabledTools.size}/${ToolbarItemId.entries.size}) — Tap to Add/Remove"))
+        // Size control
+        addThicknessControl(
+            container = body,
+            label = "2. Button Size (${buttonSizeDp}dp)",
+            minDp = 44,
+            maxDp = 78,
+            currentDp = buttonSizeDp.toFloat(),
+            presets = listOf(46f to "Compact", 54f to "Medium", 64f to "Large", 74f to "XL"),
+            onLiveChange = { onLiveSizeDp(it.roundToInt()) },
+            onCommitted = { onCommitSizeDp(it.roundToInt()) }
+        )
+
+        // Transparency control
+        addOpacityControl(
+            container = body,
+            label = "3. Button Opacity",
+            minPct = 35,
+            maxPct = 100,
+            currentOpacity = buttonOpacity,
+            onLiveChange = onLiveOpacity,
+            onCommitted = onCommitOpacity
+        )
+
+        // Accent color swatches
+        body.addView(sectionLabel("4. Button Color / Glow Ring"))
+        val buttonAccents = intArrayOf(
+            0xFF0B6E7A.toInt(),
+            0xFF2563EB.toInt(),
+            0xFF7C3AED.toInt(),
+            0xFFEC4899.toInt(),
+            0xFFFF5A36.toInt(),
+            0xFF059669.toInt(),
+            0xFFF59E0B.toInt(),
+            0xFF0F172A.toInt(),
+        )
+        val (aScroll, aRow) = chipRow()
+        buttonAccents.forEach { argb ->
+            aRow.addView(colorSwatch(argb, buttonAccentArgb == argb) { onSelectAccentColor(argb) })
+        }
+        body.addView(aScroll)
+
+        // Behavior toggles
+        body.addView(sectionLabel("5. Gestures & Badge"))
+        val (gScroll, gRow) = chipRow()
+        gRow.addView(chip(if (showLabel) "🏷 Show Labels: ON" else "🏷 Show Labels: OFF", showLabel) { onToggleShowLabel() })
+        gRow.addView(chip(if (edgeSnap) "🧲 Edge Snap: ON" else "🧲 Edge Snap: OFF", edgeSnap) { onToggleEdgeSnap() })
+        gRow.addView(chip(if (doubleTapToggle) "👆2x Tap Draw↔App: ON" else "👆2x Tap: OFF", doubleTapToggle) { onToggleDoubleTap() })
+        body.addView(gScroll)
+
+        body.addView(sectionLabel("6. Floating Toolbar Tools (${enabledTools.size}/${ToolbarItemId.entries.size})"))
         val (bulkScroll, bulkRow) = chipRow()
         bulkRow.addView(chip("+ Enable All 29", enabledTools.size == ToolbarItemId.entries.size) {
             onEnableAllToolbarTools()
@@ -991,7 +1215,7 @@ internal class OverlayPopupPanelBuilder(
             body.addView(tScroll)
         }
 
-        body.addView(sectionLabel("Floating Button Quick Menu (${quickMenuActions.size}/${StylusQuickMenuAction.entries.size})"))
+        body.addView(sectionLabel("7. Floating Hub Quick Actions (${quickMenuActions.size}/${StylusQuickMenuAction.entries.size})"))
         StylusQuickMenuAction.entries.chunked(3).forEach { chunk ->
             val (qScroll, qRow) = chipRow()
             chunk.forEach { act ->

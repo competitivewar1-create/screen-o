@@ -228,6 +228,18 @@ class ScreenDrawOverlayService : Service() {
             return
         }
         _isRunning.value = true
+        serviceScope.launch {
+            var isFirst = true
+            settingsStore.settings.collect {
+                if (isFirst) {
+                    isFirst = false
+                    return@collect
+                }
+                if (controlPill != null) {
+                    syncSettingsToCanvas()
+                }
+            }
+        }
         scheduleSmartAutoFade()
     }
 
@@ -592,13 +604,25 @@ class ScreenDrawOverlayService : Service() {
         expanded.addView(eye)
 
         val fullscreenBtn = TextView(this).apply {
-            text = "⛶"
-            setTextColor(textCol)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            text = "${s.floatingButtonStyle.glyph} Float"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(6), dp(6), dp(6))
-            contentDescription = "Fullscreen canvas & long-press menu"
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(4) }
+            background = GradientDrawable().apply {
+                setColor(s.floatingButtonAccentArgb)
+                cornerRadius = dp(16).toFloat()
+            }
+            contentDescription = "Switch to Floating Button Mode"
             setOnClickListener { toggleMinimized(true) }
+            setOnLongClickListener { v ->
+                showFloatingButtonCustomizerPopup(v)
+                true
+            }
         }
         expanded.addView(fullscreenBtn)
 
@@ -606,7 +630,7 @@ class ScreenDrawOverlayService : Service() {
             text = mascotEmoji(s.selectedMascot)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setPadding(dp(4), dp(6), dp(6), dp(6))
-            contentDescription = "Collapse toolbar to fullscreen pill"
+            contentDescription = "Collapse toolbar to floating button"
             setOnClickListener { toggleMinimized(true) }
         }
         expanded.addView(collapseBtn)
@@ -628,174 +652,352 @@ class ScreenDrawOverlayService : Service() {
         return wrapper
     }
 
+    private fun applyAlpha(argb: Int, factor: Float): Int {
+        val a = (Color.alpha(argb) * factor.coerceIn(0.05f, 1f)).roundToInt().coerceIn(0, 255)
+        return Color.argb(a, Color.red(argb), Color.green(argb), Color.blue(argb))
+    }
+
+    private fun activeToolGlyph(): String {
+        if (isHandPassThrough) return "✋"
+        return when (activeTool) {
+            OverlayTool.PEN -> when (activePenStyle) {
+                PenStyle.PENCIL -> "✏"
+                PenStyle.FOUNTAIN -> "✒"
+                PenStyle.CALLIGRAPHY -> "🖋"
+                else -> "✎"
+            }
+            OverlayTool.HIGHLIGHTER -> "🖍"
+            OverlayTool.ERASER -> "⌫"
+            OverlayTool.LASSO -> "➰"
+            OverlayTool.LINE -> "╱"
+            OverlayTool.ARROW -> "↗"
+            OverlayTool.RECT -> "▭"
+            OverlayTool.CIRCLE -> "◯"
+            OverlayTool.LASER -> if (activeLaserMode == LaserMode.RAINBOW) "🌈" else "🔴"
+            OverlayTool.TEXT -> "T"
+            OverlayTool.STICKER -> "⭐"
+            OverlayTool.HAND -> "✋"
+        }
+    }
+
+    private fun makeInkDotView(sizeDp: Int = 11): View = View(this).apply {
+        val px = dp(sizeDp)
+        layoutParams = LinearLayout.LayoutParams(px, px).apply { marginEnd = dp(6) }
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (isHandPassThrough) 0xFFFF5A36.toInt() else activeColor)
+            setStroke(dp(1), Color.WHITE)
+        }
+    }
+
     private fun rebuildFloatingButtonContent() {
         val host = minimizedPill ?: return
         host.removeAllViews()
         val s = settingsStore.settings.value
         val dark = isDarkUi()
-        val miniAlpha = ((s.toolbarOpacity.coerceIn(0.45f, 0.98f)) * 255f).roundToInt()
-        val pillBg = Color.argb(miniAlpha, 11, 110, 122)
-        val glassBg = resolveGlassBackgroundColor()
+        val sizeDp = s.floatingButtonSizeDp.coerceIn(44, 78)
+        val scale = sizeDp / 54f
+        val btnOpacity = s.floatingButtonOpacity.coerceIn(0.35f, 1.0f)
+        val accent = if (isHandPassThrough) 0xFFFF5A36.toInt() else s.floatingButtonAccentArgb
+        val accentBg = applyAlpha(accent, btnOpacity)
+        val glassBg = applyAlpha(if (dark) 0xFF0E1D2B.toInt() else 0xFFF8FCFF.toInt(), btnOpacity)
         val mascot = mascotEmoji(s.selectedMascot)
+        val toolGlyph = activeToolGlyph()
         val textCol = if (dark) Color.WHITE else 0xFF0F2433.toInt()
+        val showLabel = s.floatingButtonShowLabel
+        val doubleTapHandler: (() -> Unit)? = if (s.floatingButtonDoubleTapToggle) {
+            {
+                toggleHandPassThrough(!isHandPassThrough)
+                showToast(if (isHandPassThrough) "Use Screen Mode" else "Draw Mode Active")
+            }
+        } else null
+
+        host.alpha = 1f
+        host.elevation = dp(12).toFloat()
 
         when (s.floatingButtonStyle) {
             FloatingButtonStyle.SPLIT_CAPSULE -> {
+                val padH = (dp(11) * scale).roundToInt().coerceAtLeast(dp(8))
+                val padV = (dp(7) * scale).roundToInt().coerceAtLeast(dp(5))
+                host.orientation = LinearLayout.HORIZONTAL
                 host.setPadding(dp(4), dp(4), dp(4), dp(4))
                 host.background = GradientDrawable().apply {
                     setColor(glassBg)
-                    cornerRadius = dp(26).toFloat()
-                    setStroke(dp(1), if (dark) 0x8834D399.toInt() else 0x880B6E7A.toInt())
+                    cornerRadius = dp(28).toFloat()
+                    setStroke(dp(1), applyAlpha(accent, 0.72f))
                 }
-                val menuZone = TextView(this).apply {
-                    text = "$mascot Tools ▾"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(11), dp(7), dp(11), dp(7))
+                val hubZone = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(padH, padV, padH, padV)
                     background = GradientDrawable().apply {
-                        setColor(pillBg)
-                        cornerRadius = dp(20).toFloat()
+                        setColor(accentBg)
+                        cornerRadius = dp(22).toFloat()
                     }
-                    contentDescription = "Open Quick Menu & Floating Button Options"
+                    contentDescription = "Open All-In-One Floating Hub"
+                    addView(makeInkDotView((10 * scale).roundToInt().coerceIn(8, 14)))
+                    addView(TextView(context).apply {
+                        text = if (showLabel) "$toolGlyph Hub ▾" else "$toolGlyph"
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 15.5f))
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
                 }
                 attachDragOrClickListener(
-                    target = menuZone,
-                    onClick = { showFloatingButtonQuickHub(menuZone) },
-                    onLongClick = { showFloatingButtonCustomizerPopup(menuZone) }
+                    target = hubZone,
+                    onClick = { showFloatingButtonQuickHub(hubZone) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(hubZone) },
+                    onDoubleClick = doubleTapHandler
+                )
+                val modeZone = TextView(this).apply {
+                    text = if (isHandPassThrough) "✋" else "✎"
+                    setTextColor(if (isHandPassThrough) 0xFFFF5A36.toInt() else textCol)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (13f * scale).coerceIn(11.5f, 16f))
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(9), padV, dp(7), padV)
+                    contentDescription = "Switch Draw and Use Screen mode"
+                }
+                attachDragOrClickListener(
+                    target = modeZone,
+                    onClick = {
+                        toggleHandPassThrough(!isHandPassThrough)
+                        showToast(if (isHandPassThrough) "Touch Screen Mode" else "Draw Mode")
+                    },
+                    onLongClick = { showFloatingButtonCustomizerPopup(modeZone) }
                 )
                 val expandZone = TextView(this).apply {
-                    text = "⛶ Bar"
+                    text = if (showLabel) "⛶ Bar" else "⛶"
                     setTextColor(textCol)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(11f, 15f))
                     typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(10), dp(7), dp(10), dp(7))
-                    contentDescription = "Expand ScreenInk toolbar"
+                    setPadding(dp(7), padV, padH, padV)
+                    contentDescription = "Expand full toolbar"
                 }
                 attachDragOrClickListener(
                     target = expandZone,
                     onClick = { toggleMinimized(false) },
                     onLongClick = { showFloatingButtonCustomizerPopup(expandZone) }
                 )
-                host.addView(menuZone)
+                host.addView(hubZone)
+                host.addView(modeZone)
                 host.addView(expandZone)
             }
+
             FloatingButtonStyle.GLASS_PILL -> {
-                host.setPadding(0, 0, 0, 0)
+                val padH = (dp(12) * scale).roundToInt().coerceAtLeast(dp(9))
+                val padV = (dp(8) * scale).roundToInt().coerceAtLeast(dp(6))
+                host.orientation = LinearLayout.HORIZONTAL
+                host.setPadding(padH, padV, dp(6), padV)
                 host.background = GradientDrawable().apply {
-                    setColor(pillBg)
-                    cornerRadius = dp(24).toFloat()
-                    setStroke(dp(1), 0xAAFFFFFF.toInt())
+                    setColor(accentBg)
+                    cornerRadius = dp(28).toFloat()
+                    setStroke(dp(1), applyAlpha(Color.WHITE, 0.72f))
                 }
-                val pillBtn = TextView(this).apply {
-                    text = "$mascot ⛶ Exit Fullscreen"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(14), dp(10), dp(14), dp(10))
-                    contentDescription = "Tap to expand toolbar, long press for Quick Menu & Button Types"
+                val mainTap = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(makeInkDotView((11 * scale).roundToInt().coerceIn(9, 15)))
+                    addView(TextView(context).apply {
+                        val modeWord = if (isHandPassThrough) "Screen" else "Draw"
+                        text = if (showLabel) "$mascot $toolGlyph $modeWord" else "$mascot $toolGlyph"
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 16f))
+                        typeface = Typeface.DEFAULT_BOLD
+                        setPadding(0, 0, dp(8), 0)
+                    })
+                    contentDescription = "Tap for Floating Hub, double-tap Draw/Screen, long press to customize"
                 }
                 attachDragOrClickListener(
-                    target = pillBtn,
-                    onClick = { toggleMinimized(false) },
-                    onLongClick = { showFloatingButtonQuickHub(pillBtn) }
+                    target = mainTap,
+                    onClick = { showFloatingButtonQuickHub(mainTap) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(mainTap) },
+                    onDoubleClick = doubleTapHandler
                 )
-                host.addView(pillBtn)
+                val barChip = TextView(this).apply {
+                    text = "⛶"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 15f))
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                    background = GradientDrawable().apply {
+                        setColor(0x33FFFFFF)
+                        cornerRadius = dp(16).toFloat()
+                    }
+                    contentDescription = "Expand ScreenInk toolbar"
+                }
+                attachDragOrClickListener(
+                    target = barChip,
+                    onClick = { toggleMinimized(false) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(barChip) }
+                )
+                host.addView(mainTap)
+                host.addView(barChip)
             }
+
             FloatingButtonStyle.ORB_BUBBLE -> {
-                val orbSize = dp(52)
-                host.setPadding(0, 0, 0, 0)
+                val outerPx = dp(sizeDp)
+                val innerInset = dp(5)
+                host.orientation = LinearLayout.VERTICAL
+                host.gravity = Gravity.CENTER
+                host.setPadding(innerInset, innerInset, innerInset, innerInset)
                 host.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(pillBg)
-                    setStroke(dp(3), activeColor)
+                    setColor(applyAlpha(if (dark) 0xFF0A1622.toInt() else 0xFFFFFFFF.toInt(), (btnOpacity * 0.88f).coerceAtLeast(0.35f)))
+                    setStroke(dp(3), accent)
                 }
-                val orb = TextView(this).apply {
-                    text = mascot
+                val core = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-                    layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
-                    contentDescription = "Tap for Floating Quick Menu, long press to expand"
+                    val corePx = (outerPx - innerInset * 2).coerceAtLeast(dp(36))
+                    layoutParams = LinearLayout.LayoutParams(corePx, corePx)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(accentBg)
+                        setStroke(dp(2), activeColor)
+                    }
+                    addView(TextView(context).apply {
+                        text = toolGlyph
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (18f * scale).coerceIn(14f, 24f))
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
+                    if (showLabel) {
+                        addView(TextView(context).apply {
+                            text = if (isHandPassThrough) "APP" else "INK"
+                            setTextColor(0xEEFFFFFF.toInt())
+                            gravity = Gravity.CENTER
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (8.5f * scale).coerceIn(7.5f, 11f))
+                            typeface = Typeface.DEFAULT_BOLD
+                        })
+                    }
+                    contentDescription = "Assistive Orb: tap for Floating Hub, double-tap Draw/Screen, long-press to customize"
                 }
                 attachDragOrClickListener(
-                    target = orb,
-                    onClick = { showFloatingButtonQuickHub(orb) },
-                    onLongClick = { toggleMinimized(false) }
+                    target = core,
+                    onClick = { showFloatingButtonQuickHub(core) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(core) },
+                    onDoubleClick = doubleTapHandler
                 )
-                host.addView(orb)
+                host.addView(core)
             }
+
             FloatingButtonStyle.NEON_RING -> {
-                val ringSize = dp(46)
-                host.setPadding(0, 0, 0, 0)
+                val ringPx = dp(sizeDp)
+                host.orientation = LinearLayout.VERTICAL
+                host.gravity = Gravity.CENTER
+                host.setPadding(dp(4), dp(4), dp(4), dp(4))
                 host.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.argb((miniAlpha * 0.68f).roundToInt(), 10, 20, 32))
-                    setStroke(dp(3), activeColor)
+                    setColor(applyAlpha(0xFF07111C.toInt(), (btnOpacity * 0.78f).coerceAtLeast(0.35f)))
+                    setStroke(dp(3), accent)
                 }
-                val ring = TextView(this).apply {
-                    text = "✦"
-                    setTextColor(activeColor)
+                val inner = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    layoutParams = LinearLayout.LayoutParams(ringSize, ringSize)
-                    contentDescription = "Tap to expand, long press for Quick Menu"
+                    val innerPx = (ringPx - dp(8)).coerceAtLeast(dp(34))
+                    layoutParams = LinearLayout.LayoutParams(innerPx, innerPx)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(1), applyAlpha(activeColor, 0.9f))
+                    }
+                    addView(TextView(context).apply {
+                        text = if (isHandPassThrough) "✋" else "✦"
+                        setTextColor(accent)
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (18f * scale).coerceIn(15f, 25f))
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
+                    if (showLabel) {
+                        addView(TextView(context).apply {
+                            text = toolGlyph
+                            setTextColor(Color.WHITE)
+                            gravity = Gravity.CENTER
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (9.5f * scale).coerceIn(8f, 12f))
+                        })
+                    }
+                    contentDescription = "Neon Halo: tap for Floating Hub, long-press to customize"
                 }
                 attachDragOrClickListener(
-                    target = ring,
-                    onClick = { toggleMinimized(false) },
-                    onLongClick = { showFloatingButtonQuickHub(ring) }
+                    target = inner,
+                    onClick = { showFloatingButtonQuickHub(inner) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(inner) },
+                    onDoubleClick = doubleTapHandler
                 )
-                host.addView(ring)
+                host.addView(inner)
             }
+
             FloatingButtonStyle.EDGE_HANDLE -> {
-                host.setPadding(0, 0, 0, 0)
+                host.orientation = LinearLayout.VERTICAL
+                host.gravity = Gravity.CENTER
+                host.setPadding(dp(7), (dp(10) * scale).roundToInt(), dp(7), (dp(10) * scale).roundToInt())
                 host.background = GradientDrawable().apply {
-                    setColor(pillBg)
-                    cornerRadii = floatArrayOf(
-                        dp(18).toFloat(), dp(18).toFloat(),
-                        dp(18).toFloat(), dp(18).toFloat(),
-                        dp(18).toFloat(), dp(18).toFloat(),
-                        dp(18).toFloat(), dp(18).toFloat()
-                    )
-                    setStroke(dp(1), 0xAAFFFFFF.toInt())
+                    setColor(accentBg)
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), applyAlpha(Color.WHITE, 0.72f))
                 }
-                val tab = TextView(this).apply {
-                    text = "▎◀\n$mascot"
-                    setTextColor(Color.WHITE)
+                val tab = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(8), dp(12), dp(8), dp(12))
-                    contentDescription = "Edge pull tab: tap to expand, long press for Quick Menu"
+                    addView(TextView(context).apply {
+                        text = "⋮\n$mascot\n$toolGlyph"
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(10.5f, 15f))
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
+                    if (showLabel) {
+                        addView(TextView(context).apply {
+                            text = if (isHandPassThrough) "APP" else "HUB"
+                            setTextColor(0xEEFFFFFF.toInt())
+                            gravity = Gravity.CENTER
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                            typeface = Typeface.DEFAULT_BOLD
+                            setPadding(0, dp(3), 0, 0)
+                        })
+                    }
+                    contentDescription = "Edge Tab: tap for Floating Hub, double-tap Draw/Screen, long-press to customize"
                 }
                 attachDragOrClickListener(
                     target = tab,
-                    onClick = { toggleMinimized(false) },
-                    onLongClick = { showFloatingButtonQuickHub(tab) }
+                    onClick = { showFloatingButtonQuickHub(tab) },
+                    onLongClick = { showFloatingButtonCustomizerPopup(tab) },
+                    onDoubleClick = doubleTapHandler
                 )
                 host.addView(tab)
             }
+
             FloatingButtonStyle.MINI_DOCK -> {
+                val padH = (dp(8) * scale).roundToInt().coerceAtLeast(dp(6))
+                val padV = (dp(6) * scale).roundToInt().coerceAtLeast(dp(5))
+                host.orientation = LinearLayout.HORIZONTAL
                 host.setPadding(dp(6), dp(4), dp(6), dp(4))
                 host.background = GradientDrawable().apply {
                     setColor(glassBg)
                     cornerRadius = dp(24).toFloat()
-                    setStroke(dp(1), if (dark) 0x8834D399.toInt() else 0x880B6E7A.toInt())
+                    setStroke(dp(1), applyAlpha(accent, 0.7f))
                 }
-                fun stripBtn(txt: String, desc: String, accentBg: Boolean = false, click: (View) -> Unit, longClick: ((View) -> Unit)? = null): TextView {
+                fun stripBtn(
+                    txt: String,
+                    desc: String,
+                    highlighted: Boolean = false,
+                    highlightColor: Int = accentBg,
+                    click: (View) -> Unit,
+                    longClick: ((View) -> Unit)? = null,
+                ): TextView {
                     return TextView(this).apply {
                         text = txt
-                        setTextColor(if (accentBg) Color.WHITE else textCol)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTextColor(if (highlighted) Color.WHITE else textCol)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 15f))
                         typeface = Typeface.DEFAULT_BOLD
-                        setPadding(dp(9), dp(7), dp(9), dp(7))
+                        setPadding(padH, padV, padH, padV)
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply { marginEnd = dp(4) }
                         background = GradientDrawable().apply {
-                            setColor(if (accentBg) pillBg else if (dark) 0x44FFFFFF else 0x220B6E7A)
+                            setColor(if (highlighted) highlightColor else if (dark) 0x44FFFFFF else 0x220B6E7A)
                             cornerRadius = dp(16).toFloat()
                         }
                         contentDescription = desc
@@ -806,24 +1008,71 @@ class ScreenDrawOverlayService : Service() {
                         )
                     }
                 }
-                host.addView(stripBtn("✎", "Pen options", accentBg = true, click = { anchor ->
-                    if (isHandPassThrough) toggleHandPassThrough(false)
-                    activeTool = OverlayTool.PEN
-                    canvasView?.setTool(OverlayTool.PEN)
-                    showPenPopup(anchor)
-                }))
-                host.addView(stripBtn("⌫", "Eraser options", click = { anchor ->
-                    if (isHandPassThrough) toggleHandPassThrough(false)
-                    activeTool = OverlayTool.ERASER
-                    canvasView?.setTool(OverlayTool.ERASER)
-                    showEraserPopup(anchor)
-                }))
-                host.addView(stripBtn("🎨+", "Floating tools & menu", click = { anchor ->
-                    showFloatingButtonQuickHub(anchor)
-                }, longClick = { anchor ->
-                    showFloatingButtonCustomizerPopup(anchor)
-                }))
-                host.addView(stripBtn("⛶", "Expand full bar", click = { toggleMinimized(false) }))
+                host.addView(
+                    stripBtn(
+                        txt = "✎",
+                        desc = "Pen & unlimited colors",
+                        highlighted = !isHandPassThrough && activeTool == OverlayTool.PEN,
+                        highlightColor = applyAlpha(activeColor, btnOpacity),
+                        click = { anchor ->
+                            if (isHandPassThrough) toggleHandPassThrough(false)
+                            activeTool = OverlayTool.PEN
+                            canvasView?.setTool(OverlayTool.PEN)
+                            rebuildFloatingButtonContent()
+                            showPenPopup(anchor)
+                        },
+                        longClick = { anchor -> showFloatingButtonCustomizerPopup(anchor) }
+                    )
+                )
+                host.addView(
+                    stripBtn(
+                        txt = "⌫",
+                        desc = "Eraser options",
+                        highlighted = !isHandPassThrough && activeTool == OverlayTool.ERASER,
+                        click = { anchor ->
+                            if (isHandPassThrough) toggleHandPassThrough(false)
+                            activeTool = OverlayTool.ERASER
+                            canvasView?.setTool(OverlayTool.ERASER)
+                            rebuildFloatingButtonContent()
+                            showEraserPopup(anchor)
+                        }
+                    )
+                )
+                host.addView(
+                    stripBtn(
+                        txt = if (isHandPassThrough) "✋" else "Draw",
+                        desc = "Toggle Draw and Touch Screen mode",
+                        highlighted = isHandPassThrough,
+                        highlightColor = applyAlpha(0xFFFF5A36.toInt(), btnOpacity),
+                        click = {
+                            toggleHandPassThrough(!isHandPassThrough)
+                            showToast(if (isHandPassThrough) "Use Screen Mode" else "Draw Mode")
+                        }
+                    )
+                )
+                host.addView(
+                    stripBtn(
+                        txt = "📸",
+                        desc = "Capture Screen or Paper & PDF",
+                        click = { anchor -> showCapturePopup(anchor) }
+                    )
+                )
+                host.addView(
+                    stripBtn(
+                        txt = if (showLabel) "⚡Hub" else "⚡",
+                        desc = "Open All-In-One Floating Hub",
+                        highlighted = true,
+                        click = { anchor -> showFloatingButtonQuickHub(anchor) },
+                        longClick = { anchor -> showFloatingButtonCustomizerPopup(anchor) }
+                    )
+                )
+                host.addView(
+                    stripBtn(
+                        txt = "⛶",
+                        desc = "Expand full bar",
+                        click = { toggleMinimized(false) }
+                    )
+                )
             }
         }
         controlPill?.let { pill ->
@@ -1346,18 +1595,19 @@ class ScreenDrawOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         }
         runCatching { windowManager.updateViewLayout(view, params) }
+        rebuildFloatingButtonContent()
         refreshToolbarStates()
     }
 
-    private fun toggleMinimized(minimize: Boolean) {
+    private fun toggleMinimized(minimize: Boolean, silent: Boolean = false) {
         wakeSmartToolbar()
         isMinimized = minimize
-        if (minimize) dismissAllPopups()
+        if (minimize && !silent) dismissAllPopups()
         canvasView?.setFullscreenMode(minimize)
         expandedRow?.visibility = if (minimize) View.GONE else View.VISIBLE
         minimizedPill?.visibility = if (minimize) View.VISIBLE else View.GONE
-        if (minimize) {
-            showToast("Fullscreen • Long-press anywhere for Quick Menu")
+        if (minimize && !silent) {
+            showToast("Floating Button • Tap to open Hub, long-press to customize")
         }
     }
 
@@ -1530,34 +1780,219 @@ class ScreenDrawOverlayService : Service() {
         attachPopupPanelNearView(panel, anchorView)
     }
 
-    private fun showFloatingButtonQuickHub(anchorView: View?) {
-        lastAnchorView = anchorView
-        val loc = IntArray(2)
-        if (anchorView != null) {
-            anchorView.getLocationOnScreen(loc)
-            showShortcutRingPopup(
-                anchorX = loc[0] + anchorView.width / 2f,
-                anchorY = loc[1] + anchorView.height / 2f,
-                isCustomizing = false
-            )
-        } else {
-            showShortcutRingPopup(null, null, isCustomizing = false)
-        }
+    private fun showFloatingButtonQuickHub(anchorView: View? = minimizedPill) {
+        val anchor = anchorView ?: minimizedPill
+        lastAnchorView = anchor
+        val builder = currentPanelBuilder()
+        val s = settingsStore.settings.value
+        val pro = billingRepo.state.value.isPremium
+        val panel = builder.buildFloatingHubPopup(
+            isHandPassThrough = isHandPassThrough,
+            isInkVisible = isInkVisible,
+            activeTool = activeTool,
+            activePenStyle = activePenStyle,
+            activeColor = activeColor,
+            activeWidthDp = activeWidthDp,
+            autoCorrectEnabled = autoCorrectPenEnabled,
+            floatingButtonStyle = s.floatingButtonStyle,
+            palette = inkPalette,
+            myPens = s.myPens,
+            quickActions = s.stylusQuickMenuActions,
+            captureCount = captureRepo.captures.value.size,
+            onToggleHandPassThrough = {
+                toggleHandPassThrough(!isHandPassThrough)
+                showFloatingButtonQuickHub(anchor)
+            },
+            onExpandFullBar = {
+                dismissAllPopups()
+                toggleMinimized(false)
+            },
+            onOpenFloatingCustomizer = {
+                showFloatingButtonCustomizerPopup(anchor)
+            },
+            onSelectToolWithOptions = { tool, penStyle ->
+                if (isHandPassThrough) toggleHandPassThrough(false)
+                if (penStyle != null) {
+                    activePenStyle = penStyle
+                    canvasView?.setPenStyle(penStyle)
+                }
+                activeTool = tool
+                canvasView?.setTool(tool)
+                rebuildFloatingButtonContent()
+                refreshToolbarStates()
+                when (tool) {
+                    OverlayTool.PEN -> showPenPopup(anchor)
+                    OverlayTool.HIGHLIGHTER -> showHighlighterPopup(anchor)
+                    OverlayTool.ERASER -> showEraserPopup(anchor)
+                    OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE -> showShapePopup(anchor)
+                    OverlayTool.LASER -> showLaserPopup(anchor)
+                    OverlayTool.STICKER -> showStickerPopup(anchor)
+                    else -> dismissAllPopups()
+                }
+            },
+            onOpenPenColorMixer = { showPenPopup(anchor) },
+            onSelectColor = { c ->
+                if (isHandPassThrough) toggleHandPassThrough(false)
+                activeColor = c
+                canvasView?.setStrokeColor(c)
+                rebuildFloatingButtonContent()
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showFloatingButtonQuickHub(anchor)
+            },
+            onSelectWidth = { w ->
+                activeWidthDp = w
+                canvasView?.setStrokeWidthDp(w)
+                showFloatingButtonQuickHub(anchor)
+            },
+            onUndo = { canvasView?.undoLastStroke() },
+            onRedo = { canvasView?.redoLastStroke() },
+            onClearAll = {
+                canvasView?.clearStrokes()
+                dismissAllPopups()
+            },
+            onOpenPaper = { showPaperPopup(anchor) },
+            onOpenCapture = { showCapturePopup(anchor) },
+            onToggleRuler = {
+                if (!pro) {
+                    showToast("Interactive Ruler requires ScreenInk Pro")
+                } else {
+                    val vis = canvasView?.toggleRuler() ?: false
+                    showToast(if (vis) "Ruler shown" else "Ruler hidden")
+                    dismissAllPopups()
+                }
+            },
+            onToggleAutoCorrect = {
+                autoCorrectPenEnabled = !autoCorrectPenEnabled
+                settingsStore.setAutoCorrectHandwriting(autoCorrectPenEnabled)
+                refreshToolbarStates()
+                showFloatingButtonQuickHub(anchor)
+            },
+            onToggleInkVisibility = {
+                isInkVisible = !isInkVisible
+                canvasView?.visibility = if (isInkVisible) View.VISIBLE else View.GONE
+                showFloatingButtonQuickHub(anchor)
+            },
+            onApplyPreset = { preset ->
+                activeColor = preset.colorArgb
+                activeWidthDp = preset.strokeWidth
+                activeLinePattern = preset.linePattern
+                activePenStyle = preset.penStyle
+                canvasView?.setStrokeColor(activeColor)
+                canvasView?.setStrokeWidthDp(activeWidthDp)
+                canvasView?.setLinePattern(activeLinePattern)
+                canvasView?.setPenStyle(activePenStyle)
+                selectDrawingTool(OverlayTool.PEN)
+                rebuildFloatingButtonContent()
+                refreshToolbarStates()
+                dismissAllPopups()
+            },
+            onExecuteQuickAction = { action ->
+                when (action) {
+                    StylusQuickMenuAction.PEN -> selectDrawingTool(OverlayTool.PEN)
+                    StylusQuickMenuAction.HIGHLIGHTER -> selectDrawingTool(OverlayTool.HIGHLIGHTER)
+                    StylusQuickMenuAction.ERASER -> selectDrawingTool(OverlayTool.ERASER)
+                    StylusQuickMenuAction.LASSO -> selectDrawingTool(OverlayTool.LASSO)
+                    StylusQuickMenuAction.LASER -> selectDrawingTool(OverlayTool.LASER)
+                    StylusQuickMenuAction.LINE -> selectDrawingTool(OverlayTool.LINE)
+                    StylusQuickMenuAction.ARROW -> selectDrawingTool(OverlayTool.ARROW)
+                    StylusQuickMenuAction.RECTANGLE -> selectDrawingTool(OverlayTool.RECT)
+                    StylusQuickMenuAction.CIRCLE -> selectDrawingTool(OverlayTool.CIRCLE)
+                    StylusQuickMenuAction.TEXT -> selectDrawingTool(OverlayTool.TEXT)
+                    StylusQuickMenuAction.STICKER -> selectDrawingTool(OverlayTool.STICKER)
+                    StylusQuickMenuAction.PAN -> toggleHandPassThrough(true)
+                    StylusQuickMenuAction.UNDO -> canvasView?.undoLastStroke()
+                    StylusQuickMenuAction.REDO -> canvasView?.redoLastStroke()
+                    StylusQuickMenuAction.TOGGLE_FULLSCREEN -> toggleMinimized(!isMinimized)
+                    StylusQuickMenuAction.RULER -> canvasView?.toggleRuler()
+                    StylusQuickMenuAction.AUTO_CORRECT -> {
+                        autoCorrectPenEnabled = !autoCorrectPenEnabled
+                        settingsStore.setAutoCorrectHandwriting(autoCorrectPenEnabled)
+                    }
+                    StylusQuickMenuAction.CLEAR -> canvasView?.clearStrokes()
+                }
+                rebuildFloatingButtonContent()
+                refreshToolbarStates()
+                dismissAllPopups()
+            },
+            onStopOverlay = {
+                dismissAllPopups()
+                stopSelf()
+            },
+            onClose = { dismissAllPopups() }
+        )
+        attachPopupPanelNearView(panel, anchor)
     }
 
     private fun showFloatingButtonCustomizerPopup(anchorView: View? = lastAnchorView) {
-        lastAnchorView = anchorView
+        val anchor = anchorView ?: minimizedPill
+        lastAnchorView = anchor
         val builder = currentPanelBuilder()
         val s = settingsStore.settings.value
         val panel = builder.buildFloatingButtonCustomizePopup(
             activeButtonStyle = s.floatingButtonStyle,
+            buttonSizeDp = s.floatingButtonSizeDp,
+            buttonOpacity = s.floatingButtonOpacity,
+            buttonAccentArgb = s.floatingButtonAccentArgb,
+            showLabel = s.floatingButtonShowLabel,
+            edgeSnap = s.floatingButtonEdgeSnap,
+            doubleTapToggle = s.floatingButtonDoubleTapToggle,
+            isMinimized = isMinimized,
             enabledTools = s.toolbarOrder,
             quickMenuActions = s.stylusQuickMenuActions,
             onSelectButtonStyle = { style ->
                 settingsStore.setFloatingButtonStyle(style)
+                if (!isMinimized) {
+                    toggleMinimized(true, silent = true)
+                }
                 rebuildFloatingButtonContent()
-                showToast("Floating Button: ${style.displayName}")
-                showFloatingButtonCustomizerPopup(anchorView)
+                val liveAnchor = if (isMinimized) (minimizedPill ?: anchor) else anchor
+                showToast("Applied ${style.displayName}")
+                showFloatingButtonCustomizerPopup(liveAnchor)
+            },
+            onLiveSizeDp = { sz ->
+                settingsStore.setFloatingButtonSizeDp(sz)
+                if (!isMinimized) toggleMinimized(true, silent = true)
+                rebuildFloatingButtonContent()
+            },
+            onCommitSizeDp = { sz ->
+                settingsStore.setFloatingButtonSizeDp(sz)
+                rebuildFloatingButtonContent()
+                showFloatingButtonCustomizerPopup(if (isMinimized) (minimizedPill ?: anchor) else anchor)
+            },
+            onLiveOpacity = { op ->
+                settingsStore.setFloatingButtonOpacity(op)
+                if (!isMinimized) toggleMinimized(true, silent = true)
+                rebuildFloatingButtonContent()
+            },
+            onCommitOpacity = { op ->
+                settingsStore.setFloatingButtonOpacity(op)
+                rebuildFloatingButtonContent()
+            },
+            onSelectAccentColor = { argb ->
+                settingsStore.setFloatingButtonAccentArgb(argb)
+                if (!isMinimized) toggleMinimized(true, silent = true)
+                rebuildFloatingButtonContent()
+                toolRow?.let { populateToolbarButtons(it) }
+                showFloatingButtonCustomizerPopup(if (isMinimized) (minimizedPill ?: anchor) else anchor)
+            },
+            onToggleShowLabel = {
+                settingsStore.setFloatingButtonShowLabel(!settingsStore.settings.value.floatingButtonShowLabel)
+                rebuildFloatingButtonContent()
+                showFloatingButtonCustomizerPopup(if (isMinimized) (minimizedPill ?: anchor) else anchor)
+            },
+            onToggleEdgeSnap = {
+                settingsStore.setFloatingButtonEdgeSnap(!settingsStore.settings.value.floatingButtonEdgeSnap)
+                showFloatingButtonCustomizerPopup(if (isMinimized) (minimizedPill ?: anchor) else anchor)
+            },
+            onToggleDoubleTap = {
+                settingsStore.setFloatingButtonDoubleTapToggle(!settingsStore.settings.value.floatingButtonDoubleTapToggle)
+                showFloatingButtonCustomizerPopup(if (isMinimized) (minimizedPill ?: anchor) else anchor)
+            },
+            onSwitchMinimizedMode = { wantMin ->
+                toggleMinimized(wantMin, silent = true)
+                val nextAnchor = if (wantMin) (minimizedPill ?: anchor) else (controlPill ?: anchor)
+                showFloatingButtonCustomizerPopup(nextAnchor)
             },
             onToggleToolbarTool = { item ->
                 val ok = settingsStore.toggleToolbarTool(item, isPremium = true)
@@ -1567,29 +2002,29 @@ class ScreenDrawOverlayService : Service() {
                     toolRow?.let { populateToolbarButtons(it) }
                     refreshToolbarStates()
                 }
-                showFloatingButtonCustomizerPopup(anchorView)
+                showFloatingButtonCustomizerPopup(anchor)
             },
             onEnableAllToolbarTools = {
                 settingsStore.enableAllToolbarTools(isPremium = true)
                 toolRow?.let { populateToolbarButtons(it) }
                 refreshToolbarStates()
                 showToast("All 29 tools added to floating bar")
-                showFloatingButtonCustomizerPopup(anchorView)
+                showFloatingButtonCustomizerPopup(anchor)
             },
             onResetToolbarTools = {
                 settingsStore.resetToolbarOrder()
                 toolRow?.let { populateToolbarButtons(it) }
                 refreshToolbarStates()
-                showFloatingButtonCustomizerPopup(anchorView)
+                showFloatingButtonCustomizerPopup(anchor)
             },
             onToggleQuickAction = { action ->
                 val ok = settingsStore.toggleStylusQuickMenuAction(action)
                 if (!ok) showToast("Keep at least 3 actions in Quick Menu")
-                showFloatingButtonCustomizerPopup(anchorView)
+                showFloatingButtonCustomizerPopup(anchor)
             },
             onClose = { dismissAllPopups() }
         )
-        attachPopupPanelNearView(panel, anchorView)
+        attachPopupPanelNearView(panel, anchor)
     }
 
     private fun showShortcutRingPopup(
@@ -2708,6 +3143,7 @@ class ScreenDrawOverlayService : Service() {
         target: View,
         onClick: (() -> Unit)?,
         onLongClick: (() -> Unit)? = null,
+        onDoubleClick: (() -> Unit)? = null,
     ) {
         var initialX = 0
         var initialY = 0
@@ -2715,10 +3151,13 @@ class ScreenDrawOverlayService : Service() {
         var initialTouchY = 0f
         var moved = false
         var longPressed = false
-        val longPressHandler = Handler(mainLooper)
+        val tapHandler = Handler(mainLooper)
+        var pendingSingleTap: Runnable? = null
         val longPressRunnable = Runnable {
             if (!moved && onLongClick != null) {
                 longPressed = true
+                pendingSingleTap?.let { tapHandler.removeCallbacks(it) }
+                pendingSingleTap = null
                 onLongClick()
             }
         }
@@ -2735,7 +3174,7 @@ class ScreenDrawOverlayService : Service() {
                     moved = false
                     longPressed = false
                     if (onLongClick != null) {
-                        longPressHandler.postDelayed(
+                        tapHandler.postDelayed(
                             longPressRunnable,
                             ViewConfiguration.getLongPressTimeout().toLong()
                         )
@@ -2747,23 +3186,51 @@ class ScreenDrawOverlayService : Service() {
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (!isToolbarLocked && (abs(dx) > 6 || abs(dy) > 6)) {
                         moved = true
-                        longPressHandler.removeCallbacks(longPressRunnable)
+                        tapHandler.removeCallbacks(longPressRunnable)
+                        pendingSingleTap?.let { tapHandler.removeCallbacks(it) }
+                        pendingSingleTap = null
                         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
                         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(320)
-                        params.x = (initialX + dx).coerceIn(0, max(0, screenW - dp(56)))
-                        params.y = (initialY + dy).coerceIn(0, max(0, screenH - dp(56)))
+                        params.x = (initialX + dx).coerceIn(0, max(0, screenW - dp(48)))
+                        params.y = (initialY + dy).coerceIn(0, max(0, screenH - dp(48)))
                         runCatching { windowManager.updateViewLayout(pill, params) }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    longPressHandler.removeCallbacks(longPressRunnable)
+                    tapHandler.removeCallbacks(longPressRunnable)
                     if (!moved && !longPressed && event.actionMasked == MotionEvent.ACTION_UP) {
-                        onClick?.invoke()
+                        if (onDoubleClick != null) {
+                            val waiting = pendingSingleTap
+                            if (waiting != null) {
+                                tapHandler.removeCallbacks(waiting)
+                                pendingSingleTap = null
+                                onDoubleClick.invoke()
+                            } else {
+                                val nextTap = Runnable {
+                                    pendingSingleTap = null
+                                    onClick?.invoke()
+                                }
+                                pendingSingleTap = nextTap
+                                tapHandler.postDelayed(nextTap, 195L)
+                            }
+                        } else {
+                            onClick?.invoke()
+                        }
                     } else if (moved) {
+                        val s = settingsStore.settings.value
                         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
-                        if (params.x < dp(24)) params.x = dp(6)
-                        else if (params.x > screenW - pill.width - dp(24)) params.x = max(0, screenW - pill.width - dp(6))
+                        val snapMargin = if (s.floatingButtonEdgeSnap && isMinimized) {
+                            if (params.x + pill.width / 2 < screenW / 2) dp(6)
+                            else max(0, screenW - pill.width - dp(6))
+                        } else {
+                            when {
+                                params.x < dp(24) -> dp(6)
+                                params.x > screenW - pill.width - dp(24) -> max(0, screenW - pill.width - dp(6))
+                                else -> params.x
+                            }
+                        }
+                        params.x = snapMargin
                         runCatching { windowManager.updateViewLayout(pill, params) }
                         overlayPrefs.edit().putInt("pill_x", params.x).putInt("pill_y", params.y).apply()
                     }
