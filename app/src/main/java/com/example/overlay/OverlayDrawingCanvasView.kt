@@ -1108,9 +1108,9 @@ class OverlayDrawingCanvasView(
                 val dx = ex - sx
                 val dy = ey - sy
                 val len = hypot(dx, dy)
-                if (len > 8f) {
+                if (len.isFinite() && len > 8f) {
                     val angle = atan2(dy, dx)
-                    val headLen = (widthPx * 3.2f).coerceIn(dpF(14f), len * 0.4f)
+                    val headLen = (widthPx * 3.2f).coerceAtLeast(dpF(14f)).coerceAtMost(len * 0.4f)
                     val spread = (28.0 * PI / 180.0).toFloat()
                     paint.pathEffect = null
                     canvas.drawLine(ex, ey, ex - headLen * cos(angle - spread), ey - headLen * sin(angle - spread), paint)

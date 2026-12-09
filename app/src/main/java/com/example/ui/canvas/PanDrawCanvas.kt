@@ -1214,9 +1214,9 @@ private fun DrawScope.drawArrowHead(
     val dx = tip.x - from.x
     val dy = tip.y - from.y
     val len = hypot(dx, dy)
-    if (len <= 4f) return
+    if (!len.isFinite() || len <= 4f) return
     val angle = atan2(dy, dx)
-    val headLen = (strokeWidth * 3.2f).coerceIn(18f, len * 0.42f)
+    val headLen = (strokeWidth * 3.2f).coerceAtLeast(18f).coerceAtMost(len * 0.42f)
     val spread = (28.0 * PI / 180.0).toFloat()
     val p1 = Offset(
         tip.x - headLen * cos(angle - spread),

@@ -303,9 +303,9 @@ object SvgExporter {
         val dx = tx - fx
         val dy = ty - fy
         val len = hypot(dx, dy)
-        if (len <= 4f) return
+        if (!len.isFinite() || len <= 4f) return
         val angle = atan2(dy, dx)
-        val headLen = (strokeWidth * 3.2f).coerceIn(18f, len * 0.42f)
+        val headLen = (strokeWidth * 3.2f).coerceAtLeast(18f).coerceAtMost(len * 0.42f)
         val spread = (28.0 * PI / 180.0).toFloat()
         val x1 = tx - headLen * cos(angle - spread)
         val y1 = ty - headLen * sin(angle - spread)

@@ -213,4 +213,35 @@ class PlatformAndEngineTests {
         roomRepo.setRole(CollaborationRole.VIEWER)
         assertEquals(CollaborationRole.VIEWER, roomRepo.state.value.role)
     }
+
+    @Test
+    fun svgExporter_handlesShortArrowsWithoutCrash() {
+        val shortArrow = DrawingElement.ShapeElement(
+            id = 1L,
+            layerId = 1L,
+            shapeType = ShapeType.ARROW,
+            start = Offset(10f, 10f),
+            end = Offset(16f, 14f), // len ~ 7.2f where len * 0.42f < 18f
+            colorArgb = Color.Black.toArgb(),
+            strokeWidth = 5f
+        )
+        val shortDoubleArrow = DrawingElement.ShapeElement(
+            id = 2L,
+            layerId = 1L,
+            shapeType = ShapeType.DOUBLE_ARROW,
+            start = Offset(20f, 20f),
+            end = Offset(32f, 28f), // len ~ 14.4f
+            colorArgb = Color.Blue.toArgb(),
+            strokeWidth = 6f
+        )
+        val svg = SvgExporter.generateSvgDocument(
+            title = "Short Arrows",
+            canvasStyle = CanvasStyle.PAPER,
+            paperSize = PaperSize.A4,
+            layers = listOf(CanvasLayer(1L, "Main")),
+            elements = listOf(shortArrow, shortDoubleArrow)
+        )
+        assertTrue(svg.contains("<polyline"))
+        assertTrue(svg.contains("</svg>"))
+    }
 }
