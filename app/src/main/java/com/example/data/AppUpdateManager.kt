@@ -213,13 +213,38 @@ class AppUpdateRepository(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getSavedSource(): String = prefs.getString(KEY_UPDATE_SOURCE, "") ?: ""
+    fun getSavedSource(): String =
+        prefs.getString(KEY_UPDATE_SOURCE, DEFAULT_UPDATE_SOURCE)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_UPDATE_SOURCE
 
     fun saveSource(source: String) {
-        prefs.edit().putString(KEY_UPDATE_SOURCE, source.trim()).apply()
+        val cleaned = source.trim().ifBlank { DEFAULT_UPDATE_SOURCE }
+        prefs.edit().putString(KEY_UPDATE_SOURCE, cleaned).apply()
     }
 
-    suspend fun checkForUpdates(rawSource: String): Result<UpdateCheckResult> = withContext(Dispatchers.IO) {
+    fun isAutoCheckEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_CHECK_ENABLED, true)
+
+    fun setAutoCheckEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_ENABLED, enabled).apply()
+    }
+
+    fun markApkInstallLaunched(apkDownloadUrl: String) {
+        prefs.edit().putString(KEY_LAST_INSTALLED_APK_URL, apkDownloadUrl).apply()
+    }
+
+    fun dismissReleasePrompt(apkDownloadUrl: String) {
+        prefs.edit().putString(KEY_DISMISSED_APK_URL, apkDownloadUrl).apply()
+    }
+
+    fun isReleaseSuppressedForAutoPrompt(apkDownloadUrl: String): Boolean {
+        val installedUrl = prefs.getString(KEY_LAST_INSTALLED_APK_URL, null)
+        val dismissedUrl = prefs.getString(KEY_DISMISSED_APK_URL, null)
+        return apkDownloadUrl == installedUrl || apkDownloadUrl == dismissedUrl
+    }
+
+    suspend fun checkForUpdates(rawSource: String = getSavedSource()): Result<UpdateCheckResult> = withContext(Dispatchers.IO) {
         try {
             val endpoint = AppUpdateVersionMatcher.normalizeSourceToEndpoint(rawSource)
             saveSource(rawSource)
@@ -366,11 +391,15 @@ class AppUpdateRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "screenink_updates_prefs"
         private const val KEY_UPDATE_SOURCE = "github_or_json_source"
+        private const val KEY_AUTO_CHECK_ENABLED = "auto_check_updates_enabled"
+        private const val KEY_LAST_INSTALLED_APK_URL = "last_installed_apk_url"
+        private const val KEY_DISMISSED_APK_URL = "dismissed_apk_url"
+        const val DEFAULT_UPDATE_SOURCE = "competitivewar1-create/screen-o"
 
         const val SAMPLE_VERSION_JSON = """{
   "versionCode": 2,
   "versionName": "1.1",
-  "apkUrl": "https://github.com/YOUR_USER/ScreenInk/releases/download/v1.1/ScreenInk-1.1.apk",
+  "apkUrl": "https://github.com/competitivewar1-create/screen-o/releases/download/v1.1/ScreenInk-1.1.apk",
   "changelog": "New brushes and performance fixes."
 }"""
     }

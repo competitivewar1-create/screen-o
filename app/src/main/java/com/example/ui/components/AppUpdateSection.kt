@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,8 +73,9 @@ fun AppUpdateSectionContent(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val sourceInput by viewModel.sourceInput.collectAsStateWithLifecycle()
+    val autoCheckEnabled by viewModel.autoCheckEnabled.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showTemplateHint by remember { mutableStateOf(false) }
+    var showAdvancedSource by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -88,7 +91,6 @@ fun AppUpdateSectionContent(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Installed version pill + quick template toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -107,23 +109,49 @@ fun AppUpdateSectionContent(
                 )
             }
             TextButton(
-                onClick = { showTemplateHint = !showTemplateHint },
+                onClick = { showAdvancedSource = !showAdvancedSource },
                 modifier = Modifier.testTag("toggle_update_guide_button")
             ) {
-                Text(if (showTemplateHint) "Hide Guide" else "Setup Guide")
+                Text(if (showAdvancedSource) "Hide Source" else "Source")
             }
         }
 
-        Text(
-            text = "Update in-place without uninstalling (drawings, notebooks & settings stay safe). Host signed APKs on GitHub Releases or link your version.json.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Auto-check on launch",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Checks $sourceInput automatically when you open ScreenInk.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = autoCheckEnabled,
+                    onCheckedChange = viewModel::setAutoCheckEnabled,
+                    modifier = Modifier.testTag("auto_check_updates_switch")
+                )
+            }
+        }
 
-        if (showTemplateHint) {
+        AnimatedVisibility(visible = showAdvancedSource) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -131,60 +159,52 @@ fun AppUpdateSectionContent(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "How to publish future updates (no Play Store):",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "1. Bump versionCode & versionName in app/build.gradle.kts and build an APK signed with the same keystore.\n" +
-                            "2. Upload the APK to a GitHub Release (e.g. tag v1.1+build2) OR host this version.json:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = AppUpdateRepository.SAMPLE_VERSION_JSON,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(
-                                ClipData.newPlainText("version.json", AppUpdateRepository.SAMPLE_VERSION_JSON)
-                            )
-                            onNotify("Copied version.json template")
-                        },
+                    OutlinedTextField(
+                        value = sourceInput,
+                        onValueChange = viewModel::updateSourceInput,
+                        label = { Text("GitHub repo (owner/repo) or version.json URL") },
+                        singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("copy_version_json_button")
+                            .testTag("update_source_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Copy version.json Template")
+                        OutlinedButton(
+                            onClick = viewModel::resetToDefaultSource,
+                            modifier = Modifier.weight(1f).height(44.dp)
+                        ) {
+                            Text("Reset Default")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(
+                                    ClipData.newPlainText("version.json", AppUpdateRepository.SAMPLE_VERSION_JSON)
+                                )
+                                onNotify("Copied version.json template")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("copy_version_json_button")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("JSON")
+                        }
                     }
+                    Text(
+                        text = AppUpdateRepository.SAMPLE_VERSION_JSON,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
-
-        OutlinedTextField(
-            value = sourceInput,
-            onValueChange = viewModel::updateSourceInput,
-            label = { Text("GitHub repo (owner/repo) or version.json HTTPS URL") },
-            placeholder = { Text("e.g. yourname/ScreenInk") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("update_source_input")
-        )
 
         val isBusy = uiState is AppUpdateUiState.Checking || uiState is AppUpdateUiState.Downloading
         Button(
@@ -206,7 +226,7 @@ fun AppUpdateSectionContent(
             } else {
                 Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Check for Updates")
+                Text("Check Now")
             }
         }
 
@@ -266,7 +286,7 @@ fun AppUpdateSectionContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Update Available: v${state.release.versionName} (Build ${state.release.versionCode})",
+                            text = "Update Ready: v${state.release.versionName} (Build ${state.release.versionCode})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -287,7 +307,7 @@ fun AppUpdateSectionContent(
                         ) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Download & Install APK")
+                            Text("Download & Install Update")
                         }
                         state.release.releasePageUrl?.let { pageUrl ->
                             OutlinedButton(
@@ -304,7 +324,7 @@ fun AppUpdateSectionContent(
                             ) {
                                 Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Open Release Page")
+                                Text("Release Notes")
                             }
                         }
                     }
@@ -356,7 +376,7 @@ fun AppUpdateSectionContent(
                         )
                         Text(
                             text = if (state.needsInstallPermission) {
-                                "Step 1: Allow ScreenInk to install app updates in Android Settings, then tap Install Update Now."
+                                "Step 1: Allow ScreenInk to install updates in Android Settings, then tap Install Now."
                             } else {
                                 "Android will update ScreenInk in-place while keeping your drawings and notebooks intact."
                             },
@@ -384,6 +404,7 @@ fun AppUpdateSectionContent(
                         } else {
                             Button(
                                 onClick = {
+                                    viewModel.markInstallLaunched(state.release)
                                     runCatching {
                                         context.startActivity(viewModel.buildInstallApkIntent(state.apkFile))
                                     }.onFailure { err ->
@@ -397,7 +418,7 @@ fun AppUpdateSectionContent(
                             ) {
                                 Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Install Update Now")
+                                Text("Install Now")
                             }
                         }
                     }
@@ -441,6 +462,8 @@ fun AppUpdateDialog(
     onNotify: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -452,7 +475,7 @@ fun AppUpdateDialog(
         },
         title = {
             Text(
-                text = "ScreenInk Self-Updater",
+                text = "ScreenInk Updates",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -466,11 +489,17 @@ fun AppUpdateDialog(
             }
         },
         confirmButton = {
+            val available = uiState as? AppUpdateUiState.UpdateAvailable
             TextButton(
-                onClick = onDismiss,
+                onClick = {
+                    if (available != null) {
+                        viewModel.dismissAutoPrompt(available.release)
+                    }
+                    onDismiss()
+                },
                 modifier = Modifier.testTag("close_update_dialog_button")
             ) {
-                Text("Close")
+                Text(if (available != null) "Later" else "Close")
             }
         }
     )

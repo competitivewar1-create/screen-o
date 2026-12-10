@@ -71,8 +71,6 @@ import com.example.ui.StudyTimerTab
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.FirstStartInputDialog
 import com.example.ui.components.OverlayPermissionDialog
-import com.example.ui.components.RateAppDialog
-import com.example.ui.components.shareScreenInkApp
 import com.example.ui.theme.PanDrawTheme
 import com.example.util.ImageUtils
 import com.example.viewmodel.AppUpdateViewModel
@@ -175,7 +173,6 @@ private fun ScreenInkApp(
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val onboardingCompleted by settingsStore.onboardingCompleted.collectAsStateWithLifecycle()
     val firstStartChosen by settingsStore.firstStartModeChosen.collectAsStateWithLifecycle()
-    val userRating by settingsStore.userRating.collectAsStateWithLifecycle()
     val billingState by billingRepo.state.collectAsStateWithLifecycle()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -207,12 +204,26 @@ private fun ScreenInkApp(
         }
     }
 
+    val autoPromptPending by appUpdateViewModel.autoPromptPending.collectAsStateWithLifecycle()
+
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showFirstStartDialog by remember { mutableStateOf(false) }
-    var showRateDialog by remember { mutableStateOf(false) }
     var showAppUpdateDialog by remember { mutableStateOf(false) }
     var awaitingOverlaySettingsReturn by remember { mutableStateOf(false) }
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(activityContext)) }
+
+    LaunchedEffect(onboardingCompleted) {
+        if (onboardingCompleted) {
+            appUpdateViewModel.autoCheckOnLaunch()
+        }
+    }
+
+    LaunchedEffect(autoPromptPending) {
+        if (autoPromptPending) {
+            showAppUpdateDialog = true
+            appUpdateViewModel.consumeAutoPrompt()
+        }
+    }
 
     val localizedContext = remember(activityContext, settings.language) {
         val locale = Locale.forLanguageTag(settings.language.code)
@@ -527,8 +538,8 @@ private fun ScreenInkApp(
                         onOpenAllFeatures = { viewModel.setDestination(AppDestination.ALL_FEATURES) },
                         onOpenFutureFeatures = { viewModel.setDestination(AppDestination.FUTURE_FEATURES) },
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
-                        onOpenRateDialog = { showRateDialog = true },
-                        onShareApp = { shareScreenInkApp(activityContext) },
+                        onOpenRateDialog = {},
+                        onShareApp = {},
                         onOpenAppUpdates = { showAppUpdateDialog = true },
                         onOpenWhiteboard = {
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
@@ -905,18 +916,6 @@ private fun ScreenInkApp(
                         toggleOverlay(true)
                     },
                     onDismiss = { showFirstStartDialog = false }
-                )
-            }
-
-            if (showRateDialog) {
-                RateAppDialog(
-                    initialRating = userRating,
-                    onSubmitRating = { stars ->
-                        showRateDialog = false
-                        settingsStore.saveRating(stars)
-                        scope.launch { snackbarHostState.showSnackbar("Thanks for rating ScreenInk $stars★!") }
-                    },
-                    onDismiss = { showRateDialog = false }
                 )
             }
 

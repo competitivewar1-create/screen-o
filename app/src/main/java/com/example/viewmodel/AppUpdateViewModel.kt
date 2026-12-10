@@ -37,6 +37,12 @@ class AppUpdateViewModel(
     private val _sourceInput = MutableStateFlow(repository.getSavedSource())
     val sourceInput: StateFlow<String> = _sourceInput.asStateFlow()
 
+    private val _autoCheckEnabled = MutableStateFlow(repository.isAutoCheckEnabled())
+    val autoCheckEnabled: StateFlow<Boolean> = _autoCheckEnabled.asStateFlow()
+
+    private val _autoPromptPending = MutableStateFlow(false)
+    val autoPromptPending: StateFlow<Boolean> = _autoPromptPending.asStateFlow()
+
     private val _uiState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     val uiState: StateFlow<AppUpdateUiState> = _uiState.asStateFlow()
 
@@ -44,9 +50,24 @@ class AppUpdateViewModel(
     val currentVersionCode: Int = BuildConfig.VERSION_CODE
 
     private var activeJob: Job? = null
+    private var autoCheckAttemptedThisSession = false
 
     fun updateSourceInput(value: String) {
         _sourceInput.value = value
+    }
+
+    fun resetToDefaultSource() {
+        _sourceInput.value = AppUpdateRepository.DEFAULT_UPDATE_SOURCE
+        repository.saveSource(AppUpdateRepository.DEFAULT_UPDATE_SOURCE)
+    }
+
+    fun setAutoCheckEnabled(enabled: Boolean) {
+        _autoCheckEnabled.value = enabled
+        repository.setAutoCheckEnabled(enabled)
+    }
+
+    fun consumeAutoPrompt() {
+        _autoPromptPending.value = false
     }
 
     fun clearStatus() {
@@ -54,8 +75,28 @@ class AppUpdateViewModel(
         _uiState.value = AppUpdateUiState.Idle
     }
 
+    fun autoCheckOnLaunch() {
+        if (autoCheckAttemptedThisSession || !_autoCheckEnabled.value) return
+        if (_uiState.value !is AppUpdateUiState.Idle) return
+        autoCheckAttemptedThisSession = true
+        val raw = _sourceInput.value.trim().ifBlank { AppUpdateRepository.DEFAULT_UPDATE_SOURCE }
+        activeJob = viewModelScope.launch {
+            repository.checkForUpdates(raw).onSuccess { res ->
+                if (res is UpdateCheckResult.UpdateAvailable &&
+                    !repository.isReleaseSuppressedForAutoPrompt(res.release.apkDownloadUrl)
+                ) {
+                    _uiState.value = AppUpdateUiState.UpdateAvailable(res.release)
+                    _autoPromptPending.value = true
+                }
+            }
+            // Silent failure on background launch check so offline launches never show error popups.
+        }
+    }
+
     fun checkForUpdates() {
-        val raw = _sourceInput.value.trim()
+        val raw = _sourceInput.value.trim().ifBlank {
+            AppUpdateRepository.DEFAULT_UPDATE_SOURCE.also { _sourceInput.value = it }
+        }
         activeJob?.cancel()
         activeJob = viewModelScope.launch {
             _uiState.value = AppUpdateUiState.Checking(raw)
@@ -96,6 +137,14 @@ class AppUpdateViewModel(
                 )
             }
         }
+    }
+
+    fun markInstallLaunched(release: AppUpdateRelease) {
+        repository.markApkInstallLaunched(release.apkDownloadUrl)
+    }
+
+    fun dismissAutoPrompt(release: AppUpdateRelease) {
+        repository.dismissReleasePrompt(release.apkDownloadUrl)
     }
 
     fun refreshInstallPermission() {
