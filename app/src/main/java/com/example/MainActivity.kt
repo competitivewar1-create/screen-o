@@ -46,10 +46,9 @@ import com.example.data.LocalFriendRoomRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
 import com.example.firebase.attemptAutoSignIn
-import com.example.firebase.authStateFlow
 import com.example.firebase.configureAppCheck
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.firebase.safeAuthStateFlow
+import com.example.firebase.safeCurrentFirebaseUser
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
 import com.example.model.HomeTab
@@ -191,17 +190,21 @@ private fun ScreenInkApp(
     val overlayRunning by ScreenDrawOverlayService.isRunning.collectAsStateWithLifecycle()
     val captures by captureRepo.captures.collectAsStateWithLifecycle()
     val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
-    val currentUser by Firebase.auth.authStateFlow().collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val initialAuthUser = remember(activityContext) { safeCurrentFirebaseUser(activityContext) }
+    val currentUser by remember(activityContext) { safeAuthStateFlow(activityContext) }
+        .collectAsStateWithLifecycle(initialValue = initialAuthUser)
 
     LaunchedEffect(Unit) {
-        val credentialManager = CredentialManager.create(activityContext)
-        attemptAutoSignIn(
-            context = activityContext,
-            credentialManager = credentialManager,
-            onAuthSuccess = {},
-            onUnauthenticated = {},
-            scope = scope
-        )
+        val credentialManager = runCatching { CredentialManager.create(activityContext) }.getOrNull()
+        if (credentialManager != null) {
+            attemptAutoSignIn(
+                context = activityContext,
+                credentialManager = credentialManager,
+                onAuthSuccess = {},
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }

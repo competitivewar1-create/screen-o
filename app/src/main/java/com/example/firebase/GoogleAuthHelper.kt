@@ -35,6 +35,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -45,6 +46,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -64,6 +66,25 @@ private fun resolveDefaultWebClientId(context: Context): String? {
         ?.takeIf { it.isNotBlank() }
 }
 
+fun isFirebaseInitialized(context: Context): Boolean =
+    runCatching {
+        val appContext = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            FirebaseApp.initializeApp(appContext)
+        }
+        FirebaseApp.getApps(appContext).isNotEmpty()
+    }.getOrDefault(false)
+
+fun safeCurrentFirebaseUser(context: Context): FirebaseUser? {
+    if (!isFirebaseInitialized(context)) return null
+    return runCatching { Firebase.auth.currentUser }.getOrNull()
+}
+
+fun safeAuthStateFlow(context: Context): Flow<FirebaseUser?> {
+    if (!isFirebaseInitialized(context)) return flowOf(null)
+    return runCatching { Firebase.auth.authStateFlow() }.getOrElse { flowOf(null) }
+}
+
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         trySend(firebaseAuth.currentUser)
@@ -79,7 +100,11 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (!isFirebaseInitialized(context)) {
+        onUnauthenticated()
+        return
+    }
+    if (safeCurrentFirebaseUser(context) != null) {
         onAuthSuccess()
         return
     }
@@ -118,12 +143,20 @@ fun attemptAutoSignIn(
 
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
+    if (!isFirebaseInitialized(context)) {
+        onAuthError("Firebase is not configured in this build (google-services.json missing).")
+        return
+    }
+    if (credentialManager == null) {
+        onAuthError("Google Credential Manager is not available on this device.")
+        return
+    }
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null) {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
@@ -160,7 +193,7 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutWithCleanup(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onBeforeSignOut: suspend () -> Unit = {},
     onSignOutComplete: () -> Unit = {},
@@ -169,11 +202,11 @@ fun signOutWithCleanup(
         withContext(NonCancellable) {
             try {
                 onBeforeSignOut()
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear credential state: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
                 onSignOutComplete()
             }
         }
@@ -188,7 +221,9 @@ fun GoogleSignInButton(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     var isLoading by remember { mutableStateOf(false) }
 
     Button(

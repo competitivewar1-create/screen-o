@@ -427,7 +427,9 @@ private fun FutureFeaturesScaffold(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

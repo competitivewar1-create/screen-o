@@ -4,10 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.BuildConfig
 import com.example.data.AppUpdateRelease
 import com.example.data.AppUpdateRepository
@@ -117,10 +114,10 @@ class AppUpdateViewModel(
     companion object {
         fun factory(context: Context): ViewModelProvider.Factory {
             val appContext = context.applicationContext
-            return viewModelFactory {
-                initializer {
-                    val app = this[APPLICATION_KEY] ?: appContext
-                    AppUpdateViewModel(AppUpdateRepository(app))
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return AppUpdateViewModel(AppUpdateRepository(appContext)) as T
                 }
             }
         }
