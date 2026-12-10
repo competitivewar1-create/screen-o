@@ -3,6 +3,7 @@ package com.example.data
 import android.graphics.Bitmap
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -142,6 +143,9 @@ class FirebaseAiStudyRepository {
     ): Flow<AiStreamChunk> = flow {
         require(input.isNotBlank() || attachedImage != null) {
             "Enter a question/notes or attach a screenshot first."
+        }
+        check(runCatching { FirebaseApp.getInstance() }.isSuccess) {
+            "Firebase is not configured in this APK build (google-services.json was missing when built). Export the APK from AI Studio or add GOOGLE_SERVICES_JSON in GitHub Actions secrets."
         }
         val requestContent = buildContent(mode, input, attachedImage)
 
