@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.RestorePage
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -106,9 +107,11 @@ import com.example.model.PersonalizationSettings
 import com.example.platform.FeatureRegistry
 import com.example.platform.FeatureStatus
 import com.example.platform.ModularToolRegistry
+import com.example.ui.components.AppUpdateSectionContent
 import com.example.util.ImageUtils
 import com.example.viewmodel.AiStudyUiState
 import com.example.viewmodel.AiStudyViewModel
+import com.example.viewmodel.AppUpdateViewModel
 import com.example.viewmodel.CloudStreamState
 import com.example.viewmodel.CloudSyncViewModel
 import com.google.firebase.Timestamp
@@ -141,6 +144,11 @@ fun FutureFeaturesAndBackupScreen(
     val scope = rememberCoroutineScope()
     val localDb = remember(context) { PanDrawDatabase.getInstance(context.applicationContext) }
     val aiStudyViewModel: AiStudyViewModel = viewModel()
+    val appUpdateViewModel: AppUpdateViewModel = viewModel(
+        factory = remember(context.applicationContext) {
+            AppUpdateViewModel.factory(context.applicationContext)
+        }
+    )
     val aiUiState by aiStudyViewModel.uiState.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
@@ -234,6 +242,7 @@ fun FutureFeaturesAndBackupScreen(
                 snackbarHostState = snackbarHostState,
                 signedInUser = signedInUser,
                 cloudSyncViewModel = cloudSyncViewModel,
+                appUpdateViewModel = appUpdateViewModel,
                 localDb = localDb,
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
@@ -310,6 +319,7 @@ fun FutureFeaturesAndBackupScreen(
             snackbarHostState = snackbarHostState,
             signedInUser = null,
             cloudSyncViewModel = null,
+            appUpdateViewModel = appUpdateViewModel,
             localDb = localDb,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
@@ -389,6 +399,7 @@ private fun FutureFeaturesScaffold(
     snackbarHostState: SnackbarHostState,
     signedInUser: FirebaseUser?,
     cloudSyncViewModel: CloudSyncViewModel?,
+    appUpdateViewModel: AppUpdateViewModel,
     localDb: PanDrawDatabase,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -1110,7 +1121,22 @@ private fun FutureFeaturesScaffold(
                     }
                 }
 
-                // 6. Modular Platform Capability Registry
+                // 6. Direct In-Place App Updates (GitHub Releases / version.json)
+                item {
+                    HubCard(
+                        title = "App Updates (GitHub / Direct APK)",
+                        icon = Icons.Default.SystemUpdate
+                    ) {
+                        AppUpdateSectionContent(
+                            viewModel = appUpdateViewModel,
+                            onNotify = { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
+                        )
+                    }
+                }
+
+                // 7. Modular Platform Capability Registry
                 item {
                     Text(
                         text = "Platform Registry (${ModularToolRegistry.allDescriptors.size} modular tools)",

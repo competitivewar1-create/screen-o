@@ -69,12 +69,14 @@ import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
 import com.example.ui.PremiumScreen
 import com.example.ui.StudyTimerTab
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.FirstStartInputDialog
 import com.example.ui.components.OverlayPermissionDialog
 import com.example.ui.components.RateAppDialog
 import com.example.ui.components.shareScreenInkApp
 import com.example.ui.theme.PanDrawTheme
 import com.example.util.ImageUtils
+import com.example.viewmodel.AppUpdateViewModel
 import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
 import com.example.viewmodel.PdfStudioViewModel
@@ -165,6 +167,11 @@ private fun ScreenInkApp(
             StudyTimerViewModel.factory(activityContext.applicationContext)
         }
     )
+    val appUpdateViewModel: AppUpdateViewModel = viewModel(
+        factory = remember(activityContext.applicationContext) {
+            AppUpdateViewModel.factory(activityContext.applicationContext)
+        }
+    )
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val onboardingCompleted by settingsStore.onboardingCompleted.collectAsStateWithLifecycle()
@@ -200,6 +207,7 @@ private fun ScreenInkApp(
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showFirstStartDialog by remember { mutableStateOf(false) }
     var showRateDialog by remember { mutableStateOf(false) }
+    var showAppUpdateDialog by remember { mutableStateOf(false) }
     var awaitingOverlaySettingsReturn by remember { mutableStateOf(false) }
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(activityContext)) }
 
@@ -518,6 +526,7 @@ private fun ScreenInkApp(
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
                         onOpenRateDialog = { showRateDialog = true },
                         onShareApp = { shareScreenInkApp(activityContext) },
+                        onOpenAppUpdates = { showAppUpdateDialog = true },
                         onOpenWhiteboard = {
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
                             viewModel.openNewWhiteboard()
@@ -919,6 +928,16 @@ private fun ScreenInkApp(
                         openAppDetailsSettings()
                     },
                     onDismiss = { showOverlayPermissionDialog = false }
+                )
+            }
+
+            if (showAppUpdateDialog) {
+                AppUpdateDialog(
+                    viewModel = appUpdateViewModel,
+                    onNotify = { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    },
+                    onDismiss = { showAppUpdateDialog = false }
                 )
             }
         }

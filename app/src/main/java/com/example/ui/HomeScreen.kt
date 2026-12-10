@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -99,6 +100,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.model.AppThemeMode
 import com.example.model.HomeTab
@@ -161,6 +163,7 @@ fun HomeScreen(
     onOpenPremium: () -> Unit = {},
     onOpenRateDialog: () -> Unit = {},
     onShareApp: () -> Unit = {},
+    onOpenAppUpdates: () -> Unit = {},
     onOpenWhiteboard: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onResumeDraft: () -> Unit,
@@ -310,6 +313,7 @@ fun HomeScreen(
                                 onOpenPremium = onOpenPremium,
                                 onOpenRateDialog = onOpenRateDialog,
                                 onShareApp = onShareApp,
+                                onOpenAppUpdates = onOpenAppUpdates,
                                 onOpenWhiteboard = onOpenWhiteboard,
                                 onAnnotateScreenshot = onAnnotateScreenshot,
                                 onResumeDraft = onResumeDraft,
@@ -366,6 +370,7 @@ private fun StudioDashboardContent(
     onOpenPremium: () -> Unit,
     onOpenRateDialog: () -> Unit,
     onShareApp: () -> Unit,
+    onOpenAppUpdates: () -> Unit,
     onOpenWhiteboard: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onResumeDraft: () -> Unit,
@@ -435,7 +440,8 @@ private fun StudioDashboardContent(
                     ThemeModeSegmentedRow(themeMode = themeMode, onSelectThemeMode = onSelectThemeMode)
                     StudioFooterActions(
                         onOpenRateDialog = onOpenRateDialog,
-                        onShareApp = onShareApp
+                        onShareApp = onShareApp,
+                        onOpenAppUpdates = onOpenAppUpdates
                     )
                 }
 
@@ -530,7 +536,8 @@ private fun StudioDashboardContent(
                 item {
                     StudioFooterActions(
                         onOpenRateDialog = onOpenRateDialog,
-                        onShareApp = onShareApp
+                        onShareApp = onShareApp,
+                        onOpenAppUpdates = onOpenAppUpdates
                     )
                 }
             }
@@ -1460,53 +1467,90 @@ private fun BentoCompactCard(
 private fun StudioFooterActions(
     onOpenRateDialog: () -> Unit,
     onShareApp: () -> Unit,
+    onOpenAppUpdates: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-            modifier = Modifier
-                .weight(1f)
-                .clip(CircleShape)
-                .clickable(onClick = onOpenRateDialog)
-                .minimumInteractiveComponentSize()
-                .testTag("home_rate_card")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenRateDialog)
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_rate_card")
             ) {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    tint = GoldPremium,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "Rate ScreenInk",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = GoldPremium,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Rate ScreenInk",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .clickable(onClick = onShareApp)
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_share_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Share Studio",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
+
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .clip(CircleShape)
-                .clickable(onClick = onShareApp)
+                .clickable(onClick = onOpenAppUpdates)
                 .minimumInteractiveComponentSize()
-                .testTag("home_share_card")
+                .testTag("home_updates_card")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1514,14 +1558,14 @@ private fun StudioFooterActions(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.Share,
+                    imageVector = Icons.Default.SystemUpdate,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Share Studio",
+                    text = "Check for App Updates • v${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )

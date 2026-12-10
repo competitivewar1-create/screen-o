@@ -337,6 +337,69 @@ class ScreenInkFeaturesTest {
         val unknownNote = com.example.data.CloudAiStudyNote(mode = "LEGACY_UNKNOWN")
         assertEquals(com.example.data.AiStudyMode.MATH_SOLVER, unknownNote.resolvedMode())
     }
+
+    @Test
+    fun appUpdateMatcher_normalizesGitHubAndJsonUrls() {
+        assertEquals(
+            "https://api.github.com/repos/alice/ScreenInk/releases/latest",
+            com.example.data.AppUpdateVersionMatcher.normalizeSourceToEndpoint("alice/ScreenInk")
+        )
+        assertEquals(
+            "https://api.github.com/repos/alice/ScreenInk/releases/latest",
+            com.example.data.AppUpdateVersionMatcher.normalizeSourceToEndpoint("https://github.com/alice/ScreenInk")
+        )
+        assertEquals(
+            "https://example.com/updates/version.json",
+            com.example.data.AppUpdateVersionMatcher.normalizeSourceToEndpoint("https://example.com/updates/version.json")
+        )
+        val httpError = runCatching {
+            com.example.data.AppUpdateVersionMatcher.normalizeSourceToEndpoint("http://example.com/version.json")
+        }
+        assertTrue(httpError.isFailure)
+    }
+
+    @Test
+    fun appUpdateMatcher_parsesVersionJsonAndGitHubReleases() {
+        val newerJson = """
+            {
+              "versionCode": 2,
+              "versionName": "1.1",
+              "apkUrl": "https://github.com/alice/ScreenInk/releases/download/v1.1/ScreenInk-1.1.apk",
+              "changelog": "Added self-updater"
+            }
+        """.trimIndent()
+        val res1 = com.example.data.AppUpdateVersionMatcher.parseVersionJson(newerJson, 1, "1.0")
+        assertTrue(res1 is com.example.data.UpdateCheckResult.UpdateAvailable)
+        val rel1 = (res1 as com.example.data.UpdateCheckResult.UpdateAvailable).release
+        assertEquals(2, rel1.versionCode)
+        assertEquals("1.1", rel1.versionName)
+
+        val sameJson = """{"versionCode": 1, "versionName": "1.0", "apkUrl": "https://example.com/a.apk"}"""
+        val res2 = com.example.data.AppUpdateVersionMatcher.parseVersionJson(sameJson, 1, "1.0")
+        assertTrue(res2 is com.example.data.UpdateCheckResult.UpToDate)
+
+        val ghRelease = """
+            {
+              "tag_name": "v1.10+build5",
+              "name": "ScreenInk 1.10",
+              "body": "Faster canvas",
+              "html_url": "https://github.com/alice/ScreenInk/releases/tag/v1.10+build5",
+              "assets": [
+                {
+                  "name": "ScreenInk-1.10.apk",
+                  "browser_download_url": "https://github.com/alice/ScreenInk/releases/download/v1.10/ScreenInk-1.10.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val ghRes = com.example.data.AppUpdateVersionMatcher.parseGitHubReleaseJson(ghRelease, 1, "1.2")
+        assertTrue(ghRes is com.example.data.UpdateCheckResult.UpdateAvailable)
+        val ghRel = (ghRes as com.example.data.UpdateCheckResult.UpdateAvailable).release
+        assertEquals(5, ghRel.versionCode)
+        assertEquals("1.10", ghRel.versionName)
+        assertTrue(com.example.data.AppUpdateVersionMatcher.isNewerVersion(-1, "1.10", 1, "1.2"))
+        assertTrue(!com.example.data.AppUpdateVersionMatcher.isNewerVersion(-1, "1.0", 1, "1.0"))
+    }
 }
 
 
