@@ -175,6 +175,7 @@ private fun ScreenInkApp(
     val timerState by studyTimerViewModel.uiState.collectAsStateWithLifecycle()
     val overlayRunning by ScreenDrawOverlayService.isRunning.collectAsStateWithLifecycle()
     val captures by captureRepo.captures.collectAsStateWithLifecycle()
+    val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
 
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showFirstStartDialog by remember { mutableStateOf(false) }
@@ -457,6 +458,7 @@ private fun ScreenInkApp(
                         isOverlayActive = uiState.isOverlayActive,
                         isPremium = billingState.isPremium,
                         selectedMascot = settings.selectedMascot,
+                        activeWorkspaceProfile = settings.workspaceProfile,
                         enabledModules = settings.enabledHomeModules,
                         drawingHistory = drawingHistory,
                         autoSaveDraft = autoSaveDraft,
@@ -477,6 +479,12 @@ private fun ScreenInkApp(
                                 showFirstStartDialog = true
                             } else {
                                 toggleOverlay(true)
+                            }
+                        },
+                        onSelectWorkspaceProfile = { profile ->
+                            settingsStore.applyWorkspaceProfile(profile)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Switched to ${profile.title}")
                             }
                         },
                         onToggleHomeModule = { module -> settingsStore.toggleHomeWorkspaceModule(module) },
@@ -722,6 +730,7 @@ private fun ScreenInkApp(
 
                     AppDestination.CAPTURE_VAULT -> CaptureVaultScreen(
                         captures = captures,
+                        recordings = recordings,
                         snackbarHostState = snackbarHostState,
                         onRenameCapture = { id, title ->
                             scope.launch { captureRepo.renameCapture(id, title) }
@@ -795,6 +804,45 @@ private fun ScreenInkApp(
                                     activityContext.startActivity(Intent.createChooser(shareIntent, "Share Captures PDF"))
                                     snackbarHostState.showSnackbar("PDF saved to Downloads/ScreenInk")
                                 }
+                            }
+                        },
+                        onPlayRecording = { rec ->
+                            scope.launch {
+                                val uri = captureRepo.getRecordingUri(rec)
+                                if (uri != null) {
+                                    val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "video/mp4")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    runCatching {
+                                        activityContext.startActivity(Intent.createChooser(playIntent, "Play Lesson Video"))
+                                    }.onFailure {
+                                        snackbarHostState.showSnackbar("No video player app found")
+                                    }
+                                } else {
+                                    snackbarHostState.showSnackbar("Recording file not found")
+                                }
+                            }
+                        },
+                        onShareRecording = { rec ->
+                            scope.launch {
+                                val uri = captureRepo.getRecordingUri(rec)
+                                if (uri != null) {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "video/mp4"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    activityContext.startActivity(Intent.createChooser(shareIntent, "Share Lesson Video"))
+                                } else {
+                                    snackbarHostState.showSnackbar("Recording file not found")
+                                }
+                            }
+                        },
+                        onDeleteRecording = { id ->
+                            scope.launch {
+                                captureRepo.deleteRecording(id)
+                                snackbarHostState.showSnackbar("Recording deleted")
                             }
                         },
                         onStartOverlay = {

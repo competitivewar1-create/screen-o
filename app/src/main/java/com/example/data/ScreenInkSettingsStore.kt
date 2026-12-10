@@ -230,6 +230,42 @@ class ScreenInkSettingsStore(context: Context) {
         )
     }
 
+    fun setStrokeStabilizerAmount(amount: Float) = updateAndPersist {
+        it.copy(strokeStabilizerAmount = amount.coerceIn(0f, 1f))
+    }
+
+    fun setPressureCurveIntensity(intensity: Float) = updateAndPersist {
+        it.copy(pressureCurveIntensity = intensity.coerceIn(0.4f, 1.8f))
+    }
+
+    fun applyWorkspaceProfile(profile: com.example.model.WorkspaceProfile) = updateAndPersist { cur ->
+        when (profile) {
+            com.example.model.WorkspaceProfile.FULL_STUDIO -> cur.copy(
+                workspaceProfile = profile,
+                enabledHomeModules = defaultEnabledHomeModules,
+                shrinkToolbarToTwoTools = false,
+            )
+            com.example.model.WorkspaceProfile.TEACHER_MODE -> cur.copy(
+                workspaceProfile = profile,
+                enabledHomeModules = profile.modules,
+                floatingButtonStyle = FloatingButtonStyle.SPLIT_CAPSULE,
+                shrinkToolbarToTwoTools = false,
+            )
+            com.example.model.WorkspaceProfile.STUDENT_MODE -> cur.copy(
+                workspaceProfile = profile,
+                enabledHomeModules = profile.modules,
+                floatingButtonStyle = FloatingButtonStyle.GLASS_PILL,
+                shrinkToolbarToTwoTools = false,
+            )
+            com.example.model.WorkspaceProfile.MINIMAL_PEN -> cur.copy(
+                workspaceProfile = profile,
+                enabledHomeModules = profile.modules,
+                floatingButtonStyle = FloatingButtonStyle.ORB_BUBBLE,
+                shrinkToolbarToTwoTools = true,
+            )
+        }
+    }
+
     /** Save unlimited custom pen presets. */
     fun addPenPreset(preset: SavedPenPreset, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
         updateAndPersist { cur ->
@@ -388,6 +424,9 @@ class ScreenInkSettingsStore(context: Context) {
                 .putBoolean(KEY_FLOATING_BUTTON_LABEL, s.floatingButtonShowLabel)
                 .putBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, s.floatingButtonEdgeSnap)
                 .putBoolean(KEY_FLOATING_BUTTON_DBL_TAP, s.floatingButtonDoubleTapToggle)
+                .putString(KEY_WORKSPACE_PROFILE, s.workspaceProfile.name)
+                .putFloat(KEY_STROKE_STABILIZER, s.strokeStabilizerAmount)
+                .putFloat(KEY_PRESSURE_CURVE, s.pressureCurveIntensity)
                 .apply()
         } finally {
             isWritingSelf = false
@@ -554,6 +593,14 @@ class ScreenInkSettingsStore(context: Context) {
             floatingButtonShowLabel = prefs.getBoolean(KEY_FLOATING_BUTTON_LABEL, true),
             floatingButtonEdgeSnap = prefs.getBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, true),
             floatingButtonDoubleTapToggle = prefs.getBoolean(KEY_FLOATING_BUTTON_DBL_TAP, true),
+            workspaceProfile = prefs.getString(
+                KEY_WORKSPACE_PROFILE,
+                com.example.model.WorkspaceProfile.FULL_STUDIO.name
+            )?.let {
+                runCatching { com.example.model.WorkspaceProfile.valueOf(it) }.getOrNull()
+            } ?: com.example.model.WorkspaceProfile.FULL_STUDIO,
+            strokeStabilizerAmount = prefs.getFloat(KEY_STROKE_STABILIZER, 0.45f).coerceIn(0f, 1f),
+            pressureCurveIntensity = prefs.getFloat(KEY_PRESSURE_CURVE, 1.0f).coerceIn(0.4f, 1.8f),
         )
     }
 
@@ -599,5 +646,8 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_FLOATING_BUTTON_LABEL = "floating_button_label"
         private const val KEY_FLOATING_BUTTON_EDGE_SNAP = "floating_button_edge_snap"
         private const val KEY_FLOATING_BUTTON_DBL_TAP = "floating_button_dbl_tap"
+        private const val KEY_WORKSPACE_PROFILE = "workspace_profile"
+        private const val KEY_STROKE_STABILIZER = "stroke_stabilizer_amount"
+        private const val KEY_PRESSURE_CURVE = "pressure_curve_intensity"
     }
 }

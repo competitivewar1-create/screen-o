@@ -287,6 +287,58 @@ fun PersonalizeScreen(
                                 checked = settings.penShortcutRingEnabled,
                                 onCheckedChange = { enabled -> settingsStore.setPenShortcutRing(enabled) }
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Stroke Stabilizer (Smoothing)", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = "${(settings.strokeStabilizerAmount * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = settings.strokeStabilizerAmount,
+                                onValueChange = { settingsStore.setStrokeStabilizerAmount(it) },
+                                valueRange = 0f..1f,
+                                modifier = Modifier.testTag("stroke_stabilizer_slider")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Stylus Pressure Curve", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = String.format("%.1fx", settings.pressureCurveIntensity),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = settings.pressureCurveIntensity,
+                                onValueChange = { settingsStore.setPressureCurveIntensity(it) },
+                                valueRange = 0.4f..1.8f,
+                                modifier = Modifier.testTag("pressure_curve_slider")
+                            )
+                            Text("1-Tap Workspace Mode", style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                com.example.model.WorkspaceProfile.entries.forEach { profile ->
+                                    FilterChip(
+                                        selected = settings.workspaceProfile == profile,
+                                        onClick = { settingsStore.applyWorkspaceProfile(profile) },
+                                        label = { Text("${profile.glyph} ${profile.title}") },
+                                        modifier = Modifier.testTag("personalize_profile_${profile.name.lowercase()}")
+                                    )
+                                }
+                            }
                             OutlinedButton(
                                 onClick = { showStylusMenuCustomizer = true },
                                 modifier = Modifier.fillMaxWidth().testTag("customize_stylus_menu_button")

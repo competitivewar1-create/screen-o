@@ -69,6 +69,7 @@ class OverlayDrawingCanvasView(
             val isLaser: Boolean = false,
             val isRainbow: Boolean = false,
             val createdAtMs: Long = 0L,
+            val pointPressures: List<Float> = emptyList(),
         ) : OverlayItem
 
         data class ShapeItem(
@@ -101,10 +102,24 @@ class OverlayDrawingCanvasView(
         ) : OverlayItem
     }
 
+    private data class OverlaySlide(
+        val items: MutableList<OverlayItem> = mutableListOf(),
+        val undoStack: MutableList<List<OverlayItem>> = mutableListOf(),
+        val redoStack: MutableList<List<OverlayItem>> = mutableListOf(),
+        var paperStyle: OverlayPaperStyle = OverlayPaperStyle.TRANSPARENT,
+        var paperColorArgb: Int = 0xFFFAF8F2.toInt(),
+        var paperOpacity: Float = 0.92f,
+    )
+
     private var nextId = 1L
-    private var items = mutableListOf<OverlayItem>()
-    private val undoStack = mutableListOf<List<OverlayItem>>()
-    private val redoStack = mutableListOf<List<OverlayItem>>()
+    private val slides = mutableListOf(OverlaySlide())
+    var currentSlideIndex = 0
+        private set
+    val slideCount: Int get() = slides.size
+
+    private var items = slides[0].items
+    private var undoStack = slides[0].undoStack
+    private var redoStack = slides[0].redoStack
     private var undoLimit = 15
 
     private var activeTool = OverlayTool.PEN
@@ -122,6 +137,11 @@ class OverlayDrawingCanvasView(
     private var highlighterAlpha = 95
     private var angleSnap15 = true
     private var isPremium = false
+
+    private var strokeSmoothingEnabled = true
+    private var pressureSensitivityEnabled = true
+    private var strokeStabilizerAmount = 0.45f
+    private var pressureCurveIntensity = 1.0f
 
     private var inputDrawMode = InputDrawMode.FINGER_AND_PEN
     private var palmRejectionEnabled = true
@@ -142,6 +162,7 @@ class OverlayDrawingCanvasView(
 
     // Active stroke / shape / lasso state
     private var currentPoints = mutableListOf<Pair<Float, Float>>()
+    private var currentPressures = mutableListOf<Float>()
     private var activeStrokeStartMs = 0L
     private var shapeStartX = 0f
     private var shapeStartY = 0f
@@ -210,8 +231,98 @@ class OverlayDrawingCanvasView(
         shortcutRingEnabled = shortcutRing
     }
 
+    fun setStrokeDynamics(
+        stabilizerAmount: Float,
+        pressureIntensity: Float,
+        smoothingEnabled: Boolean,
+        pressureEnabled: Boolean,
+    ) {
+        strokeStabilizerAmount = stabilizerAmount.coerceIn(0f, 1f)
+        pressureCurveIntensity = pressureIntensity.coerceIn(0.4f, 1.8f)
+        strokeSmoothingEnabled = smoothingEnabled
+        pressureSensitivityEnabled = pressureEnabled
+    }
+
     fun setFullscreenMode(fullscreen: Boolean) {
         isFullscreenMode = fullscreen
+    }
+
+    private fun saveCurrentSlideState() {
+        val cur = slides[currentSlideIndex]
+        cur.items.clear()
+        cur.items.addAll(items)
+        cur.paperStyle = activePaperStyle
+        cur.paperColorArgb = paperColorArgb
+        cur.paperOpacity = paperOpacity
+    }
+
+    private fun loadSlideState(index: Int) {
+        val target = slides[index]
+        currentSlideIndex = index
+        items = target.items
+        undoStack = target.undoStack
+        redoStack = target.redoStack
+        activePaperStyle = target.paperStyle
+        paperColorArgb = target.paperColorArgb
+        paperOpacity = target.paperOpacity
+        currentPoints.clear()
+        currentPressures.clear()
+        lassoPolygon.clear()
+        selectedIds.clear()
+        isDrawingShape = false
+        onSelectionChanged(false)
+        invalidate()
+    }
+
+    fun addNewSlide(): Int {
+        if (slides.size >= 30) return currentSlideIndex
+        saveCurrentSlideState()
+        val next = OverlaySlide(
+            paperStyle = activePaperStyle,
+            paperColorArgb = paperColorArgb,
+            paperOpacity = paperOpacity
+        )
+        slides.add(currentSlideIndex + 1, next)
+        loadSlideState(currentSlideIndex + 1)
+        return currentSlideIndex
+    }
+
+    fun switchToSlide(index: Int): Int {
+        val bounded = index.coerceIn(0, slides.lastIndex)
+        if (bounded == currentSlideIndex) return currentSlideIndex
+        saveCurrentSlideState()
+        loadSlideState(bounded)
+        return currentSlideIndex
+    }
+
+    fun deleteCurrentSlide(): Int {
+        if (slides.size <= 1) {
+            clearStrokes()
+            return 0
+        }
+        slides.removeAt(currentSlideIndex)
+        val nextIdx = currentSlideIndex.coerceAtMost(slides.lastIndex)
+        loadSlideState(nextIdx)
+        return currentSlideIndex
+    }
+
+    fun renderAllSlidesBitmaps(): List<android.graphics.Bitmap> {
+        saveCurrentSlideState()
+        val prevIdx = currentSlideIndex
+        val result = mutableListOf<android.graphics.Bitmap>()
+        for (i in slides.indices) {
+            loadSlideState(i)
+            result.add(renderPaperBitmap())
+        }
+        loadSlideState(prevIdx)
+        return result
+    }
+
+    fun extractAllTextHints(): List<String> {
+        saveCurrentSlideState()
+        return slides.flatMap { slide ->
+            slide.items.filterIsInstance<OverlayItem.TextItem>().map { it.text }
+        }
     }
 
     fun getSelectedItemIds(): Set<Long> = selectedIds.toSet()
@@ -690,10 +801,12 @@ class OverlayDrawingCanvasView(
                 return true
             }
             OverlayTool.PEN, OverlayTool.HIGHLIGHTER, OverlayTool.LASER -> {
+                val rawPressure = event.pressure.takeIf { it > 0f && it.isFinite() }?.coerceIn(0.15f, 1.35f) ?: 1f
                 when (action) {
                     MotionEvent.ACTION_DOWN -> {
                         val pt = maybeSnapPointToRuler(x, y)
                         currentPoints = mutableListOf(pt)
+                        currentPressures = mutableListOf(rawPressure)
                         activeStrokeStartMs = System.currentTimeMillis()
                         mainHandler.removeCallbacks(straightenRunnable)
                         if (activeTool == OverlayTool.PEN) {
@@ -703,9 +816,10 @@ class OverlayDrawingCanvasView(
                     }
                     MotionEvent.ACTION_MOVE -> {
                         for (h in 0 until event.historySize) {
-                            currentPoints.add(maybeSnapPointToRuler(event.getHistoricalX(h), event.getHistoricalY(h)))
+                            val hp = event.getHistoricalPressure(0, h).takeIf { it > 0f && it.isFinite() }?.coerceIn(0.15f, 1.35f) ?: rawPressure
+                            appendStabilizedPoint(maybeSnapPointToRuler(event.getHistoricalX(h), event.getHistoricalY(h)), hp)
                         }
-                        currentPoints.add(maybeSnapPointToRuler(x, y))
+                        appendStabilizedPoint(maybeSnapPointToRuler(x, y), rawPressure)
                         mainHandler.removeCallbacks(straightenRunnable)
                         if (activeTool == OverlayTool.PEN) {
                             mainHandler.postDelayed(straightenRunnable, 520L)
@@ -714,16 +828,26 @@ class OverlayDrawingCanvasView(
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         mainHandler.removeCallbacks(straightenRunnable)
-                        currentPoints.add(maybeSnapPointToRuler(x, y))
+                        appendStabilizedPoint(maybeSnapPointToRuler(x, y), rawPressure)
                         if (currentPoints.isNotEmpty()) {
                             val isHighlighter = activeTool == OverlayTool.HIGHLIGHTER
                             val isLaser = activeTool == OverlayTool.LASER
                             if (!isLaser) pushUndoSnapshot()
                             val committedId = nextId++
+                            val finalPts = if (!isLaser && strokeSmoothingEnabled && strokeStabilizerAmount >= 0.25f && currentPoints.size >= 4) {
+                                smoothOverlayPoints(currentPoints, if (strokeStabilizerAmount >= 0.72f) 2 else 1)
+                            } else {
+                                currentPoints.toList()
+                            }
+                            val finalPressures = if (finalPts.size == currentPressures.size) {
+                                currentPressures.toList()
+                            } else {
+                                interpolatePressures(currentPressures, finalPts.size)
+                            }
                             items.add(
                                 OverlayItem.StrokeItem(
                                     id = committedId,
-                                    points = currentPoints.toList(),
+                                    points = finalPts,
                                     color = activeColor,
                                     widthPx = when {
                                         isHighlighter -> strokeWidthPx * 2.4f
@@ -736,7 +860,8 @@ class OverlayDrawingCanvasView(
                                     isHighlighter = isHighlighter,
                                     isLaser = isLaser,
                                     isRainbow = isLaser && activeLaserMode == LaserMode.RAINBOW,
-                                    createdAtMs = System.currentTimeMillis()
+                                    createdAtMs = System.currentTimeMillis(),
+                                    pointPressures = finalPressures
                                 )
                             )
                             if (activeTool == OverlayTool.PEN && !isLaser) {
@@ -744,6 +869,7 @@ class OverlayDrawingCanvasView(
                             }
                         }
                         currentPoints.clear()
+                        currentPressures.clear()
                         invalidate()
                     }
                 }
@@ -845,7 +971,8 @@ class OverlayDrawingCanvasView(
                             widthPx = item.widthPx,
                             alpha = item.alpha,
                             penStyle = item.penStyle,
-                            linePattern = item.linePattern
+                            linePattern = item.linePattern,
+                            pressures = item.pointPressures
                         )
                     }
                 }
@@ -910,7 +1037,8 @@ class OverlayDrawingCanvasView(
                     widthPx = if (isHi) strokeWidthPx * 2.4f else strokeWidthPx,
                     alpha = if (isHi) highlighterAlpha else (penOpacity * 255f).roundToInt(),
                     penStyle = if (isHi) PenStyle.NORMAL else activePenStyle,
-                    linePattern = if (isHi) LinePattern.SOLID else activeLinePattern
+                    linePattern = if (isHi) LinePattern.SOLID else activeLinePattern,
+                    pressures = currentPressures
                 )
             }
         }
@@ -1036,6 +1164,7 @@ class OverlayDrawingCanvasView(
         alpha: Int,
         penStyle: PenStyle,
         linePattern: LinePattern,
+        pressures: List<Float> = emptyList(),
     ) {
         if (points.isEmpty()) return
         paint.color = color
@@ -1044,6 +1173,11 @@ class OverlayDrawingCanvasView(
             LinePattern.DASHED -> DashPathEffect(floatArrayOf(max(dpF(8f), widthPx * 2.8f), max(dpF(5f), widthPx * 1.8f)), 0f)
             LinePattern.DOTTED -> DashPathEffect(floatArrayOf(dpF(1f), max(dpF(6f), widthPx * 2.1f)), 0f)
         }
+        val hasVariablePressure = pressureSensitivityEnabled &&
+            pressures.size == points.size &&
+            pressures.size >= 2 &&
+            ((pressures.maxOrNull() ?: 1f) - (pressures.minOrNull() ?: 1f)) > 0.05f
+
         when (penStyle) {
             PenStyle.CALLIGRAPHY -> {
                 paint.alpha = alpha
@@ -1069,8 +1203,11 @@ class OverlayDrawingCanvasView(
                     val a = points[i]
                     val b = points[i + 1]
                     val dist = hypot(b.first - a.first, b.second - a.second)
-                    val factor = (1.35f - (dist / dpF(45f))).coerceIn(0.45f, 1.35f)
-                    paint.strokeWidth = widthPx * factor
+                    val velocityFactor = (1.35f - (dist / dpF(45f))).coerceIn(0.45f, 1.35f)
+                    val pMul = if (hasVariablePressure) {
+                        pressureWidthFactor(pressures[i])
+                    } else 1f
+                    paint.strokeWidth = widthPx * velocityFactor * pMul
                     canvas.drawLine(a.first, a.second, b.first, b.second, paint)
                 }
             }
@@ -1084,11 +1221,68 @@ class OverlayDrawingCanvasView(
             }
             PenStyle.NORMAL -> {
                 paint.alpha = alpha
-                paint.strokeWidth = widthPx
-                canvas.drawPath(buildSmoothPath(points), paint)
+                if (hasVariablePressure && linePattern == LinePattern.SOLID) {
+                    for (i in 0 until points.lastIndex) {
+                        val a = points[i]
+                        val b = points[i + 1]
+                        val p = (pressures[i] + pressures[i + 1]) * 0.5f
+                        paint.strokeWidth = (widthPx * pressureWidthFactor(p)).coerceAtLeast(dpF(1f))
+                        canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                    }
+                } else {
+                    paint.strokeWidth = widthPx
+                    canvas.drawPath(buildSmoothPath(points), paint)
+                }
             }
         }
         paint.pathEffect = null
+    }
+
+    private fun pressureWidthFactor(rawPressure: Float): Float {
+        val delta = (rawPressure - 0.5f) * pressureCurveIntensity
+        return (1f + delta).coerceIn(0.45f, 1.75f)
+    }
+
+    private fun appendStabilizedPoint(pt: Pair<Float, Float>, pressure: Float) {
+        val prev = currentPoints.lastOrNull()
+        val resolved = if (prev != null && strokeSmoothingEnabled && strokeStabilizerAmount > 0.02f && activeTool != OverlayTool.LASER) {
+            val weight = (1f - strokeStabilizerAmount * 0.68f).coerceIn(0.24f, 1f)
+            (prev.first + (pt.first - prev.first) * weight) to (prev.second + (pt.second - prev.second) * weight)
+        } else {
+            pt
+        }
+        currentPoints.add(resolved)
+        currentPressures.add(pressure)
+    }
+
+    private fun smoothOverlayPoints(points: List<Pair<Float, Float>>, iterations: Int): List<Pair<Float, Float>> {
+        var cur = points
+        repeat(iterations.coerceIn(1, 2)) {
+            if (cur.size < 3) return cur
+            val next = ArrayList<Pair<Float, Float>>(cur.size * 2)
+            next.add(cur.first())
+            for (i in 0 until cur.lastIndex) {
+                val p0 = cur[i]
+                val p1 = cur[i + 1]
+                next.add((0.75f * p0.first + 0.25f * p1.first) to (0.75f * p0.second + 0.25f * p1.second))
+                next.add((0.25f * p0.first + 0.75f * p1.first) to (0.25f * p0.second + 0.75f * p1.second))
+            }
+            next.add(cur.last())
+            cur = next
+        }
+        return cur
+    }
+
+    private fun interpolatePressures(src: List<Float>, targetCount: Int): List<Float> {
+        if (src.isEmpty() || targetCount <= 0) return emptyList()
+        if (src.size == 1) return List(targetCount) { src[0] }
+        return List(targetCount) { idx ->
+            val ratio = (idx.toFloat() / (targetCount - 1).coerceAtLeast(1)) * (src.lastIndex)
+            val lo = ratio.toInt().coerceIn(0, src.lastIndex)
+            val hi = (lo + 1).coerceIn(0, src.lastIndex)
+            val t = ratio - lo
+            src[lo] + (src[hi] - src[lo]) * t
+        }
     }
 
     private fun drawLaserStroke(

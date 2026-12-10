@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.model.CaptureKind
 import com.example.model.OverlayCaptureItem
+import com.example.model.RecordedLessonItem
 import com.example.util.ImageUtils
 import com.example.util.PdfExportResult
 import com.example.util.PdfUtils
@@ -28,16 +29,23 @@ class OverlayCaptureRepository private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val capturesDir = File(appContext.filesDir, "overlay_captures").apply { mkdirs() }
     private val indexFile = File(capturesDir, "captures_index.json")
+    private val recordingsDir = File(appContext.filesDir, "overlay_recordings").apply { mkdirs() }
+    private val recordingsIndexFile = File(recordingsDir, "recordings_index.json")
 
     private val _captures = MutableStateFlow<List<OverlayCaptureItem>>(emptyList())
     val captures: StateFlow<List<OverlayCaptureItem>> = _captures.asStateFlow()
 
+    private val _recordings = MutableStateFlow<List<RecordedLessonItem>>(emptyList())
+    val recordings: StateFlow<List<RecordedLessonItem>> = _recordings.asStateFlow()
+
     init {
         _captures.value = readIndexFromDisk()
+        _recordings.value = readRecordingsFromDisk()
     }
 
     fun reload() {
         _captures.value = readIndexFromDisk()
+        _recordings.value = readRecordingsFromDisk()
     }
 
     suspend fun saveCapture(
@@ -187,6 +195,97 @@ class OverlayCaptureRepository private constructor(context: Context) {
             )
         }
         indexFile.writeText(arr.toString())
+    }
+
+    fun createRecordingOutputFile(): File {
+        recordingsDir.mkdirs()
+        return File(recordingsDir, "lesson_${System.currentTimeMillis()}.mp4")
+    }
+
+    suspend fun registerRecording(
+        file: File,
+        durationMs: Long,
+        hasAudio: Boolean,
+        customTitle: String? = null,
+    ): RecordedLessonItem? = withContext(Dispatchers.IO) {
+        if (!file.exists() || file.length() <= 0L) return@withContext null
+        val now = System.currentTimeMillis()
+        val timeLabel = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(now))
+        val item = RecordedLessonItem(
+            id = "rec_$now",
+            title = customTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "Lesson Recording • $timeLabel",
+            filePath = file.absolutePath,
+            durationMs = durationMs.coerceAtLeast(1000L),
+            hasAudio = hasAudio,
+            createdAt = now
+        )
+        synchronized(lock) {
+            val updated = listOf(item) + readRecordingsFromDisk().filterNot { it.id == item.id }
+            writeRecordingsToDisk(updated)
+            _recordings.value = updated
+        }
+        item
+    }
+
+    suspend fun deleteRecording(id: String) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val existing = readRecordingsFromDisk()
+            existing.firstOrNull { it.id == id }?.let { item ->
+                runCatching { File(item.filePath).delete() }
+            }
+            val updated = existing.filterNot { it.id == id }
+            writeRecordingsToDisk(updated)
+            _recordings.value = updated
+        }
+    }
+
+    suspend fun getRecordingUri(item: RecordedLessonItem): Uri? = withContext(Dispatchers.IO) {
+        val src = File(item.filePath)
+        if (!src.exists()) return@withContext null
+        runCatching {
+            FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                src
+            )
+        }.getOrNull()
+    }
+
+    private fun readRecordingsFromDisk(): List<RecordedLessonItem> {
+        if (!recordingsIndexFile.exists()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(recordingsIndexFile.readText())
+            (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.getJSONObject(i)
+                val path = obj.optString("filePath")
+                if (path.isBlank() || !File(path).exists()) return@mapNotNull null
+                RecordedLessonItem(
+                    id = obj.optString("id"),
+                    title = obj.optString("title", "Lesson Recording"),
+                    filePath = path,
+                    durationMs = obj.optLong("durationMs", 1000L),
+                    hasAudio = obj.optBoolean("hasAudio", false),
+                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeRecordingsToDisk(items: List<RecordedLessonItem>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("filePath", item.filePath)
+                    put("durationMs", item.durationMs)
+                    put("hasAudio", item.hasAudio)
+                    put("createdAt", item.createdAt)
+                }
+            )
+        }
+        recordingsIndexFile.writeText(arr.toString())
     }
 
     companion object {

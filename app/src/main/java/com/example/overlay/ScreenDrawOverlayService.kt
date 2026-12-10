@@ -1,24 +1,29 @@
 package com.example.overlay
 
+import android.Manifest
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioManager
 import android.media.ImageReader
+import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -27,6 +32,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -40,6 +46,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.HandwritingAutoCorrectEngine
@@ -60,6 +67,7 @@ import com.example.model.StylusQuickMenuAction
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
+import com.example.service.ScreenInkTileService
 import com.example.util.ImageUtils
 import android.view.ViewConfiguration
 import kotlinx.coroutines.CoroutineScope
@@ -75,6 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
@@ -87,10 +96,16 @@ class ScreenDrawOverlayService : Service() {
         private const val CHANNEL_ID = "pandraw_overlay_channel"
         private const val NOTIFICATION_ID = 4091
         private const val ACTION_STOP = "com.example.overlay.ACTION_STOP"
+        private const val ACTION_TOGGLE_DRAW = "com.example.overlay.ACTION_TOGGLE_DRAW"
+        private const val ACTION_SNAP_SCREEN = "com.example.overlay.ACTION_SNAP_SCREEN"
+        private const val ACTION_TOGGLE_MINIMIZE = "com.example.overlay.ACTION_TOGGLE_MINIMIZE"
+        private const val ACTION_TOGGLE_RECORD = "com.example.overlay.ACTION_TOGGLE_RECORD"
         private const val ACTION_MEDIA_PROJECTION_RESULT = "com.example.overlay.ACTION_MEDIA_PROJECTION_RESULT"
         private const val ACTION_MEDIA_PROJECTION_CANCELLED = "com.example.overlay.ACTION_MEDIA_PROJECTION_CANCELLED"
         private const val EXTRA_RESULT_CODE = "extra_result_code"
         private const val EXTRA_RESULT_DATA = "extra_result_data"
+        private const val EXTRA_PROJECTION_MODE = "extra_projection_mode"
+        private const val EXTRA_AUDIO_GRANTED = "extra_audio_granted"
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -109,11 +124,19 @@ class ScreenDrawOverlayService : Service() {
             context.stopService(Intent(context, ScreenDrawOverlayService::class.java))
         }
 
-        fun deliverScreenCapturePermission(context: Context, resultCode: Int, data: Intent) {
+        fun deliverScreenCapturePermission(
+            context: Context,
+            resultCode: Int,
+            data: Intent,
+            mode: String = OverlayScreenCaptureActivity.MODE_CAPTURE,
+            audioGranted: Boolean = false,
+        ) {
             val intent = Intent(context, ScreenDrawOverlayService::class.java).apply {
                 action = ACTION_MEDIA_PROJECTION_RESULT
                 putExtra(EXTRA_RESULT_CODE, resultCode)
                 putExtra(EXTRA_RESULT_DATA, data)
+                putExtra(EXTRA_PROJECTION_MODE, mode)
+                putExtra(EXTRA_AUDIO_GRANTED, audioGranted)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -141,6 +164,19 @@ class ScreenDrawOverlayService : Service() {
     private lateinit var handwritingEngine: HandwritingAutoCorrectEngine
     private lateinit var captureRepo: OverlayCaptureRepository
     private var isScreenCapturing = false
+    private var pendingCropRect: Rect? = null
+    private var cropOverlayView: RegionCropOverlayView? = null
+    private var isRecording = false
+    private var recordingHasAudio = false
+    private var recordingStartMs = 0L
+    private var recordingElapsedSec = 0L
+    private var recordingOutputFile: File? = null
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordingVirtualDisplay: VirtualDisplay? = null
+    private var recordingProjection: MediaProjection? = null
+    private var recordingBannerView: LinearLayout? = null
+    private var recordingBannerText: TextView? = null
+    private var recordingTickJob: Job? = null
 
     private var canvasView: OverlayDrawingCanvasView? = null
     private var canvasParams: WindowManager.LayoutParams? = null
@@ -228,6 +264,7 @@ class ScreenDrawOverlayService : Service() {
             return
         }
         _isRunning.value = true
+        requestTileSync()
         serviceScope.launch {
             var isFirst = true
             settingsStore.settings.collect {
@@ -249,13 +286,35 @@ class ScreenDrawOverlayService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_TOGGLE_DRAW -> {
+                toggleHandPassThrough(!isHandPassThrough)
+                showToast(if (isHandPassThrough) "Use Screen Mode" else "Draw Mode Active")
+                return START_STICKY
+            }
+            ACTION_SNAP_SCREEN -> {
+                dismissAllPopups()
+                requestScreenCaptureToVault()
+                return START_STICKY
+            }
+            ACTION_TOGGLE_MINIMIZE -> {
+                toggleMinimized(!isMinimized)
+                return START_STICKY
+            }
+            ACTION_TOGGLE_RECORD -> {
+                toggleLessonRecording()
+                return START_STICKY
+            }
             ACTION_MEDIA_PROJECTION_CANCELLED -> {
                 isScreenCapturing = false
+                pendingCropRect = null
                 showToast("Screen capture cancelled")
                 return START_STICKY
             }
             ACTION_MEDIA_PROJECTION_RESULT -> {
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val projectionMode = intent.getStringExtra(EXTRA_PROJECTION_MODE)
+                    ?: OverlayScreenCaptureActivity.MODE_CAPTURE
+                val audioGranted = intent.getBooleanExtra(EXTRA_AUDIO_GRANTED, false)
                 val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
                 } else {
@@ -263,10 +322,17 @@ class ScreenDrawOverlayService : Service() {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA)
                 }
                 if (resultCode == Activity.RESULT_OK && resultData != null) {
-                    captureScreenFrameWithProjection(resultCode, resultData)
+                    if (projectionMode == OverlayScreenCaptureActivity.MODE_RECORD) {
+                        startLessonRecordingWithProjection(resultCode, resultData, audioGranted)
+                    } else {
+                        val crop = pendingCropRect
+                        pendingCropRect = null
+                        captureScreenFrameWithProjection(resultCode, resultData, crop)
+                    }
                 } else {
                     isScreenCapturing = false
-                    showToast("Screen capture permission not granted")
+                    pendingCropRect = null
+                    showToast("Screen permission not granted")
                 }
                 return START_STICKY
             }
@@ -278,18 +344,36 @@ class ScreenDrawOverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         _isRunning.value = false
+        requestTileSync()
+        if (isRecording) {
+            stopLessonRecording(silent = true)
+        }
+        dismissRegionCropOverlay()
         screenshotRestoreJob?.cancel()
         autoCorrectDebounceJob?.cancel()
         smartFadeJob?.cancel()
         timerJob?.cancel()
+        recordingTickJob?.cancel()
         serviceScope.cancel()
         dismissAllPopups()
         canvasView?.let { runCatching { windowManager.removeView(it) } }
         controlPill?.let { runCatching { windowManager.removeView(it) } }
         lassoActionBar?.let { runCatching { windowManager.removeView(it) } }
         timerOverlayView?.let { runCatching { windowManager.removeView(it) } }
+        recordingBannerView?.let { runCatching { windowManager.removeView(it) } }
         canvasView = null
         controlPill = null
+    }
+
+    private fun requestTileSync() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                TileService.requestListeningState(
+                    this,
+                    ComponentName(this, ScreenInkTileService::class.java)
+                )
+            }
+        }
     }
 
     private fun buildOverlayNotification(): Notification {
@@ -306,19 +390,76 @@ class ScreenDrawOverlayService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val drawIntent = PendingIntent.getService(
+            this, 2,
+            Intent(this, ScreenDrawOverlayService::class.java).setAction(ACTION_TOGGLE_DRAW),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val snapIntent = PendingIntent.getService(
+            this, 3,
+            Intent(this, ScreenDrawOverlayService::class.java).setAction(ACTION_SNAP_SCREEN),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val minIntent = PendingIntent.getService(
+            this, 4,
+            Intent(this, ScreenDrawOverlayService::class.java).setAction(ACTION_TOGGLE_MINIMIZE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val recIntent = PendingIntent.getService(
+            this, 5,
+            Intent(this, ScreenDrawOverlayService::class.java).setAction(ACTION_TOGGLE_RECORD),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val stopIntent = PendingIntent.getService(
             this, 1,
             Intent(this, ScreenDrawOverlayService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val modeLabel = if (isHandPassThrough) "Use App (Tap: Draw)" else "Drawing (Tap: App)"
+        val slideSuffix = canvasView?.let { " • Slide ${it.currentSlideIndex + 1}/${it.slideCount}" } ?: ""
+        val title = if (isRecording) {
+            "● REC ${formatTimer(recordingElapsedSec * 1000L)} • ScreenInk Lesson"
+        } else {
+            "${getString(R.string.overlay_notification_title)}$slideSuffix"
+        }
+        val contentText = if (isRecording) {
+            if (recordingHasAudio) "Recording screen + mic • Tap Stop Rec to save to Vault"
+            else "Recording screen • Tap Stop Rec to save to Vault"
+        } else {
+            "$modeLabel • Quick actions below"
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_edit)
-            .setContentTitle(getString(R.string.overlay_notification_title))
-            .setContentText(getString(R.string.overlay_notification_text))
+            .setContentTitle(title)
+            .setContentText(contentText)
             .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Turn Off", stopIntent)
+            .addAction(
+                android.R.drawable.ic_menu_edit,
+                if (isHandPassThrough) "Draw" else "Use App",
+                drawIntent
+            )
+            .addAction(android.R.drawable.ic_menu_camera, "Snap", snapIntent)
+
+        if (isRecording) {
+            builder.addAction(android.R.drawable.ic_media_pause, "Stop Rec", recIntent)
+        } else {
+            builder.addAction(
+                android.R.drawable.ic_menu_view,
+                if (isMinimized) "Full Bar" else "Float",
+                minIntent
+            )
+        }
+        return builder
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Off", stopIntent)
             .setOngoing(true)
             .build()
+    }
+
+    private fun refreshNotification() {
+        runCatching {
+            val mgr = getSystemService(NotificationManager::class.java)
+            mgr?.notify(NOTIFICATION_ID, buildOverlayNotification())
+        }
     }
 
     private fun startForegroundWithNotification() {
@@ -352,6 +493,12 @@ class ScreenDrawOverlayService : Service() {
             penBtnEraser = s.penButtonEraserEnabled,
             shortcutRing = s.penShortcutRingEnabled
         )
+        canvasView?.setStrokeDynamics(
+            stabilizerAmount = s.strokeStabilizerAmount,
+            pressureIntensity = s.pressureCurveIntensity,
+            smoothingEnabled = s.featureFlags.strokeSmoothingEnabled,
+            pressureEnabled = s.featureFlags.pressureSensitivityEnabled
+        )
         applyFloatingBarGlassAppearance()
         rebuildFloatingButtonContent()
         toolRow?.let { populateToolbarButtons(it) }
@@ -377,6 +524,12 @@ class ScreenDrawOverlayService : Service() {
                 setPaperColor(s.overlayPaperColorArgb)
                 setPaperOpacity(s.overlayPaperAlpha)
                 setInputSettings(s.inputDrawMode, s.palmRejectionEnabled, s.penButtonEraserEnabled, s.penShortcutRingEnabled)
+                setStrokeDynamics(
+                    stabilizerAmount = s.strokeStabilizerAmount,
+                    pressureIntensity = s.pressureCurveIntensity,
+                    smoothingEnabled = s.featureFlags.strokeSmoothingEnabled,
+                    pressureEnabled = s.featureFlags.pressureSensitivityEnabled
+                )
                 setStrokeColor(activeColor)
                 setStrokeWidthDp(activeWidthDp)
                 setTool(activeTool)
@@ -1597,6 +1750,7 @@ class ScreenDrawOverlayService : Service() {
         runCatching { windowManager.updateViewLayout(view, params) }
         rebuildFloatingButtonContent()
         refreshToolbarStates()
+        refreshNotification()
     }
 
     private fun toggleMinimized(minimize: Boolean, silent: Boolean = false) {
@@ -1606,6 +1760,7 @@ class ScreenDrawOverlayService : Service() {
         canvasView?.setFullscreenMode(minimize)
         expandedRow?.visibility = if (minimize) View.GONE else View.VISIBLE
         minimizedPill?.visibility = if (minimize) View.VISIBLE else View.GONE
+        refreshNotification()
         if (minimize && !silent) {
             showToast("Floating Button • Tap to open Hub, long-press to customize")
         }
@@ -1795,6 +1950,9 @@ class ScreenDrawOverlayService : Service() {
             activeWidthDp = activeWidthDp,
             autoCorrectEnabled = autoCorrectPenEnabled,
             floatingButtonStyle = s.floatingButtonStyle,
+            slideIndex = canvasView?.currentSlideIndex ?: 0,
+            slideCount = canvasView?.slideCount ?: 1,
+            isRecording = isRecording,
             palette = inkPalette,
             myPens = s.myPens,
             quickActions = s.stylusQuickMenuActions,
@@ -1850,6 +2008,37 @@ class ScreenDrawOverlayService : Service() {
             onClearAll = {
                 canvasView?.clearStrokes()
                 dismissAllPopups()
+            },
+            onPrevSlide = {
+                val view = canvasView ?: return@buildFloatingHubPopup
+                view.switchToSlide(view.currentSlideIndex - 1)
+                refreshNotification()
+                showFloatingButtonQuickHub(anchor)
+            },
+            onNextSlide = {
+                val view = canvasView ?: return@buildFloatingHubPopup
+                view.switchToSlide(view.currentSlideIndex + 1)
+                refreshNotification()
+                showFloatingButtonQuickHub(anchor)
+            },
+            onAddSlide = {
+                val view = canvasView ?: return@buildFloatingHubPopup
+                val idx = view.addNewSlide()
+                refreshNotification()
+                showToast("Slide ${idx + 1}/${view.slideCount}")
+                showFloatingButtonQuickHub(anchor)
+            },
+            onExportSlidesPdf = {
+                dismissAllPopups()
+                exportAllOverlaySlidesToPdf()
+            },
+            onToggleRecording = {
+                dismissAllPopups()
+                toggleLessonRecording()
+            },
+            onOpenCropCapture = {
+                dismissAllPopups()
+                startRegionCropCapture()
             },
             onOpenPaper = { showPaperPopup(anchor) },
             onOpenCapture = { showCapturePopup(anchor) },
@@ -2339,13 +2528,29 @@ class ScreenDrawOverlayService : Service() {
         val builder = currentPanelBuilder()
         val panel = builder.buildCapturePopup(
             captureCount = captureRepo.captures.value.size,
+            recordingCount = captureRepo.recordings.value.size,
+            isRecording = isRecording,
+            slideIndex = canvasView?.currentSlideIndex ?: 0,
+            slideCount = canvasView?.slideCount ?: 1,
             onCaptureScreen = {
                 dismissAllPopups()
                 requestScreenCaptureToVault()
             },
+            onCaptureRegionCrop = {
+                dismissAllPopups()
+                startRegionCropCapture()
+            },
             onCapturePaper = {
                 dismissAllPopups()
                 capturePaperToVault()
+            },
+            onExportAllSlidesPdf = {
+                dismissAllPopups()
+                exportAllOverlaySlidesToPdf()
+            },
+            onToggleRecording = {
+                dismissAllPopups()
+                toggleLessonRecording()
             },
             onHideBarForScreenshot = { triggerScreenshotHideMode() },
             onOpenPaperColors = { showPaperPopup(anchorView) },
@@ -2910,14 +3115,96 @@ class ScreenDrawOverlayService : Service() {
         }
     }
 
-    private fun requestScreenCaptureToVault() {
-        if (isScreenCapturing) {
+    private fun exportAllOverlaySlidesToPdf() {
+        val view = canvasView ?: return
+        val bitmaps = view.renderAllSlidesBitmaps()
+        if (bitmaps.isEmpty()) {
+            showToast("Nothing to export")
+            return
+        }
+        val paperColor = settingsStore.settings.value.overlayPaperColorArgb
+        serviceScope.launch {
+            val savedItems = mutableListOf<com.example.model.OverlayCaptureItem>()
+            bitmaps.forEachIndexed { idx, bmp ->
+                val item = captureRepo.saveCapture(
+                    bitmap = bmp,
+                    kind = CaptureKind.PAPER,
+                    paperColorArgb = paperColor,
+                    customTitle = "Slide ${idx + 1}/${bitmaps.size}"
+                )
+                bmp.recycle()
+                if (item != null) savedItems.add(item)
+            }
+            val pdfResult = if (savedItems.isNotEmpty()) {
+                captureRepo.exportCapturesAsPdf(
+                    title = "ScreenInk Slides (${savedItems.size}p)",
+                    items = savedItems,
+                    saveToDownloads = true
+                )
+            } else null
+            if (pdfResult != null) {
+                showToast("Exported ${savedItems.size} slides to PDF (Downloads/ScreenInk & Vault)")
+            } else {
+                showToast("Saved ${savedItems.size} slides to Vault")
+            }
+        }
+    }
+
+    private fun dismissRegionCropOverlay() {
+        cropOverlayView?.let { runCatching { windowManager.removeView(it) } }
+        cropOverlayView = null
+    }
+
+    private fun startRegionCropCapture() {
+        if (isScreenCapturing || cropOverlayView != null) {
+            showToast("Crop or capture already active")
+            return
+        }
+        controlPill?.visibility = View.GONE
+        val cropView = RegionCropOverlayView(
+            context = this,
+            onConfirmCrop = { rect ->
+                dismissRegionCropOverlay()
+                controlPill?.visibility = View.VISIBLE
+                pendingCropRect = rect
+                requestScreenCaptureToVault(OverlayScreenCaptureActivity.MODE_CAPTURE)
+            },
+            onCancel = {
+                dismissRegionCropOverlay()
+                controlPill?.visibility = View.VISIBLE
+                pendingCropRect = null
+                showToast("Region crop cancelled")
+            }
+        )
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        cropOverlayView = cropView
+        runCatching { windowManager.addView(cropView, params) }
+            .onFailure {
+                cropOverlayView = null
+                controlPill?.visibility = View.VISIBLE
+                showToast("Could not open region selector")
+            }
+    }
+
+    private fun requestScreenCaptureToVault(
+        mode: String = OverlayScreenCaptureActivity.MODE_CAPTURE,
+    ) {
+        if (mode == OverlayScreenCaptureActivity.MODE_CAPTURE && isScreenCapturing) {
             showToast("Capture already in progress...")
             return
         }
-        isScreenCapturing = true
+        if (mode == OverlayScreenCaptureActivity.MODE_CAPTURE) {
+            isScreenCapturing = true
+        }
         runCatching {
             val intent = Intent(this, OverlayScreenCaptureActivity::class.java).apply {
+                putExtra(OverlayScreenCaptureActivity.EXTRA_PROJECTION_MODE, mode)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
@@ -2927,12 +3214,234 @@ class ScreenDrawOverlayService : Service() {
             }
             startActivity(intent)
         }.onFailure {
-            isScreenCapturing = false
-            showToast("Could not open screen capture prompt")
+            if (mode == OverlayScreenCaptureActivity.MODE_CAPTURE) {
+                isScreenCapturing = false
+                pendingCropRect = null
+            }
+            showToast("Could not open screen permission prompt")
         }
     }
 
-    private fun captureScreenFrameWithProjection(resultCode: Int, data: Intent) {
+    private fun toggleLessonRecording() {
+        if (isRecording) {
+            stopLessonRecording()
+        } else {
+            requestScreenCaptureToVault(OverlayScreenCaptureActivity.MODE_RECORD)
+        }
+    }
+
+    private fun startLessonRecordingWithProjection(
+        resultCode: Int,
+        data: Intent,
+        audioGranted: Boolean,
+    ) {
+        if (isRecording) return
+        val hasMicPerm = audioGranted && ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        recordingHasAudio = hasMicPerm
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val fgTypes = if (hasMicPerm) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                }
+                startForeground(NOTIFICATION_ID, buildOverlayNotification(), fgTypes)
+            }
+
+            val projMgr = getSystemService(MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                ?: throw IllegalStateException("MediaProjectionManager unavailable")
+            val projection = projMgr.getMediaProjection(resultCode, data)
+                ?: throw IllegalStateException("Projection null")
+            recordingProjection = projection
+
+            val metrics = resources.displayMetrics
+            val rawW = metrics.widthPixels.coerceAtLeast(360)
+            val rawH = metrics.heightPixels.coerceAtLeast(640)
+            val scale = minOf(1f, 1280f / max(rawW, rawH).toFloat())
+            val recW = ((rawW * scale).toInt() / 2 * 2).coerceAtLeast(360)
+            val recH = ((rawH * scale).toInt() / 2 * 2).coerceAtLeast(360)
+            val densityDpi = metrics.densityDpi.coerceAtLeast(160)
+
+            val outFile = captureRepo.createRecordingOutputFile()
+            recordingOutputFile = outFile
+
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            recorder.apply {
+                if (hasMicPerm) {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                }
+                setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                if (hasMicPerm) {
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(96_000)
+                    setAudioSamplingRate(44_100)
+                }
+                setVideoEncodingBitRate(3_500_000)
+                setVideoFrameRate(30)
+                setVideoSize(recW, recH)
+                setOutputFile(outFile.absolutePath)
+                prepare()
+            }
+            mediaRecorder = recorder
+
+            val vd = projection.createVirtualDisplay(
+                "ScreenInkLessonRec",
+                recW,
+                recH,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                recorder.surface,
+                null,
+                null
+            )
+            recordingVirtualDisplay = vd
+            recorder.start()
+
+            isRecording = true
+            recordingStartMs = System.currentTimeMillis()
+            recordingElapsedSec = 0L
+            showRecordingBanner()
+            refreshNotification()
+
+            recordingTickJob?.cancel()
+            recordingTickJob = serviceScope.launch {
+                while (isRecording) {
+                    delay(1000L)
+                    recordingElapsedSec = ((System.currentTimeMillis() - recordingStartMs) / 1000L).coerceAtLeast(0L)
+                    recordingBannerText?.text = "● REC ${formatTimer(recordingElapsedSec * 1000L)}"
+                    refreshNotification()
+                }
+            }
+            showToast(if (hasMicPerm) "Lesson recording started (Screen + Mic)" else "Screen recording started")
+        } catch (_: Exception) {
+            stopLessonRecording(silent = true)
+            showToast("Could not start lesson recording")
+        }
+    }
+
+    private fun stopLessonRecording(silent: Boolean = false) {
+        val elapsedMs = if (recordingStartMs > 0L) (System.currentTimeMillis() - recordingStartMs).coerceAtLeast(1000L) else 1000L
+        val outFile = recordingOutputFile
+        val hadAudio = recordingHasAudio
+        isRecording = false
+        recordingTickJob?.cancel()
+        recordingTickJob = null
+        hideRecordingBanner()
+
+        runCatching { mediaRecorder?.stop() }
+        runCatching { mediaRecorder?.reset() }
+        runCatching { mediaRecorder?.release() }
+        mediaRecorder = null
+        runCatching { recordingVirtualDisplay?.release() }
+        recordingVirtualDisplay = null
+        runCatching { recordingProjection?.stop() }
+        recordingProjection = null
+        recordingOutputFile = null
+        recordingStartMs = 0L
+        recordingElapsedSec = 0L
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildOverlayNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            }
+        }
+        refreshNotification()
+
+        if (!silent && outFile != null && outFile.exists() && outFile.length() > 0L) {
+            serviceScope.launch {
+                val saved = captureRepo.registerRecording(
+                    file = outFile,
+                    durationMs = elapsedMs,
+                    hasAudio = hadAudio
+                )
+                if (saved != null) {
+                    showToast("Lesson video saved to Vault (${formatTimer(elapsedMs)})")
+                }
+            }
+        } else {
+            runCatching { outFile?.delete() }
+        }
+    }
+
+    private fun showRecordingBanner() {
+        hideRecordingBanner()
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                setColor(0xEE111827.toInt())
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), 0xFFEF4444.toInt())
+            }
+            elevation = dp(10).toFloat()
+        }
+        val label = TextView(this).apply {
+            text = "● REC 00:00"
+            setTextColor(0xFFFCA5A5.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, dp(10), 0)
+        }
+        recordingBannerText = label
+        val stopChip = TextView(this).apply {
+            text = "■ Stop"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                setColor(0xFFDC2626.toInt())
+                cornerRadius = dp(12).toFloat()
+            }
+            setOnClickListener { stopLessonRecording() }
+        }
+        banner.addView(label)
+        banner.addView(stopChip)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(36)
+        }
+        recordingBannerView = banner
+        runCatching { windowManager.addView(banner, params) }
+    }
+
+    private fun hideRecordingBanner() {
+        recordingBannerView?.let { runCatching { windowManager.removeView(it) } }
+        recordingBannerView = null
+        recordingBannerText = null
+    }
+
+    private fun captureScreenFrameWithProjection(
+        resultCode: Int,
+        data: Intent,
+        cropRect: Rect? = null,
+    ) {
         serviceScope.launch {
             var prevControlVis = View.VISIBLE
             var prevLassoVis = View.GONE
@@ -2973,16 +3482,29 @@ class ScreenDrawOverlayService : Service() {
                 wakeSmartToolbar()
 
                 if (capturedBitmap != null) {
+                    val finalBmp = if (cropRect != null) {
+                        val l = cropRect.left.coerceIn(0, max(0, capturedBitmap.width - 16))
+                        val t = cropRect.top.coerceIn(0, max(0, capturedBitmap.height - 16))
+                        val w = cropRect.width().coerceIn(16, capturedBitmap.width - l)
+                        val h = cropRect.height().coerceIn(16, capturedBitmap.height - t)
+                        Bitmap.createBitmap(capturedBitmap, l, t, w, h).also {
+                            if (it !== capturedBitmap) capturedBitmap.recycle()
+                        }
+                    } else {
+                        capturedBitmap
+                    }
                     val saved = captureRepo.saveCapture(
-                        bitmap = capturedBitmap,
+                        bitmap = finalBmp,
                         kind = CaptureKind.SCREEN,
                         paperColorArgb = if (activePaperStyle != OverlayPaperStyle.TRANSPARENT) {
                             settingsStore.settings.value.overlayPaperColorArgb
-                        } else null
+                        } else null,
+                        customTitle = if (cropRect != null) "Region Crop" else null
                     )
-                    capturedBitmap.recycle()
+                    finalBmp.recycle()
                     if (saved != null) {
-                        showToast("Screen captured to App Vault (${captureRepo.captures.value.size}) • Ready for PDF")
+                        val label = if (cropRect != null) "Cropped region saved" else "Screen captured"
+                        showToast("$label to App Vault (${captureRepo.captures.value.size}) • Ready for PDF")
                     } else {
                         showToast("Could not store screen capture")
                     }
@@ -2997,7 +3519,7 @@ class ScreenDrawOverlayService : Service() {
                 controlPill?.visibility = prevControlVis
                 lassoActionBar?.visibility = prevLassoVis
                 timerOverlayView?.visibility = prevTimerVis
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !isRecording) {
                     runCatching {
                         startForeground(
                             NOTIFICATION_ID,

@@ -533,6 +533,60 @@ enum class HomeWorkspaceModule(val title: String, val subtitle: String) {
     FRIEND_ROOM("Draw Together", "Local live room & shared strokes"),
 }
 
+enum class WorkspaceProfile(
+    val title: String,
+    val subtitle: String,
+    val glyph: String,
+    val modules: List<HomeWorkspaceModule>,
+) {
+    FULL_STUDIO(
+        title = "Full Studio",
+        subtitle = "All 6 workspaces enabled",
+        glyph = "✨",
+        modules = HomeWorkspaceModule.entries.toList()
+    ),
+    TEACHER_MODE(
+        title = "Teacher Mode",
+        subtitle = "Overlay, Whiteboard & Captures",
+        glyph = "🎓",
+        modules = listOf(
+            HomeWorkspaceModule.OVERLAY,
+            HomeWorkspaceModule.WHITEBOARD,
+            HomeWorkspaceModule.PDF_STUDIO,
+            HomeWorkspaceModule.NOTEBOOKS,
+        )
+    ),
+    STUDENT_MODE(
+        title = "Student Mode",
+        subtitle = "PDFs, Notebooks & Focus Timer",
+        glyph = "📚",
+        modules = listOf(
+            HomeWorkspaceModule.PDF_STUDIO,
+            HomeWorkspaceModule.NOTEBOOKS,
+            HomeWorkspaceModule.STUDY_TIMER,
+            HomeWorkspaceModule.OVERLAY,
+        )
+    ),
+    MINIMAL_PEN(
+        title = "Minimal Pen",
+        subtitle = "Fast Floating Hub + Screen Capture",
+        glyph = "⚡",
+        modules = listOf(
+            HomeWorkspaceModule.OVERLAY,
+            HomeWorkspaceModule.WHITEBOARD,
+        )
+    ),
+}
+
+data class RecordedLessonItem(
+    val id: String,
+    val title: String,
+    val filePath: String,
+    val durationMs: Long,
+    val hasAudio: Boolean,
+    val createdAt: Long,
+)
+
 val defaultEnabledHomeModules: List<HomeWorkspaceModule> = HomeWorkspaceModule.entries.toList()
 
 data class PersonalizationSettings(
@@ -573,6 +627,9 @@ data class PersonalizationSettings(
     val floatingButtonShowLabel: Boolean = true,
     val floatingButtonEdgeSnap: Boolean = true,
     val floatingButtonDoubleTapToggle: Boolean = true,
+    val workspaceProfile: WorkspaceProfile = WorkspaceProfile.FULL_STUDIO,
+    val strokeStabilizerAmount: Float = 0.45f,
+    val pressureCurveIntensity: Float = 1.0f,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

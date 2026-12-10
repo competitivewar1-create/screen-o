@@ -70,20 +70,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.example.data.AiStudyMode
+import com.example.data.AiStudyRepository
+import com.example.data.AiStudyResponse
 import com.example.data.BackupManager
+import com.example.data.CloudBackupStatus
 import com.example.data.OfflineDocumentSearchEngine
 import com.example.data.OfflineSearchHit
+import com.example.data.PlaceholderAiStudyRepository
 import com.example.data.ScreenInkSettingsStore
+import com.example.data.UnconfiguredCloudBackupGateway
 import com.example.data.local.DocumentVersionEntity
 import com.example.data.local.PanDrawDatabase
 import com.example.model.PersonalizationSettings
-import com.example.platform.AiExecutionResult
-import com.example.platform.CloudSyncStatus
 import com.example.platform.FeatureFlags
 import com.example.platform.FeatureRegistry
 import com.example.platform.FeatureStatus
-import com.example.platform.LocalOfflineAiService
-import com.example.platform.LocalOnlyCloudSyncProvider
 import com.example.platform.ModularToolRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -112,11 +114,14 @@ fun FutureFeaturesAndBackupScreen(
     val scope = rememberCoroutineScope()
     val db = remember(context) { PanDrawDatabase.getInstance(context.applicationContext) }
 
+    val aiStudyRepo: AiStudyRepository = remember { PlaceholderAiStudyRepository() }
+
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<OfflineSearchHit>>(emptyList()) }
     var versions by remember { mutableStateOf<List<DocumentVersionEntity>>(emptyList()) }
-    var mathInput by remember { mutableStateOf("15% of 240") }
-    var mathResult by remember { mutableStateOf<AiExecutionResult?>(null) }
+    var aiStudyMode by remember { mutableStateOf(AiStudyMode.MATH_SOLVER) }
+    var aiStudyInput by remember { mutableStateOf("15% of 240") }
+    var aiStudyResponse by remember { mutableStateOf<AiStudyResponse?>(null) }
     var isBackingUp by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -239,13 +244,17 @@ fun FutureFeaturesAndBackupScreen(
                     }
                 }
 
-                // 2. Full JSON Backup & Restore + Local Cloud Sync Status
+                // 2. Full JSON Backup & Restore + Cloud Sync Status
                 item {
                     HubCard(
                         title = "Backup, Restore & Sync Status",
                         icon = Icons.Default.Backup
                     ) {
-                        val syncStatus = LocalOnlyCloudSyncProvider.status() as CloudSyncStatus.LocalOnly
+                        val backupStatus = UnconfiguredCloudBackupGateway.status()
+                        val statusMsg = when (backupStatus) {
+                            is CloudBackupStatus.NotConfigured -> backupStatus.message
+                            is CloudBackupStatus.Connected -> "Cloud sync active for ${backupStatus.accountLabel}"
+                        }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
@@ -257,7 +266,7 @@ fun FutureFeaturesAndBackupScreen(
                             ) {
                                 Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = syncStatus.message,
+                                    text = statusMsg,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -307,56 +316,113 @@ fun FutureFeaturesAndBackupScreen(
                     }
                 }
 
-                // 3. On-Device Study AI & Math Solver
+                // 3. Smart Ink / AI Study Helper (Firebase-ready interface with sample notice)
                 item {
                     HubCard(
-                        title = "On-Device AI & Math Lab",
+                        title = "AI Study Helper (Math, Summary & Flashcards)",
                         icon = Icons.Default.AutoAwesome
                     ) {
-                        OutlinedTextField(
-                            value = mathInput,
-                            onValueChange = { mathInput = it },
-                            label = { Text("Enter equation (e.g. (24+16)*3, 2^8, sqrt(144), 15% of 240)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("hub_math_input")
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth().testTag("ai_firebase_notice_banner")
+                        ) {
+                            Text(
+                                text = aiStudyRepo.noticeText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("2^8 + 16", "sqrt(144)", "15% of 200").forEach { ex ->
+                            AiStudyMode.entries.forEach { mode ->
                                 FilterChip(
-                                    selected = mathInput == ex,
-                                    onClick = { mathInput = ex },
-                                    label = { Text(ex) }
+                                    selected = aiStudyMode == mode,
+                                    onClick = {
+                                        aiStudyMode = mode
+                                        aiStudyResponse = null
+                                        aiStudyInput = when (mode) {
+                                            AiStudyMode.MATH_SOLVER -> "15% of 240"
+                                            AiStudyMode.NOTE_SUMMARIZER -> "Photosynthesis & Light Reactions notes"
+                                            AiStudyMode.FLASHCARDS -> "Newton Laws of Motion"
+                                        }
+                                    },
+                                    label = { Text(mode.label, maxLines = 1) }
                                 )
                             }
                         }
+
+                        OutlinedTextField(
+                            value = aiStudyInput,
+                            onValueChange = { aiStudyInput = it },
+                            label = {
+                                Text(
+                                    when (aiStudyMode) {
+                                        AiStudyMode.MATH_SOLVER -> "Enter math equation or word problem"
+                                        AiStudyMode.NOTE_SUMMARIZER -> "Paste or type notes to summarize"
+                                        AiStudyMode.FLASHCARDS -> "Enter topic or study notes for flashcards"
+                                    }
+                                )
+                            },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth().testTag("hub_math_input")
+                        )
+
                         Button(
-                            onClick = { mathResult = LocalOfflineAiService.evaluateMath(mathInput) },
-                            modifier = Modifier.fillMaxWidth().testTag("hub_solve_math_button")
+                            onClick = {
+                                scope.launch {
+                                    aiStudyResponse = when (aiStudyMode) {
+                                        AiStudyMode.MATH_SOLVER -> aiStudyRepo.solveMath(aiStudyInput)
+                                        AiStudyMode.NOTE_SUMMARIZER -> aiStudyRepo.summarizeNotes(aiStudyInput)
+                                        AiStudyMode.FLASHCARDS -> aiStudyRepo.generateFlashcards(aiStudyInput)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("hub_solve_math_button")
                         ) {
-                            Text("Evaluate Equation Offline")
+                            Text(
+                                when (aiStudyMode) {
+                                    AiStudyMode.MATH_SOLVER -> "Run Math Solver (Sample)"
+                                    AiStudyMode.NOTE_SUMMARIZER -> "Generate Summary (Sample)"
+                                    AiStudyMode.FLASHCARDS -> "Create Flashcards (Sample)"
+                                }
+                            )
                         }
-                        when (val res = mathResult) {
-                            is AiExecutionResult.Success -> {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
+
+                        aiStudyResponse?.let { res ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                modifier = Modifier.fillMaxWidth().testTag("ai_study_output_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = res.output,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = res.headline,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp)
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
+                                    Text(
+                                        text = res.body,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    if (res.isSamplePlaceholder) {
+                                        Text(
+                                            text = "Notice: Sample output shown because Firebase AI Logic setup was not enabled.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
                                 }
                             }
-                            is AiExecutionResult.NotConfigured -> {
-                                Text(res.reason, style = MaterialTheme.typography.bodySmall)
-                            }
-                            null -> Unit
                         }
                     }
                 }

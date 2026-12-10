@@ -303,5 +303,48 @@ class ScreenInkFeaturesTest {
         assertEquals(4, com.example.model.PenStyle.entries.size)
         assertTrue(com.example.model.PenStyle.PENCIL in com.example.model.PenStyle.entries)
     }
+
+    @Test
+    fun workspaceProfiles_strokeDynamics_andRecordingModel_areConfigured() {
+        val defaults = com.example.model.PersonalizationSettings()
+        assertEquals(com.example.model.WorkspaceProfile.FULL_STUDIO, defaults.workspaceProfile)
+        assertEquals(4, com.example.model.WorkspaceProfile.entries.size)
+        assertEquals(0.45f, defaults.strokeStabilizerAmount, 0.001f)
+        assertEquals(1.0f, defaults.pressureCurveIntensity, 0.001f)
+
+        val rec = com.example.model.RecordedLessonItem(
+            id = "rec_1",
+            title = "Lesson 1",
+            filePath = "/tmp/lesson_1.mp4",
+            durationMs = 15_000L,
+            hasAudio = true,
+            createdAt = 12345L
+        )
+        assertTrue(rec.hasAudio)
+        assertEquals(15_000L, rec.durationMs)
+    }
+
+    @Test
+    fun placeholderAiStudyRepository_returnsSampleOutputsWithFirebaseNotice() = kotlinx.coroutines.runBlocking {
+        val repo = com.example.data.PlaceholderAiStudyRepository()
+        assertTrue(!repo.isLiveFirebaseConnected)
+        assertTrue(repo.noticeText.contains("Firebase", ignoreCase = true))
+
+        val mathRes = repo.solveMath("2 + 2")
+        assertTrue(mathRes.isSamplePlaceholder)
+        assertTrue(mathRes.body.contains("4"))
+
+        val sumRes = repo.summarizeNotes("Physics kinematics chapter")
+        assertTrue(sumRes.isSamplePlaceholder)
+        assertTrue(sumRes.body.contains("Sample", ignoreCase = true))
+
+        val cardRes = repo.generateFlashcards("Cell Biology")
+        assertTrue(cardRes.isSamplePlaceholder)
+        assertTrue(cardRes.body.contains("Sample", ignoreCase = true))
+
+        val backupStatus = com.example.data.UnconfiguredCloudBackupGateway.status()
+        assertTrue(backupStatus is com.example.data.CloudBackupStatus.NotConfigured)
+    }
 }
+
 

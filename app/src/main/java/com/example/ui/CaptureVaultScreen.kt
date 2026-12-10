@@ -82,8 +82,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyListItems
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Videocam
 import com.example.model.CaptureKind
 import com.example.model.OverlayCaptureItem
+import com.example.model.RecordedLessonItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -92,11 +98,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class CaptureFilter { ALL, SCREEN, PAPER }
+private enum class CaptureFilter { ALL, SCREEN, PAPER, VIDEOS }
 
 @Composable
 fun CaptureVaultScreen(
     captures: List<OverlayCaptureItem>,
+    recordings: List<RecordedLessonItem> = emptyList(),
     snackbarHostState: SnackbarHostState,
     onRenameCapture: (String, String) -> Unit,
     onDeleteCapture: (String) -> Unit,
@@ -104,6 +111,9 @@ fun CaptureVaultScreen(
     onShareImage: (OverlayCaptureItem) -> Unit,
     onAnnotateInWhiteboard: (OverlayCaptureItem) -> Unit,
     onCreatePdf: (title: String, orderedItems: List<OverlayCaptureItem>, openInStudio: Boolean) -> Unit,
+    onPlayRecording: (RecordedLessonItem) -> Unit = {},
+    onShareRecording: (RecordedLessonItem) -> Unit = {},
+    onDeleteRecording: (String) -> Unit = {},
     onStartOverlay: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,6 +131,7 @@ fun CaptureVaultScreen(
             CaptureFilter.ALL -> captures
             CaptureFilter.SCREEN -> captures.filter { it.kind == CaptureKind.SCREEN }
             CaptureFilter.PAPER -> captures.filter { it.kind == CaptureKind.PAPER }
+            CaptureFilter.VIDEOS -> emptyList()
         }
     }
 
@@ -142,7 +153,7 @@ fun CaptureVaultScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            AnimatedVisibility(visible = captures.isNotEmpty()) {
+            AnimatedVisibility(visible = captures.isNotEmpty() && filter != CaptureFilter.VIDEOS) {
                 Surface(
                     tonalElevation = 6.dp,
                     shadowElevation = 6.dp,
@@ -245,7 +256,7 @@ fun CaptureVaultScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${captures.size} stored • Screen & Paper shots → PDF",
+                            text = "${captures.size} shots • ${recordings.size} lesson videos",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -274,7 +285,9 @@ fun CaptureVaultScreen(
                 val screenCount = remember(captures) { captures.count { it.kind == CaptureKind.SCREEN } }
                 val paperCount = remember(captures) { captures.count { it.kind == CaptureKind.PAPER } }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
@@ -291,6 +304,12 @@ fun CaptureVaultScreen(
                         selected = filter == CaptureFilter.PAPER,
                         onClick = { filter = CaptureFilter.PAPER },
                         label = { Text("Paper ($paperCount)") }
+                    )
+                    FilterChip(
+                        selected = filter == CaptureFilter.VIDEOS,
+                        onClick = { filter = CaptureFilter.VIDEOS },
+                        label = { Text("Videos (${recordings.size})") },
+                        modifier = Modifier.testTag("capture_filter_videos")
                     )
                 }
 
@@ -349,7 +368,67 @@ fun CaptureVaultScreen(
                     }
                 }
 
-                if (filteredCaptures.isEmpty()) {
+                if (filter == CaptureFilter.VIDEOS) {
+                    if (recordings.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Videocam,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text("No lesson recordings yet", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Start the drawing overlay and tap Snap -> Record Lesson + Mic (or use the Floating Hub) to save MP4 lessons here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.widthIn(max = 420.dp)
+                                )
+                                Spacer(Modifier.height(18.dp))
+                                Button(
+                                    onClick = onStartOverlay,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Start Drawing Overlay")
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            lazyListItems(recordings, key = { it.id }) { rec ->
+                                RecordedLessonCard(
+                                    item = rec,
+                                    onPlay = { onPlayRecording(rec) },
+                                    onShare = { onShareRecording(rec) },
+                                    onDelete = { onDeleteRecording(rec.id) }
+                                )
+                            }
+                        }
+                    }
+                } else if (filteredCaptures.isEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -387,7 +466,7 @@ fun CaptureVaultScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "While the floating drawing overlay is active, tap 📸 Snap to save either the full Screen or clean Paper directly into this Vault, then combine them into multi-page PDFs.",
+                                text = "While the floating drawing overlay is active, tap 📸 Snap to save either the full Screen, a Cropped Region, or clean Paper directly into this Vault, then combine them into multi-page PDFs.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.widthIn(max = 420.dp)
@@ -878,4 +957,92 @@ private fun CapturePreviewDialog(
             TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
+}
+
+@Composable
+private fun RecordedLessonCard(
+    item: RecordedLessonItem,
+    onPlay: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val totalSec = (item.durationMs / 1000L).coerceAtLeast(1L)
+    val durationText = String.format(Locale.getDefault(), "%02d:%02d", totalSec / 60L, totalSec % 60L)
+    val dateText = remember(item.createdAt) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt))
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("recording_card_${item.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = onPlay),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Play lesson video",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "$durationText • $dateText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (item.hasAudio) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Includes Microphone Audio",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = onShare,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.Default.Share, contentDescription = "Share lesson video")
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Delete lesson video",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
 }

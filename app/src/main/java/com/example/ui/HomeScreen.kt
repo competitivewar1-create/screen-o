@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -135,6 +137,7 @@ fun HomeScreen(
     isOverlayActive: Boolean,
     isPremium: Boolean = false,
     selectedMascot: MascotId = MascotId.TEAL_FOX,
+    activeWorkspaceProfile: com.example.model.WorkspaceProfile = com.example.model.WorkspaceProfile.FULL_STUDIO,
     enabledModules: List<HomeWorkspaceModule> = defaultEnabledHomeModules,
     drawingHistory: List<SavedDrawingSummary>,
     autoSaveDraft: WhiteboardDraftSummary?,
@@ -146,6 +149,7 @@ fun HomeScreen(
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
     onStartButtonClicked: () -> Unit = { onToggleOverlay(!isOverlayActive) },
+    onSelectWorkspaceProfile: (com.example.model.WorkspaceProfile) -> Unit = {},
     onToggleHomeModule: (HomeWorkspaceModule) -> Unit = {},
     onEnableAllHomeModules: () -> Unit = {},
     onOpenCaptureVault: () -> Unit = {},
@@ -283,6 +287,7 @@ fun HomeScreen(
                                 isOverlayActive = isOverlayActive,
                                 isPremium = isPremium,
                                 selectedMascot = selectedMascot,
+                                activeWorkspaceProfile = activeWorkspaceProfile,
                                 enabledModules = enabledModules,
                                 drawingHistory = drawingHistory,
                                 autoSaveDraft = autoSaveDraft,
@@ -291,6 +296,7 @@ fun HomeScreen(
                                 captureCount = captureCount,
                                 onSelectThemeMode = onSelectThemeMode,
                                 onStartButtonClicked = onStartButtonClicked,
+                                onSelectWorkspaceProfile = onSelectWorkspaceProfile,
                                 onOpenCustomizeHome = { showCustomizeDialog = true },
                                 onOpenCaptureVault = onOpenCaptureVault,
                                 onOpenFriendRoom = onOpenFriendRoom,
@@ -336,6 +342,7 @@ private fun StudioDashboardContent(
     isOverlayActive: Boolean,
     isPremium: Boolean,
     selectedMascot: MascotId,
+    activeWorkspaceProfile: com.example.model.WorkspaceProfile,
     enabledModules: List<HomeWorkspaceModule>,
     drawingHistory: List<SavedDrawingSummary>,
     autoSaveDraft: WhiteboardDraftSummary?,
@@ -344,6 +351,7 @@ private fun StudioDashboardContent(
     captureCount: Int,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onStartButtonClicked: () -> Unit,
+    onSelectWorkspaceProfile: (com.example.model.WorkspaceProfile) -> Unit,
     onOpenCustomizeHome: () -> Unit,
     onOpenCaptureVault: () -> Unit,
     onOpenFriendRoom: () -> Unit,
@@ -400,11 +408,13 @@ private fun StudioDashboardContent(
                         ResumeDraftCard(autoSaveDraft, onResumeDraft, onDiscardDraft)
                     }
                     BentoWorkspaceSection(
+                        activeWorkspaceProfile = activeWorkspaceProfile,
                         enabledModules = enabledModules,
                         isPremium = isPremium,
                         studyTodayMinutes = studyTodayMinutes,
                         isTimerRunning = isTimerRunning,
                         captureCount = captureCount,
+                        onSelectWorkspaceProfile = onSelectWorkspaceProfile,
                         onOpenCustomizeHome = onOpenCustomizeHome,
                         onOpenCaptureVault = onOpenCaptureVault,
                         onOpenWhiteboard = onOpenWhiteboard,
@@ -474,11 +484,13 @@ private fun StudioDashboardContent(
                 }
                 item {
                     BentoWorkspaceSection(
+                        activeWorkspaceProfile = activeWorkspaceProfile,
                         enabledModules = enabledModules,
                         isPremium = isPremium,
                         studyTodayMinutes = studyTodayMinutes,
                         isTimerRunning = isTimerRunning,
                         captureCount = captureCount,
+                        onSelectWorkspaceProfile = onSelectWorkspaceProfile,
                         onOpenCustomizeHome = onOpenCustomizeHome,
                         onOpenCaptureVault = onOpenCaptureVault,
                         onOpenWhiteboard = onOpenWhiteboard,
@@ -815,11 +827,13 @@ private fun ScreenInkHeroStartCard(
 
 @Composable
 private fun BentoWorkspaceSection(
+    activeWorkspaceProfile: com.example.model.WorkspaceProfile,
     enabledModules: List<HomeWorkspaceModule>,
     isPremium: Boolean,
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
     captureCount: Int,
+    onSelectWorkspaceProfile: (com.example.model.WorkspaceProfile) -> Unit,
     onOpenCustomizeHome: () -> Unit,
     onOpenCaptureVault: () -> Unit,
     onOpenWhiteboard: () -> Unit,
@@ -834,6 +848,29 @@ private fun BentoWorkspaceSection(
     onOpenPremium: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 1-Tap Workspace Modes
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            com.example.model.WorkspaceProfile.entries.forEach { profile ->
+                FilterChip(
+                    selected = activeWorkspaceProfile == profile,
+                    onClick = { onSelectWorkspaceProfile(profile) },
+                    label = {
+                        Text(
+                            text = "${profile.glyph} ${profile.title}",
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier.testTag("home_profile_chip_${profile.name.lowercase()}")
+                )
+            }
+        }
+
         // Section Header with Customize Trigger
         Row(
             modifier = Modifier.fillMaxWidth(),

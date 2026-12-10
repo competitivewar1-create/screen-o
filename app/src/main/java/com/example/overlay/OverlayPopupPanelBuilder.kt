@@ -877,29 +877,50 @@ internal class OverlayPopupPanelBuilder(
 
     fun buildCapturePopup(
         captureCount: Int,
+        recordingCount: Int,
+        isRecording: Boolean,
+        slideIndex: Int,
+        slideCount: Int,
         onCaptureScreen: () -> Unit,
+        onCaptureRegionCrop: () -> Unit,
         onCapturePaper: () -> Unit,
+        onExportAllSlidesPdf: () -> Unit,
+        onToggleRecording: () -> Unit,
         onHideBarForScreenshot: () -> Unit,
         onOpenPaperColors: () -> Unit,
         onOpenCaptureVault: () -> Unit,
         onSaveToPhotos: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val (root, body) = createPanelContainer("Capture Screen, Paper & PDF", onClose)
+        val (root, body) = createPanelContainer("Capture, Crop, Record & PDF", onClose)
 
-        body.addView(sectionLabel("Save Directly Inside App Vault"))
+        body.addView(sectionLabel("Screen & Paper Capture"))
         val (capScroll, capRow) = chipRow()
-        capRow.addView(chip("📱 Screen Shot", true) { onCaptureScreen() })
+        capRow.addView(chip("📱 Full Screen", true) { onCaptureScreen() })
+        capRow.addView(chip("✂ Crop Region", true) { onCaptureRegionCrop() })
         capRow.addView(chip("📄 Paper Shot", true) { onCapturePaper() })
         body.addView(capScroll)
 
-        body.addView(sectionLabel("Stored Captures ($captureCount)"))
+        body.addView(sectionLabel("Lesson Recorder & Multi-Page Slides ($slideCount)"))
+        val (recScroll, recRow) = chipRow()
+        recRow.addView(
+            chip(
+                if (isRecording) "■ Stop Recording" else "🎥 Record Lesson + Mic",
+                selected = isRecording
+            ) { onToggleRecording() }
+        )
+        recRow.addView(
+            chip("📚 All $slideCount Slides → PDF", false) { onExportAllSlidesPdf() }
+        )
+        body.addView(recScroll)
+
+        body.addView(sectionLabel("Vault ($captureCount Shots • $recordingCount Videos)"))
         val (vaultScroll, vaultRow) = chipRow()
-        vaultRow.addView(chip("🗂 Open Vault / Make PDF ($captureCount)", false) { onOpenCaptureVault() })
+        vaultRow.addView(chip("🗂 Open Vault & Videos", false) { onOpenCaptureVault() })
         vaultRow.addView(chip("🎨 Paper Color", false) { onOpenPaperColors() })
         body.addView(vaultScroll)
 
-        body.addView(sectionLabel("System & Photos"))
+        body.addView(sectionLabel("System & Photos • Slide ${slideIndex + 1}/$slideCount"))
         val (sysScroll, sysRow) = chipRow()
         sysRow.addView(chip("👁 Hide Bar 3.5s", false) { onHideBarForScreenshot() })
         sysRow.addView(chip("💾 Save PNG to Photos", false) { onSaveToPhotos() })
@@ -958,6 +979,9 @@ internal class OverlayPopupPanelBuilder(
         activeWidthDp: Float,
         autoCorrectEnabled: Boolean,
         floatingButtonStyle: FloatingButtonStyle,
+        slideIndex: Int,
+        slideCount: Int,
+        isRecording: Boolean,
         palette: IntArray,
         myPens: List<SavedPenPreset>,
         quickActions: List<StylusQuickMenuAction>,
@@ -972,6 +996,12 @@ internal class OverlayPopupPanelBuilder(
         onUndo: () -> Unit,
         onRedo: () -> Unit,
         onClearAll: () -> Unit,
+        onPrevSlide: () -> Unit,
+        onNextSlide: () -> Unit,
+        onAddSlide: () -> Unit,
+        onExportSlidesPdf: () -> Unit,
+        onToggleRecording: () -> Unit,
+        onOpenCropCapture: () -> Unit,
         onOpenPaper: () -> Unit,
         onOpenCapture: () -> Unit,
         onToggleRuler: () -> Unit,
@@ -996,6 +1026,20 @@ internal class OverlayPopupPanelBuilder(
         topRow.addView(chip("⛶ Expand Bar", false) { onExpandFullBar() })
         topRow.addView(chip("🎛 Customize Button", true) { onOpenFloatingCustomizer() })
         body.addView(topScroll)
+
+        // 1b. Multi-Page Slides & Quick Record/Crop Strip
+        body.addView(sectionLabel("Slides (${slideIndex + 1}/$slideCount) • Capture & Record"))
+        val (slideScroll, slideRow) = chipRow()
+        slideRow.addView(chip("◀ Prev", false) { onPrevSlide() })
+        slideRow.addView(chip("${slideIndex + 1}/$slideCount", true) {})
+        slideRow.addView(chip("Next ▶", false) { onNextSlide() })
+        slideRow.addView(chip("+ Slide", false) { onAddSlide() })
+        slideRow.addView(chip("✂ Crop", true) { onOpenCropCapture() })
+        slideRow.addView(
+            chip(if (isRecording) "■ Stop Rec" else "🎥 Rec", isRecording) { onToggleRecording() }
+        )
+        slideRow.addView(chip("📚 Slides→PDF", false) { onExportSlidesPdf() })
+        body.addView(slideScroll)
 
         // 2. Live Ink Color + Quick Sizes + Undo/Redo
         body.addView(sectionLabel("Quick Color, Size & History"))
