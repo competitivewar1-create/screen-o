@@ -47,28 +47,50 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           python3 - <<'PY'
-          import base64, json, os, sys
+          import base64, json, os, re, sys
 
-          raw = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          raw = os.environ.get("GOOGLE_SERVICES_JSON", "").strip().lstrip("\ufeff")
           if not raw:
               print("GOOGLE_SERVICES_JSON secret is empty; using repo file if present.")
               sys.exit(0)
 
-          parsed_text = None
-          try:
-              json.loads(raw)
-              parsed_text = raw
-          except Exception:
+          def try_parse(text):
+              t = text.strip().replace("\u201c", '"').replace("\u201d", '"')
+              try:
+                  obj = json.loads(t)
+                  if isinstance(obj, dict) and "project_info" in obj and "client" in obj:
+                      return json.dumps(obj, indent=2)
+              except Exception:
+                  pass
+              return None
+
+          parsed_text = try_parse(raw)
+          if not parsed_text:
+              # Handle accidental copy with line numbers like "1: {"
+              stripped_lines = "\n".join(re.sub(r"^\s*\d+:\s?", "", ln) for ln in raw.splitlines())
+              parsed_text = try_parse(stripped_lines)
+
+          if not parsed_text:
               try:
                   cleaned = "".join(raw.split())
                   decoded = base64.b64decode(cleaned).decode("utf-8")
-                  json.loads(decoded)
-                  parsed_text = decoded
+                  parsed_text = try_parse(decoded)
               except Exception:
                   pass
 
           if not parsed_text:
-              print("::error::GOOGLE_SERVICES_JSON secret is not valid JSON. Copy the entire contents of app/google-services.json (starts with { and ends with }) into the GitHub secret.")
+              hint = "empty"
+              if raw.startswith("<"):
+                  hint = "looks like XML instead of JSON"
+              elif raw.startswith("AIza"):
+                  hint = "looks like a single API key instead of the full google-services.json file"
+              elif "{" not in raw:
+                  hint = "missing opening '{' (not JSON)"
+              elif "}" not in raw:
+                  hint = "truncated JSON (missing closing '}')"
+              else:
+                  hint = "invalid JSON structure or missing project_info/client"
+              print(f"::error::GOOGLE_SERVICES_JSON is invalid ({hint}, length={len(raw)} chars). Open app/google-services.json, tap Select All, and paste the full file into the GitHub secret.")
               sys.exit(1)
 
           with open("app/google-services.json", "w", encoding="utf-8") as f:
