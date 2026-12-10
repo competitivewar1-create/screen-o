@@ -144,6 +144,7 @@ fun HomeScreen(
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
     captureCount: Int = 0,
+    signedInAccountLabel: String? = null,
     snackbarHostState: SnackbarHostState,
     onSelectTab: (HomeTab) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
@@ -294,6 +295,7 @@ fun HomeScreen(
                                 studyTodayMinutes = studyTodayMinutes,
                                 isTimerRunning = isTimerRunning,
                                 captureCount = captureCount,
+                                signedInAccountLabel = signedInAccountLabel,
                                 onSelectThemeMode = onSelectThemeMode,
                                 onStartButtonClicked = onStartButtonClicked,
                                 onSelectWorkspaceProfile = onSelectWorkspaceProfile,
@@ -349,6 +351,7 @@ private fun StudioDashboardContent(
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
     captureCount: Int,
+    signedInAccountLabel: String?,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onStartButtonClicked: () -> Unit,
     onSelectWorkspaceProfile: (com.example.model.WorkspaceProfile) -> Unit,
@@ -414,6 +417,7 @@ private fun StudioDashboardContent(
                         studyTodayMinutes = studyTodayMinutes,
                         isTimerRunning = isTimerRunning,
                         captureCount = captureCount,
+                        signedInAccountLabel = signedInAccountLabel,
                         onSelectWorkspaceProfile = onSelectWorkspaceProfile,
                         onOpenCustomizeHome = onOpenCustomizeHome,
                         onOpenCaptureVault = onOpenCaptureVault,
@@ -490,6 +494,7 @@ private fun StudioDashboardContent(
                         studyTodayMinutes = studyTodayMinutes,
                         isTimerRunning = isTimerRunning,
                         captureCount = captureCount,
+                        signedInAccountLabel = signedInAccountLabel,
                         onSelectWorkspaceProfile = onSelectWorkspaceProfile,
                         onOpenCustomizeHome = onOpenCustomizeHome,
                         onOpenCaptureVault = onOpenCaptureVault,
@@ -833,6 +838,7 @@ private fun BentoWorkspaceSection(
     studyTodayMinutes: Int,
     isTimerRunning: Boolean,
     captureCount: Int,
+    signedInAccountLabel: String?,
     onSelectWorkspaceProfile: (com.example.model.WorkspaceProfile) -> Unit,
     onOpenCustomizeHome: () -> Unit,
     onOpenCaptureVault: () -> Unit,
@@ -1134,12 +1140,16 @@ private fun BentoWorkspaceSection(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Search, Backup & AI Lab",
+                        text = "Gemini AI, Cloud Sync & Search",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Offline OCR search • JSON backup • Version recovery",
+                        text = if (signedInAccountLabel != null) {
+                            "Synced as $signedInAccountLabel • AI Study Lab & OCR"
+                        } else {
+                            "Gemini AI Study Lab • Sign in for Cloud Backup"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

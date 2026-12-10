@@ -1,0 +1,193 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('lastSyncSummary' in data) || (data.lastSyncSummary is string && data.lastSyncSummary.size() <= 240)) &&
+             data.totalBackedUpItems is int &&
+             data.totalBackedUpItems >= 0 &&
+             data.totalBackedUpItems <= 100000;
+    }
+
+    function isValidCloudBackupRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.summary is string &&
+             data.summary.size() <= 240 &&
+             data.drawingsCount is int &&
+             data.drawingsCount >= 0 &&
+             data.drawingsCount <= 10000 &&
+             data.notebooksCount is int &&
+             data.notebooksCount >= 0 &&
+             data.notebooksCount <= 10000 &&
+             data.foldersCount is int &&
+             data.foldersCount >= 0 &&
+             data.foldersCount <= 10000 &&
+             data.sessionsCount is int &&
+             data.sessionsCount >= 0 &&
+             data.sessionsCount <= 10000 &&
+             data.schemaVersion is int &&
+             data.schemaVersion >= 1 &&
+             data.schemaVersion <= 100 &&
+             data.snapshotData is map &&
+             data.snapshotData.keys().hasAll(['folders', 'notebooks', 'drawings', 'studySessions', 'documentVersions']) &&
+             data.snapshotData.keys().hasOnly(['folders', 'notebooks', 'drawings', 'studySessions', 'documentVersions']) &&
+             data.snapshotData.folders is list &&
+             data.snapshotData.folders.size() <= 500 &&
+             data.snapshotData.notebooks is list &&
+             data.snapshotData.notebooks.size() <= 500 &&
+             data.snapshotData.drawings is list &&
+             data.snapshotData.drawings.size() <= 500 &&
+             data.snapshotData.studySessions is list &&
+             data.snapshotData.studySessions.size() <= 1000 &&
+             data.snapshotData.documentVersions is list &&
+             data.snapshotData.documentVersions.size() <= 500;
+    }
+
+    function isValidAiStudyNote(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.mode is string &&
+             data.mode in ['MATH_SOLVER', 'NOTE_SUMMARIZER', 'FLASHCARDS'] &&
+             data.prompt is string &&
+             data.prompt.size() >= 1 &&
+             data.prompt.size() <= 2000 &&
+             data.headline is string &&
+             data.headline.size() >= 1 &&
+             data.headline.size() <= 160 &&
+             data.body is string &&
+             data.body.size() >= 1 &&
+             data.body.size() <= 16000;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'totalBackedUpItems', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'lastSyncSummary', 'totalBackedUpItems', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'lastSyncSummary', 'totalBackedUpItems', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /cloud_backups/{backupId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(backupId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(backupId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'summary', 'drawingsCount', 'notebooksCount',
+                           'foldersCount', 'sessionsCount', 'schemaVersion', 'snapshotData',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'summary', 'drawingsCount', 'notebooksCount',
+                           'foldersCount', 'sessionsCount', 'schemaVersion', 'snapshotData',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidCloudBackupRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(backupId) &&
+                         isValidCloudBackupRecord(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'summary', 'drawingsCount', 'notebooksCount',
+                           'foldersCount', 'sessionsCount', 'schemaVersion', 'snapshotData',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(backupId);
+      }
+
+      match /ai_study_notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll(['userId', 'mode', 'prompt', 'headline', 'body', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'mode', 'prompt', 'headline', 'body', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidAiStudyNote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         isValidAiStudyNote(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'prompt', 'headline', 'body', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+      }
+    }
+  }
+}

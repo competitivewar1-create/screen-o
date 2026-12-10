@@ -236,7 +236,7 @@ class UnconfiguredCloudAiProvider : AiProvider {
     override fun summarize(title: String, lines: List<String>): AiExecutionResult =
         AiExecutionResult.NotConfigured(
             displayName,
-            "Cloud AI provider is not configured (cloud setup declined). Switch to the On-Device AI Engine."
+            "Cloud AI requires Firebase AI Logic in the Gemini Study Lab. Switch to the On-Device AI Engine for offline tools."
         )
 
     override fun evaluateMath(expression: String): AiExecutionResult =
@@ -594,7 +594,7 @@ object LocalOnlyCloudSyncProvider : CloudSyncProvider {
     override val isRemoteConfigured: Boolean = false
 
     override fun status(): CloudSyncStatus = CloudSyncStatus.LocalOnly(
-        "Remote cloud sync is not configured (Firebase declined). Use Local JSON Backup & Collaboration Session files."
+        "Local-only session sync active. Sign in with Google in Search, Cloud & Gemini AI Lab for Firestore backup."
     )
 
     override fun mergeConflictFree(

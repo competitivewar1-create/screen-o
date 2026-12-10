@@ -43,8 +43,7 @@ interface FriendRoomRepository {
 
 /**
  * Drawing-only shared room engine (never shares the underlying screen).
- * Uses a local room engine because Firebase setup was declined; cross-device
- * real-time Firestore sync can be wired behind this interface if Firebase is enabled later.
+ * Supports local preview & conflict-free CRDT snapshot import/merge.
  */
 class LocalFriendRoomRepository : FriendRoomRepository {
 

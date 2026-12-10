@@ -40,10 +40,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.credentials.CredentialManager
 import com.example.data.LocalBillingRepository
 import com.example.data.LocalFriendRoomRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
+import com.example.firebase.attemptAutoSignIn
+import com.example.firebase.authStateFlow
+import com.example.firebase.configureAppCheck
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
 import com.example.model.HomeTab
@@ -103,6 +109,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure App Check with launch intent before any UI, ViewModels, or Firebase operations.
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         pendingLaunchAction.value = intent?.getStringExtra(EXTRA_ACTION)
         setContent {
@@ -176,6 +184,18 @@ private fun ScreenInkApp(
     val overlayRunning by ScreenDrawOverlayService.isRunning.collectAsStateWithLifecycle()
     val captures by captureRepo.captures.collectAsStateWithLifecycle()
     val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
+    val currentUser by Firebase.auth.authStateFlow().collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+    LaunchedEffect(Unit) {
+        val credentialManager = CredentialManager.create(activityContext)
+        attemptAutoSignIn(
+            context = activityContext,
+            credentialManager = credentialManager,
+            onAuthSuccess = {},
+            onUnauthenticated = {},
+            scope = scope
+        )
+    }
 
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showFirstStartDialog by remember { mutableStateOf(false) }
@@ -465,6 +485,7 @@ private fun ScreenInkApp(
                         studyTodayMinutes = timerState.todayMinutes,
                         isTimerRunning = timerState.isRunning,
                         captureCount = captures.size,
+                        signedInAccountLabel = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: currentUser?.email,
                         snackbarHostState = snackbarHostState,
                         onSelectTab = { tab ->
                             viewModel.selectHomeTab(tab)
@@ -694,6 +715,7 @@ private fun ScreenInkApp(
                         settings = settings,
                         isPremium = billingState.isPremium,
                         settingsStore = settingsStore,
+                        signedInUser = currentUser,
                         snackbarHostState = snackbarHostState,
                         onOpenDrawing = { drawingId ->
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()

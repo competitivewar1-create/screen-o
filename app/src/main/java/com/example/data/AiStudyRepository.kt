@@ -1,6 +1,25 @@
 package com.example.data
 
-import com.example.platform.LocalOfflineAiService
+import android.graphics.Bitmap
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
 
 enum class AiStudyMode(val label: String) {
     MATH_SOLVER("Math Solver"),
@@ -8,86 +27,164 @@ enum class AiStudyMode(val label: String) {
     FLASHCARDS("Flashcards"),
 }
 
-data class AiStudyResponse(
-    val mode: AiStudyMode,
-    val headline: String,
-    val body: String,
-    val isSamplePlaceholder: Boolean,
-    val firebaseNotice: String,
-)
-
-interface AiStudyRepository {
-    val isLiveFirebaseConnected: Boolean
-    val noticeText: String
-    suspend fun solveMath(prompt: String): AiStudyResponse
-    suspend fun summarizeNotes(notesText: String): AiStudyResponse
-    suspend fun generateFlashcards(topicOrNotes: String): AiStudyResponse
+sealed interface AiStreamChunk {
+    data class Partial(val text: String, val modelName: String) : AiStreamChunk
+    data class Completed(val text: String, val modelName: String) : AiStreamChunk
 }
 
-/**
- * Placeholder implementation used when Firebase AI Logic setup was declined.
- * Clearly labels every output as a sample response and never calls remote LLM endpoints.
- */
-class PlaceholderAiStudyRepository : AiStudyRepository {
-    override val isLiveFirebaseConnected: Boolean = false
-    override val noticeText: String =
-        "Sample Mode: Cloud Gemini AI & Firestore Sync require Firebase setup (currently declined). Responses below are sample placeholders."
+object AiStudyPromptBuilder {
+    fun buildHeadline(mode: AiStudyMode): String = when (mode) {
+        AiStudyMode.MATH_SOLVER -> "Gemini Math Solution"
+        AiStudyMode.NOTE_SUMMARIZER -> "Gemini Study Summary"
+        AiStudyMode.FLASHCARDS -> "Gemini Study Flashcards"
+    }
 
-    override suspend fun solveMath(prompt: String): AiStudyResponse {
-        val clean = prompt.trim().ifEmpty { "2x + 6 = 14" }
-        val localCalc = LocalOfflineAiService.solveMathExpression(clean)
-        val body = if (localCalc != null) {
-            "Sample Breakdown:\n• Input: $clean\n• Calculated value: $localCalc\n• Full step-by-step AI explanations will appear here once Firebase AI Logic is enabled."
-        } else {
-            "Sample Solution (Example for \"$clean\"):\n• Step 1: Isolate the variable term\n• Step 2: Simplify both sides\n• Sample Answer: x = 4\n\nConnect Firebase in AI Studio to solve arbitrary handwritten equations with Gemini."
+    fun buildInstructionText(mode: AiStudyMode, rawInput: String, hasImage: Boolean): String {
+        val cleaned = rawInput.trim()
+        return when (mode) {
+            AiStudyMode.MATH_SOLVER -> buildString {
+                append("Solve the math problem clearly with step-by-step reasoning and highlight the final answer.")
+                if (hasImage) append(" Read any handwritten or printed equations from the attached image carefully.")
+                if (cleaned.isNotEmpty()) append("\n\nProblem / Question:\n$cleaned")
+            }
+            AiStudyMode.NOTE_SUMMARIZER -> buildString {
+                append("Summarize these study notes into crisp, exam-ready bullet points: 1) Core Concepts, 2) Key Formulas/Definitions, 3) Quick Revision Takeaways.")
+                if (hasImage) append(" Also transcribe and incorporate key details from the attached study image.")
+                if (cleaned.isNotEmpty()) append("\n\nNotes:\n$cleaned")
+            }
+            AiStudyMode.FLASHCARDS -> buildString {
+                append("Generate 5 concise Q&A study flashcards tailored for quick recall. Format each clearly as Q1/A1, Q2/A2, etc.")
+                if (hasImage) append(" Base flashcards on both the attached image and the topic/notes below.")
+                if (cleaned.isNotEmpty()) append("\n\nTopic / Notes:\n$cleaned")
+            }
         }
-        return AiStudyResponse(
-            mode = AiStudyMode.MATH_SOLVER,
-            headline = "Sample Math Solver Output",
-            body = body,
-            isSamplePlaceholder = true,
-            firebaseNotice = noticeText
-        )
-    }
-
-    override suspend fun summarizeNotes(notesText: String): AiStudyResponse {
-        val clean = notesText.trim().ifEmpty { "Cell respiration & ATP cycle notes" }
-        val preview = clean.take(80)
-        return AiStudyResponse(
-            mode = AiStudyMode.NOTE_SUMMARIZER,
-            headline = "Sample Study Summary",
-            body = "Sample Summary for \"$preview\":\n• Key Concept 1: Core definitions & formulas grouped for revision\n• Key Concept 2: High-priority exam takeaways extracted\n• Action Item: Review highlighted diagrams before test\n\nEnable Firebase to generate live Gemini summaries from your notes and slides.",
-            isSamplePlaceholder = true,
-            firebaseNotice = noticeText
-        )
-    }
-
-    override suspend fun generateFlashcards(topicOrNotes: String): AiStudyResponse {
-        val clean = topicOrNotes.trim().ifEmpty { "Physics Motion Laws" }
-        return AiStudyResponse(
-            mode = AiStudyMode.FLASHCARDS,
-            headline = "Sample Study Flashcards",
-            body = "Sample Flashcards ($clean):\n\nQ1: What is the core principle covered in \"$clean\"?\nA1: Sample card answer — enable Firebase to auto-generate flashcards from your ink & PDFs.\n\nQ2: Which formula or rule should you memorize first?\nA2: Sample revision prompt — verify definitions and solve 2 practice problems.",
-            isSamplePlaceholder = true,
-            firebaseNotice = noticeText
-        )
     }
 }
 
-sealed interface CloudBackupStatus {
-    data class NotConfigured(val message: String) : CloudBackupStatus
-    data class Connected(val accountLabel: String) : CloudBackupStatus
-}
+class FirebaseAiStudyRepository {
+    companion object {
+        private const val TAG = "FirebaseAiStudyRepo"
+        const val PRIMARY_MODEL_NAME = "gemini-4-hydrogen"
+        const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-interface CloudBackupGateway {
-    val isConfigured: Boolean
-    fun status(): CloudBackupStatus
-}
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "resource exhausted",
+            "resource_exhausted",
+            "quota",
+            "rate limit",
+            "too many requests",
+            "deadline exceeded",
+        )
+    }
 
-object UnconfiguredCloudBackupGateway : CloudBackupGateway {
-    override val isConfigured: Boolean = false
+    private val sharedSystemInstruction by lazy {
+        content {
+            text("You are ScreenInk's concise, accurate study assistant for students and teachers. Keep explanations clear, well-structured, and easy to read on mobile.")
+        }
+    }
 
-    override fun status(): CloudBackupStatus = CloudBackupStatus.NotConfigured(
-        "Cloud Sync is disabled because Firebase setup was declined. Your drawings, notebooks & captures stay safely backed up locally via Export / Restore JSON."
-    )
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            systemInstruction = sharedSystemInstruction
+        )
+
+    private val primaryModel by lazy {
+        // gemini-4-hydrogen supports LOW/MEDIUM/HIGH (MINIMAL returns HTTP 400).
+        createModel(modelName = PRIMARY_MODEL_NAME, level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackModel by lazy {
+        createModel(modelName = FALLBACK_MODEL_NAME, level = ThinkingLevel.MINIMAL)
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private fun buildContent(mode: AiStudyMode, input: String, image: Bitmap?): Content {
+        val promptText = AiStudyPromptBuilder.buildInstructionText(mode, input, hasImage = image != null)
+        return content {
+            if (image != null) {
+                image(image)
+            }
+            text(promptText)
+        }
+    }
+
+    fun streamStudyHelp(
+        mode: AiStudyMode,
+        input: String,
+        attachedImage: Bitmap? = null,
+    ): Flow<AiStreamChunk> = flow {
+        require(input.isNotBlank() || attachedImage != null) {
+            "Enter a question/notes or attach a screenshot first."
+        }
+        val requestContent = buildContent(mode, input, attachedImage)
+
+        suspend fun runStream(model: GenerativeModel, modelName: String): String {
+            val accumulated = StringBuilder()
+            model.generateContentStream(requestContent).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    accumulated.append(delta)
+                    emit(AiStreamChunk.Partial(accumulated.toString(), modelName))
+                }
+            }
+            return accumulated.toString()
+        }
+
+        var usedModel = PRIMARY_MODEL_NAME
+        val finalText = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) {
+                runStream(primaryModel, PRIMARY_MODEL_NAME)
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model ($PRIMARY_MODEL_NAME) timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over to $FALLBACK_MODEL_NAME", e)
+            usedModel = FALLBACK_MODEL_NAME
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                runStream(fallbackModel, FALLBACK_MODEL_NAME)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model ($PRIMARY_MODEL_NAME) hit transient error; failing over to $FALLBACK_MODEL_NAME", e)
+            usedModel = FALLBACK_MODEL_NAME
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                runStream(fallbackModel, FALLBACK_MODEL_NAME)
+            }
+        }
+
+        if (finalText.isBlank()) {
+            throw IllegalStateException("Gemini returned an empty response. Please refine your prompt and try again.")
+        }
+        emit(AiStreamChunk.Completed(finalText, usedModel))
+    }
 }

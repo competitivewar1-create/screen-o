@@ -1,0 +1,175 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated ScreenInk user's private cloud profile and sync metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching request.auth.uid."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (private, owner-only)."
+        },
+        "lastSyncSummary": {
+          "type": "string",
+          "description": "Human-readable summary of the latest cloud backup."
+        },
+        "totalBackedUpItems": {
+          "type": "integer",
+          "description": "Count of drawings, notebooks, folders, and sessions in latest cloud sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "totalBackedUpItems",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBackupRecord": {
+      "title": "CloudBackupRecord",
+      "description": "Cloud-synced ScreenInk workspace snapshot stored as native Firestore Maps and Lists.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Backup label shown in Cloud Sync history."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Count breakdown summary."
+        },
+        "drawingsCount": {
+          "type": "integer",
+          "description": "Number of whiteboards in snapshot."
+        },
+        "notebooksCount": {
+          "type": "integer",
+          "description": "Number of notebooks in snapshot."
+        },
+        "foldersCount": {
+          "type": "integer",
+          "description": "Number of folders in snapshot."
+        },
+        "sessionsCount": {
+          "type": "integer",
+          "description": "Number of study timer sessions in snapshot."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Workspace backup schema version."
+        },
+        "snapshotData": {
+          "type": "object",
+          "description": "Structured workspace collections (folders, notebooks, drawings, studySessions, documentVersions)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "summary",
+        "drawingsCount",
+        "notebooksCount",
+        "foldersCount",
+        "sessionsCount",
+        "schemaVersion",
+        "snapshotData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiStudyNote": {
+      "title": "AiStudyNote",
+      "description": "Saved Gemini AI Study Lab solution, note summary, or flashcards.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["MATH_SOLVER", "NOTE_SUMMARIZER", "FLASHCARDS"],
+          "description": "AI Study mode enum name."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "User query or study notes input."
+        },
+        "headline": {
+          "type": "string",
+          "description": "Generated study output title."
+        },
+        "body": {
+          "type": "string",
+          "description": "Generated Gemini study response."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "mode",
+        "prompt",
+        "headline",
+        "body",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user cloud sync profile isolated to the authenticated owner."
+    },
+    "/users/{userId}/cloud_backups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackupRecord" },
+      "description": "Owner-isolated ScreenInk workspace cloud backups."
+    },
+    "/users/{userId}/ai_study_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/AiStudyNote" },
+      "description": "Owner-isolated saved Gemini AI study solutions, summaries, and flashcards."
+    }
+  }
+}

@@ -325,25 +325,17 @@ class ScreenInkFeaturesTest {
     }
 
     @Test
-    fun placeholderAiStudyRepository_returnsSampleOutputsWithFirebaseNotice() = kotlinx.coroutines.runBlocking {
-        val repo = com.example.data.PlaceholderAiStudyRepository()
-        assertTrue(!repo.isLiveFirebaseConnected)
-        assertTrue(repo.noticeText.contains("Firebase", ignoreCase = true))
+    fun aiStudyPromptBuilder_andCloudModelFallback_workSafely() {
+        val mathPrompt = com.example.data.AiStudyPromptBuilder.buildInstructionText(
+            com.example.data.AiStudyMode.MATH_SOLVER,
+            "2x + 6 = 14",
+            hasImage = true
+        )
+        assertTrue(mathPrompt.contains("2x + 6 = 14"))
+        assertTrue(mathPrompt.contains("image", ignoreCase = true))
 
-        val mathRes = repo.solveMath("2 + 2")
-        assertTrue(mathRes.isSamplePlaceholder)
-        assertTrue(mathRes.body.contains("4"))
-
-        val sumRes = repo.summarizeNotes("Physics kinematics chapter")
-        assertTrue(sumRes.isSamplePlaceholder)
-        assertTrue(sumRes.body.contains("Sample", ignoreCase = true))
-
-        val cardRes = repo.generateFlashcards("Cell Biology")
-        assertTrue(cardRes.isSamplePlaceholder)
-        assertTrue(cardRes.body.contains("Sample", ignoreCase = true))
-
-        val backupStatus = com.example.data.UnconfiguredCloudBackupGateway.status()
-        assertTrue(backupStatus is com.example.data.CloudBackupStatus.NotConfigured)
+        val unknownNote = com.example.data.CloudAiStudyNote(mode = "LEGACY_UNKNOWN")
+        assertEquals(com.example.data.AiStudyMode.MATH_SOLVER, unknownNote.resolvedMode())
     }
 }
 
