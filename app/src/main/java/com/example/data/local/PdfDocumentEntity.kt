@@ -18,6 +18,8 @@ data class PdfDocumentEntity(
     val annotationsMapJson: String = "{}",
     val createdAt: Long,
     val updatedAt: Long,
+    val folderId: Long? = null,
+    val isFavorite: Boolean = false,
 )
 
 @Dao
@@ -39,6 +41,18 @@ interface PdfDocumentDao {
         annotationsJson: String,
         updatedAt: Long,
     )
+
+    @Query("UPDATE pdf_documents SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun renamePdf(id: Long, title: String, updatedAt: Long)
+
+    @Query("UPDATE pdf_documents SET folderId = :folderId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun moveToFolder(id: Long, folderId: Long?, updatedAt: Long)
+
+    @Query("UPDATE pdf_documents SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setFavorite(id: Long, isFavorite: Boolean, updatedAt: Long)
+
+    @Query("UPDATE pdf_documents SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolderFromPdfs(folderId: Long)
 
     @Query("DELETE FROM pdf_documents WHERE id = :id")
     suspend fun deleteById(id: Long)

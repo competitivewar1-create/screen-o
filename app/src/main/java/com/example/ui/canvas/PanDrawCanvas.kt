@@ -3,6 +3,7 @@
 package com.example.ui.canvas
 
 import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,12 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -63,7 +66,6 @@ import com.example.model.PaperSize
 import com.example.model.PenStyle
 import com.example.model.RulerState
 import com.example.model.ShapeType
-import com.example.util.StrokeSmoothing
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasBlueprintMajor
 import com.example.ui.theme.CanvasBlueprintMinor
@@ -80,7 +82,10 @@ import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.CanvasRuledLine
 import com.example.ui.theme.CanvasRuledMargin
 import com.example.ui.theme.StudioVermilion
-import com.example.ui.theme.TealPrimary
+import com.example.ui.theme.VioletPrimary
+import com.example.util.ImageUtils
+import com.example.util.StrokeSmoothing
+import com.example.viewmodel.DrawingGeometry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -143,6 +148,11 @@ fun PanDrawCanvas(
     pressureSensitivityEnabled: Boolean = true,
     onStrokePressure: (Float) -> Unit = {},
     isFullscreen: Boolean = false,
+    selectedObjectId: Long? = null,
+    onTapSticky: (Offset) -> Unit = {},
+    onObjectTapOrStartDrag: (Offset) -> Boolean = { false },
+    onObjectDragDelta: (Offset) -> Unit = {},
+    onObjectDragEnd: () -> Unit = {},
 ) {
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(zoom)
@@ -165,6 +175,10 @@ fun PanDrawCanvas(
     val latestOnStylusEraseMove by rememberUpdatedState(onStylusEraseMove)
     val latestOnStylusEraseFinish by rememberUpdatedState(onStylusEraseFinish)
     val latestOnTapText by rememberUpdatedState(onTapText)
+    val latestOnTapSticky by rememberUpdatedState(onTapSticky)
+    val latestOnObjectStart by rememberUpdatedState(onObjectTapOrStartDrag)
+    val latestOnObjectDrag by rememberUpdatedState(onObjectDragDelta)
+    val latestOnObjectEnd by rememberUpdatedState(onObjectDragEnd)
     val latestOnLockedAttempt by rememberUpdatedState(onLockedAttempt)
     val latestOnTwoFingerUndo by rememberUpdatedState(onTwoFingerUndo)
     val latestOnThreeFingerRedo by rememberUpdatedState(onThreeFingerRedo)
@@ -178,6 +192,7 @@ fun PanDrawCanvas(
     val haptic = LocalHapticFeedback.current
     var lastStylusTimeMs by remember { mutableLongStateOf(0L) }
     var laserTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
 
     val hasLaser = remember(elements, activeElement) {
         elements.any { it is DrawingElement.InkStroke && it.isLaser } ||
@@ -209,11 +224,92 @@ fun PanDrawCanvas(
         return abs(lx) <= ruler.lengthWorld / 2f && abs(ly) <= 28f / latestZoom.coerceAtLeast(0.25f)
     }
 
+    // Cached Picture for committed static elements + background grid + photo (O(1) redraw during live active stroke)
+    val staticPicture: Picture? = remember(
+        viewportSize,
+        canvasStyle,
+        panOffset,
+        zoom,
+        overlayPhoto,
+        isDrawingVisible,
+        layers,
+        elements
+    ) {
+        val w = viewportSize.width
+        val h = viewportSize.height
+        if (w <= 0 || h <= 0) return@remember null
+        val pic = Picture()
+        val rec = pic.beginRecording(w, h)
+        val bgArgb = when (canvasStyle) {
+            CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
+            CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
+            else -> CanvasPaperBg.toArgb()
+        }
+        rec.drawColor(bgArgb)
+        rec.save()
+        rec.translate(panOffset.x, panOffset.y)
+        rec.scale(zoom, zoom)
+
+        val vLeft = -panOffset.x / zoom
+        val vTop = -panOffset.y / zoom
+        val vRight = (w - panOffset.x) / zoom
+        val vBottom = (h - panOffset.y) / zoom
+
+        ImageUtils.drawWorldGrid(
+            canvas = rec,
+            canvasStyle = canvasStyle,
+            viewLeft = vLeft,
+            viewTop = vTop,
+            viewRight = vRight,
+            viewBottom = vBottom,
+            zoom = zoom
+        )
+
+        overlayPhoto?.takeIf { it.isVisible }?.let { photo ->
+            val destRect = RectF(
+                -photo.worldWidth / 2f,
+                -photo.worldHeight / 2f,
+                photo.worldWidth / 2f,
+                photo.worldHeight / 2f
+            )
+            val pPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                alpha = (photo.opacity * 255f).toInt().coerceIn(0, 255)
+            }
+            rec.drawBitmap(photo.bitmap, null, destRect, pPaint)
+        }
+
+        if (isDrawingVisible) {
+            val padCull = 96f
+            val cullLeft = vLeft - padCull
+            val cullTop = vTop - padCull
+            val cullRight = vRight + padCull
+            val cullBottom = vBottom + padCull
+            for (layer in layers) {
+                if (!layer.isVisible) continue
+                for (element in elements) {
+                    if (element.layerId != layer.id) continue
+                    if (element is DrawingElement.InkStroke && element.isLaser) continue
+                    val b = DrawingGeometry.elementBounds(element)
+                    if (b[2] >= cullLeft && b[0] <= cullRight && b[3] >= cullTop && b[1] <= cullBottom) {
+                        ImageUtils.drawElementToAndroidCanvas(rec, element, layer.opacity)
+                    }
+                }
+            }
+        }
+
+        rec.restore()
+        pic.endRecording()
+        pic
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .semantics { contentDescription = "Interactive pan and draw canvas" }
-            .onSizeChanged { onViewportSized(it) }
+            .onSizeChanged {
+                viewportSize = it
+                onViewportSized(it)
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val initialEvent = awaitPointerEvent()
@@ -252,6 +348,38 @@ fun PanDrawCanvas(
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         } while (pressed.isNotEmpty())
+                        return@awaitEachGesture
+                    }
+
+                    // Direct object move/resize when tapping a StickyNote or Image in PAN or STICKY_NOTE mode
+                    if (!locked && !isStylusEraser &&
+                        (initialTool == DrawingTool.PAN || initialTool == DrawingTool.STICKY_NOTE) &&
+                        initialEvent.changes.count { it.pressed } == 1 &&
+                        latestOnObjectStart(worldFirst)
+                    ) {
+                        var lastWorld = worldFirst
+                        var movedWorld = 0f
+                        firstDown.consume()
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size == 1) {
+                                val curWorld = screenToWorld(pressed.first().position)
+                                val delta = curWorld - lastWorld
+                                if (delta != Offset.Zero) {
+                                    movedWorld += delta.getDistance()
+                                    latestOnObjectDrag(delta)
+                                    lastWorld = curWorld
+                                }
+                                if (pressed.first().positionChanged()) pressed.first().consume()
+                            } else if (pressed.isNotEmpty()) {
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } while (pressed.isNotEmpty())
+                        latestOnObjectEnd()
+                        if (movedWorld < 6f / latestZoom.coerceAtLeast(0.25f) && initialTool == DrawingTool.STICKY_NOTE) {
+                            latestOnTapSticky(worldFirst)
+                        }
                         return@awaitEachGesture
                     }
 
@@ -360,7 +488,7 @@ fun PanDrawCanvas(
                             }
                         } while (pressed.isNotEmpty())
                         latestOnStylusEraseFinish()
-                    } else if (initialTool == DrawingTool.TEXT || initialTool == DrawingTool.STICKER) {
+                    } else if (initialTool == DrawingTool.TEXT || initialTool == DrawingTool.STICKER || initialTool == DrawingTool.STICKY_NOTE) {
                         var isTransforming = false
                         var movedDistance = 0f
                         var lastPos = firstDown.position
@@ -414,11 +542,13 @@ fun PanDrawCanvas(
                             } else if (movedDistance < 24f && elapsed < 340L && maxPointers >= 3 && latestPremium) {
                                 latestOnThreeFingerRedo()
                             } else if (!isTransforming && movedDistance < 24f) {
-                                if (initialTool == DrawingTool.TEXT) {
-                                    latestOnTapText(screenToWorld(lastPos))
-                                } else {
-                                    latestOnStart(screenToWorld(lastPos))
-                                    latestOnFinish()
+                                when (initialTool) {
+                                    DrawingTool.TEXT -> latestOnTapText(screenToWorld(lastPos))
+                                    DrawingTool.STICKY_NOTE -> latestOnTapSticky(screenToWorld(lastPos))
+                                    else -> {
+                                        latestOnStart(screenToWorld(lastPos))
+                                        latestOnFinish()
+                                    }
                                 }
                             }
                         }
@@ -529,51 +659,31 @@ fun PanDrawCanvas(
                 }
             }
     ) {
-        val bgColor = when (canvasStyle) {
-            CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
-            CanvasStyle.DARK_BOARD -> CanvasDarkBg
-            else -> CanvasPaperBg
+        if (staticPicture != null) {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawPicture(staticPicture)
+            }
+        } else {
+            val bgColor = when (canvasStyle) {
+                CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
+                CanvasStyle.DARK_BOARD -> CanvasDarkBg
+                else -> CanvasPaperBg
+            }
+            drawRect(color = bgColor)
         }
-        drawRect(color = bgColor)
 
         withTransform({
             translate(left = panOffset.x, top = panOffset.y)
             scale(scaleX = zoom, scaleY = zoom, pivot = Offset.Zero)
         }) {
-            val viewLeft = -panOffset.x / zoom
-            val viewTop = -panOffset.y / zoom
-            val viewRight = (size.width - panOffset.x) / zoom
-            val viewBottom = (size.height - panOffset.y) / zoom
-
-            drawWorldGrid(
-                canvasStyle = canvasStyle,
-                viewLeft = viewLeft,
-                viewTop = viewTop,
-                viewRight = viewRight,
-                viewBottom = viewBottom,
-                zoom = zoom
-            )
-
             drawPaperSizeFrame(paperSize = paperSize, zoom = zoom)
 
-            overlayPhoto?.takeIf { it.isVisible }?.let { photo ->
-                val dstX = (-photo.worldWidth / 2f).roundToInt()
-                val dstY = (-photo.worldHeight / 2f).roundToInt()
-                val dstW = photo.worldWidth.roundToInt().coerceAtLeast(1)
-                val dstH = photo.worldHeight.roundToInt().coerceAtLeast(1)
-                drawImage(
-                    image = photo.imageBitmap,
-                    dstOffset = IntOffset(dstX, dstY),
-                    dstSize = IntSize(dstW, dstH),
-                    alpha = photo.opacity
-                )
-            }
-
             if (isDrawingVisible) {
+                // Only live laser strokes + active pointer stroke render on top of staticPicture cache
                 for (layer in layers) {
                     if (!layer.isVisible) continue
                     for (element in elements) {
-                        if (element.layerId == layer.id) {
+                        if (element.layerId == layer.id && element is DrawingElement.InkStroke && element.isLaser) {
                             drawElement(
                                 element = element,
                                 layerOpacity = layer.opacity,
@@ -599,6 +709,35 @@ fun PanDrawCanvas(
                 }
             }
 
+            if (selectedObjectId != null) {
+                val selObj = elements.firstOrNull { it.id == selectedObjectId }
+                if (selObj != null) {
+                    val b = DrawingGeometry.elementBounds(selObj)
+                    val pad = 4f / zoom
+                    drawRoundRect(
+                        color = VioletPrimary,
+                        topLeft = Offset(b[0] - pad, b[1] - pad),
+                        size = Size((b[2] - b[0]) + pad * 2f, (b[3] - b[1]) + pad * 2f),
+                        cornerRadius = CornerRadius(12f / zoom, 12f / zoom),
+                        style = Stroke(width = 2.4f / zoom)
+                    )
+                    if (selObj is DrawingElement.StickyNoteElement || selObj is DrawingElement.ImageElement) {
+                        val hx = when (selObj) {
+                            is DrawingElement.StickyNoteElement -> selObj.position.x + selObj.widthWorld
+                            is DrawingElement.ImageElement -> selObj.position.x + selObj.widthWorld
+                            else -> b[2]
+                        }
+                        val hy = when (selObj) {
+                            is DrawingElement.StickyNoteElement -> selObj.position.y + selObj.heightWorld
+                            is DrawingElement.ImageElement -> selObj.position.y + selObj.heightWorld
+                            else -> b[3]
+                        }
+                        drawCircle(color = Color.White, radius = 11f / zoom, center = Offset(hx, hy))
+                        drawCircle(color = VioletPrimary, radius = 8f / zoom, center = Offset(hx, hy))
+                    }
+                }
+            }
+
             if (lassoPolygon.size >= 2) {
                 val lassoPath = Path().apply {
                     moveTo(lassoPolygon[0].x, lassoPolygon[0].y)
@@ -608,7 +747,7 @@ fun PanDrawCanvas(
                 }
                 drawPath(
                     path = lassoPath,
-                    color = TealPrimary,
+                    color = VioletPrimary,
                     style = Stroke(
                         width = 2.5f / zoom,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f / zoom, 8f / zoom), 0f)
@@ -619,14 +758,14 @@ fun PanDrawCanvas(
             lassoSelection?.let { sel ->
                 val pad = 8f / zoom
                 drawRoundRect(
-                    color = TealPrimary.copy(alpha = 0.08f),
+                    color = VioletPrimary.copy(alpha = 0.08f),
                     topLeft = Offset(sel.minX - pad, sel.minY - pad),
                     size = Size((sel.maxX - sel.minX) + pad * 2f, (sel.maxY - sel.minY) + pad * 2f),
                     cornerRadius = CornerRadius(10f / zoom, 10f / zoom),
                     style = Fill
                 )
                 drawRoundRect(
-                    color = TealPrimary,
+                    color = VioletPrimary,
                     topLeft = Offset(sel.minX - pad, sel.minY - pad),
                     size = Size((sel.maxX - sel.minX) + pad * 2f, (sel.maxY - sel.minY) + pad * 2f),
                     cornerRadius = CornerRadius(10f / zoom, 10f / zoom),
@@ -671,7 +810,7 @@ private fun DrawScope.drawRulerOverlay(ruler: RulerState, zoom: Float) {
             cornerRadius = CornerRadius(10f / zoom, 10f / zoom)
         )
         drawRoundRect(
-            color = TealPrimary,
+            color = VioletPrimary,
             topLeft = topLeft,
             size = Size(barW, barH),
             cornerRadius = CornerRadius(10f / zoom, 10f / zoom),
@@ -684,7 +823,7 @@ private fun DrawScope.drawRulerOverlay(ruler: RulerState, zoom: Float) {
             val isMajor = idx % 5 == 0
             val tickLen = if (isMajor) barH * 0.42f else barH * 0.22f
             drawLine(
-                color = TealPrimary,
+                color = VioletPrimary,
                 start = Offset(x, topLeft.y),
                 end = Offset(x, topLeft.y + tickLen),
                 strokeWidth = (if (isMajor) 2f else 1.1f) / zoom
@@ -694,7 +833,7 @@ private fun DrawScope.drawRulerOverlay(ruler: RulerState, zoom: Float) {
         }
         drawIntoCanvas { c ->
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = TealPrimary.toArgb()
+                color = VioletPrimary.toArgb()
                 textSize = (15f / zoom).coerceIn(11f, 26f)
                 typeface = Typeface.DEFAULT_BOLD
                 textAlign = Paint.Align.CENTER
@@ -881,7 +1020,7 @@ private fun DrawScope.drawPaperSizeFrame(paperSize: PaperSize, zoom: Float) {
     val baseW = 900f
     val baseH = baseW * (paperSize.ratioHeight / paperSize.ratioWidth)
     drawRoundRect(
-        color = TealPrimary.copy(alpha = 0.42f),
+        color = VioletPrimary.copy(alpha = 0.42f),
         topLeft = Offset(-baseW / 2f, -baseH / 2f),
         size = Size(baseW, baseH),
         cornerRadius = CornerRadius(8f / zoom, 8f / zoom),
@@ -984,10 +1123,10 @@ private fun DrawScope.drawElement(
             if (pts.size == 1) {
                 drawCircle(
                     color = drawColor,
-                    radius = element.strokeWidth / 2f,
+                    radius = if (resolvedPen == PenStyle.BRUSH) element.strokeWidth * 0.75f else element.strokeWidth / 2f,
                     center = pts[0]
                 )
-            } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN || hasPressure) {
+            } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN || resolvedPen == PenStyle.BRUSH || hasPressure) {
                 for (i in 1 until pts.size) {
                     val a = pts[i - 1]
                     val b = pts[i]
@@ -998,6 +1137,10 @@ private fun DrawScope.drawElement(
                     val nibMul = when (resolvedPen) {
                         PenStyle.FOUNTAIN -> 1.28f - (dist / 90f) * 0.65f
                         PenStyle.CALLIGRAPHY -> 0.55f + 0.95f * ratio
+                        PenStyle.BRUSH -> {
+                            val edgeTaper = if (i < 4 || i > pts.size - 5) 0.72f else 1.42f
+                            edgeTaper * (1.15f - (dist / 120f) * 0.35f)
+                        }
                         else -> 1f
                     }
                     val nibWidth = if (hasPressure) {
@@ -1078,7 +1221,7 @@ private fun DrawScope.drawElement(
             )
 
             when (element.shapeType) {
-                ShapeType.LINE -> {
+                ShapeType.LINE, ShapeType.UNDERLINE -> {
                     drawLine(
                         color = drawColor,
                         start = element.start,
@@ -1087,6 +1230,15 @@ private fun DrawScope.drawElement(
                         cap = StrokeCap.Round,
                         pathEffect = pathEffect
                     )
+                }
+                ShapeType.CONNECTOR -> {
+                    val midX = (element.start.x + element.end.x) / 2f
+                    val path = Path().apply {
+                        moveTo(element.start.x, element.start.y)
+                        cubicTo(midX, element.start.y, midX, element.end.y, element.end.x, element.end.y)
+                    }
+                    drawPath(path = path, color = drawColor, style = strokeStyle)
+                    drawArrowHead(drawColor, Offset(midX, element.end.y), element.end, element.strokeWidth)
                 }
                 ShapeType.ARROW -> {
                     drawLine(
@@ -1177,7 +1329,7 @@ private fun DrawScope.drawElement(
                         element.position.y + (lines.size - 1) * lineH + padY
                     )
                     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0xCC0B6E7A.toInt()
+                        color = 0xCC6D5BD0.toInt()
                         alpha = (210 * effectiveAlpha).toInt().coerceIn(0, 255)
                         style = Paint.Style.FILL
                     }
@@ -1204,6 +1356,12 @@ private fun DrawScope.drawElement(
                     element.position.y + element.sizeWorld * 0.35f,
                     stickerPaint
                 )
+            }
+        }
+
+        is DrawingElement.StickyNoteElement, is DrawingElement.ImageElement -> {
+            drawIntoCanvas { canvas ->
+                ImageUtils.drawElementToAndroidCanvas(canvas.nativeCanvas, element, layerOpacity)
             }
         }
     }

@@ -72,19 +72,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.ScreenInkSettingsStore
+import com.example.data.WorkspaceStorageStats
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.CanvasStyle
 import com.example.model.FloatingButtonStyle
 import com.example.model.HandwritingLanguageOption
 import com.example.model.InputDrawMode
+import com.example.model.PenStyle
 import com.example.model.PersonalizationSettings
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.ui.components.StylusMenuCustomizerDialog
 import com.example.ui.components.ThemeModeSegmentedRow
+import com.example.ui.theme.InkSwatchPalette
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.roundToInt
 
 @Suppress("UNUSED_PARAMETER")
@@ -94,6 +100,7 @@ fun PersonalizeScreen(
     settings: PersonalizationSettings,
     isPremium: Boolean,
     settingsStore: ScreenInkSettingsStore,
+    storageStats: WorkspaceStorageStats = WorkspaceStorageStats(),
     onSelectTheme: (AppThemeMode) -> Unit,
     onOpenPremium: () -> Unit,
     onOpenFutureFeatures: () -> Unit = {},
@@ -180,6 +187,12 @@ fun PersonalizeScreen(
 
                     1 -> {
                         item {
+                            DefaultPenAndPaperSection(
+                                settings = settings,
+                                settingsStore = settingsStore
+                            )
+                        }
+                        item {
                             PenAndStylusSection(
                                 settings = settings,
                                 isPremium = isPremium,
@@ -207,9 +220,14 @@ fun PersonalizeScreen(
                             )
                         }
                         item {
-                            ProStatusRowCard(
-                                isPremium = isPremium,
-                                onOpenPremium = onOpenPremium
+                            AutosaveAndExportSection(
+                                settings = settings,
+                                settingsStore = settingsStore
+                            )
+                        }
+                        item {
+                            StorageAndAppInfoSection(
+                                storageStats = storageStats
                             )
                         }
                     }
@@ -459,17 +477,17 @@ private fun OverlayButtonSettingsSection(
                 onCheckedChange = { settingsStore.setSmartAutoFadeToolbar(it) }
             )
             ToggleSettingRow(
-                label = "Shrink bar to 2 tools" + if (!isPremium) " (Pro)" else "",
+                label = "Shrink bar to 2 tools",
                 checked = settings.shrinkToolbarToTwoTools,
                 onCheckedChange = { shrink ->
-                    if (!isPremium && shrink) onOpenPremium() else settingsStore.setShrinkToolbarToTwoTools(shrink)
+                    settingsStore.setShrinkToolbarToTwoTools(shrink)
                 }
             )
             ToggleSettingRow(
-                label = "Clear ink when switching to Screen" + if (!isPremium) " (Pro)" else "",
+                label = "Clear ink when switching to Screen",
                 checked = settings.clearOnSwitchToHand,
                 onCheckedChange = { clear ->
-                    if (!isPremium && clear) onOpenPremium() else settingsStore.setClearOnSwitchToHand(clear)
+                    settingsStore.setClearOnSwitchToHand(clear)
                 }
             )
 
@@ -665,11 +683,9 @@ private fun PenAndStylusSection(
             settingsStore.setPenButtonEraser(it)
         }
         ToggleSettingRow(
-            label = "Finger scrolls while stylus draws" + if (!isPremium) " (Pro)" else "",
+            label = "Finger scrolls while stylus draws",
             checked = settings.fingerScrollEnabled,
-            onCheckedChange = { enabled ->
-                if (!isPremium) onOpenPremium() else settingsStore.setFingerScroll(enabled)
-            }
+            onCheckedChange = { enabled -> settingsStore.setFingerScroll(enabled) }
         )
         ToggleSettingRow(
             label = "Stylus long-press point menu",
@@ -777,14 +793,10 @@ private fun AppearanceAndLanguageSection(
                 onSelectThemeMode = onSelectTheme
             )
             ToggleSettingRow(
-                label = "Custom Accent Theme" + if (!isPremium) " (Pro)" else "",
+                label = "Custom Accent Theme",
                 checked = settings.customTheme.enabled,
                 onCheckedChange = { enabled ->
-                    if (!isPremium) {
-                        onOpenPremium()
-                    } else {
-                        settingsStore.setCustomTheme(settings.customTheme.copy(enabled = enabled))
-                    }
+                    settingsStore.setCustomTheme(settings.customTheme.copy(enabled = enabled))
                 }
             )
             if (settings.customTheme.enabled) {
@@ -870,44 +882,202 @@ private fun AppearanceAndLanguageSection(
 }
 
 @Composable
-private fun ProStatusRowCard(
-    isPremium: Boolean,
-    onOpenPremium: () -> Unit,
+private fun DefaultPenAndPaperSection(
+    settings: PersonalizationSettings,
+    settingsStore: ScreenInkSettingsStore,
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onOpenPremium)
-            .minimumInteractiveComponentSize()
-            .testTag("settings_pro_row")
-    ) {
+    SectionCard(title = "Default Pen & Paper Templates") {
+        Text("Default Pen Type", style = MaterialTheme.typography.labelLarge)
         Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.WorkspacePremium,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isPremium) "ScreenInk Pro Active" else "ScreenInk Pro",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (isPremium) "All Pro features unlocked" else "View Pro tools & restore purchases",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            PenStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = settings.defaultPenStyle == style,
+                    onClick = { settingsStore.setDefaultPenStyle(style) },
+                    label = { Text(style.uiLabel) },
+                    modifier = Modifier.testTag("default_pen_style_${style.name.lowercase()}")
                 )
             }
         }
+
+        Text("Default Pen Color", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            InkSwatchPalette.take(8).forEach { swatch ->
+                val argb = swatch.toArgb()
+                val selected = settings.defaultPenColorArgb == argb
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable { settingsStore.setDefaultPenColorArgb(argb) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (selected) 34.dp else 28.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = if (selected) 3.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                shape = CircleShape
+                            )
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Default Thickness", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "${settings.defaultPenThickness.roundToInt()} pt",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = settings.defaultPenThickness,
+            onValueChange = { settingsStore.setDefaultPenThickness(it) },
+            valueRange = 2f..28f,
+            modifier = Modifier.testTag("default_pen_thickness_slider")
+        )
+
+        Text("Default Whiteboard & Note Paper", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val templates = listOf(
+                CanvasStyle.PAPER to "Blank",
+                CanvasStyle.RULED to "Ruled",
+                CanvasStyle.DOT_GRID to "Dotted",
+                CanvasStyle.DRAFT_GRID to "Grid",
+                CanvasStyle.CORNELL to "Cornell",
+                CanvasStyle.DARK_BOARD to "Dark"
+            )
+            templates.forEach { (style, label) ->
+                FilterChip(
+                    selected = settings.defaultPaperTemplate == style,
+                    onClick = { settingsStore.setDefaultPaperTemplate(style) },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("default_paper_${style.name.lowercase()}")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutosaveAndExportSection(
+    settings: PersonalizationSettings,
+    settingsStore: ScreenInkSettingsStore,
+) {
+    SectionCard(title = "Autosave & Export") {
+        ToggleSettingRow(
+            label = "Autosave active documents & boards",
+            checked = settings.autosaveEnabled,
+            onCheckedChange = { settingsStore.setAutosaveEnabled(it) }
+        )
+
+        Text("Default Export Format", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("PNG", "PDF").forEach { fmt ->
+                FilterChip(
+                    selected = settings.exportDefaultFormat == fmt,
+                    onClick = { settingsStore.setExportDefaultFormat(fmt) },
+                    label = { Text(fmt) },
+                    modifier = Modifier.testTag("export_format_${fmt.lowercase()}")
+                )
+            }
+        }
+
+        Text("Export Resolution Scale", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1.0f to "1x Standard", 2.0f to "2x High Res", 3.0f to "3x Print").forEach { (scale, label) ->
+                FilterChip(
+                    selected = kotlin.math.abs(settings.exportScaleMultiplier - scale) < 0.1f,
+                    onClick = { settingsStore.setExportScaleMultiplier(scale) },
+                    label = { Text(label) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageAndAppInfoSection(
+    storageStats: WorkspaceStorageStats,
+) {
+    fun fmtBytes(bytes: Long): String {
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        return when {
+            mb >= 1.0 -> String.format("%.2f MB", mb)
+            kb >= 1.0 -> String.format("%.0f KB", kb)
+            else -> "$bytes B"
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(title = "Storage Information") {
+            StorageBreakdownRow("Total Workspace Data", fmtBytes(storageStats.totalBytes), highlight = true)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+            StorageBreakdownRow("Imported & Annotated PDFs", fmtBytes(storageStats.pdfsBytes))
+            StorageBreakdownRow("Screen & Paper Captures", fmtBytes(storageStats.capturesBytes))
+            StorageBreakdownRow("Canvas Images & Thumbnails", fmtBytes(storageStats.canvasAssetsBytes))
+            StorageBreakdownRow("Notebooks & Boards Database", fmtBytes(storageStats.databaseBytes))
+        }
+
+        SectionCard(title = "App Information") {
+            StorageBreakdownRow("Application", "ScreenInk Digital Workspace")
+            StorageBreakdownRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            Text(
+                text = "Local-first storage keeps all notebooks, drawings, whiteboards, and PDFs saved reliably on your device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun StorageBreakdownRow(
+    label: String,
+    value: String,
+    highlight: Boolean = false,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (highlight) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

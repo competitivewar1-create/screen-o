@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import com.example.data.local.SavedDrawingDao
 import com.example.data.local.SavedDrawingEntity
 import com.example.model.CanvasStyle
+import com.example.model.CanvasWorkspaceMode
 import com.example.model.SavedDrawingSummary
 import com.example.model.WhiteboardDraftSummary
 import kotlinx.coroutines.Dispatchers
@@ -28,8 +29,16 @@ interface DrawingHistoryRepository {
         elementCount: Int,
         payloadJson: String,
         thumbnailBitmap: Bitmap?,
+        folderId: Long? = null,
+        workspaceMode: CanvasWorkspaceMode = CanvasWorkspaceMode.INFINITE_WHITEBOARD,
+        isFavorite: Boolean? = null,
     ): Long
+    suspend fun renameDrawing(id: Long, title: String)
+    suspend fun moveDrawingToFolder(id: Long, folderId: Long?)
+    suspend fun toggleFavoriteDrawing(id: Long)
+    suspend fun duplicateDrawing(id: Long): Long?
     suspend fun persistOverlayPhotoBitmap(bitmap: Bitmap): String?
+    suspend fun persistImageAssetBitmap(bitmap: Bitmap): String?
     suspend fun loadBitmapFromPath(path: String): Bitmap?
     suspend fun deleteDrawing(id: Long)
     suspend fun saveWhiteboardDraft(draft: SerializedWhiteboardDraft)
@@ -57,7 +66,11 @@ class LocalDrawingHistoryRepository(
                 elementCount = entity.elementCount,
                 canvasStyle = runCatching { CanvasStyle.valueOf(entity.canvasStyleName) }
                     .getOrDefault(CanvasStyle.DARK_BOARD),
-                thumbnailPath = entity.thumbnailPath
+                thumbnailPath = entity.thumbnailPath,
+                folderId = entity.folderId,
+                isFavorite = entity.isFavorite,
+                workspaceMode = runCatching { CanvasWorkspaceMode.valueOf(entity.workspaceType) }
+                    .getOrDefault(CanvasWorkspaceMode.INFINITE_WHITEBOARD)
             )
         }
     }
@@ -73,6 +86,9 @@ class LocalDrawingHistoryRepository(
         elementCount: Int,
         payloadJson: String,
         thumbnailBitmap: Bitmap?,
+        folderId: Long?,
+        workspaceMode: CanvasWorkspaceMode,
+        isFavorite: Boolean?,
     ): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val existing = existingId?.let { dao.getById(it) }
@@ -89,15 +105,55 @@ class LocalDrawingHistoryRepository(
 
         val entity = SavedDrawingEntity(
             id = existingId ?: 0L,
-            title = title.ifBlank { "Untitled Sketch" },
+            title = title.ifBlank {
+                if (workspaceMode == CanvasWorkspaceMode.DRAWING_STUDIO) "Untitled Drawing" else "Untitled Board"
+            },
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
             canvasStyleName = canvasStyle.name,
             elementCount = elementCount,
             thumbnailPath = thumbPath,
-            payloadJson = payloadJson
+            payloadJson = payloadJson,
+            folderId = folderId ?: existing?.folderId,
+            isFavorite = isFavorite ?: (existing?.isFavorite ?: false),
+            workspaceType = workspaceMode.name
         )
         dao.upsert(entity)
+    }
+
+    override suspend fun renameDrawing(id: Long, title: String) = withContext(Dispatchers.IO) {
+        val clean = title.trim().ifBlank { return@withContext }
+        dao.renameDrawing(id, clean, System.currentTimeMillis())
+    }
+
+    override suspend fun moveDrawingToFolder(id: Long, folderId: Long?) = withContext(Dispatchers.IO) {
+        dao.moveToFolder(id, folderId, System.currentTimeMillis())
+    }
+
+    override suspend fun toggleFavoriteDrawing(id: Long) = withContext(Dispatchers.IO) {
+        val existing = dao.getById(id) ?: return@withContext
+        dao.setFavorite(id, !existing.isFavorite, System.currentTimeMillis())
+    }
+
+    override suspend fun duplicateDrawing(id: Long): Long? = withContext(Dispatchers.IO) {
+        val existing = dao.getById(id) ?: return@withContext null
+        val now = System.currentTimeMillis()
+        val copiedThumb = existing.thumbnailPath?.let { srcPath ->
+            val src = File(srcPath)
+            if (src.exists()) {
+                val dest = File(src.parentFile, "thumb_copy_${now}.png")
+                runCatching { src.copyTo(dest, overwrite = true); dest.absolutePath }.getOrNull()
+            } else null
+        }
+        dao.upsert(
+            existing.copy(
+                id = 0L,
+                title = "${existing.title} (Copy)",
+                createdAt = now,
+                updatedAt = now,
+                thumbnailPath = copiedThumb
+            )
+        )
     }
 
     override suspend fun persistOverlayPhotoBitmap(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
@@ -106,6 +162,19 @@ class LocalDrawingHistoryRepository(
             val file = File(dir, "photo_${System.currentTimeMillis()}.png")
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            file.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override suspend fun persistImageAssetBitmap(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
+        try {
+            val dir = File(context.filesDir, "canvas_images").apply { mkdirs() }
+            val file = File(dir, "img_${System.currentTimeMillis()}.png")
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 94, out)
             }
             file.absolutePath
         } catch (_: Exception) {

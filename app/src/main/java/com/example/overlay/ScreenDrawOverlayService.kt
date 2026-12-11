@@ -817,6 +817,7 @@ class ScreenDrawOverlayService : Service() {
                 PenStyle.PENCIL -> "✏"
                 PenStyle.FOUNTAIN -> "✒"
                 PenStyle.CALLIGRAPHY -> "🖋"
+                PenStyle.BRUSH -> "🖌"
                 else -> "✎"
             }
             OverlayTool.HIGHLIGHTER -> "🖍"

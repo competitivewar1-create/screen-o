@@ -63,8 +63,10 @@ import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
@@ -73,11 +75,14 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -138,12 +143,14 @@ import com.example.model.PaperSize
 import com.example.model.PenStyle
 import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
+import com.example.model.StickyNoteDraftState
 import com.example.model.TextDraftState
 import com.example.platform.RecognizedShapeCandidate
 import com.example.ui.theme.CanvasBlueprintBg
 import com.example.ui.theme.CanvasDarkBg
 import com.example.ui.theme.CanvasPaperBg
 import com.example.ui.theme.InkSwatchPalette
+import com.example.ui.theme.StickyNoteColors
 import androidx.compose.material3.FilterChip
 import com.example.model.HandwritingLanguageOption
 import com.example.model.SavedColorPalette
@@ -383,6 +390,10 @@ fun BottomStudioDock(
     onQuickSelectColor: ((Color) -> Unit)? = null,
     onQuickSelectStrokeWidth: ((Float) -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
+    showStickyTool: Boolean = false,
+    onInsertImage: (() -> Unit)? = null,
+    showUnderlineShortcut: Boolean = false,
+    onSelectUnderline: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val effectiveAlpha = if (activeTool == DrawingTool.HIGHLIGHTER) highlighterOpacity else inkOpacity
@@ -638,6 +649,33 @@ fun BottomStudioDock(
                         },
                         testTag = "tool_sticker_button"
                     )
+                    if (showStickyTool) {
+                        ToolChipButton(
+                            icon = Icons.Default.StickyNote2,
+                            label = stringResource(R.string.tool_sticky_note),
+                            selected = activeTool == DrawingTool.STICKY_NOTE,
+                            onClick = { onSelectTool(DrawingTool.STICKY_NOTE) },
+                            testTag = "tool_sticky_note_button"
+                        )
+                    }
+                    if (showUnderlineShortcut && onSelectUnderline != null) {
+                        ToolChipButton(
+                            icon = Icons.Default.FormatUnderlined,
+                            label = stringResource(R.string.tool_underline),
+                            selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.UNDERLINE,
+                            onClick = onSelectUnderline,
+                            testTag = "tool_underline_button"
+                        )
+                    }
+                    if (onInsertImage != null) {
+                        ToolChipButton(
+                            icon = Icons.Default.Image,
+                            label = stringResource(R.string.tool_insert_image),
+                            selected = false,
+                            onClick = onInsertImage,
+                            testTag = "tool_insert_image_button"
+                        )
+                    }
 
                     VerticalPillDivider()
 
@@ -1000,6 +1038,18 @@ fun CanvasMinimap(
                         maxX = max(maxX, el.position.x + el.sizeWorld)
                         maxY = max(maxY, el.position.y + el.sizeWorld)
                     }
+                    is DrawingElement.StickyNoteElement -> {
+                        minX = min(minX, el.position.x)
+                        minY = min(minY, el.position.y)
+                        maxX = max(maxX, el.position.x + el.widthWorld)
+                        maxY = max(maxY, el.position.y + el.heightWorld)
+                    }
+                    is DrawingElement.ImageElement -> {
+                        minX = min(minX, el.position.x)
+                        minY = min(minY, el.position.y)
+                        maxX = max(maxX, el.position.x + el.widthWorld)
+                        maxY = max(maxY, el.position.y + el.heightWorld)
+                    }
                 }
             }
 
@@ -1049,6 +1099,20 @@ fun CanvasMinimap(
                             color = primaryColor,
                             radius = 3f,
                             center = Offset(el.position.x * scale + dx, el.position.y * scale + dy)
+                        )
+                    }
+                    is DrawingElement.StickyNoteElement -> {
+                        drawRect(
+                            color = Color(el.colorArgb),
+                            topLeft = Offset(el.position.x * scale + dx, el.position.y * scale + dy),
+                            size = Size((el.widthWorld * scale).coerceAtLeast(4f), (el.heightWorld * scale).coerceAtLeast(4f))
+                        )
+                    }
+                    is DrawingElement.ImageElement -> {
+                        drawRect(
+                            color = primaryColor.copy(alpha = 0.45f),
+                            topLeft = Offset(el.position.x * scale + dx, el.position.y * scale + dy),
+                            size = Size((el.widthWorld * scale).coerceAtLeast(4f), (el.heightWorld * scale).coerceAtLeast(4f))
                         )
                     }
                 }
@@ -2034,17 +2098,16 @@ fun StrokeWidthPopoverContent(
         }
 
         if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.CALLIGRAPHY) {
-            Text("Pen & Pencil Style", style = MaterialTheme.typography.labelLarge)
+            Text("Pen & Brush Style", style = MaterialTheme.typography.labelLarge)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PenStyle.entries.forEach { st ->
-                    val lbl = st.name.lowercase().replaceFirstChar { it.uppercase() }
                     FilterChip(
                         selected = activePenStyle == st,
                         onClick = { onSelectPenStyle(st) },
-                        label = { Text(lbl) },
+                        label = { Text(st.uiLabel) },
                         modifier = Modifier.testTag("pen_style_${st.name.lowercase()}")
                     )
                 }
@@ -2229,6 +2292,8 @@ fun ShapesPopoverContent(
                     ShapeType.LINE -> stringResource(R.string.shape_line)
                     ShapeType.ARROW -> stringResource(R.string.shape_arrow)
                     ShapeType.DOUBLE_ARROW -> stringResource(R.string.shape_double_arrow)
+                    ShapeType.CONNECTOR -> stringResource(R.string.shape_connector)
+                    ShapeType.UNDERLINE -> stringResource(R.string.shape_underline)
                     ShapeType.RECTANGLE -> stringResource(R.string.shape_rect)
                     ShapeType.OVAL -> stringResource(R.string.shape_oval)
                 }
@@ -2323,6 +2388,7 @@ fun ExportPopoverContent(
     onSaveToHistory: () -> Unit,
     onShareDrawing: () -> Unit,
     onExportSvg: (() -> Unit)? = null,
+    onExportPdf: (() -> Unit)? = null,
     onSaveVersionSnapshot: (() -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2372,6 +2438,16 @@ fun ExportPopoverContent(
             Spacer(Modifier.width(8.dp))
             Text("Save Transparent Ink PNG")
         }
+        if (onExportPdf != null) {
+            OutlinedButton(
+                onClick = onExportPdf,
+                modifier = Modifier.fillMaxWidth().testTag("export_pdf_button")
+            ) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Export as PDF Document")
+            }
+        }
         if (onExportSvg != null) {
             OutlinedButton(
                 onClick = onExportSvg,
@@ -2392,6 +2468,86 @@ fun ExportPopoverContent(
             Text(stringResource(R.string.action_share_drawing))
         }
     }
+}
+
+@Composable
+fun StickyNoteDialog(
+    draft: StickyNoteDraftState,
+    onConfirm: (text: String, colorArgb: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var noteText by remember(draft) { mutableStateOf(draft.initialText) }
+    var selectedColorArgb by remember(draft) { mutableIntStateOf(draft.initialColorArgb) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (draft.editingElementId != null) "Edit Sticky Note" else "New Sticky Note",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    placeholder = { Text("Write a note, idea, or reminder...") },
+                    minLines = 3,
+                    maxLines = 6,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sticky_note_input")
+                )
+                Text("Paper Tone", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StickyNoteColors.forEachIndexed { idx, col ->
+                        val argb = col.toArgb()
+                        val picked = selectedColorArgb == argb
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .border(
+                                    width = if (picked) 2.5.dp else 1.dp,
+                                    color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    shape = CircleShape
+                                )
+                                .clickable { selectedColorArgb = argb }
+                                .testTag("sticky_color_$idx")
+                        ) {
+                            if (picked) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Selected note color",
+                                    tint = Color(0xFF1D1C22),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(noteText, selectedColorArgb) },
+                modifier = Modifier.testTag("confirm_sticky_note_button")
+            ) {
+                Text(if (draft.editingElementId != null) "Update Note" else "Place Note")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.clear_dialog_cancel))
+            }
+        }
+    )
 }
 
 @Composable
@@ -2809,6 +2965,8 @@ private fun shapeIcon(shape: ShapeType): ImageVector {
         ShapeType.LINE -> Icons.Outlined.HorizontalRule
         ShapeType.ARROW -> Icons.Default.NorthEast
         ShapeType.DOUBLE_ARROW -> Icons.Default.CompareArrows
+        ShapeType.CONNECTOR -> Icons.Default.Timeline
+        ShapeType.UNDERLINE -> Icons.Default.FormatUnderlined
         ShapeType.RECTANGLE -> Icons.Default.CropSquare
         ShapeType.OVAL -> Icons.Default.Circle
     }

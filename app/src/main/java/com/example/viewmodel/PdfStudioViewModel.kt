@@ -89,7 +89,8 @@ data class PdfEditorUiState(
 
     val activeStrokeWidth: Float
         get() = when (activeTool) {
-            DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO, DrawingTool.STICKER -> penWidth
+            DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO,
+            DrawingTool.STICKER, DrawingTool.STICKY_NOTE -> penWidth
             DrawingTool.CALLIGRAPHY -> calligraphyWidth
             DrawingTool.HIGHLIGHTER -> highlighterWidth
             DrawingTool.SHAPE -> shapeWidth
@@ -132,7 +133,8 @@ class PdfStudioViewModel(
                         appContext,
                         db.notebookDao(),
                         db.pdfDocumentDao(),
-                        db.studySessionDao()
+                        db.studySessionDao(),
+                        db.savedDrawingDao()
                     )
                     return PdfStudioViewModel(repo) as T
                 }
@@ -156,6 +158,27 @@ class PdfStudioViewModel(
                 onResult(null)
             }
         }
+    }
+
+    fun renamePdf(id: Long, title: String) {
+        val repo = repository ?: return
+        val clean = title.trim().ifBlank { return }
+        viewModelScope.launch {
+            repo.renamePdf(id, clean)
+            if (_uiState.value.documentId == id) {
+                _uiState.update { it.copy(title = clean) }
+            }
+        }
+    }
+
+    fun movePdfToFolder(id: Long, folderId: Long?) {
+        val repo = repository ?: return
+        viewModelScope.launch { repo.movePdfToFolder(id, folderId) }
+    }
+
+    fun toggleFavoritePdf(id: Long) {
+        val repo = repository ?: return
+        viewModelScope.launch { repo.toggleFavoritePdf(id) }
     }
 
     fun deletePdf(id: Long) {
@@ -298,6 +321,16 @@ class PdfStudioViewModel(
         _uiState.update { it.copy(activeTool = DrawingTool.SHAPE, activeShape = shape) }
     }
 
+    fun selectUnderlineTool() {
+        _uiState.update {
+            it.copy(
+                activeTool = DrawingTool.SHAPE,
+                activeShape = ShapeType.UNDERLINE,
+                shapeFilled = false
+            )
+        }
+    }
+
     fun toggleShapeFilled() = _uiState.update { it.copy(shapeFilled = !it.shapeFilled) }
     fun toggleShapeAspectLocked() = _uiState.update { it.copy(shapeAspectLocked = !it.shapeAspectLocked) }
     fun toggleAngleSnap15() = _uiState.update { it.copy(angleSnap15 = !it.angleSnap15) }
@@ -322,7 +355,8 @@ class PdfStudioViewModel(
     fun updateStrokeWidth(width: Float) {
         _uiState.update { state ->
             when (state.activeTool) {
-                DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO, DrawingTool.STICKER ->
+                DrawingTool.PEN, DrawingTool.PAN, DrawingTool.LASER, DrawingTool.LASSO,
+                DrawingTool.STICKER, DrawingTool.STICKY_NOTE ->
                     state.copy(penWidth = width.coerceIn(2f, 44f))
                 DrawingTool.CALLIGRAPHY -> state.copy(calligraphyWidth = width.coerceIn(3f, 44f))
                 DrawingTool.HIGHLIGHTER -> state.copy(highlighterWidth = width.coerceIn(10f, 76f))
@@ -336,7 +370,7 @@ class PdfStudioViewModel(
     fun startStrokeOrErase(worldPoint: Offset) {
         val state = _uiState.value
         when (state.activeTool) {
-            DrawingTool.PAN, DrawingTool.LASSO -> Unit
+            DrawingTool.PAN, DrawingTool.LASSO, DrawingTool.STICKY_NOTE -> Unit
             DrawingTool.TEXT -> openTextDraftAt(worldPoint)
             DrawingTool.STICKER -> _uiState.update {
                 it.copy(
@@ -470,7 +504,10 @@ class PdfStudioViewModel(
                 )
                 active.copy(end = endPt)
             }
-            is DrawingElement.TextElement, is DrawingElement.StickerElement -> active
+            is DrawingElement.TextElement,
+            is DrawingElement.StickerElement,
+            is DrawingElement.StickyNoteElement,
+            is DrawingElement.ImageElement -> active
         }
         _uiState.update { it.copy(activeElement = updated) }
     }
@@ -488,7 +525,10 @@ class PdfStudioViewModel(
         val shouldCommit = when (active) {
             is DrawingElement.InkStroke -> active.points.isNotEmpty()
             is DrawingElement.ShapeElement -> (active.end - active.start).getDistance() > 3f / state.zoom
-            is DrawingElement.TextElement, is DrawingElement.StickerElement -> true
+            is DrawingElement.TextElement,
+            is DrawingElement.StickerElement,
+            is DrawingElement.StickyNoteElement,
+            is DrawingElement.ImageElement -> true
         }
         if (shouldCommit) {
             commitPageUpdate(state.currentPageIndex) { existing -> existing + active }

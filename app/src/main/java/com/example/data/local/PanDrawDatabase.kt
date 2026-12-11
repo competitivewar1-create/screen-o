@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StudySessionEntity::class,
         DocumentVersionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class PanDrawDatabase : RoomDatabase() {
@@ -128,6 +128,17 @@ abstract class PanDrawDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `saved_drawings` ADD COLUMN `folderId` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `saved_drawings` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `saved_drawings` ADD COLUMN `workspaceType` TEXT NOT NULL DEFAULT 'INFINITE_WHITEBOARD'")
+                db.execSQL("ALTER TABLE `notebooks` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `pdf_documents` ADD COLUMN `folderId` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `pdf_documents` ADD COLUMN `isFavorite` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): PanDrawDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -135,7 +146,7 @@ abstract class PanDrawDatabase : RoomDatabase() {
                     PanDrawDatabase::class.java,
                     "pandraw_history.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

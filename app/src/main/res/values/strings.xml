@@ -10,9 +10,14 @@
     <string name="tool_laser">Laser</string>
     <string name="tool_lasso">Lasso</string>
     <string name="tool_sticker">Stickers</string>
+    <string name="tool_sticky_note">Note</string>
+    <string name="tool_underline">Underline</string>
+    <string name="tool_insert_image">Image</string>
     <string name="shape_line">Line</string>
     <string name="shape_arrow">Arrow</string>
     <string name="shape_double_arrow">2-Way</string>
+    <string name="shape_connector">Connector</string>
+    <string name="shape_underline">Underline</string>
     <string name="shape_rect">Box</string>
     <string name="shape_oval">Circle</string>
     <string name="shape_fill_toggle">Fill Shape</string>

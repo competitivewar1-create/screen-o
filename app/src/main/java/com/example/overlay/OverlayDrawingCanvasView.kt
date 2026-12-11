@@ -131,7 +131,7 @@ class OverlayDrawingCanvasView(
     private var paperColorArgb = 0xFFFAF8F2.toInt()
     private var paperOpacity = 0.92f
     private var activeSticker = "⭐"
-    private var activeColor = 0xFF0B6E7A.toInt()
+    private var activeColor = 0xFF6D5BD0.toInt()
     private var strokeWidthPx = dpF(5f)
     private var penOpacity = 1f
     private var highlighterAlpha = 95
@@ -1007,7 +1007,7 @@ class OverlayDrawingCanvasView(
             if (isSelected) {
                 val (cx, cy) = itemCenter(item)
                 paint.pathEffect = null
-                paint.color = 0xFF0B6E7A.toInt()
+                paint.color = 0xFF6D5BD0.toInt()
                 paint.alpha = 200
                 paint.strokeWidth = dpF(2.5f)
                 canvas.drawCircle(cx, cy, dpF(18f), paint)
@@ -1052,7 +1052,7 @@ class OverlayDrawingCanvasView(
         }
 
         if (lassoPolygon.size >= 2) {
-            paint.color = 0xFF0B6E7A.toInt()
+            paint.color = 0xFF6D5BD0.toInt()
             paint.alpha = 220
             paint.strokeWidth = dpF(2.5f)
             paint.pathEffect = DashPathEffect(floatArrayOf(dpF(8f), dpF(6f)), 0f)
@@ -1218,6 +1218,18 @@ class OverlayDrawingCanvasView(
                 paint.alpha = (alpha * 0.35f).toInt()
                 paint.strokeWidth = max(dpF(1f), widthPx * 0.55f)
                 canvas.drawPath(buildSmoothPath(points.map { (it.first + dpF(1f)) to (it.second + dpF(1f)) }), paint)
+            }
+            PenStyle.BRUSH -> {
+                paint.alpha = (alpha * 0.90f).toInt()
+                for (i in 0 until points.lastIndex) {
+                    val a = points[i]
+                    val b = points[i + 1]
+                    val dist = hypot(b.first - a.first, b.second - a.second)
+                    val taper = if (i < 3 || i > points.lastIndex - 4) 0.72f else 1.38f
+                    val pMul = if (hasVariablePressure) pressureWidthFactor(pressures[i]) else 1f
+                    paint.strokeWidth = max(dpF(1.5f), widthPx * taper * (1.12f - (dist / dpF(60f)) * 0.25f) * pMul)
+                    canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+                }
             }
             PenStyle.NORMAL -> {
                 paint.alpha = alpha

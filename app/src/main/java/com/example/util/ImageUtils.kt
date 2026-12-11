@@ -17,6 +17,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.LruCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
@@ -25,6 +29,7 @@ import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PaperSize
 import com.example.model.PenStyle
 import com.example.model.ShapeType
 import com.example.ui.theme.CanvasBlueprintBg
@@ -55,12 +60,39 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
 
 object ImageUtils {
 
     private const val MAX_IMPORT_DIMENSION = 2048
+
+    private val imageCache = object : LruCache<String, Bitmap>(24) {}
+
+    fun getCachedBitmap(path: String): Bitmap? {
+        if (path.isBlank()) return null
+        imageCache.get(path)?.takeIf { !it.isRecycled }?.let { return it }
+        val file = File(path)
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > 1280) {
+            sample *= 2
+        }
+        val decoded = runCatching {
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+            )
+        }.getOrNull() ?: return null
+        imageCache.put(path, decoded)
+        return decoded
+    }
 
     suspend fun loadBitmapFromUri(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         try {
@@ -214,6 +246,18 @@ object ImageUtils {
                         minY = min(minY, el.position.y - half)
                         maxX = max(maxX, el.position.x + half)
                         maxY = max(maxY, el.position.y + half)
+                    }
+                    is DrawingElement.StickyNoteElement -> {
+                        minX = min(minX, el.position.x - 16f)
+                        minY = min(minY, el.position.y - 16f)
+                        maxX = max(maxX, el.position.x + el.widthWorld + 16f)
+                        maxY = max(maxY, el.position.y + el.heightWorld + 16f)
+                    }
+                    is DrawingElement.ImageElement -> {
+                        minX = min(minX, el.position.x - 16f)
+                        minY = min(minY, el.position.y - 16f)
+                        maxX = max(maxX, el.position.x + el.widthWorld + 16f)
+                        maxY = max(maxY, el.position.y + el.heightWorld + 16f)
                     }
                 }
             }
@@ -451,6 +495,8 @@ object ImageUtils {
             is DrawingElement.ShapeElement -> element.alpha
             is DrawingElement.TextElement -> element.alpha
             is DrawingElement.StickerElement -> 1f
+            is DrawingElement.StickyNoteElement -> 1f
+            is DrawingElement.ImageElement -> element.alpha
         } * layerOpacity
         val baseAlpha = ((element.colorArgb ushr 24) * elementAlpha).toInt().coerceIn(0, 255)
 
@@ -489,6 +535,8 @@ object ImageUtils {
                 val resolvedPen = if (element.isCalligraphy) PenStyle.CALLIGRAPHY else element.penStyle
                 if (resolvedPen == PenStyle.PENCIL) {
                     paint.alpha = (baseAlpha * 0.72f).toInt().coerceIn(25, 255)
+                } else if (resolvedPen == PenStyle.BRUSH) {
+                    paint.alpha = (baseAlpha * 0.90f).toInt().coerceIn(30, 255)
                 }
                 val gradEnd = element.gradientEndColorArgb
                 if (gradEnd != null && pts.size >= 2) {
@@ -503,8 +551,9 @@ object ImageUtils {
                 }
                 if (pts.size == 1) {
                     paint.style = Paint.Style.FILL
-                    canvas.drawCircle(pts[0].x, pts[0].y, element.strokeWidth / 2f, paint)
-                } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN) {
+                    val r = if (resolvedPen == PenStyle.BRUSH) element.strokeWidth * 0.75f else element.strokeWidth / 2f
+                    canvas.drawCircle(pts[0].x, pts[0].y, r, paint)
+                } else if (resolvedPen == PenStyle.CALLIGRAPHY || resolvedPen == PenStyle.FOUNTAIN || resolvedPen == PenStyle.BRUSH) {
                     for (i in 1 until pts.size) {
                         val a = pts[i - 1]
                         val b = pts[i]
@@ -512,10 +561,18 @@ object ImageUtils {
                         val dy = abs(b.y - a.y)
                         val ratio = dy / (dx + dy + 0.01f)
                         val dist = hypot(dx, dy).coerceIn(1f, 60f)
-                        paint.strokeWidth = if (resolvedPen == PenStyle.FOUNTAIN) {
-                            element.strokeWidth * (1.25f - (dist / 90f) * 0.65f)
-                        } else {
-                            element.strokeWidth * (0.55f + 0.95f * ratio)
+                        val pressureMul = if (element.pointPressures.isNotEmpty()) {
+                            val idx = ((i.toFloat() / pts.size) * element.pointPressures.size)
+                                .toInt().coerceIn(0, element.pointPressures.lastIndex)
+                            (0.45f + element.pointPressures[idx] * 0.95f).coerceIn(0.4f, 1.85f)
+                        } else 1f
+                        paint.strokeWidth = when (resolvedPen) {
+                            PenStyle.FOUNTAIN -> element.strokeWidth * (1.25f - (dist / 90f) * 0.65f) * pressureMul
+                            PenStyle.BRUSH -> {
+                                val edgeTaper = if (i < 4 || i > pts.size - 5) 0.72f else 1.42f
+                                element.strokeWidth * edgeTaper * (1.15f - (dist / 120f) * 0.35f) * pressureMul
+                            }
+                            else -> element.strokeWidth * (0.55f + 0.95f * ratio) * pressureMul
                         }
                         canvas.drawLine(a.x, a.y, b.x, b.y, paint)
                     }
@@ -537,12 +594,21 @@ object ImageUtils {
 
             is DrawingElement.ShapeElement -> {
                 when (element.shapeType) {
-                    ShapeType.LINE -> {
+                    ShapeType.LINE, ShapeType.UNDERLINE -> {
                         canvas.drawLine(
                             element.start.x, element.start.y,
                             element.end.x, element.end.y,
                             paint
                         )
+                    }
+                    ShapeType.CONNECTOR -> {
+                        val midX = (element.start.x + element.end.x) / 2f
+                        val cPath = Path().apply {
+                            moveTo(element.start.x, element.start.y)
+                            cubicTo(midX, element.start.y, midX, element.end.y, element.end.x, element.end.y)
+                        }
+                        canvas.drawPath(cPath, paint)
+                        drawArrowHead(canvas, Offset(midX, element.end.y), element.end, element.strokeWidth, paint)
                     }
                     ShapeType.ARROW -> {
                         canvas.drawLine(
@@ -618,7 +684,7 @@ object ImageUtils {
                         element.position.y + (lines.size - 1) * lineH + padY
                     )
                     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = 0xCC0B6E7A.toInt()
+                        color = 0xCC6D5BD0.toInt()
                         alpha = (210 * elementAlpha).toInt().coerceIn(0, 255)
                         style = Paint.Style.FILL
                     }
@@ -643,6 +709,96 @@ object ImageUtils {
                     element.position.y + element.sizeWorld * 0.35f,
                     stickerPaint
                 )
+            }
+
+            is DrawingElement.StickyNoteElement -> {
+                val rect = RectF(
+                    element.position.x,
+                    element.position.y,
+                    element.position.x + element.widthWorld,
+                    element.position.y + element.heightWorld
+                )
+                val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x22000000
+                    style = Paint.Style.FILL
+                }
+                val shadowRect = RectF(rect).apply { offset(4f, 7f) }
+                canvas.drawRoundRect(shadowRect, 18f, 18f, shadowPaint)
+
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = element.colorArgb
+                    alpha = (255 * layerOpacity).toInt().coerceIn(0, 255)
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRoundRect(rect, 18f, 18f, fillPaint)
+
+                val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x16000000
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRoundRect(
+                    RectF(rect.left, rect.top, rect.right, rect.top + 22f),
+                    18f,
+                    18f,
+                    headerPaint
+                )
+
+                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x2A1D1C22
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                }
+                canvas.drawRoundRect(rect, 18f, 18f, borderPaint)
+
+                val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = element.textColorArgb
+                    alpha = (255 * layerOpacity).toInt().coerceIn(0, 255)
+                    textSize = 22f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                }
+                val innerW = (element.widthWorld - 32f).toInt().coerceAtLeast(48)
+                val layout = StaticLayout.Builder
+                    .obtain(element.text.ifBlank { "Note" }, 0, element.text.ifBlank { "Note" }.length, tp, innerW)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(4f, 1.05f)
+                    .build()
+                canvas.save()
+                canvas.clipRect(rect.left + 12f, rect.top + 28f, rect.right - 12f, rect.bottom - 12f)
+                canvas.translate(rect.left + 16f, rect.top + 32f)
+                layout.draw(canvas)
+                canvas.restore()
+            }
+
+            is DrawingElement.ImageElement -> {
+                val rect = RectF(
+                    element.position.x,
+                    element.position.y,
+                    element.position.x + element.widthWorld,
+                    element.position.y + element.heightWorld
+                )
+                val bmp = getCachedBitmap(element.localPath)
+                if (bmp != null) {
+                    val clipPath = Path().apply { addRoundRect(rect, 14f, 14f, Path.Direction.CW) }
+                    canvas.save()
+                    canvas.clipPath(clipPath)
+                    val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                        alpha = (element.alpha * layerOpacity * 255f).toInt().coerceIn(0, 255)
+                    }
+                    canvas.drawBitmap(bmp, null, rect, imgPaint)
+                    canvas.restore()
+                } else {
+                    val phPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xFFEAE8EE.toInt()
+                        style = Paint.Style.FILL
+                    }
+                    canvas.drawRoundRect(rect, 14f, 14f, phPaint)
+                }
+                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x336D5BD0
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                }
+                canvas.drawRoundRect(rect, 14f, 14f, borderPaint)
             }
         }
     }
@@ -729,6 +885,87 @@ object ImageUtils {
                 null
             }
         }
+
+    suspend fun exportCanvasAsPdf(
+        context: Context,
+        title: String,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        zoom: Float,
+        panOffset: Offset,
+        canvasStyle: CanvasStyle,
+        overlayPhoto: OverlayPhoto?,
+        layers: List<CanvasLayer>,
+        elements: List<DrawingElement>,
+        saveToDownloads: Boolean = true,
+    ): PdfExportResult? = withContext(Dispatchers.IO) {
+        val rendered = renderCanvasToBitmap(
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            zoom = zoom,
+            panOffset = panOffset,
+            canvasStyle = canvasStyle,
+            overlayPhoto = overlayPhoto,
+            layers = layers,
+            elements = elements,
+            exportFullBounds = elements.isNotEmpty() || overlayPhoto != null,
+            transparentBackground = false
+        )
+        val pdfDocument = android.graphics.pdf.PdfDocument()
+        try {
+            val pageW = rendered.width.coerceIn(720, 2048)
+            val pageH = rendered.height.coerceIn(720, 2048)
+            val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            page.canvas.drawBitmap(rendered, 0f, 0f, null)
+            pdfDocument.finishPage(page)
+            rendered.recycle()
+
+            val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "ScreenInk_Drawing" }
+            val filename = "${safeName}_${System.currentTimeMillis()}.pdf"
+            val cacheDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+            val cacheFile = File(cacheDir, filename)
+            FileOutputStream(cacheFile).use { out -> pdfDocument.writeTo(out) }
+
+            val shareUri = runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cacheFile)
+            }.getOrNull()
+
+            var savedToDevice = false
+            if (saveToDownloads) {
+                savedToDevice = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, filename)
+                            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ScreenInk")
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        val resolver = context.contentResolver
+                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        if (uri != null) {
+                            resolver.openOutputStream(uri)?.use { out ->
+                                cacheFile.inputStream().use { input -> input.copyTo(out) }
+                            }
+                            values.clear()
+                            values.put(MediaStore.Downloads.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                            true
+                        } else false
+                    } else {
+                        val outDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir, "ScreenInk").apply { mkdirs() }
+                        cacheFile.copyTo(File(outDir, filename), overwrite = true)
+                        true
+                    }
+                }.getOrDefault(false)
+            }
+            PdfExportResult(shareUri = shareUri, savedToDevice = savedToDevice)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }

@@ -6,8 +6,10 @@ import com.example.data.local.NotebookDao
 import com.example.data.local.NotebookEntity
 import com.example.data.local.NotebookFolderEntity
 import com.example.data.local.NotebookPageEntity
+import com.example.data.local.PanDrawDatabase
 import com.example.data.local.PdfDocumentDao
 import com.example.data.local.PdfDocumentEntity
+import com.example.data.local.SavedDrawingDao
 import com.example.data.local.StudySessionDao
 import com.example.data.local.StudySessionEntity
 import com.example.model.CanvasLayer
@@ -26,13 +28,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
+data class WorkspaceStorageStats(
+    val totalBytes: Long = 0L,
+    val pdfsBytes: Long = 0L,
+    val capturesBytes: Long = 0L,
+    val canvasAssetsBytes: Long = 0L,
+    val databaseBytes: Long = 0L,
+)
+
 interface StudySuiteRepository {
     // Folders & Notebooks
     val folders: Flow<List<NotebookFolderSummary>>
     val notebooks: Flow<List<NotebookSummary>>
     suspend fun createFolder(name: String, colorArgb: Int): Long
+    suspend fun renameFolder(folderId: Long, name: String) {}
     suspend fun deleteFolder(folderId: Long)
     suspend fun moveNotebookToFolder(notebookId: Long, folderId: Long?)
+    suspend fun toggleFavoriteNotebook(notebookId: Long) {}
     suspend fun getNotebook(id: Long): NotebookEntity?
     suspend fun createNotebook(
         title: String,
@@ -41,10 +53,13 @@ interface StudySuiteRepository {
         defaultStyle: CanvasStyle,
         folderId: Long? = null,
     ): Long
+    suspend fun duplicateNotebook(notebookId: Long): Long? = null
     suspend fun renameNotebook(id: Long, title: String, subject: String, coverColorArgb: Int)
     suspend fun deleteNotebook(id: Long)
     suspend fun getPagesForNotebook(notebookId: Long): List<NotebookPageData>
     suspend fun addPageToNotebook(notebookId: Long, canvasStyle: CanvasStyle): NotebookPageData
+    suspend fun duplicatePageInNotebook(notebookId: Long, pageId: Long): NotebookPageData? = null
+    suspend fun reorderPagesInNotebook(notebookId: Long, orderedPageIds: List<Long>) {}
     suspend fun deletePageFromNotebook(notebookId: Long, pageId: Long)
     suspend fun saveNotebookPage(page: NotebookPageData)
     suspend fun exportNotebookAsPdf(
@@ -67,6 +82,9 @@ interface StudySuiteRepository {
         lastOpenedPage: Int,
         annotationsByPage: Map<Int, List<DrawingElement>>,
     )
+    suspend fun renamePdf(id: Long, title: String) {}
+    suspend fun movePdfToFolder(id: Long, folderId: Long?) {}
+    suspend fun toggleFavoritePdf(id: Long) {}
     suspend fun deletePdf(id: Long)
     suspend fun exportAnnotatedPdf(
         title: String,
@@ -81,6 +99,9 @@ interface StudySuiteRepository {
     // Study Timer Sessions
     val studySessions: Flow<List<StudySessionRecord>>
     suspend fun recordStudySession(label: String, durationMinutes: Int, completedAt: Long, dayKey: String)
+
+    // Storage Diagnostics
+    suspend fun calculateStorageStats(): WorkspaceStorageStats = WorkspaceStorageStats()
 }
 
 class LocalStudySuiteRepository(
@@ -88,6 +109,7 @@ class LocalStudySuiteRepository(
     private val notebookDao: NotebookDao,
     private val pdfDao: PdfDocumentDao,
     private val studyDao: StudySessionDao,
+    private val drawingDao: SavedDrawingDao? = null,
 ) : StudySuiteRepository {
 
     override val folders: Flow<List<NotebookFolderSummary>> =
@@ -113,7 +135,8 @@ class LocalStudySuiteRepository(
                     subject = row.subject,
                     coverColorArgb = row.coverColorArgb,
                     pageCount = row.pageCount,
-                    updatedAt = row.updatedAt
+                    updatedAt = row.updatedAt,
+                    isFavorite = row.isFavorite
                 )
             }
         }
@@ -130,8 +153,18 @@ class LocalStudySuiteRepository(
         )
     }
 
+    override suspend fun renameFolder(folderId: Long, name: String) = withContext(Dispatchers.IO) {
+        val clean = name.trim().ifBlank { return@withContext }
+        notebookDao.renameFolder(folderId, clean, System.currentTimeMillis())
+    }
+
     override suspend fun deleteFolder(folderId: Long) = withContext(Dispatchers.IO) {
         notebookDao.clearFolderFromNotebooks(folderId)
+        pdfDao.clearFolderFromPdfs(folderId)
+        runCatching {
+            val sDao = drawingDao ?: PanDrawDatabase.getInstance(context).savedDrawingDao()
+            sDao.clearFolderFromDrawings(folderId)
+        }
         notebookDao.deleteFolderById(folderId)
     }
 
@@ -139,6 +172,11 @@ class LocalStudySuiteRepository(
         withContext(Dispatchers.IO) {
             notebookDao.moveNotebookToFolder(notebookId, folderId, System.currentTimeMillis())
         }
+
+    override suspend fun toggleFavoriteNotebook(notebookId: Long) = withContext(Dispatchers.IO) {
+        val existing = notebookDao.getNotebookById(notebookId) ?: return@withContext
+        notebookDao.setNotebookFavorite(notebookId, !existing.isFavorite, System.currentTimeMillis())
+    }
 
     override suspend fun getNotebook(id: Long): NotebookEntity? = withContext(Dispatchers.IO) {
         notebookDao.getNotebookById(id)
@@ -241,6 +279,31 @@ class LocalStudySuiteRepository(
         )
     }
 
+    override suspend fun duplicateNotebook(notebookId: Long): Long? = withContext(Dispatchers.IO) {
+        val original = notebookDao.getNotebookById(notebookId) ?: return@withContext null
+        val origPages = notebookDao.getPagesForNotebook(notebookId)
+        val now = System.currentTimeMillis()
+        val newId = notebookDao.upsertNotebook(
+            original.copy(
+                id = 0L,
+                title = "${original.title} (Copy)",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        origPages.forEachIndexed { idx, p ->
+            notebookDao.upsertPage(
+                p.copy(
+                    id = 0L,
+                    notebookId = newId,
+                    pageIndex = idx,
+                    updatedAt = now
+                )
+            )
+        }
+        newId
+    }
+
     override suspend fun deletePageFromNotebook(notebookId: Long, pageId: Long) =
         withContext(Dispatchers.IO) {
             val pages = notebookDao.getPagesForNotebook(notebookId)
@@ -251,6 +314,45 @@ class LocalStudySuiteRepository(
                 if (p.pageIndex != idx) {
                     notebookDao.updatePageIndex(p.id, idx)
                 }
+            }
+            notebookDao.touchNotebook(notebookId, System.currentTimeMillis())
+        }
+
+    override suspend fun duplicatePageInNotebook(notebookId: Long, pageId: Long): NotebookPageData? =
+        withContext(Dispatchers.IO) {
+            val pages = notebookDao.getPagesForNotebook(notebookId)
+            val targetIdx = pages.indexOfFirst { it.id == pageId }
+            if (targetIdx < 0) return@withContext null
+            val target = pages[targetIdx]
+            val now = System.currentTimeMillis()
+            val insertIdx = targetIdx + 1
+            for (i in insertIdx until pages.size) {
+                notebookDao.updatePageIndex(pages[i].id, i + 1)
+            }
+            val newId = notebookDao.upsertPage(
+                NotebookPageEntity(
+                    notebookId = notebookId,
+                    pageIndex = insertIdx,
+                    canvasStyleName = target.canvasStyleName,
+                    payloadJson = target.payloadJson,
+                    updatedAt = now
+                )
+            )
+            notebookDao.touchNotebook(notebookId, now)
+            NotebookPageData(
+                id = newId,
+                notebookId = notebookId,
+                pageIndex = insertIdx,
+                canvasStyle = runCatching { CanvasStyle.valueOf(target.canvasStyleName) }.getOrDefault(CanvasStyle.RULED),
+                payloadJson = target.payloadJson,
+                updatedAt = now
+            )
+        }
+
+    override suspend fun reorderPagesInNotebook(notebookId: Long, orderedPageIds: List<Long>) =
+        withContext(Dispatchers.IO) {
+            orderedPageIds.forEachIndexed { idx, pageId ->
+                notebookDao.updatePageIndex(pageId, idx)
             }
             notebookDao.touchNotebook(notebookId, System.currentTimeMillis())
         }
@@ -308,7 +410,9 @@ class LocalStudySuiteRepository(
                     filePath = e.filePath,
                     pageCount = e.pageCount,
                     lastOpenedPage = e.lastOpenedPage,
-                    updatedAt = e.updatedAt
+                    updatedAt = e.updatedAt,
+                    folderId = e.folderId,
+                    isFavorite = e.isFavorite
                 )
             }
         }
@@ -346,6 +450,20 @@ class LocalStudySuiteRepository(
             annotationsJson = json,
             updatedAt = System.currentTimeMillis()
         )
+    }
+
+    override suspend fun renamePdf(id: Long, title: String) = withContext(Dispatchers.IO) {
+        val clean = title.trim().ifBlank { return@withContext }
+        pdfDao.renamePdf(id, clean, System.currentTimeMillis())
+    }
+
+    override suspend fun movePdfToFolder(id: Long, folderId: Long?) = withContext(Dispatchers.IO) {
+        pdfDao.moveToFolder(id, folderId, System.currentTimeMillis())
+    }
+
+    override suspend fun toggleFavoritePdf(id: Long) = withContext(Dispatchers.IO) {
+        val existing = pdfDao.getById(id) ?: return@withContext
+        pdfDao.setFavorite(id, !existing.isFavorite, System.currentTimeMillis())
     }
 
     override suspend fun deletePdf(id: Long) = withContext(Dispatchers.IO) {
@@ -479,6 +597,28 @@ class LocalStudySuiteRepository(
             )
         )
         Unit
+    }
+
+    override suspend fun calculateStorageStats(): WorkspaceStorageStats = withContext(Dispatchers.IO) {
+        fun dirSize(dir: File): Long {
+            if (!dir.exists()) return 0L
+            return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+        val pdfs = dirSize(File(context.filesDir, "pdfs"))
+        val captures = dirSize(File(context.filesDir, "captures")) + dirSize(File(context.filesDir, "recordings"))
+        val assets = dirSize(File(context.filesDir, "thumbnails")) +
+            dirSize(File(context.filesDir, "overlay_photos")) +
+            dirSize(File(context.filesDir, "canvas_images"))
+        val dbDir = context.getDatabasePath("pandraw_database").parentFile
+        val dbBytes = dbDir?.listFiles()?.filter { it.name.startsWith("pandraw_database") }?.sumOf { it.length() } ?: 0L
+        val total = pdfs + captures + assets + dbBytes
+        WorkspaceStorageStats(
+            totalBytes = total,
+            pdfsBytes = pdfs,
+            capturesBytes = captures,
+            canvasAssetsBytes = assets,
+            databaseBytes = dbBytes
+        )
     }
 
     private fun NotebookPageEntity.toDomain(): NotebookPageData = NotebookPageData(

@@ -13,4 +13,7 @@ data class SavedDrawingEntity(
     val elementCount: Int,
     val thumbnailPath: String?,
     val payloadJson: String,
+    val folderId: Long? = null,
+    val isFavorite: Boolean = false,
+    val workspaceType: String = "INFINITE_WHITEBOARD",
 )

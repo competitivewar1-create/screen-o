@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.CanvasStyle
 import com.example.model.CustomThemeConfig
 import com.example.model.FloatingButtonStyle
 import com.example.model.HandwritingLanguageOption
@@ -238,6 +239,38 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(pressureCurveIntensity = intensity.coerceIn(0.4f, 1.8f))
     }
 
+    fun setDefaultPenStyle(style: PenStyle) = updateAndPersist {
+        it.copy(defaultPenStyle = style)
+    }
+
+    fun setDefaultPenColorArgb(colorArgb: Int) = updateAndPersist {
+        it.copy(defaultPenColorArgb = colorArgb)
+    }
+
+    fun setDefaultPenThickness(thickness: Float) = updateAndPersist {
+        it.copy(defaultPenThickness = thickness.coerceIn(1f, 36f))
+    }
+
+    fun setDefaultPaperTemplate(style: CanvasStyle) = updateAndPersist {
+        it.copy(defaultPaperTemplate = style)
+    }
+
+    fun setAutosaveEnabled(enabled: Boolean) = updateAndPersist {
+        it.copy(autosaveEnabled = enabled)
+    }
+
+    fun setExportScaleMultiplier(scale: Float) = updateAndPersist {
+        it.copy(exportScaleMultiplier = scale.coerceIn(1f, 3f))
+    }
+
+    fun setExportDefaultFormat(format: String) = updateAndPersist {
+        it.copy(exportDefaultFormat = if (format.equals("PDF", ignoreCase = true)) "PDF" else "PNG")
+    }
+
+    fun setDashboardGridView(grid: Boolean) = updateAndPersist {
+        it.copy(dashboardGridView = grid)
+    }
+
     fun applyWorkspaceProfile(profile: com.example.model.WorkspaceProfile) = updateAndPersist { cur ->
         when (profile) {
             com.example.model.WorkspaceProfile.FULL_STUDIO -> cur.copy(
@@ -427,6 +460,14 @@ class ScreenInkSettingsStore(context: Context) {
                 .putString(KEY_WORKSPACE_PROFILE, s.workspaceProfile.name)
                 .putFloat(KEY_STROKE_STABILIZER, s.strokeStabilizerAmount)
                 .putFloat(KEY_PRESSURE_CURVE, s.pressureCurveIntensity)
+                .putString(KEY_DEFAULT_PEN_STYLE, s.defaultPenStyle.name)
+                .putInt(KEY_DEFAULT_PEN_COLOR, s.defaultPenColorArgb)
+                .putFloat(KEY_DEFAULT_PEN_THICKNESS, s.defaultPenThickness)
+                .putString(KEY_DEFAULT_PAPER_TEMPLATE, s.defaultPaperTemplate.name)
+                .putBoolean(KEY_AUTOSAVE_ENABLED, s.autosaveEnabled)
+                .putFloat(KEY_EXPORT_SCALE, s.exportScaleMultiplier)
+                .putString(KEY_EXPORT_FORMAT, s.exportDefaultFormat)
+                .putBoolean(KEY_DASHBOARD_GRID_VIEW, s.dashboardGridView)
                 .apply()
         } finally {
             isWritingSelf = false
@@ -589,7 +630,7 @@ class ScreenInkSettingsStore(context: Context) {
                 ?: FloatingButtonStyle.SPLIT_CAPSULE,
             floatingButtonSizeDp = prefs.getInt(KEY_FLOATING_BUTTON_SIZE_DP, 54).coerceIn(44, 78),
             floatingButtonOpacity = prefs.getFloat(KEY_FLOATING_BUTTON_OPACITY, 0.90f).coerceIn(0.35f, 1.0f),
-            floatingButtonAccentArgb = prefs.getInt(KEY_FLOATING_BUTTON_ACCENT, 0xFF0B6E7A.toInt()),
+            floatingButtonAccentArgb = prefs.getInt(KEY_FLOATING_BUTTON_ACCENT, 0xFF6D5BD0.toInt()),
             floatingButtonShowLabel = prefs.getBoolean(KEY_FLOATING_BUTTON_LABEL, true),
             floatingButtonEdgeSnap = prefs.getBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, true),
             floatingButtonDoubleTapToggle = prefs.getBoolean(KEY_FLOATING_BUTTON_DBL_TAP, true),
@@ -601,6 +642,16 @@ class ScreenInkSettingsStore(context: Context) {
             } ?: com.example.model.WorkspaceProfile.FULL_STUDIO,
             strokeStabilizerAmount = prefs.getFloat(KEY_STROKE_STABILIZER, 0.45f).coerceIn(0f, 1f),
             pressureCurveIntensity = prefs.getFloat(KEY_PRESSURE_CURVE, 1.0f).coerceIn(0.4f, 1.8f),
+            defaultPenStyle = prefs.getString(KEY_DEFAULT_PEN_STYLE, PenStyle.NORMAL.name)
+                ?.let { runCatching { PenStyle.valueOf(it) }.getOrNull() } ?: PenStyle.NORMAL,
+            defaultPenColorArgb = prefs.getInt(KEY_DEFAULT_PEN_COLOR, 0xFF1D1C22.toInt()),
+            defaultPenThickness = prefs.getFloat(KEY_DEFAULT_PEN_THICKNESS, 6f).coerceIn(1f, 36f),
+            defaultPaperTemplate = prefs.getString(KEY_DEFAULT_PAPER_TEMPLATE, CanvasStyle.RULED.name)
+                ?.let { runCatching { CanvasStyle.valueOf(it) }.getOrNull() } ?: CanvasStyle.RULED,
+            autosaveEnabled = prefs.getBoolean(KEY_AUTOSAVE_ENABLED, true),
+            exportScaleMultiplier = prefs.getFloat(KEY_EXPORT_SCALE, 2.0f).coerceIn(1f, 3f),
+            exportDefaultFormat = prefs.getString(KEY_EXPORT_FORMAT, "PNG") ?: "PNG",
+            dashboardGridView = prefs.getBoolean(KEY_DASHBOARD_GRID_VIEW, true),
         )
     }
 
@@ -649,5 +700,13 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_WORKSPACE_PROFILE = "workspace_profile"
         private const val KEY_STROKE_STABILIZER = "stroke_stabilizer_amount"
         private const val KEY_PRESSURE_CURVE = "pressure_curve_intensity"
+        private const val KEY_DEFAULT_PEN_STYLE = "default_pen_style"
+        private const val KEY_DEFAULT_PEN_COLOR = "default_pen_color"
+        private const val KEY_DEFAULT_PEN_THICKNESS = "default_pen_thickness"
+        private const val KEY_DEFAULT_PAPER_TEMPLATE = "default_paper_template"
+        private const val KEY_AUTOSAVE_ENABLED = "autosave_enabled"
+        private const val KEY_EXPORT_SCALE = "export_scale_multiplier"
+        private const val KEY_EXPORT_FORMAT = "export_default_format"
+        private const val KEY_DASHBOARD_GRID_VIEW = "dashboard_grid_view"
     }
 }

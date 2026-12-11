@@ -82,6 +82,18 @@ object SvgExporter {
                     maxX = max(maxX, el.position.x + half)
                     maxY = max(maxY, el.position.y + half)
                 }
+                is DrawingElement.StickyNoteElement -> {
+                    minX = min(minX, el.position.x - 16f)
+                    minY = min(minY, el.position.y - 16f)
+                    maxX = max(maxX, el.position.x + el.widthWorld + 16f)
+                    maxY = max(maxY, el.position.y + el.heightWorld + 16f)
+                }
+                is DrawingElement.ImageElement -> {
+                    minX = min(minX, el.position.x - 16f)
+                    minY = min(minY, el.position.y - 16f)
+                    maxX = max(maxX, el.position.x + el.widthWorld + 16f)
+                    maxY = max(maxY, el.position.y + el.heightWorld + 16f)
+                }
             }
         }
 
@@ -165,10 +177,17 @@ object SvgExporter {
                     val fillStr = if (el.isFilled) hex else "none"
                     val fillOp = if (el.isFilled) fmt(opacity * 0.24f) else "0"
                     when (el.shapeType) {
-                        ShapeType.LINE -> {
+                        ShapeType.LINE, ShapeType.UNDERLINE -> {
                             body.appendLine(
                                 """  <line x1="${fmt(el.start.x)}" y1="${fmt(el.start.y)}" x2="${fmt(el.end.x)}" y2="${fmt(el.end.y)}" stroke="$hex" stroke-width="${fmt(el.strokeWidth)}" stroke-linecap="round" stroke-opacity="${fmt(opacity)}" $dashAttr/>"""
                             )
+                        }
+                        ShapeType.CONNECTOR -> {
+                            val midX = (el.start.x + el.end.x) / 2f
+                            body.appendLine(
+                                """  <path d="M ${fmt(el.start.x)} ${fmt(el.start.y)} C ${fmt(midX)} ${fmt(el.start.y)}, ${fmt(midX)} ${fmt(el.end.y)}, ${fmt(el.end.x)} ${fmt(el.end.y)}" fill="none" stroke="$hex" stroke-width="${fmt(el.strokeWidth)}" stroke-linecap="round" stroke-opacity="${fmt(opacity)}" $dashAttr/>"""
+                            )
+                            appendArrowHeadSvg(body, midX, el.end.y, el.end.x, el.end.y, hex, el.strokeWidth, opacity)
                         }
                         ShapeType.ARROW, ShapeType.DOUBLE_ARROW -> {
                             body.appendLine(
@@ -217,6 +236,30 @@ object SvgExporter {
                 is DrawingElement.StickerElement -> {
                     body.appendLine(
                         """  <text x="${fmt(el.position.x)}" y="${fmt(el.position.y + el.sizeWorld * 0.35f)}" text-anchor="middle" font-size="${fmt(el.sizeWorld)}">${escapeXml(el.glyph)}</text>"""
+                    )
+                }
+
+                is DrawingElement.StickyNoteElement -> {
+                    val bg = argbToHexRgb(el.colorArgb)
+                    val fg = argbToHexRgb(el.textColorArgb)
+                    body.appendLine(
+                        """  <rect x="${fmt(el.position.x)}" y="${fmt(el.position.y)}" width="${fmt(el.widthWorld)}" height="${fmt(el.heightWorld)}" rx="14" fill="$bg" fill-opacity="${fmt(layerAlpha)}" stroke="#D6D3CE" stroke-width="2" />"""
+                    )
+                    var curY = el.position.y + 36f
+                    for (line in el.text.lines().take(6)) {
+                        body.appendLine(
+                            """  <text x="${fmt(el.position.x + 18f)}" y="${fmt(curY)}" fill="$fg" font-family="sans-serif" font-size="20">${escapeXml(line)}</text>"""
+                        )
+                        curY += 26f
+                    }
+                }
+
+                is DrawingElement.ImageElement -> {
+                    body.appendLine(
+                        """  <rect x="${fmt(el.position.x)}" y="${fmt(el.position.y)}" width="${fmt(el.widthWorld)}" height="${fmt(el.heightWorld)}" rx="12" fill="#ECEAEF" stroke="#6D5BD0" stroke-width="2" />"""
+                    )
+                    body.appendLine(
+                        """  <text x="${fmt(el.position.x + 16f)}" y="${fmt(el.position.y + 34f)}" fill="#5E5C66" font-family="sans-serif" font-size="18">[Image]</text>"""
                     )
                 }
             }

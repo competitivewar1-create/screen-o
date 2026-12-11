@@ -48,10 +48,13 @@ internal object DrawingGeometry {
         aspectLocked: Boolean,
         angleSnap15: Boolean = false,
     ): Offset {
+        if (shapeType == ShapeType.UNDERLINE) {
+            return Offset(rawEnd.x, start.y)
+        }
         if (shapeType == ShapeType.LINE || shapeType == ShapeType.ARROW || shapeType == ShapeType.DOUBLE_ARROW) {
             return if (angleSnap15) snap15Degrees(start, rawEnd) else rawEnd
         }
-        if (!aspectLocked) return rawEnd
+        if (shapeType == ShapeType.CONNECTOR || !aspectLocked) return rawEnd
         val dx = rawEnd.x - start.x
         val dy = rawEnd.y - start.y
         val side = max(abs(dx), abs(dy))
@@ -113,6 +116,39 @@ internal object DrawingGeometry {
         return abs(p.x - element.position.x) <= half && abs(p.y - element.position.y) <= half
     }
 
+    fun hitsStickyBounds(
+        element: DrawingElement.StickyNoteElement,
+        p: Offset,
+        threshold: Float,
+    ): Boolean {
+        return p.x in (element.position.x - threshold)..(element.position.x + element.widthWorld + threshold) &&
+            p.y in (element.position.y - threshold)..(element.position.y + element.heightWorld + threshold)
+    }
+
+    fun hitsImageBounds(
+        element: DrawingElement.ImageElement,
+        p: Offset,
+        threshold: Float,
+    ): Boolean {
+        return p.x in (element.position.x - threshold)..(element.position.x + element.widthWorld + threshold) &&
+            p.y in (element.position.y - threshold)..(element.position.y + element.heightWorld + threshold)
+    }
+
+    fun hitsResizeHandle(element: DrawingElement, p: Offset, threshold: Float): Boolean {
+        val handlePos = when (element) {
+            is DrawingElement.StickyNoteElement -> Offset(
+                element.position.x + element.widthWorld,
+                element.position.y + element.heightWorld
+            )
+            is DrawingElement.ImageElement -> Offset(
+                element.position.x + element.widthWorld,
+                element.position.y + element.heightWorld
+            )
+            else -> return false
+        }
+        return (p - handlePos).getDistance() <= threshold
+    }
+
     fun hitsElement(element: DrawingElement, p: Offset, threshold: Float): Boolean {
         return when (element) {
             is DrawingElement.InkStroke -> {
@@ -128,8 +164,25 @@ internal object DrawingGeometry {
                 val s = element.start
                 val e = element.end
                 when (element.shapeType) {
-                    ShapeType.LINE, ShapeType.ARROW, ShapeType.DOUBLE_ARROW ->
+                    ShapeType.LINE, ShapeType.ARROW, ShapeType.DOUBLE_ARROW, ShapeType.UNDERLINE ->
                         distanceToSegment(p, s, e) <= threshold
+                    ShapeType.CONNECTOR -> {
+                        val midX = (s.x + e.x) / 2f
+                        val c1 = Offset(midX, s.y)
+                        val c2 = Offset(midX, e.y)
+                        var prev = s
+                        for (step in 1..12) {
+                            val t = step / 12f
+                            val omt = 1f - t
+                            val pt = Offset(
+                                omt * omt * omt * s.x + 3f * omt * omt * t * c1.x + 3f * omt * t * t * c2.x + t * t * t * e.x,
+                                omt * omt * omt * s.y + 3f * omt * omt * t * c1.y + 3f * omt * t * t * c2.y + t * t * t * e.y
+                            )
+                            if (distanceToSegment(p, prev, pt) <= threshold) return true
+                            prev = pt
+                        }
+                        false
+                    }
                     ShapeType.RECTANGLE -> {
                         val left = min(s.x, e.x)
                         val right = max(s.x, e.x)
@@ -162,6 +215,8 @@ internal object DrawingGeometry {
             }
             is DrawingElement.TextElement -> hitsTextBounds(element, p, threshold)
             is DrawingElement.StickerElement -> hitsStickerBounds(element, p, threshold)
+            is DrawingElement.StickyNoteElement -> hitsStickyBounds(element, p, threshold)
+            is DrawingElement.ImageElement -> hitsImageBounds(element, p, threshold)
         }
     }
 
@@ -221,6 +276,14 @@ internal object DrawingGeometry {
             )
             is DrawingElement.TextElement -> element.position
             is DrawingElement.StickerElement -> element.position
+            is DrawingElement.StickyNoteElement -> Offset(
+                element.position.x + element.widthWorld / 2f,
+                element.position.y + element.heightWorld / 2f
+            )
+            is DrawingElement.ImageElement -> Offset(
+                element.position.x + element.widthWorld / 2f,
+                element.position.y + element.heightWorld / 2f
+            )
         }
     }
 
@@ -267,6 +330,18 @@ internal object DrawingGeometry {
                     element.position.y + half
                 )
             }
+            is DrawingElement.StickyNoteElement -> floatArrayOf(
+                element.position.x - 10f,
+                element.position.y - 10f,
+                element.position.x + element.widthWorld + 10f,
+                element.position.y + element.heightWorld + 10f
+            )
+            is DrawingElement.ImageElement -> floatArrayOf(
+                element.position.x - 8f,
+                element.position.y - 8f,
+                element.position.x + element.widthWorld + 8f,
+                element.position.y + element.heightWorld + 8f
+            )
         }
     }
 
@@ -329,6 +404,26 @@ internal object DrawingGeometry {
             is DrawingElement.ShapeElement -> element.copy(start = element.start + delta, end = element.end + delta)
             is DrawingElement.TextElement -> element.copy(position = element.position + delta)
             is DrawingElement.StickerElement -> element.copy(position = element.position + delta)
+            is DrawingElement.StickyNoteElement -> element.copy(position = element.position + delta)
+            is DrawingElement.ImageElement -> element.copy(position = element.position + delta)
+        }
+    }
+
+    fun resizeElement(element: DrawingElement, delta: Offset): DrawingElement {
+        return when (element) {
+            is DrawingElement.StickyNoteElement -> element.copy(
+                widthWorld = (element.widthWorld + delta.x).coerceIn(140f, 720f),
+                heightWorld = (element.heightWorld + delta.y).coerceIn(110f, 640f)
+            )
+            is DrawingElement.ImageElement -> {
+                val aspect = (element.heightWorld / element.widthWorld.coerceAtLeast(1f)).coerceIn(0.25f, 4f)
+                val newW = (element.widthWorld + delta.x).coerceIn(120f, 1600f)
+                element.copy(
+                    widthWorld = newW,
+                    heightWorld = (newW * aspect).coerceIn(80f, 1600f)
+                )
+            }
+            else -> element
         }
     }
 
@@ -343,6 +438,8 @@ internal object DrawingGeometry {
             is DrawingElement.ShapeElement -> moved.copy(id = newId)
             is DrawingElement.TextElement -> moved.copy(id = newId)
             is DrawingElement.StickerElement -> moved.copy(id = newId)
+            is DrawingElement.StickyNoteElement -> moved.copy(id = newId)
+            is DrawingElement.ImageElement -> moved.copy(id = newId)
         }
     }
 

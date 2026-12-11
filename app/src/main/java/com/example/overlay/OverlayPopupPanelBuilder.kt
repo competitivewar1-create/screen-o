@@ -448,6 +448,7 @@ internal class OverlayPopupPanelBuilder(
             PenStyle.FOUNTAIN -> "Fountain Pen Options"
             PenStyle.CALLIGRAPHY -> "Calligraphy Nib Options"
             PenStyle.PENCIL -> "Pencil Sketch Options"
+            PenStyle.BRUSH -> "Brush Pen Options"
             PenStyle.NORMAL -> "Pen Studio & Customizer"
         }
         val (root, body) = createPanelContainer(titleName, onClose)

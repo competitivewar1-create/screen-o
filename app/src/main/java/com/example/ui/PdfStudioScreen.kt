@@ -49,8 +49,14 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
@@ -58,6 +64,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -93,6 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.CanvasStyle
 import com.example.model.DrawingTool
+import com.example.model.NotebookFolderSummary
 import com.example.model.PdfDocumentSummary
 import com.example.model.PersonalizationSettings
 import com.example.model.ShapeType
@@ -120,12 +130,20 @@ fun PdfLibraryTab(
     documents: List<PdfDocumentSummary>,
     isImporting: Boolean,
     captureCount: Int = 0,
+    folders: List<NotebookFolderSummary> = emptyList(),
     onImportPdf: () -> Unit,
     onOpenCaptureVault: () -> Unit = {},
     onOpenPdf: (Long) -> Unit,
+    onRenamePdf: (Long, String) -> Unit = { _, _ -> },
+    onMovePdfToFolder: (Long, Long?) -> Unit = { _, _ -> },
+    onToggleFavoritePdf: (Long) -> Unit = {},
     onDeletePdf: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var renamingDoc by remember { mutableStateOf<PdfDocumentSummary?>(null) }
+    var movingDoc by remember { mutableStateOf<PdfDocumentSummary?>(null) }
+    var pendingDeleteDoc by remember { mutableStateOf<PdfDocumentSummary?>(null) }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columns = when {
             maxWidth >= 960.dp -> 3
@@ -235,12 +253,117 @@ fun PdfLibraryTab(
                         PdfDocumentCard(
                             doc = doc,
                             onOpen = { onOpenPdf(doc.id) },
-                            onDelete = { onDeletePdf(doc.id) }
+                            onToggleFavorite = { onToggleFavoritePdf(doc.id) },
+                            onRename = { renamingDoc = doc },
+                            onMoveToFolder = { movingDoc = doc },
+                            onDelete = { pendingDeleteDoc = doc }
                         )
                     }
                 }
             }
         }
+    }
+
+    renamingDoc?.let { doc ->
+        var newTitle by remember(doc.id) { mutableStateOf(doc.title) }
+        AlertDialog(
+            onDismissRequest = { renamingDoc = null },
+            title = { Text("Rename PDF") },
+            text = {
+                OutlinedTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    label = { Text("Document title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clean = newTitle.trim()
+                        if (clean.isNotEmpty()) onRenamePdf(doc.id, clean)
+                        renamingDoc = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingDoc = null }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
+    }
+
+    movingDoc?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { movingDoc = null },
+            title = { Text("Move \"${doc.title}\"") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (doc.folderId == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                onMovePdfToFolder(doc.id, null)
+                                movingDoc = null
+                            }
+                    ) {
+                        Text("No Folder", modifier = Modifier.padding(12.dp))
+                    }
+                    folders.forEach { folder ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (doc.folderId == folder.id) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onMovePdfToFolder(doc.id, folder.id)
+                                    movingDoc = null
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(folder.name)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { movingDoc = null }) { Text(stringResource(R.string.clear_dialog_cancel)) }
+            }
+        )
+    }
+
+    pendingDeleteDoc?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDoc = null },
+            title = { Text("Delete \"${doc.title}\"?") },
+            text = { Text("Removes this imported PDF and its annotations from ScreenInk. Your original file outside the app is untouched.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePdf(doc.id)
+                        pendingDeleteDoc = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteDoc = null }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
     }
 }
 
@@ -248,11 +371,16 @@ fun PdfLibraryTab(
 private fun PdfDocumentCard(
     doc: PdfDocumentSummary,
     onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onRename: () -> Unit,
+    onMoveToFolder: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val dateStr = remember(doc.updatedAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(doc.updatedAt))
     }
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -299,14 +427,48 @@ private fun PdfDocumentCard(
                 )
             }
             IconButton(
-                onClick = onDelete,
+                onClick = onToggleFavorite,
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Delete PDF",
-                    tint = MaterialTheme.colorScheme.error
+                    imageVector = if (doc.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = "Favorite PDF",
+                    tint = if (doc.isFavorite) Color(0xFFD99126) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "PDF actions")
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move to Folder") },
+                        leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveToFolder()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
             }
         }
     }
@@ -787,6 +949,11 @@ fun PdfEditorScreen(
                         showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
                         onQuickSelectColor = viewModel::selectColor,
                         onQuickSelectStrokeWidth = viewModel::updateStrokeWidth,
+                        showUnderlineShortcut = true,
+                        onSelectUnderline = {
+                            activePopover = ActivePopover.NONE
+                            viewModel.selectUnderlineTool()
+                        },
                         onToggleFullscreen = {
                             activePopover = ActivePopover.NONE
                             isUiHidden = true
@@ -878,10 +1045,20 @@ fun PdfEditorScreen(
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { Text("Export Annotated PDF") },
+            title = { Text("Save & Share Annotated Copy") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Generate a multi-page PDF combining the original document with all your drawings and highlights.")
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = "Original PDF Preserved: Exporting creates a brand-new annotated copy in Downloads/ScreenInk without overwriting your source PDF.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                     Button(
                         onClick = {
                             showExportDialog = false
@@ -897,7 +1074,7 @@ fun PdfEditorScreen(
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save Annotated PDF")
+                        Text("Save Annotated Copy")
                     }
                     OutlinedButton(
                         onClick = {
@@ -920,7 +1097,7 @@ fun PdfEditorScreen(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Export & Share PDF")
+                        Text("Export & Share Copy")
                     }
                 }
             },

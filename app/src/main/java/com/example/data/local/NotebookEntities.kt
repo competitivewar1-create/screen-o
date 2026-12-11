@@ -28,6 +28,7 @@ data class NotebookEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val folderId: Long? = null,
+    val isFavorite: Boolean = false,
 )
 
 @Entity(
@@ -59,6 +60,7 @@ data class NotebookWithCount(
     val createdAt: Long,
     val updatedAt: Long,
     val folderId: Long?,
+    val isFavorite: Boolean,
     val pageCount: Int,
 )
 
@@ -87,6 +89,9 @@ interface NotebookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFolder(folder: NotebookFolderEntity): Long
 
+    @Query("UPDATE notebook_folders SET name = :name, updatedAt = :updatedAt WHERE id = :folderId")
+    suspend fun renameFolder(folderId: Long, name: String, updatedAt: Long)
+
     @Query("UPDATE notebooks SET folderId = NULL WHERE folderId = :folderId")
     suspend fun clearFolderFromNotebooks(folderId: Long)
 
@@ -95,6 +100,9 @@ interface NotebookDao {
 
     @Query("UPDATE notebooks SET folderId = :folderId, updatedAt = :updatedAt WHERE id = :notebookId")
     suspend fun moveNotebookToFolder(notebookId: Long, folderId: Long?, updatedAt: Long)
+
+    @Query("UPDATE notebooks SET isFavorite = :isFavorite, updatedAt = :updatedAt WHERE id = :notebookId")
+    suspend fun setNotebookFavorite(notebookId: Long, isFavorite: Boolean, updatedAt: Long)
 
     @Query(
         """

@@ -296,11 +296,11 @@ class ScreenInkFeaturesTest {
         assertEquals(com.example.model.FloatingButtonStyle.SPLIT_CAPSULE, defaults.floatingButtonStyle)
         assertEquals(54, defaults.floatingButtonSizeDp)
         assertEquals(0.90f, defaults.floatingButtonOpacity, 0.001f)
-        assertEquals(0xFF0B6E7A.toInt(), defaults.floatingButtonAccentArgb)
+        assertEquals(0xFF6D5BD0.toInt(), defaults.floatingButtonAccentArgb)
         assertTrue(defaults.floatingButtonShowLabel)
         assertTrue(defaults.floatingButtonEdgeSnap)
         assertTrue(defaults.floatingButtonDoubleTapToggle)
-        assertEquals(4, com.example.model.PenStyle.entries.size)
+        assertEquals(5, com.example.model.PenStyle.entries.size)
         assertTrue(com.example.model.PenStyle.PENCIL in com.example.model.PenStyle.entries)
     }
 

@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -28,9 +33,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,18 +47,32 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +87,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +100,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -87,48 +110,39 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.DrawingSerializer
 import com.example.model.CanvasStyle
+import com.example.model.DrawingTool
+import com.example.model.EraserMode
+import com.example.model.NotebookFolderSummary
 import com.example.model.NotebookSummary
+import com.example.model.PersonalizationSettings
+import com.example.model.SavedPenPreset
+import com.example.model.ShapeType
+import com.example.model.StylusQuickMenuAction
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
 import com.example.ui.components.BottomStudioDock
 import com.example.ui.components.ColorPalettePopoverContent
+import com.example.ui.components.HandwritingAutoCorrectBanner
+import com.example.ui.components.LassoSelectionActionBar
+import com.example.ui.components.PenShortcutRingOverlay
 import com.example.ui.components.ShapesPopoverContent
+import com.example.ui.components.StickersPopoverContent
+import com.example.ui.components.StickyNoteDialog
 import com.example.ui.components.StrokeWidthPopoverContent
 import com.example.ui.components.StudioIconButton
 import com.example.ui.components.StudioPillSurface
 import com.example.ui.components.StudioPopoverContainer
 import com.example.ui.components.TextAnnotationDialog
 import com.example.ui.theme.InkSwatchPalette
+import com.example.util.ImageUtils
 import com.example.viewmodel.NotebookViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
-
-import android.content.Intent
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.ui.platform.LocalContext
-import com.example.model.EraserMode
-import com.example.model.NotebookFolderSummary
-import com.example.model.PersonalizationSettings
-import com.example.ui.components.LassoSelectionActionBar
-import com.example.ui.components.StickersPopoverContent
-import androidx.compose.material3.OutlinedTextField
-
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.runtime.LaunchedEffect
-import com.example.model.DrawingTool
-import com.example.model.SavedPenPreset
-import com.example.model.ShapeType
-import com.example.model.StylusQuickMenuAction
-import com.example.ui.components.HandwritingAutoCorrectBanner
-import com.example.ui.components.PenShortcutRingOverlay
-import kotlinx.coroutines.delay
 
 @Composable
 fun NotebooksLibraryTab(
@@ -139,17 +153,25 @@ fun NotebooksLibraryTab(
     onOpenNotebook: (Long) -> Unit,
     folders: List<NotebookFolderSummary> = emptyList(),
     onCreateFolder: (name: String, colorArgb: Int) -> Unit = { _, _ -> },
+    onRenameFolder: (folderId: Long, name: String) -> Unit = { _, _ -> },
     onDeleteFolder: (Long) -> Unit = {},
-    isPremium: Boolean = false,
+    onMoveNotebookToFolder: (notebookId: Long, folderId: Long?) -> Unit = { _, _ -> },
+    onToggleFavoriteNotebook: (Long) -> Unit = {},
+    onDuplicateNotebook: (Long) -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") isPremium: Boolean = false,
     onMergeFolderPdf: ((folderId: Long, folderName: String) -> Unit)? = null,
-    onOpenPremium: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenPremium: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedFolderId by remember { mutableStateOf<Long?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var renamingFolder by remember { mutableStateOf<NotebookFolderSummary?>(null) }
+    var pendingDeleteFolder by remember { mutableStateOf<NotebookFolderSummary?>(null) }
     var editingNotebook by remember { mutableStateOf<NotebookSummary?>(null) }
+    var movingNotebook by remember { mutableStateOf<NotebookSummary?>(null) }
+    var pendingDeleteNotebook by remember { mutableStateOf<NotebookSummary?>(null) }
 
     val filtered = remember(notebooks, searchQuery, selectedFolderId) {
         notebooks.filter { nb ->
@@ -185,7 +207,7 @@ fun NotebooksLibraryTab(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Organize study notes into folders, multi-page notebooks & export PDF",
+                        text = "Multi-page handwriting notebooks organized in folders & PDF export",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -195,7 +217,7 @@ fun NotebooksLibraryTab(
                     onClick = { showCreateFolderDialog = true },
                     modifier = Modifier.testTag("create_folder_button")
                 ) {
-                    Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = "Create folder", modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
@@ -228,14 +250,19 @@ fun NotebooksLibraryTab(
                         leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         label = { Text("${folder.name} (${folder.notebookCount})") },
                         trailingIcon = {
-                            IconButton(
-                                onClick = {
-                                    if (selectedFolderId == folder.id) selectedFolderId = null
-                                    onDeleteFolder(folder.id)
-                                },
-                                modifier = Modifier.size(18.dp)
-                            ) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete folder", modifier = Modifier.size(14.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { renamingFolder = folder },
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Rename folder", modifier = Modifier.size(13.dp))
+                                }
+                                IconButton(
+                                    onClick = { pendingDeleteFolder = folder },
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete folder", modifier = Modifier.size(14.dp))
+                                }
                             }
                         },
                         modifier = Modifier.testTag("folder_chip_${folder.id}")
@@ -244,18 +271,12 @@ fun NotebooksLibraryTab(
                 val activeFolder = folders.firstOrNull { it.id == selectedFolderId }
                 if (activeFolder != null && onMergeFolderPdf != null) {
                     OutlinedButton(
-                        onClick = {
-                            if (!isPremium) {
-                                onOpenPremium()
-                            } else {
-                                onMergeFolderPdf(activeFolder.id, activeFolder.name)
-                            }
-                        },
+                        onClick = { onMergeFolderPdf(activeFolder.id, activeFolder.name) },
                         modifier = Modifier.testTag("merge_folder_pdf_button")
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (isPremium) "Merge Folder PDF" else "🔒 Merge PDF")
+                        Text("Merge Folder PDF")
                     }
                 }
             }
@@ -326,8 +347,11 @@ fun NotebooksLibraryTab(
                         NotebookCard(
                             notebook = nb,
                             onOpen = { onOpenNotebook(nb.id) },
+                            onToggleFavorite = { onToggleFavoriteNotebook(nb.id) },
                             onRename = { editingNotebook = nb },
-                            onDelete = { onDeleteNotebook(nb.id) }
+                            onDuplicate = { onDuplicateNotebook(nb.id) },
+                            onMoveToFolder = { movingNotebook = nb },
+                            onDelete = { pendingDeleteNotebook = nb }
                         )
                     }
                 }
@@ -384,6 +408,131 @@ fun NotebooksLibraryTab(
         )
     }
 
+    renamingFolder?.let { folder ->
+        var newName by remember(folder.id) { mutableStateOf(folder.name) }
+        AlertDialog(
+            onDismissRequest = { renamingFolder = null },
+            title = { Text("Rename Folder") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Folder name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val clean = newName.trim()
+                        if (clean.isNotEmpty()) onRenameFolder(folder.id, clean)
+                        renamingFolder = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingFolder = null }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
+    }
+
+    pendingDeleteFolder?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteFolder = null },
+            title = { Text("Delete folder \"${folder.name}\"?") },
+            text = { Text("Notebooks inside this folder will stay in All Notes and will not be deleted.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (selectedFolderId == folder.id) selectedFolderId = null
+                        onDeleteFolder(folder.id)
+                        pendingDeleteFolder = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete Folder") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteFolder = null }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
+    }
+
+    movingNotebook?.let { nb ->
+        AlertDialog(
+            onDismissRequest = { movingNotebook = null },
+            title = { Text("Move \"${nb.title}\"") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (nb.folderId == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                onMoveNotebookToFolder(nb.id, null)
+                                movingNotebook = null
+                            }
+                    ) {
+                        Text("No Folder (All Notes)", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    folders.forEach { folder ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (nb.folderId == folder.id) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onMoveNotebookToFolder(nb.id, folder.id)
+                                    movingNotebook = null
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(folder.name, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { movingNotebook = null }) { Text(stringResource(R.string.clear_dialog_cancel)) }
+            }
+        )
+    }
+
+    pendingDeleteNotebook?.let { nb ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteNotebook = null },
+            title = { Text("Delete \"${nb.title}\"?") },
+            text = { Text("This permanently deletes the notebook and all ${nb.pageCount} pages.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteNotebook(nb.id)
+                        pendingDeleteNotebook = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteNotebook = null }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
+    }
+
     editingNotebook?.let { nb ->
         NotebookEditorDialog(
             dialogTitle = "Rename Notebook",
@@ -404,13 +553,18 @@ fun NotebooksLibraryTab(
 private fun NotebookCard(
     notebook: NotebookSummary,
     onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onMoveToFolder: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val dateStr = remember(notebook.updatedAt) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(notebook.updatedAt))
     }
     val spineColor = Color(notebook.coverColorArgb)
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -454,20 +608,56 @@ private fun NotebookCard(
                 )
             }
             IconButton(
-                onClick = onRename,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(Icons.Default.Edit, contentDescription = "Rename notebook")
-            }
-            IconButton(
-                onClick = onDelete,
+                onClick = onToggleFavorite,
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Delete notebook",
-                    tint = MaterialTheme.colorScheme.error
+                    imageVector = if (notebook.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = "Favorite notebook",
+                    tint = if (notebook.isFavorite) Color(0xFFD99126) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Notebook actions")
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Duplicate") },
+                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move to Folder") },
+                        leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveToFolder()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
+                }
             }
         }
     }
@@ -595,9 +785,27 @@ fun NotebookEditorScreen(
     var isDrawingVisible by remember { mutableStateOf(true) }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showPagesModal by remember { mutableStateOf(false) }
+    var showRenameNotebookDialog by remember { mutableStateOf(false) }
+    var pendingDeletePageIndex by remember { mutableStateOf<Int?>(null) }
     var showShortcutRing by remember { mutableStateOf(false) }
     var shortcutRingAnchor by remember { mutableStateOf<Offset?>(null) }
     var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val insertImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bmp = ImageUtils.loadBitmapFromUri(context, uri)
+                if (bmp != null) {
+                    viewModel.insertImageOnPage(context, bmp)
+                } else {
+                    snackbarHostState.showSnackbar("Could not load selected image")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(settings.handwritingLanguageTag) {
         viewModel.setHandwritingLanguageTag(settings.handwritingLanguageTag)
@@ -617,7 +825,11 @@ fun NotebookEditorScreen(
 
     BackHandler {
         when {
+            uiState.pendingStickyDraft != null -> viewModel.dismissStickyDraft()
             uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
+            showPagesModal -> showPagesModal = false
+            showRenameNotebookDialog -> showRenameNotebookDialog = false
+            pendingDeletePageIndex != null -> pendingDeletePageIndex = null
             showShortcutRing -> showShortcutRing = false
             showBackgroundDialog -> showBackgroundDialog = false
             showClearDialog -> showClearDialog = false
@@ -691,11 +903,15 @@ fun NotebookEditorScreen(
                     if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
                     viewModel.openTextDraftAt(pt)
                 },
+                onTapSticky = { pt ->
+                    if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
+                    viewModel.openStickyDraftAt(pt)
+                },
                 onLockedAttempt = {
                     scope.launch { snackbarHostState.showSnackbar("Notebook page locked") }
                 },
                 onTwoFingerUndo = viewModel::undo,
-                onThreeFingerRedo = { if (isPremium) viewModel.redo() else onOpenPremium() },
+                onThreeFingerRedo = viewModel::redo,
                 onStraightenActiveStroke = viewModel::straightenActiveStroke,
                 onOpenShortcutRing = { pt ->
                     shortcutRingAnchor = pt
@@ -822,13 +1038,29 @@ fun NotebookEditorScreen(
                             },
                             testTag = "notebook_back_button"
                         )
-                        Text(
-                            text = uiState.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = if (isTabletLayout) 220.dp else 110.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showRenameNotebookDialog = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("notebook_title_rename_button")
+                        ) {
+                            Text(
+                                text = uiState.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = if (isTabletLayout) 200.dp else 100.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Rename notebook",
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         StudioIconButton(
                             icon = Icons.AutoMirrored.Filled.Undo,
                             contentDescription = stringResource(R.string.action_undo),
@@ -848,6 +1080,12 @@ fun NotebookEditorScreen(
                             contentDescription = "Page background",
                             onClick = { showBackgroundDialog = true },
                             testTag = "notebook_background_button"
+                        )
+                        StudioIconButton(
+                            icon = Icons.Default.Layers,
+                            contentDescription = "Manage pages",
+                            onClick = { showPagesModal = true },
+                            testTag = "notebook_pages_manager_button"
                         )
                         StudioIconButton(
                             icon = Icons.Default.NoteAdd,
@@ -931,7 +1169,7 @@ fun NotebookEditorScreen(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable { viewModel.deleteCurrentPage() }
+                                .clickable { pendingDeletePageIndex = uiState.activePageIndex }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
@@ -1171,6 +1409,13 @@ fun NotebookEditorScreen(
                         showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
                         onQuickSelectColor = viewModel::selectColor,
                         onQuickSelectStrokeWidth = viewModel::updateStrokeWidth,
+                        showStickyTool = true,
+                        onInsertImage = {
+                            activePopover = ActivePopover.NONE
+                            insertImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         onToggleFullscreen = {
                             activePopover = ActivePopover.NONE
                             isUiHidden = true
@@ -1205,9 +1450,7 @@ fun NotebookEditorScreen(
                             StylusQuickMenuAction.UNDO -> viewModel.undo()
                             StylusQuickMenuAction.REDO -> viewModel.redo()
                             StylusQuickMenuAction.TOGGLE_FULLSCREEN -> isUiHidden = !isUiHidden
-                            StylusQuickMenuAction.RULER -> {
-                                if (!isPremium) onOpenPremium() else viewModel.toggleRuler()
-                            }
+                            StylusQuickMenuAction.RULER -> viewModel.toggleRuler()
                             StylusQuickMenuAction.AUTO_CORRECT -> {
                                 viewModel.toggleAutoCorrectPen()
                                 viewModel.recognizeAndAutoCorrectStrokes(
@@ -1239,6 +1482,205 @@ fun NotebookEditorScreen(
         )
     }
 
+    uiState.pendingStickyDraft?.let { draft ->
+        StickyNoteDialog(
+            draft = draft,
+            onConfirm = viewModel::commitStickyDraft,
+            onDismiss = viewModel::dismissStickyDraft
+        )
+    }
+
+    if (showRenameNotebookDialog) {
+        var newTitle by remember(uiState.title) { mutableStateOf(uiState.title) }
+        var newSubject by remember(uiState.subject) { mutableStateOf(uiState.subject) }
+        AlertDialog(
+            onDismissRequest = { showRenameNotebookDialog = false },
+            title = { Text("Rename Notebook") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newTitle,
+                        onValueChange = { newTitle = it },
+                        label = { Text("Notebook title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newSubject,
+                        onValueChange = { newSubject = it },
+                        label = { Text("Subject") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nbId = uiState.notebookId
+                        if (nbId != null) {
+                            viewModel.renameNotebook(nbId, newTitle, newSubject, InkSwatchPalette[1].toArgb())
+                        }
+                        showRenameNotebookDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameNotebookDialog = false }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
+    }
+
+    if (showPagesModal) {
+        AlertDialog(
+            onDismissRequest = { showPagesModal = false },
+            title = { Text("Pages (${uiState.pages.size})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.addPage()
+                                showPagesModal = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.NoteAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add Page")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.duplicateCurrentPage()
+                                showPagesModal = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Duplicate")
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(uiState.pages, key = { _, p -> p.id }) { index, page ->
+                            val isSelected = index == uiState.activePageIndex
+                            val itemCount = remember(page.payloadJson, isSelected, uiState.elements.size) {
+                                if (isSelected) uiState.elements.size
+                                else runCatching { DrawingSerializer.decode(page.payloadJson)?.elements?.size ?: 0 }.getOrDefault(0)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        viewModel.selectPage(index)
+                                        showPagesModal = false
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 32.dp, height = 40.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(
+                                                if (page.canvasStyle == CanvasStyle.DARK_BOARD || page.canvasStyle == CanvasStyle.BLUEPRINT)
+                                                    Color(0xFF1E293B) else Color(0xFFFAF8F2)
+                                            )
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${index + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (page.canvasStyle == CanvasStyle.DARK_BOARD || page.canvasStyle == CanvasStyle.BLUEPRINT)
+                                                Color.White else Color.Black
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Page ${index + 1}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "${page.canvasStyle.name.lowercase().replace('_', ' ')} • $itemCount items",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.reorderPages(index, index - 1) },
+                                        enabled = index > 0,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.ArrowUpward, contentDescription = "Move page up", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.reorderPages(index, index + 1) },
+                                        enabled = index < uiState.pages.lastIndex,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.ArrowDownward, contentDescription = "Move page down", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.duplicatePageAt(index) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate page", modifier = Modifier.size(16.dp))
+                                    }
+                                    if (uiState.pages.size > 1) {
+                                        IconButton(
+                                            onClick = { pendingDeletePageIndex = index },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete page", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPagesModal = false }) { Text("Done") }
+            }
+        )
+    }
+
+    pendingDeletePageIndex?.let { pageIdx ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePageIndex = null },
+            title = { Text("Delete Page ${pageIdx + 1}?") },
+            text = { Text("This permanently deletes Page ${pageIdx + 1} from this notebook.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deletePageAt(pageIdx)
+                        pendingDeletePageIndex = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePageIndex = null }) {
+                    Text(stringResource(R.string.clear_dialog_cancel))
+                }
+            }
+        )
+    }
+
     if (showBackgroundDialog) {
         AlertDialog(
             onDismissRequest = { showBackgroundDialog = false },
@@ -1257,7 +1699,6 @@ fun NotebookEditorScreen(
                         CanvasStyle.DARK_BOARD to stringResource(R.string.canvas_dark),
                     )
                     styles.forEach { (style, label) ->
-                        val locked = style.isPremium && !isPremium
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (uiState.canvasStyle == style) {
@@ -1269,17 +1710,12 @@ fun NotebookEditorScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable {
-                                    if (locked) {
-                                        showBackgroundDialog = false
-                                        onOpenPremium()
-                                    } else {
-                                        viewModel.changePageBackground(style)
-                                        showBackgroundDialog = false
-                                    }
+                                    viewModel.changePageBackground(style)
+                                    showBackgroundDialog = false
                                 }
                         ) {
                             Text(
-                                text = if (locked) "🔒 $label (Pro)" else label,
+                                text = label,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
@@ -1287,17 +1723,12 @@ fun NotebookEditorScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            if (!isPremium) {
-                                showBackgroundDialog = false
-                                onOpenPremium()
-                            } else {
-                                viewModel.toggleRuler()
-                                showBackgroundDialog = false
-                            }
+                            viewModel.toggleRuler()
+                            showBackgroundDialog = false
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (uiState.rulerState.isVisible) "Hide Interactive Ruler" else if (!isPremium) "🔒 Show Ruler (Pro)" else "Show Interactive Ruler")
+                        Text(if (uiState.rulerState.isVisible) "Hide Interactive Ruler" else "Show Interactive Ruler")
                     }
                 }
             },

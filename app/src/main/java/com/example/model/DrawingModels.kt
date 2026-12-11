@@ -7,7 +7,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.example.ui.theme.ChalkWhite
 import com.example.ui.theme.InkBlack
-import com.example.ui.theme.TealPrimary
+import com.example.ui.theme.StickyNoteColors
+import com.example.ui.theme.VioletPrimary
 
 enum class AppDestination {
     ONBOARDING,
@@ -15,12 +16,34 @@ enum class AppDestination {
     WHITEBOARD,
     PDF_EDITOR,
     NOTEBOOK_EDITOR,
+    SCREEN_ANNOTATION,
     FRIEND_ROOM,
     PERSONALIZE,
     ALL_FEATURES,
     PREMIUM,
     FUTURE_FEATURES,
     CAPTURE_VAULT,
+}
+
+enum class CanvasWorkspaceMode(val label: String) {
+    DRAWING_STUDIO("Drawing Studio"),
+    INFINITE_WHITEBOARD("Infinite Whiteboard"),
+    SCREENSHOT_MARKUP("Screen Markup"),
+}
+
+enum class DocumentSortOrder(val label: String) {
+    DATE_DESC("Recent"),
+    NAME_ASC("Name A-Z"),
+    TYPE("Type"),
+}
+
+enum class HomeFilterType(val label: String) {
+    ALL("All"),
+    NOTEBOOKS("Notebooks"),
+    DRAWINGS("Drawings"),
+    WHITEBOARDS("Whiteboards"),
+    PDFS("PDFs"),
+    FAVORITES("Favorites"),
 }
 
 enum class PaperSize(val label: String, val ratioWidth: Float, val ratioHeight: Float) {
@@ -63,17 +86,22 @@ enum class DrawingTool {
     HIGHLIGHTER,
     SHAPE,
     TEXT,
+    STICKY_NOTE,
     ERASER,
     LASER,
     LASSO,
     STICKER,
 }
 
-enum class PenStyle(val isPremium: Boolean) {
-    NORMAL(false),
-    FOUNTAIN(true),
-    CALLIGRAPHY(true),
-    PENCIL(true),
+enum class PenStyle(val isPremium: Boolean, val displayLabel: String = "") {
+    NORMAL(false, "Ballpoint"),
+    FOUNTAIN(false, "Fountain"),
+    CALLIGRAPHY(false, "Calligraphy"),
+    PENCIL(false, "Pencil"),
+    BRUSH(false, "Brush");
+
+    val uiLabel: String
+        get() = displayLabel.ifBlank { name.lowercase().replaceFirstChar { it.uppercase() } }
 }
 
 enum class LinePattern {
@@ -97,6 +125,8 @@ enum class ShapeType {
     LINE,
     ARROW,
     DOUBLE_ARROW,
+    CONNECTOR,
+    UNDERLINE,
     RECTANGLE,
     OVAL,
 }
@@ -105,12 +135,12 @@ enum class CanvasStyle(val isPremium: Boolean) {
     PAPER(false),
     RULED(false),
     DRAFT_GRID(false),
-    DOT_GRID(true),
-    ISOMETRIC(true),
-    CORNELL(true),
-    MUSIC_STAFF(true),
-    BLUEPRINT(true),
-    DARK_BOARD(true),
+    DOT_GRID(false),
+    ISOMETRIC(false),
+    CORNELL(false),
+    MUSIC_STAFF(false),
+    BLUEPRINT(false),
+    DARK_BOARD(false),
 }
 
 enum class OverlayPaperStyle(val isPremium: Boolean) {
@@ -232,12 +262,12 @@ val defaultStylusQuickMenuActions: List<StylusQuickMenuAction> = listOf(
 )
 
 val defaultStylusQuickMenuColors: List<Int> = listOf(
-    0xFF0B6E7A.toInt(),
-    0xFF102A3A.toInt(),
-    0xFFEF4444.toInt(),
-    0xFFF59E0B.toInt(),
+    0xFF6D5BD0.toInt(),
+    0xFF1D1C22.toInt(),
+    0xFFE05D44.toInt(),
+    0xFFD99126.toInt(),
     0xFF2563EB.toInt(),
-    0xFF10B981.toInt(),
+    0xFF2E8B6E.toInt(),
 )
 
 enum class ToolbarDockEdge {
@@ -300,9 +330,9 @@ data class SavedColorPalette(
 
 data class CustomThemeConfig(
     val enabled: Boolean = false,
-    val name: String = "Custom Teal",
-    val primaryArgb: Int = 0xFF0B6E7A.toInt(),
-    val backgroundArgb: Int = 0xFFEBF4FB.toInt(),
+    val name: String = "Custom Violet",
+    val primaryArgb: Int = 0xFF6D5BD0.toInt(),
+    val backgroundArgb: Int = 0xFFFAF9F6.toInt(),
     val surfaceArgb: Int = 0xFFFFFFFF.toInt(),
     val isDark: Boolean = false,
 )
@@ -417,6 +447,30 @@ sealed interface DrawingElement {
         override val colorArgb: Int = 0,
         override val strokeWidth: Float = 2f,
     ) : DrawingElement
+
+    data class StickyNoteElement(
+        override val id: Long,
+        override val layerId: Long,
+        val text: String,
+        val position: Offset,
+        val widthWorld: Float = 240f,
+        val heightWorld: Float = 188f,
+        override val colorArgb: Int = 0xFFFEF3C7.toInt(),
+        val textColorArgb: Int = 0xFF1D1C22.toInt(),
+        override val strokeWidth: Float = 2f,
+    ) : DrawingElement
+
+    data class ImageElement(
+        override val id: Long,
+        override val layerId: Long,
+        val localPath: String,
+        val position: Offset,
+        val widthWorld: Float = 360f,
+        val heightWorld: Float = 260f,
+        val alpha: Float = 1f,
+        override val colorArgb: Int = 0,
+        override val strokeWidth: Float = 2f,
+    ) : DrawingElement
 }
 
 data class OverlayPhoto(
@@ -437,6 +491,13 @@ data class TextDraftState(
     val initialHasBackdrop: Boolean = true,
 )
 
+data class StickyNoteDraftState(
+    val worldPosition: Offset,
+    val editingElementId: Long? = null,
+    val initialText: String = "",
+    val initialColorArgb: Int = StickyNoteColors.first().toArgb(),
+)
+
 data class SavedDrawingSummary(
     val id: Long,
     val title: String,
@@ -444,6 +505,9 @@ data class SavedDrawingSummary(
     val elementCount: Int,
     val canvasStyle: CanvasStyle,
     val thumbnailPath: String?,
+    val folderId: Long? = null,
+    val isFavorite: Boolean = false,
+    val workspaceMode: CanvasWorkspaceMode = CanvasWorkspaceMode.INFINITE_WHITEBOARD,
 )
 
 data class WhiteboardDraftSummary(
@@ -469,6 +533,7 @@ data class NotebookSummary(
     val coverColorArgb: Int,
     val pageCount: Int,
     val updatedAt: Long,
+    val isFavorite: Boolean = false,
 )
 
 data class NotebookPageData(
@@ -487,6 +552,8 @@ data class PdfDocumentSummary(
     val pageCount: Int,
     val lastOpenedPage: Int,
     val updatedAt: Long,
+    val folderId: Long? = null,
+    val isFavorite: Boolean = false,
 )
 
 enum class TimerPhase {
@@ -623,42 +690,53 @@ data class PersonalizationSettings(
     val floatingButtonStyle: FloatingButtonStyle = FloatingButtonStyle.SPLIT_CAPSULE,
     val floatingButtonSizeDp: Int = 54,
     val floatingButtonOpacity: Float = 0.90f,
-    val floatingButtonAccentArgb: Int = 0xFF0B6E7A.toInt(),
+    val floatingButtonAccentArgb: Int = 0xFF6D5BD0.toInt(),
     val floatingButtonShowLabel: Boolean = true,
     val floatingButtonEdgeSnap: Boolean = true,
     val floatingButtonDoubleTapToggle: Boolean = true,
     val workspaceProfile: WorkspaceProfile = WorkspaceProfile.FULL_STUDIO,
     val strokeStabilizerAmount: Float = 0.45f,
     val pressureCurveIntensity: Float = 1.0f,
+    val defaultPenStyle: PenStyle = PenStyle.NORMAL,
+    val defaultPenColorArgb: Int = 0xFF1D1C22.toInt(),
+    val defaultPenThickness: Float = 6f,
+    val defaultPaperTemplate: CanvasStyle = CanvasStyle.RULED,
+    val autosaveEnabled: Boolean = true,
+    val exportScaleMultiplier: Float = 2.0f,
+    val exportDefaultFormat: String = "PNG",
+    val dashboardGridView: Boolean = true,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(
-    SavedPenPreset("teal_fineliner", "Teal Fineliner", TealPrimary.toArgb(), PenStyle.NORMAL, LinePattern.SOLID, 6f),
-    SavedPenPreset("ink_black", "Slate Ink", InkBlack.toArgb(), PenStyle.NORMAL, LinePattern.SOLID, 5f),
-    SavedPenPreset("coral_dash", "Coral Dashed", 0xFFFF5A36.toInt(), PenStyle.NORMAL, LinePattern.DASHED, 7f),
+    SavedPenPreset("violet_fineliner", "Violet Fineliner", VioletPrimary.toArgb(), PenStyle.NORMAL, LinePattern.SOLID, 6f),
+    SavedPenPreset("ink_black", "Charcoal Ink", InkBlack.toArgb(), PenStyle.FOUNTAIN, LinePattern.SOLID, 5f),
+    SavedPenPreset("coral_dash", "Coral Sketch", 0xFFE05D44.toInt(), PenStyle.BRUSH, LinePattern.SOLID, 9f),
 )
 
 fun defaultColorPalettes(): List<SavedColorPalette> = listOf(
     SavedColorPalette(
-        id = "ocean_studio",
-        name = "Ocean Studio",
-        colorsArgb = listOf(0xFF102A3A.toInt(), 0xFF0B6E7A.toInt(), 0xFF2CB1BC.toInt(), 0xFF38BDF8.toInt(), 0xFFFF5A36.toInt())
+        id = "minimal_studio",
+        name = "Minimal Violet",
+        colorsArgb = listOf(0xFF1D1C22.toInt(), 0xFF6D5BD0.toInt(), 0xFFA190FF.toInt(), 0xFFE05D44.toInt(), 0xFF2E8B6E.toInt())
     ),
     SavedColorPalette(
         id = "warm_study",
-        name = "Warm Highlight",
-        colorsArgb = listOf(0xFF1F2937.toInt(), 0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFF10B981.toInt(), 0xFF6366F1.toInt())
+        name = "Warm Editorial",
+        colorsArgb = listOf(0xFF2E2C36.toInt(), 0xFFD99126.toInt(), 0xFF2563EB.toInt(), 0xFF2E8B6E.toInt(), 0xFFDB2777.toInt())
     ),
 )
 
-fun defaultCustomStickers(): List<String> = listOf("⭐", "💡", "✅", "❤️", "🎯", "🔥", "📌", "👏")
+fun defaultCustomStickers(): List<String> = listOf("⭐", "💡", "✅", "📌", "🎯", "🔖", "✨", "👏")
 
 data class PanDrawUiState(
     val currentDestination: AppDestination = AppDestination.HOME,
     val activeHomeTab: HomeTab = HomeTab.STUDIO,
-    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val workspaceMode: CanvasWorkspaceMode = CanvasWorkspaceMode.INFINITE_WHITEBOARD,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val currentDrawingId: Long? = null,
-    val currentDrawingTitle: String = "Untitled Sketch",
+    val currentDrawingTitle: String = "Untitled Board",
+    val currentFolderId: Long? = null,
+    val isFavorite: Boolean = false,
     val lastAutoSavedAt: Long? = null,
     val layers: List<CanvasLayer> = listOf(CanvasLayer(id = 1L, name = "Layer 1")),
     val activeLayerId: Long = 1L,
@@ -673,13 +751,14 @@ data class PanDrawUiState(
     val eraserMode: EraserMode = EraserMode.STROKE,
     val activeShape: ShapeType = ShapeType.ARROW,
     val activeSticker: String = "⭐",
+    val activeStickyColorArgb: Int = 0xFFFEF3C7.toInt(),
     val shapeFilled: Boolean = false,
     val shapeAspectLocked: Boolean = false,
     val dashedStroke: Boolean = false,
     val snapToGrid: Boolean = false,
     val angleSnap15: Boolean = true,
     val showMinimap: Boolean = true,
-    val selectedColor: Color = TealPrimary,
+    val selectedColor: Color = VioletPrimary,
     val inkOpacity: Float = 1f,
     val highlighterOpacity: Float = 0.36f,
     val recentColors: List<Color> = emptyList(),
@@ -692,7 +771,7 @@ data class PanDrawUiState(
     val canvasStyle: CanvasStyle = CanvasStyle.PAPER,
     val paperSize: PaperSize = PaperSize.INFINITE,
     val gradientInkEnabled: Boolean = false,
-    val gradientSecondaryColor: Color = Color(0xFF38BDF8),
+    val gradientSecondaryColor: Color = Color(0xFF7B8EE0),
     val recognizedShapeSuggestion: com.example.platform.RecognizedShapeCandidate? = null,
     val documentVersions: List<com.example.data.local.DocumentVersionEntity> = emptyList(),
     val zoom: Float = 1f,
@@ -708,6 +787,8 @@ data class PanDrawUiState(
     val hasInteracted: Boolean = false,
     val eraserCursorWorld: Offset? = null,
     val pendingTextDraft: TextDraftState? = null,
+    val pendingStickyDraft: StickyNoteDraftState? = null,
+    val selectedObjectId: Long? = null,
     val lassoSelection: LassoSelection? = null,
     val lassoPolygon: List<Offset> = emptyList(),
     val rulerState: RulerState = RulerState(),
@@ -731,7 +812,7 @@ data class PanDrawUiState(
             DrawingTool.SHAPE -> shapeWidth
             DrawingTool.ERASER -> eraserWidth
             DrawingTool.TEXT -> textFontSize
-            DrawingTool.LASSO, DrawingTool.STICKER -> penWidth
+            DrawingTool.LASSO, DrawingTool.STICKER, DrawingTool.STICKY_NOTE -> penWidth
         }
 
     val defaultColorArgb: Int get() = selectedColor.toArgb()

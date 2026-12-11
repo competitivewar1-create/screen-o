@@ -87,6 +87,11 @@ internal data class ElementDto(
     val hasBackdrop: Boolean = true,
     val stickerGlyph: String? = null,
     val stickerSize: Float? = null,
+    // Sticky note & Image fields
+    val widthWorld: Float? = null,
+    val heightWorld: Float? = null,
+    val textColorArgb: Int? = null,
+    val imagePath: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -279,6 +284,32 @@ object DrawingSerializer {
             stickerGlyph = glyph,
             stickerSize = sizeWorld
         )
+        is DrawingElement.StickyNoteElement -> ElementDto(
+            type = "sticky",
+            id = id,
+            layerId = layerId,
+            colorArgb = colorArgb,
+            strokeWidth = strokeWidth,
+            text = text,
+            posX = position.x,
+            posY = position.y,
+            widthWorld = widthWorld,
+            heightWorld = heightWorld,
+            textColorArgb = textColorArgb
+        )
+        is DrawingElement.ImageElement -> ElementDto(
+            type = "image",
+            id = id,
+            layerId = layerId,
+            colorArgb = colorArgb,
+            strokeWidth = strokeWidth,
+            alpha = alpha,
+            imagePath = localPath,
+            posX = position.x,
+            posY = position.y,
+            widthWorld = widthWorld,
+            heightWorld = heightWorld
+        )
     }
 
     private fun ElementDto.toDomain(): DrawingElement? = when (type) {
@@ -344,6 +375,31 @@ object DrawingSerializer {
             colorArgb = colorArgb,
             strokeWidth = strokeWidth
         )
+        "sticky" -> DrawingElement.StickyNoteElement(
+            id = id,
+            layerId = layerId,
+            text = text ?: "",
+            position = Offset(posX ?: 0f, posY ?: 0f),
+            widthWorld = widthWorld ?: 240f,
+            heightWorld = heightWorld ?: 188f,
+            colorArgb = colorArgb,
+            textColorArgb = textColorArgb ?: 0xFF1D1C22.toInt(),
+            strokeWidth = strokeWidth
+        )
+        "image" -> {
+            val path = imagePath?.takeIf { it.isNotBlank() } ?: return null
+            DrawingElement.ImageElement(
+                id = id,
+                layerId = layerId,
+                localPath = path,
+                position = Offset(posX ?: 0f, posY ?: 0f),
+                widthWorld = widthWorld ?: 360f,
+                heightWorld = heightWorld ?: 260f,
+                alpha = alpha,
+                colorArgb = colorArgb,
+                strokeWidth = strokeWidth
+            )
+        }
         else -> null
     }
 
@@ -351,6 +407,7 @@ object DrawingSerializer {
         elements.mapNotNull { el ->
             when (el) {
                 is DrawingElement.TextElement -> el.text.trim().takeIf { it.isNotBlank() }
+                is DrawingElement.StickyNoteElement -> el.text.trim().takeIf { it.isNotBlank() }
                 is DrawingElement.StickerElement -> el.glyph
                 else -> null
             }

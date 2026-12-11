@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -43,14 +44,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.credentials.CredentialManager
 import com.example.data.LocalBillingRepository
 import com.example.data.LocalFriendRoomRepository
+import com.example.data.LocalStudySuiteRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
+import com.example.data.WorkspaceStorageStats
+import com.example.data.local.PanDrawDatabase
 import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.configureAppCheck
 import com.example.firebase.safeAuthStateFlow
 import com.example.firebase.safeCurrentFirebaseUser
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
+import com.example.model.CanvasWorkspaceMode
 import com.example.model.HomeTab
 import com.example.model.defaultEnabledHomeModules
 import com.example.overlay.ScreenDrawOverlayService
@@ -67,6 +72,7 @@ import com.example.ui.PdfEditorScreen
 import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
 import com.example.ui.PremiumScreen
+import com.example.ui.ScreenAnnotationScreen
 import com.example.ui.StudyTimerTab
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.FirstStartInputDialog
@@ -78,7 +84,9 @@ import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
 import com.example.viewmodel.PdfStudioViewModel
 import com.example.viewmodel.StudyTimerViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private const val PREFS_NAME = "pandraw_prefs"
@@ -143,6 +151,16 @@ private fun ScreenInkApp(
     val billingRepo = remember(activityContext) { LocalBillingRepository(activityContext.applicationContext) }
     val friendRoomRepo = remember { LocalFriendRoomRepository() }
     val captureRepo = remember(activityContext) { OverlayCaptureRepository.getInstance(activityContext.applicationContext) }
+    val studySuiteRepo = remember(activityContext.applicationContext) {
+        val db = PanDrawDatabase.getInstance(activityContext.applicationContext)
+        LocalStudySuiteRepository(
+            context = activityContext.applicationContext,
+            notebookDao = db.notebookDao(),
+            pdfDao = db.pdfDocumentDao(),
+            studyDao = db.studySessionDao(),
+            drawingDao = db.savedDrawingDao()
+        )
+    }
 
     val viewModel: PanDrawViewModel = viewModel(
         factory = remember(activityContext.applicationContext) {
@@ -190,6 +208,24 @@ private fun ScreenInkApp(
     val initialAuthUser = remember(activityContext) { safeCurrentFirebaseUser(activityContext) }
     val currentUser by remember(activityContext) { safeAuthStateFlow(activityContext) }
         .collectAsStateWithLifecycle(initialValue = initialAuthUser)
+
+    LaunchedEffect(settings) {
+        viewModel.applyPersonalizationSettings(settings)
+        notebookViewModel.applyPersonalizationSettings(settings)
+    }
+
+    val storageStats by produceState(
+        initialValue = WorkspaceStorageStats(),
+        uiState.currentDestination,
+        drawingHistory.size,
+        notebooks.size,
+        pdfDocuments.size,
+        captures.size
+    ) {
+        if (uiState.currentDestination == AppDestination.PERSONALIZE) {
+            value = withContext(Dispatchers.IO) { studySuiteRepo.calculateStorageStats() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val credentialManager = runCatching { CredentialManager.create(activityContext) }.getOrNull()
@@ -430,7 +466,12 @@ private fun ScreenInkApp(
             scope.launch {
                 val bitmap = ImageUtils.loadBitmapFromUri(activityContext, uri)
                 if (bitmap != null) {
-                    viewModel.openNewWhiteboard(importedPhoto = bitmap)
+                    prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
+                    viewModel.openNewWhiteboard(
+                        importedPhoto = bitmap,
+                        settings = settings,
+                        workspaceMode = CanvasWorkspaceMode.SCREENSHOT_MARKUP
+                    )
                 } else {
                     snackbarHostState.showSnackbar(photoErrMsg)
                 }
@@ -503,6 +544,10 @@ private fun ScreenInkApp(
                         activeWorkspaceProfile = settings.workspaceProfile,
                         enabledModules = settings.enabledHomeModules,
                         drawingHistory = drawingHistory,
+                        notebooks = notebooks,
+                        pdfDocuments = pdfDocuments,
+                        folders = notebookFolders,
+                        isGridView = settings.dashboardGridView,
                         autoSaveDraft = autoSaveDraft,
                         studyTodayMinutes = timerState.todayMinutes,
                         isTimerRunning = timerState.isRunning,
@@ -514,6 +559,7 @@ private fun ScreenInkApp(
                             prefs.edit().putString(KEY_LAST_TAB, tab.name).apply()
                         },
                         onSelectThemeMode = ::updateThemeMode,
+                        onToggleGridView = settingsStore::setDashboardGridView,
                         onToggleOverlay = ::toggleOverlay,
                         onStartButtonClicked = {
                             if (uiState.isOverlayActive) {
@@ -541,10 +587,26 @@ private fun ScreenInkApp(
                         onOpenRateDialog = {},
                         onShareApp = {},
                         onOpenAppUpdates = { showAppUpdateDialog = true },
+                        onOpenNotebookStudio = {
+                            viewModel.selectHomeTab(HomeTab.NOTEBOOKS)
+                            prefs.edit().putString(KEY_LAST_TAB, HomeTab.NOTEBOOKS.name).apply()
+                        },
+                        onOpenDrawingStudio = {
+                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
+                            viewModel.openNewDrawingStudio(settings = settings)
+                        },
                         onOpenWhiteboard = {
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
-                            viewModel.openNewWhiteboard()
+                            viewModel.openNewWhiteboard(
+                                settings = settings,
+                                workspaceMode = CanvasWorkspaceMode.INFINITE_WHITEBOARD
+                            )
                         },
+                        onOpenScreenAnnotation = {
+                            captureRepo.reload()
+                            viewModel.setDestination(AppDestination.SCREEN_ANNOTATION)
+                        },
+                        onImportPdfFromHome = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
                         onAnnotateScreenshot = {
                             homePhotoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -562,12 +624,65 @@ private fun ScreenInkApp(
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
                             viewModel.openSavedDrawing(id)
                         },
+                        onRenameSavedDrawing = viewModel::renameDrawing,
+                        onDuplicateSavedDrawing = { id ->
+                            viewModel.duplicateDrawing(id) { newId ->
+                                if (newId != null) {
+                                    scope.launch { snackbarHostState.showSnackbar("Document duplicated") }
+                                }
+                            }
+                        },
+                        onMoveSavedDrawingToFolder = viewModel::moveDrawingToFolder,
+                        onToggleFavoriteSavedDrawing = viewModel::toggleFavoriteDrawing,
                         onDeleteSavedDrawing = { id -> viewModel.deleteSavedDrawing(id) },
+                        onOpenNotebook = { id ->
+                            notebookViewModel.openNotebook(id) { ok ->
+                                if (ok) {
+                                    prefs.edit()
+                                        .putLong(KEY_LAST_NOTEBOOK_ID, id)
+                                        .putString(KEY_LAST_DEST, AppDestination.NOTEBOOK_EDITOR.name)
+                                        .apply()
+                                    viewModel.setDestination(AppDestination.NOTEBOOK_EDITOR)
+                                }
+                            }
+                        },
+                        onRenameNotebook = notebookViewModel::renameNotebook,
+                        onDuplicateNotebook = { id ->
+                            notebookViewModel.duplicateNotebook(id) { newId ->
+                                if (newId != null) {
+                                    scope.launch { snackbarHostState.showSnackbar("Notebook duplicated") }
+                                }
+                            }
+                        },
+                        onMoveNotebookToFolder = notebookViewModel::moveNotebookToFolder,
+                        onToggleFavoriteNotebook = notebookViewModel::toggleFavoriteNotebook,
+                        onDeleteNotebook = notebookViewModel::deleteNotebook,
+                        onOpenPdf = { docId ->
+                            pdfViewModel.openPdf(docId) { ok ->
+                                if (ok) {
+                                    prefs.edit()
+                                        .putLong(KEY_LAST_PDF_ID, docId)
+                                        .putString(KEY_LAST_DEST, AppDestination.PDF_EDITOR.name)
+                                        .apply()
+                                    viewModel.setDestination(AppDestination.PDF_EDITOR)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar(pdfImportErrMsg) }
+                                }
+                            }
+                        },
+                        onRenamePdf = pdfViewModel::renamePdf,
+                        onMovePdfToFolder = pdfViewModel::movePdfToFolder,
+                        onToggleFavoritePdf = pdfViewModel::toggleFavoritePdf,
+                        onDeletePdf = pdfViewModel::deletePdf,
+                        onCreateFolder = notebookViewModel::createFolder,
+                        onRenameFolder = notebookViewModel::renameFolder,
+                        onDeleteFolder = notebookViewModel::deleteFolder,
                         pdfContent = {
                             PdfLibraryTab(
                                 documents = pdfDocuments,
                                 isImporting = pdfEditorState.isImporting,
                                 captureCount = captures.size,
+                                folders = notebookFolders,
                                 onImportPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
                                 onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
                                 onOpenPdf = { docId ->
@@ -583,6 +698,9 @@ private fun ScreenInkApp(
                                         }
                                     }
                                 },
+                                onRenamePdf = pdfViewModel::renamePdf,
+                                onMovePdfToFolder = pdfViewModel::movePdfToFolder,
+                                onToggleFavoritePdf = pdfViewModel::toggleFavoritePdf,
                                 onDeletePdf = { docId -> pdfViewModel.deletePdf(docId) }
                             )
                         },
@@ -591,6 +709,7 @@ private fun ScreenInkApp(
                                 notebooks = notebooks,
                                 folders = notebookFolders,
                                 onCreateFolder = notebookViewModel::createFolder,
+                                onRenameFolder = notebookViewModel::renameFolder,
                                 onDeleteFolder = notebookViewModel::deleteFolder,
                                 onCreateNotebook = { title, subject, coverColorArgb, defaultStyle, folderId ->
                                     notebookViewModel.createNotebook(title, subject, coverColorArgb, defaultStyle, folderId) { id ->
@@ -603,6 +722,15 @@ private fun ScreenInkApp(
                                 },
                                 onRenameNotebook = notebookViewModel::renameNotebook,
                                 onDeleteNotebook = notebookViewModel::deleteNotebook,
+                                onMoveNotebookToFolder = notebookViewModel::moveNotebookToFolder,
+                                onToggleFavoriteNotebook = notebookViewModel::toggleFavoriteNotebook,
+                                onDuplicateNotebook = { id ->
+                                    notebookViewModel.duplicateNotebook(id) { newId ->
+                                        if (newId != null) {
+                                            scope.launch { snackbarHostState.showSnackbar("Notebook duplicated") }
+                                        }
+                                    }
+                                },
                                 onOpenNotebook = { id ->
                                     notebookViewModel.openNotebook(id) { ok ->
                                         if (ok) {
@@ -718,6 +846,7 @@ private fun ScreenInkApp(
                         settings = settings,
                         isPremium = billingState.isPremium,
                         settingsStore = settingsStore,
+                        storageStats = storageStats,
                         onSelectTheme = ::updateThemeMode,
                         onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
                         onOpenFutureFeatures = { viewModel.setDestination(AppDestination.FUTURE_FEATURES) },
@@ -814,7 +943,11 @@ private fun ScreenInkApp(
                                 val bmp = captureRepo.loadCaptureBitmap(item)
                                 if (bmp != null) {
                                     prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
-                                    viewModel.openNewWhiteboard(importedPhoto = bmp)
+                                    viewModel.openNewWhiteboard(
+                                        importedPhoto = bmp,
+                                        settings = settings,
+                                        workspaceMode = CanvasWorkspaceMode.SCREENSHOT_MARKUP
+                                    )
                                 } else {
                                     snackbarHostState.showSnackbar(photoErrMsg)
                                 }
@@ -897,6 +1030,39 @@ private fun ScreenInkApp(
                                 toggleOverlay(true)
                             }
                         },
+                        onBack = { viewModel.setDestination(AppDestination.HOME) }
+                    )
+
+                    AppDestination.SCREEN_ANNOTATION -> ScreenAnnotationScreen(
+                        isOverlayActive = uiState.isOverlayActive,
+                        hasOverlayPermission = hasOverlayPerm,
+                        settings = settings,
+                        captures = captures,
+                        onToggleOverlay = ::toggleOverlay,
+                        onOpenOverlaySettings = ::openOverlayPermissionSettings,
+                        onOpenAppInfo = ::openAppDetailsSettings,
+                        onPickScreenshotToAnnotate = {
+                            homePhotoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onAnnotateCapture = { item ->
+                            scope.launch {
+                                val bmp = captureRepo.loadCaptureBitmap(item)
+                                if (bmp != null) {
+                                    prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
+                                    viewModel.openNewWhiteboard(
+                                        importedPhoto = bmp,
+                                        settings = settings,
+                                        workspaceMode = CanvasWorkspaceMode.SCREENSHOT_MARKUP
+                                    )
+                                } else {
+                                    snackbarHostState.showSnackbar(photoErrMsg)
+                                }
+                            }
+                        },
+                        onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
+                        onOpenOverlaySettingsTab = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )
 

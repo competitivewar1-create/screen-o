@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.AppThemeMode
+import com.example.model.CanvasWorkspaceMode
+import com.example.model.DrawingElement
 import com.example.model.DrawingTool
 import com.example.model.EraserMode
 import com.example.model.PersonalizationSettings
@@ -83,6 +85,7 @@ import com.example.ui.components.PenShortcutRingOverlay
 import com.example.ui.components.SaveDrawingDialog
 import com.example.ui.components.ShapesPopoverContent
 import com.example.ui.components.StickersPopoverContent
+import com.example.ui.components.StickyNoteDialog
 import com.example.ui.components.StrokeWidthPopoverContent
 import com.example.ui.components.StudioGridPopoverContent
 import com.example.ui.components.StudioIconButton
@@ -99,6 +102,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -190,9 +195,27 @@ fun PanDrawScreen(
         }
     }
 
+    val insertImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bitmap = ImageUtils.loadBitmapFromUri(context, uri)
+                if (bitmap != null) {
+                    viewModel.insertImageElement(bitmap) {
+                        scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
+                    }
+                } else {
+                    snackbarHostState.showSnackbar(photoErrMsg)
+                }
+            }
+        }
+    }
+
     BackHandler {
         when {
             uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
+            uiState.pendingStickyDraft != null -> viewModel.dismissStickyDraft()
             showClearDialog -> showClearDialog = false
             showSaveDialog -> showSaveDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
@@ -269,6 +292,19 @@ fun PanDrawScreen(
             scope.launch {
                 if (result.savedToDownloads || result.shareUri != null) {
                     snackbarHostState.showSnackbar("SVG exported: ${result.fileName}")
+                } else {
+                    snackbarHostState.showSnackbar(exportErrMsg)
+                }
+            }
+        }
+    }
+
+    fun exportPdf() {
+        activePopover = ActivePopover.NONE
+        viewModel.exportCurrentCanvasPdf(context = context, saveToDownloads = true) { result ->
+            scope.launch {
+                if (result?.savedToDevice == true) {
+                    snackbarHostState.showSnackbar("Saved PDF to Downloads/ScreenInk")
                 } else {
                     snackbarHostState.showSnackbar(exportErrMsg)
                 }
@@ -367,6 +403,16 @@ fun PanDrawScreen(
                 },
                 onMoveRuler = viewModel::moveRuler,
                 onExpireLasers = viewModel::expireOldLaserStrokes,
+                selectedObjectId = uiState.selectedObjectId,
+                onTapSticky = { pt ->
+                    if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
+                    viewModel.openStickyDraftAt(pt) {
+                        scope.launch { snackbarHostState.showSnackbar(lockedToastMsg) }
+                    }
+                },
+                onObjectTapOrStartDrag = viewModel::onObjectTapOrStartDrag,
+                onObjectDragDelta = viewModel::onObjectDragDelta,
+                onObjectDragEnd = viewModel::onObjectDragEnd,
             )
 
             // Scrim to dismiss open popovers
@@ -468,7 +514,7 @@ fun PanDrawScreen(
             // 4. Status badges (Active Tool / Locked / Ink Hidden) below top bar on left
             val activeToolSummary = when (uiState.activeTool) {
                 DrawingTool.PAN -> stringResource(R.string.tool_pan)
-                DrawingTool.PEN -> "${stringResource(R.string.tool_pen)} • ${uiState.penWidth.roundToInt()}px"
+                DrawingTool.PEN -> "${uiState.activePenStyle.uiLabel} • ${uiState.penWidth.roundToInt()}px"
                 DrawingTool.CALLIGRAPHY -> "${stringResource(R.string.tool_calligraphy)} • ${uiState.calligraphyWidth.roundToInt()}px"
                 DrawingTool.HIGHLIGHTER -> "${stringResource(R.string.tool_highlighter)} • ${(uiState.highlighterOpacity * 100f).roundToInt()}%"
                 DrawingTool.SHAPE -> {
@@ -476,12 +522,15 @@ fun PanDrawScreen(
                         ShapeType.LINE -> stringResource(R.string.shape_line)
                         ShapeType.ARROW -> stringResource(R.string.shape_arrow)
                         ShapeType.DOUBLE_ARROW -> stringResource(R.string.shape_double_arrow)
+                        ShapeType.CONNECTOR -> stringResource(R.string.shape_connector)
+                        ShapeType.UNDERLINE -> stringResource(R.string.shape_underline)
                         ShapeType.RECTANGLE -> stringResource(R.string.shape_rect)
                         ShapeType.OVAL -> stringResource(R.string.shape_oval)
                     }
                     "$shapeName • ${uiState.shapeWidth.roundToInt()}px"
                 }
                 DrawingTool.TEXT -> "${stringResource(R.string.tool_text)} • ${uiState.textFontSize.roundToInt()}px"
+                DrawingTool.STICKY_NOTE -> stringResource(R.string.tool_sticky_note)
                 DrawingTool.ERASER -> "${stringResource(R.string.tool_eraser)} • ${uiState.eraserWidth.roundToInt()}px"
                 DrawingTool.LASER -> "${stringResource(R.string.tool_laser)} • ${uiState.laserMode.name.lowercase()}"
                 DrawingTool.LASSO -> stringResource(R.string.tool_lasso)
@@ -496,6 +545,21 @@ fun PanDrawScreen(
                     .padding(top = 68.dp, start = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                AnimatedVisibility(visible = !uiState.isUiHidden && activePopover == ActivePopover.NONE) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                        modifier = Modifier.testTag("workspace_mode_badge")
+                    ) {
+                        Text(
+                            text = uiState.workspaceMode.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
                 AnimatedVisibility(visible = !uiState.isUiHidden && activePopover == ActivePopover.NONE) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -782,6 +846,7 @@ fun PanDrawScreen(
                         },
                         onShareDrawing = { shareDrawing() },
                         onExportSvg = { exportSvg() },
+                        onExportPdf = { exportPdf() },
                         onSaveVersionSnapshot = {
                             activePopover = ActivePopover.NONE
                             viewModel.saveVersionSnapshot(context, "Manual Recovery Snapshot") {
@@ -826,6 +891,43 @@ fun PanDrawScreen(
                             onDismiss = viewModel::dismissPendingHandwriting,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
+                    }
+
+                    val selectedObject = remember(uiState.selectedObjectId, uiState.elements) {
+                        uiState.selectedObjectId?.let { id -> uiState.elements.firstOrNull { it.id == id } }
+                    }
+                    if (selectedObject != null) {
+                        StudioPillSurface(modifier = Modifier.padding(bottom = 6.dp).testTag("selected_object_bar")) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (selectedObject is DrawingElement.StickyNoteElement) "Sticky Note • Drag/Resize" else "Image • Drag/Resize",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                if (selectedObject is DrawingElement.StickyNoteElement) {
+                                    TextButton(
+                                        onClick = { viewModel.openStickyDraftAt(selectedObject.position + Offset(10f, 10f)) },
+                                        modifier = Modifier.testTag("edit_selected_sticky_button")
+                                    ) {
+                                        Text("Edit")
+                                    }
+                                }
+                                TextButton(
+                                    onClick = viewModel::deleteSelectedObject,
+                                    modifier = Modifier.testTag("delete_selected_object_button")
+                                ) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
+                                TextButton(onClick = viewModel::clearSelectedObject) {
+                                    Text("Done")
+                                }
+                            }
+                        }
                     }
 
                     uiState.lassoSelection?.let { sel ->
@@ -1014,11 +1116,29 @@ fun PanDrawScreen(
                         onToggleFullscreen = {
                             activePopover = ActivePopover.NONE
                             viewModel.toggleUiHidden()
-                        }
+                        },
+                        showStickyTool = uiState.workspaceMode == CanvasWorkspaceMode.INFINITE_WHITEBOARD ||
+                            uiState.workspaceMode == CanvasWorkspaceMode.DRAWING_STUDIO,
+                        onInsertImage = {
+                            activePopover = ActivePopover.NONE
+                            insertImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                     )
                 }
             }
         }
+    }
+
+    uiState.pendingStickyDraft?.let { draft ->
+        StickyNoteDialog(
+            draft = draft,
+            onConfirm = { text, colorArgb ->
+                viewModel.commitStickyDraft(text, colorArgb)
+            },
+            onDismiss = viewModel::dismissStickyDraft
+        )
     }
 
     uiState.pendingTextDraft?.let { draft ->
