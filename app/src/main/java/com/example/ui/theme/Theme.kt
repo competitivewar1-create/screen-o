@@ -59,7 +59,7 @@ private val LightColorScheme = lightColorScheme(
 )
 
 @Composable
-fun PanDrawTheme(
+fun AtelierTheme(
     darkTheme: Boolean = false,
     dynamicColor: Boolean = false,
     customTheme: CustomThemeConfig? = null,
@@ -116,8 +116,8 @@ fun PanDrawTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = PanDrawTypography,
-        shapes = ScreenInkShapes,
+        typography = AtelierTypography,
+        shapes = AtelierShapes,
         content = content
     )
 }

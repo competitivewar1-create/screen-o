@@ -128,7 +128,6 @@ fun PanDrawCanvas(
     onTapText: (Offset) -> Unit,
     onLockedAttempt: () -> Unit,
     modifier: Modifier = Modifier,
-    isPremium: Boolean = false,
     inputDrawMode: InputDrawMode = InputDrawMode.FINGER_AND_PEN,
     palmRejectionEnabled: Boolean = true,
     penButtonEraserEnabled: Boolean = true,
@@ -159,7 +158,6 @@ fun PanDrawCanvas(
     val latestPan by rememberUpdatedState(panOffset)
     val latestLocked by rememberUpdatedState(isCanvasLocked)
     val latestFullscreen by rememberUpdatedState(isFullscreen)
-    val latestPremium by rememberUpdatedState(isPremium)
     val latestInputMode by rememberUpdatedState(inputDrawMode)
     val latestPalmRejection by rememberUpdatedState(palmRejectionEnabled)
     val latestPenBtnEraser by rememberUpdatedState(penButtonEraserEnabled)
@@ -388,7 +386,7 @@ fun PanDrawCanvas(
                         latestShortcutRing &&
                         (firstDown.type == PointerType.Stylus || latestFullscreen || initialTool == DrawingTool.PAN)
 
-                    if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestPremium && latestFingerScroll)) {
+                    if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestFingerScroll)) {
                         var movedDistance = 0f
                         var lastPos = firstDown.position
                         var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
@@ -434,7 +432,7 @@ fun PanDrawCanvas(
                         if (!ringOpened && movedDistance < 26f && elapsed < 340L) {
                             when {
                                 maxPointers == 2 -> latestOnTwoFingerUndo()
-                                maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
+                                maxPointers >= 3 -> latestOnThreeFingerRedo()
                                 locked && initialTool != DrawingTool.PAN -> latestOnLockedAttempt()
                             }
                         }
@@ -467,7 +465,7 @@ fun PanDrawCanvas(
                         if (moved < 26f && elapsed < 340L) {
                             when {
                                 maxPointers == 2 -> latestOnTwoFingerUndo()
-                                maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
+                                maxPointers >= 3 -> latestOnThreeFingerRedo()
                             }
                         }
                     } else if (isStylusEraser) {
@@ -539,7 +537,7 @@ fun PanDrawCanvas(
                         if (!ringOpened) {
                             if (movedDistance < 24f && elapsed < 340L && maxPointers == 2) {
                                 latestOnTwoFingerUndo()
-                            } else if (movedDistance < 24f && elapsed < 340L && maxPointers >= 3 && latestPremium) {
+                            } else if (movedDistance < 24f && elapsed < 340L && maxPointers >= 3) {
                                 latestOnThreeFingerRedo()
                             } else if (!isTransforming && movedDistance < 24f) {
                                 when (initialTool) {
@@ -650,7 +648,7 @@ fun PanDrawCanvas(
                         if (isTransforming && transformMoved < 28f && elapsed < 340L) {
                             when {
                                 maxPointers == 2 -> latestOnTwoFingerUndo()
-                                maxPointers >= 3 && latestPremium -> latestOnThreeFingerRedo()
+                                maxPointers >= 3 -> latestOnThreeFingerRedo()
                             }
                         } else if (!ringOpened && !isTransforming && strokeStarted) {
                             latestOnFinish()

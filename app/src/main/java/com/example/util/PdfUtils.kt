@@ -503,7 +503,7 @@ object PdfUtils {
         saveToDownloads: Boolean,
     ): PdfExportResult {
         val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .ifBlank { "ScreenInk_PDF" }
+            .ifBlank { "Atelier_PDF" }
         val filename = "${safeName}_${suffix}_${System.currentTimeMillis()}.pdf"
 
         val cacheDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
@@ -534,7 +534,7 @@ object PdfUtils {
                     put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
                     put(
                         MediaStore.Downloads.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_DOWNLOADS}/ScreenInk"
+                        "${Environment.DIRECTORY_DOWNLOADS}/Atelier"
                     )
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
@@ -550,7 +550,7 @@ object PdfUtils {
             } else {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
                     ?: context.filesDir
-                val outDir = File(dir, "ScreenInk").apply { mkdirs() }
+                val outDir = File(dir, "Atelier").apply { mkdirs() }
                 val dest = File(outDir, filename)
                 sourceFile.copyTo(dest, overwrite = true)
                 true

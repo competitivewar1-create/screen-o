@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -82,14 +80,12 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.DrawingTool
 import com.example.model.HandwritingLanguageOption
-import com.example.model.InputDrawMode
 import com.example.model.PendingHandwritingResult
 import com.example.model.ShapeType
 import com.example.model.StylusQuickMenuAction
 import com.example.model.defaultCustomStickers
 import com.example.model.defaultStylusQuickMenuActions
 import com.example.model.defaultStylusQuickMenuColors
-import com.example.ui.theme.GoldPremium
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -99,10 +95,8 @@ import kotlin.math.sin
 fun StickersPopoverContent(
     activeSticker: String,
     stickers: List<String> = defaultCustomStickers(),
-    isPremium: Boolean = false,
     onSelectSticker: (String) -> Unit,
     onAddCustomSticker: (String) -> Unit = {},
-    onOpenPremium: () -> Unit = {},
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf("") }
@@ -790,115 +784,3 @@ fun StylusMenuCustomizerDialog(
     )
 }
 
-@Composable
-fun FirstStartInputDialog(
-    onSelectMode: (InputDrawMode) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.first_start_title), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelectMode(InputDrawMode.FINGER_AND_PEN) }
-                        .testTag("first_start_finger_card")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Default.Draw, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column {
-                            Text(stringResource(R.string.first_start_finger), fontWeight = FontWeight.Bold)
-                            Text("Smooth strokes with finger, stylus & palm rejection", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelectMode(InputDrawMode.PEN_ONLY) }
-                        .testTag("first_start_pen_card")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column {
-                            Text(stringResource(R.string.first_start_pen_only), fontWeight = FontWeight.Bold)
-                            Text("Ignore palm & fingers while stylus draws", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.clear_dialog_cancel)) }
-        }
-    )
-}
-
-@Composable
-fun RateAppDialog(
-    initialRating: Int,
-    onSubmitRating: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var stars by remember(initialRating) { mutableIntStateOf(if (initialRating > 0) initialRating else 5) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.rate_dialog_title), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("How is ScreenInk helping your notes & presentations?")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (1..5).forEach { value ->
-                        Icon(
-                            imageVector = Icons.Default.Star,
-                            contentDescription = "$value stars",
-                            tint = if (value <= stars) GoldPremium else MaterialTheme.colorScheme.outline,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clickable { stars = value }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onSubmitRating(stars) }) { Text("Submit") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.clear_dialog_cancel)) }
-        }
-    )
-}
-
-fun shareScreenInkApp(context: Context) {
-    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(
-            Intent.EXTRA_TEXT,
-            "Try ScreenInk — draw over any app with floating pens, highlighter, paper templates, ruler, and study notebooks!"
-        )
-    }
-    context.startActivity(Intent.createChooser(shareIntent, "Share ScreenInk"))
-}

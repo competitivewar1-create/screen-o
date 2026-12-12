@@ -27,7 +27,7 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Medium),
 )
 
-val PanDrawTypography = Typography(
+val AtelierTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = OutfitFontFamily,
         fontWeight = FontWeight.Bold,

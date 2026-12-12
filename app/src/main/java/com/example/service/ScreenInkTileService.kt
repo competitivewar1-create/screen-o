@@ -51,7 +51,7 @@ class ScreenInkTileService : TileService() {
         val tile = qsTile ?: return
         val running = ScreenDrawOverlayService.isRunning.value
         tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "ScreenInk"
+        tile.label = "Atelier"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = if (running) "Drawing Active" else "Tap to Draw"
         }

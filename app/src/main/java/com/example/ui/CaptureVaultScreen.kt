@@ -578,7 +578,7 @@ fun CaptureVaultScreen(
     if (showPdfDialog && selectedItemsOrdered.isNotEmpty()) {
         val stamp = remember { SimpleDateFormat("MMM d HHmm", Locale.getDefault()).format(Date()) }
         var pdfTitle by remember(selectedItemsOrdered.size) {
-            mutableStateOf("ScreenInk Notes $stamp")
+            mutableStateOf("Atelier Notes $stamp")
         }
         AlertDialog(
             onDismissRequest = { showPdfDialog = false },
@@ -653,7 +653,7 @@ fun CaptureVaultScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         onClick = {
-                            val cleanTitle = pdfTitle.trim().ifEmpty { "ScreenInk Captures" }
+                            val cleanTitle = pdfTitle.trim().ifEmpty { "Atelier Captures" }
                             showPdfDialog = false
                             onCreatePdf(cleanTitle, selectedItemsOrdered, true)
                         },
@@ -663,7 +663,7 @@ fun CaptureVaultScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            val cleanTitle = pdfTitle.trim().ifEmpty { "ScreenInk Captures" }
+                            val cleanTitle = pdfTitle.trim().ifEmpty { "Atelier Captures" }
                             showPdfDialog = false
                             onCreatePdf(cleanTitle, selectedItemsOrdered, false)
                         },

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "ScreenInk"
+rootProject.name = "Atelier"
 
 include(":app")

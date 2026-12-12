@@ -36,33 +36,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.credentials.CredentialManager
-import com.example.data.LocalBillingRepository
-import com.example.data.LocalFriendRoomRepository
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
 import com.example.data.WorkspaceStorageStats
 import com.example.data.local.PanDrawDatabase
-import com.example.firebase.attemptAutoSignIn
-import com.example.firebase.configureAppCheck
-import com.example.firebase.safeAuthStateFlow
-import com.example.firebase.safeCurrentFirebaseUser
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
 import com.example.model.CanvasWorkspaceMode
 import com.example.model.HomeTab
-import com.example.model.defaultEnabledHomeModules
 import com.example.overlay.ScreenDrawOverlayService
-import com.example.ui.AllFeaturesScreen
 import com.example.ui.CaptureVaultScreen
-import com.example.ui.FriendRoomScreen
-import com.example.ui.FutureFeaturesAndBackupScreen
 import com.example.ui.HomeScreen
 import com.example.ui.NotebookEditorScreen
 import com.example.ui.NotebooksLibraryTab
@@ -71,30 +61,46 @@ import com.example.ui.PanDrawScreen
 import com.example.ui.PdfEditorScreen
 import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
-import com.example.ui.PremiumScreen
 import com.example.ui.ScreenAnnotationScreen
-import com.example.ui.StudyTimerTab
-import com.example.ui.components.AppUpdateDialog
-import com.example.ui.components.FirstStartInputDialog
 import com.example.ui.components.OverlayPermissionDialog
-import com.example.ui.theme.PanDrawTheme
+import com.example.ui.theme.AtelierTheme
 import com.example.util.ImageUtils
-import com.example.viewmodel.AppUpdateViewModel
 import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
 import com.example.viewmodel.PdfStudioViewModel
-import com.example.viewmodel.StudyTimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private const val PREFS_NAME = "pandraw_prefs"
+private const val PREFS_NAME = "atelier_app_prefs"
+private const val LEGACY_PREFS_NAME = "pandraw_prefs"
 private const val KEY_THEME_MODE = "theme_mode"
 private const val KEY_LAST_DEST = "last_dest"
 private const val KEY_LAST_TAB = "last_tab"
 private const val KEY_LAST_PDF_ID = "last_pdf_id"
 private const val KEY_LAST_NOTEBOOK_ID = "last_notebook_id"
+
+private fun openMigratedAppPrefs(context: Context): SharedPreferences {
+    val target = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    if (target.all.isEmpty()) {
+        val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        if (legacy.all.isNotEmpty()) {
+            target.edit().apply {
+                legacy.getString(KEY_THEME_MODE, null)?.let { putString(KEY_THEME_MODE, it) }
+                legacy.getString(KEY_LAST_DEST, null)?.let { putString(KEY_LAST_DEST, it) }
+                legacy.getString(KEY_LAST_TAB, null)?.let { putString(KEY_LAST_TAB, it) }
+                if (legacy.contains(KEY_LAST_PDF_ID)) {
+                    putLong(KEY_LAST_PDF_ID, legacy.getLong(KEY_LAST_PDF_ID, -1L))
+                }
+                if (legacy.contains(KEY_LAST_NOTEBOOK_ID)) {
+                    putLong(KEY_LAST_NOTEBOOK_ID, legacy.getLong(KEY_LAST_NOTEBOOK_ID, -1L))
+                }
+            }.apply()
+        }
+    }
+    return target
+}
 
 private class LocaleAwareActivityContext(
     base: Context,
@@ -116,12 +122,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Configure App Check with launch intent before any UI, ViewModels, or Firebase operations.
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
         pendingLaunchAction.value = intent?.getStringExtra(EXTRA_ACTION)
         setContent {
-            ScreenInkApp(
+            AtelierApp(
                 launchAction = pendingLaunchAction.value,
                 onConsumeLaunchAction = { pendingLaunchAction.value = null }
             )
@@ -136,7 +140,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ScreenInkApp(
+private fun AtelierApp(
     launchAction: String?,
     onConsumeLaunchAction: () -> Unit,
 ) {
@@ -145,11 +149,9 @@ private fun ScreenInkApp(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val prefs = remember(activityContext) {
-        activityContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        openMigratedAppPrefs(activityContext.applicationContext)
     }
     val settingsStore = remember(activityContext) { ScreenInkSettingsStore(activityContext.applicationContext) }
-    val billingRepo = remember(activityContext) { LocalBillingRepository(activityContext.applicationContext) }
-    val friendRoomRepo = remember { LocalFriendRoomRepository() }
     val captureRepo = remember(activityContext) { OverlayCaptureRepository.getInstance(activityContext.applicationContext) }
     val studySuiteRepo = remember(activityContext.applicationContext) {
         val db = PanDrawDatabase.getInstance(activityContext.applicationContext)
@@ -177,21 +179,9 @@ private fun ScreenInkApp(
             NotebookViewModel.factory(activityContext.applicationContext)
         }
     )
-    val studyTimerViewModel: StudyTimerViewModel = viewModel(
-        factory = remember(activityContext.applicationContext) {
-            StudyTimerViewModel.factory(activityContext.applicationContext)
-        }
-    )
-    val appUpdateViewModel: AppUpdateViewModel = viewModel(
-        factory = remember(activityContext.applicationContext) {
-            AppUpdateViewModel.factory(activityContext.applicationContext)
-        }
-    )
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val onboardingCompleted by settingsStore.onboardingCompleted.collectAsStateWithLifecycle()
-    val firstStartChosen by settingsStore.firstStartModeChosen.collectAsStateWithLifecycle()
-    val billingState by billingRepo.state.collectAsStateWithLifecycle()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val drawingHistory by viewModel.drawingHistory.collectAsStateWithLifecycle()
@@ -201,13 +191,9 @@ private fun ScreenInkApp(
     val notebooks by notebookViewModel.notebooks.collectAsStateWithLifecycle()
     val notebookFolders by notebookViewModel.folders.collectAsStateWithLifecycle()
     val notebookEditorState by notebookViewModel.uiState.collectAsStateWithLifecycle()
-    val timerState by studyTimerViewModel.uiState.collectAsStateWithLifecycle()
     val overlayRunning by ScreenDrawOverlayService.isRunning.collectAsStateWithLifecycle()
     val captures by captureRepo.captures.collectAsStateWithLifecycle()
     val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
-    val initialAuthUser = remember(activityContext) { safeCurrentFirebaseUser(activityContext) }
-    val currentUser by remember(activityContext) { safeAuthStateFlow(activityContext) }
-        .collectAsStateWithLifecycle(initialValue = initialAuthUser)
 
     LaunchedEffect(settings) {
         viewModel.applyPersonalizationSettings(settings)
@@ -227,39 +213,9 @@ private fun ScreenInkApp(
         }
     }
 
-    LaunchedEffect(Unit) {
-        val credentialManager = runCatching { CredentialManager.create(activityContext) }.getOrNull()
-        if (credentialManager != null) {
-            attemptAutoSignIn(
-                context = activityContext,
-                credentialManager = credentialManager,
-                onAuthSuccess = {},
-                onUnauthenticated = {},
-                scope = scope
-            )
-        }
-    }
-
-    val autoPromptPending by appUpdateViewModel.autoPromptPending.collectAsStateWithLifecycle()
-
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
-    var showFirstStartDialog by remember { mutableStateOf(false) }
-    var showAppUpdateDialog by remember { mutableStateOf(false) }
     var awaitingOverlaySettingsReturn by remember { mutableStateOf(false) }
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(activityContext)) }
-
-    LaunchedEffect(onboardingCompleted) {
-        if (onboardingCompleted) {
-            appUpdateViewModel.autoCheckOnLaunch()
-        }
-    }
-
-    LaunchedEffect(autoPromptPending) {
-        if (autoPromptPending) {
-            showAppUpdateDialog = true
-            appUpdateViewModel.consumeAutoPrompt()
-        }
-    }
 
     val localizedContext = remember(activityContext, settings.language) {
         val locale = Locale.forLanguageTag(settings.language.code)
@@ -268,12 +224,6 @@ private fun ScreenInkApp(
         }
         val res = activityContext.createConfigurationContext(config).resources
         LocaleAwareActivityContext(activityContext, res)
-    }
-
-    LaunchedEffect(billingState.isPremium) {
-        viewModel.setPremiumEntitlement(billingState.isPremium)
-        notebookViewModel.setPremiumEntitlement(billingState.isPremium)
-        pdfViewModel.setPremiumEntitlement(billingState.isPremium)
     }
 
     LaunchedEffect(Unit) {
@@ -342,7 +292,7 @@ private fun ScreenInkApp(
         viewModel.setOverlayActive(overlayRunning)
     }
 
-    LaunchedEffect(settings, billingState.isPremium) {
+    LaunchedEffect(settings) {
         if (overlayRunning) {
             ScreenDrawOverlayService.start(activityContext)
         }
@@ -434,7 +384,6 @@ private fun ScreenInkApp(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     hasOverlayPerm = Settings.canDrawOverlays(activityContext)
-                    studyTimerViewModel.syncWithClock()
                     captureRepo.reload()
                     if (awaitingOverlaySettingsReturn) {
                         awaitingOverlaySettingsReturn = false
@@ -510,7 +459,7 @@ private fun ScreenInkApp(
     }
 
     CompositionLocalProvider(LocalContext provides localizedContext) {
-        PanDrawTheme(darkTheme = darkTheme, customTheme = settings.customTheme) {
+        AtelierTheme(darkTheme = darkTheme, customTheme = settings.customTheme) {
             AnimatedContent(
                 targetState = uiState.currentDestination,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -526,12 +475,7 @@ private fun ScreenInkApp(
                             viewModel.setDestination(AppDestination.HOME)
                         },
                         settings = settings,
-                        onToggleHomeModule = { module -> settingsStore.toggleHomeWorkspaceModule(module) },
-                        onSelectAllModules = { settingsStore.setEnabledHomeModules(defaultEnabledHomeModules) },
-                        onSelectInputMode = { mode -> settingsStore.confirmFirstStartInputMode(mode) },
-                        onToggleAutoCorrect = settingsStore::setAutoCorrectHandwriting,
-                        onToggleStylusMenu = settingsStore::setPenShortcutRing,
-                        onToggleSmartFadeBar = settingsStore::setSmartAutoFadeToolbar,
+                        onSelectInputMode = { mode -> settingsStore.setInputDrawMode(mode) },
                         onSelectThemeMode = ::updateThemeMode
                     )
 
@@ -539,20 +483,13 @@ private fun ScreenInkApp(
                         activeTab = uiState.activeHomeTab,
                         themeMode = settings.themeMode,
                         isOverlayActive = uiState.isOverlayActive,
-                        isPremium = billingState.isPremium,
-                        selectedMascot = settings.selectedMascot,
-                        activeWorkspaceProfile = settings.workspaceProfile,
-                        enabledModules = settings.enabledHomeModules,
                         drawingHistory = drawingHistory,
                         notebooks = notebooks,
                         pdfDocuments = pdfDocuments,
                         folders = notebookFolders,
                         isGridView = settings.dashboardGridView,
                         autoSaveDraft = autoSaveDraft,
-                        studyTodayMinutes = timerState.todayMinutes,
-                        isTimerRunning = timerState.isRunning,
                         captureCount = captures.size,
-                        signedInAccountLabel = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: currentUser?.email,
                         snackbarHostState = snackbarHostState,
                         onSelectTab = { tab ->
                             viewModel.selectHomeTab(tab)
@@ -561,32 +498,8 @@ private fun ScreenInkApp(
                         onSelectThemeMode = ::updateThemeMode,
                         onToggleGridView = settingsStore::setDashboardGridView,
                         onToggleOverlay = ::toggleOverlay,
-                        onStartButtonClicked = {
-                            if (uiState.isOverlayActive) {
-                                toggleOverlay(false)
-                            } else if (!firstStartChosen) {
-                                showFirstStartDialog = true
-                            } else {
-                                toggleOverlay(true)
-                            }
-                        },
-                        onSelectWorkspaceProfile = { profile ->
-                            settingsStore.applyWorkspaceProfile(profile)
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Switched to ${profile.title}")
-                            }
-                        },
-                        onToggleHomeModule = { module -> settingsStore.toggleHomeWorkspaceModule(module) },
-                        onEnableAllHomeModules = { settingsStore.setEnabledHomeModules(defaultEnabledHomeModules) },
                         onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
-                        onOpenFriendRoom = { viewModel.setDestination(AppDestination.FRIEND_ROOM) },
                         onOpenPersonalize = { viewModel.setDestination(AppDestination.PERSONALIZE) },
-                        onOpenAllFeatures = { viewModel.setDestination(AppDestination.ALL_FEATURES) },
-                        onOpenFutureFeatures = { viewModel.setDestination(AppDestination.FUTURE_FEATURES) },
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
-                        onOpenRateDialog = {},
-                        onShareApp = {},
-                        onOpenAppUpdates = { showAppUpdateDialog = true },
                         onOpenNotebookStudio = {
                             viewModel.selectHomeTab(HomeTab.NOTEBOOKS)
                             prefs.edit().putString(KEY_LAST_TAB, HomeTab.NOTEBOOKS.name).apply()
@@ -742,7 +655,6 @@ private fun ScreenInkApp(
                                         }
                                     }
                                 },
-                                isPremium = billingState.isPremium,
                                 onMergeFolderPdf = { folderId, folderName ->
                                     notebookViewModel.exportFolderAsPdf(folderId, folderName) { result ->
                                         val uri = result?.shareUri
@@ -757,20 +669,7 @@ private fun ScreenInkApp(
                                             scope.launch { snackbarHostState.showSnackbar("No notebooks in folder to merge") }
                                         }
                                     }
-                                },
-                                onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) }
-                            )
-                        },
-                        timerContent = {
-                            StudyTimerTab(
-                                state = timerState,
-                                onStartOrResume = studyTimerViewModel::startOrResume,
-                                onPause = studyTimerViewModel::pause,
-                                onReset = studyTimerViewModel::reset,
-                                onSwitchPhase = studyTimerViewModel::switchPhase,
-                                onStudyMinutesChange = studyTimerViewModel::setStudyDurationMinutes,
-                                onBreakMinutesChange = studyTimerViewModel::setBreakDurationMinutes,
-                                onSessionLabelChange = studyTimerViewModel::setSessionLabel
+                                }
                             )
                         }
                     )
@@ -784,13 +683,11 @@ private fun ScreenInkApp(
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
                             viewModel.navigateToHome()
                         },
-                        isPremium = billingState.isPremium,
                         settings = settings,
-                        onSavePenPreset = { preset -> settingsStore.addPenPreset(preset, billingState.isPremium) },
-                        onSavePalette = { name, colors -> settingsStore.addColorPalette(name, colors, billingState.isPremium) },
+                        onSavePenPreset = settingsStore::addPenPreset,
+                        onSavePalette = settingsStore::addColorPalette,
                         onDeletePalette = settingsStore::deleteColorPalette,
-                        onAddCustomSticker = { glyph -> settingsStore.addCustomSticker(glyph, billingState.isPremium) },
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onAddCustomSticker = settingsStore::addCustomSticker,
                         onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
                         onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
                         onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
@@ -805,7 +702,6 @@ private fun ScreenInkApp(
                             viewModel.selectHomeTab(HomeTab.PDF_STUDIO)
                             viewModel.setDestination(AppDestination.HOME)
                         },
-                        isPremium = billingState.isPremium,
                         settings = settings,
                         onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
                         onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
@@ -821,84 +717,30 @@ private fun ScreenInkApp(
                             viewModel.selectHomeTab(HomeTab.NOTEBOOKS)
                             viewModel.setDestination(AppDestination.HOME)
                         },
-                        isPremium = billingState.isPremium,
                         settings = settings,
-                        onSavePenPreset = { preset -> settingsStore.addPenPreset(preset, billingState.isPremium) },
-                        onSavePalette = { name, colors -> settingsStore.addColorPalette(name, colors, billingState.isPremium) },
+                        onSavePenPreset = settingsStore::addPenPreset,
+                        onSavePalette = settingsStore::addColorPalette,
                         onDeletePalette = settingsStore::deleteColorPalette,
-                        onAddCustomSticker = { glyph -> settingsStore.addCustomSticker(glyph, billingState.isPremium) },
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
+                        onAddCustomSticker = settingsStore::addCustomSticker,
                         onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
                         onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
                         onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
                         onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
                     )
 
-                    AppDestination.FRIEND_ROOM -> FriendRoomScreen(
-                        friendRoomRepo = friendRoomRepo,
-                        isPremium = billingState.isPremium,
-                        snackbarHostState = snackbarHostState,
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
-                        onBack = { viewModel.setDestination(AppDestination.HOME) }
-                    )
-
                     AppDestination.PERSONALIZE -> PersonalizeScreen(
                         settings = settings,
-                        isPremium = billingState.isPremium,
                         settingsStore = settingsStore,
                         storageStats = storageStats,
                         onSelectTheme = ::updateThemeMode,
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
-                        onOpenFutureFeatures = { viewModel.setDestination(AppDestination.FUTURE_FEATURES) },
+                        onRestoreVersionSnapshot = { version ->
+                            viewModel.restoreVersionSnapshot(version)
+                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
+                        },
                         onReplayOnboarding = {
                             settingsStore.reopenOnboarding()
                             viewModel.setDestination(AppDestination.ONBOARDING)
                         },
-                        onBack = { viewModel.setDestination(AppDestination.HOME) }
-                    )
-
-                    AppDestination.ALL_FEATURES -> AllFeaturesScreen(
-                        isPremium = billingState.isPremium,
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
-                        onBack = { viewModel.setDestination(AppDestination.HOME) }
-                    )
-
-                    AppDestination.FUTURE_FEATURES -> FutureFeaturesAndBackupScreen(
-                        settings = settings,
-                        isPremium = billingState.isPremium,
-                        settingsStore = settingsStore,
-                        signedInUser = currentUser,
-                        snackbarHostState = snackbarHostState,
-                        onOpenDrawing = { drawingId ->
-                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.WHITEBOARD.name).apply()
-                            viewModel.openSavedDrawing(drawingId)
-                        },
-                        onOpenNotebook = { nbId ->
-                            notebookViewModel.openNotebook(nbId) { ok ->
-                                if (ok) {
-                                    prefs.edit()
-                                        .putLong(KEY_LAST_NOTEBOOK_ID, nbId)
-                                        .putString(KEY_LAST_DEST, AppDestination.NOTEBOOK_EDITOR.name)
-                                        .apply()
-                                    viewModel.setDestination(AppDestination.NOTEBOOK_EDITOR)
-                                }
-                            }
-                        },
-                        onOpenPdf = { pdfId ->
-                            pdfViewModel.openPdf(pdfId) { ok ->
-                                if (ok) {
-                                    prefs.edit()
-                                        .putLong(KEY_LAST_PDF_ID, pdfId)
-                                        .putString(KEY_LAST_DEST, AppDestination.PDF_EDITOR.name)
-                                        .apply()
-                                    viewModel.setDestination(AppDestination.PDF_EDITOR)
-                                }
-                            }
-                        },
-                        onRestoreVersionSnapshot = { version ->
-                            viewModel.restoreVersionSnapshot(version)
-                        },
-                        onOpenPremium = { viewModel.setDestination(AppDestination.PREMIUM) },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )
 
@@ -919,7 +761,7 @@ private fun ScreenInkApp(
                             scope.launch {
                                 val ok = captureRepo.saveToPhotosGallery(item)
                                 snackbarHostState.showSnackbar(
-                                    if (ok) "Saved to Pictures/ScreenInk" else "Could not save image"
+                                    if (ok) "Saved to Pictures/Atelier" else "Could not save image"
                                 )
                             }
                         },
@@ -970,7 +812,7 @@ private fun ScreenInkApp(
                                                 .apply()
                                             viewModel.setDestination(AppDestination.PDF_EDITOR)
                                         } else {
-                                            scope.launch { snackbarHostState.showSnackbar("Saved PDF to Downloads/ScreenInk") }
+                                            scope.launch { snackbarHostState.showSnackbar("Saved PDF to Downloads/Atelier") }
                                         }
                                     }
                                 } else {
@@ -980,7 +822,7 @@ private fun ScreenInkApp(
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
                                     activityContext.startActivity(Intent.createChooser(shareIntent, "Share Captures PDF"))
-                                    snackbarHostState.showSnackbar("PDF saved to Downloads/ScreenInk")
+                                    snackbarHostState.showSnackbar("PDF saved to Downloads/Atelier")
                                 }
                             }
                         },
@@ -1065,24 +907,7 @@ private fun ScreenInkApp(
                         onOpenOverlaySettingsTab = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )
-
-                    AppDestination.PREMIUM -> PremiumScreen(
-                        billingState = billingState,
-                        billingRepo = billingRepo,
-                        onBack = { viewModel.setDestination(AppDestination.HOME) }
-                    )
                 }
-            }
-
-            if (showFirstStartDialog) {
-                FirstStartInputDialog(
-                    onSelectMode = { mode ->
-                        showFirstStartDialog = false
-                        settingsStore.confirmFirstStartInputMode(mode)
-                        toggleOverlay(true)
-                    },
-                    onDismiss = { showFirstStartDialog = false }
-                )
             }
 
             if (showOverlayPermissionDialog) {
@@ -1096,16 +921,6 @@ private fun ScreenInkApp(
                         openAppDetailsSettings()
                     },
                     onDismiss = { showOverlayPermissionDialog = false }
-                )
-            }
-
-            if (showAppUpdateDialog) {
-                AppUpdateDialog(
-                    viewModel = appUpdateViewModel,
-                    onNotify = { msg ->
-                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                    },
-                    onDismiss = { showAppUpdateDialog = false }
                 )
             }
         }

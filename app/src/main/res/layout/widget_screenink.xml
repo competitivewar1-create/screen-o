@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#EBF4FB"
+    android:background="#FAF9F6"
     android:gravity="center_vertical"
     android:orientation="vertical"
     android:padding="12dp">
@@ -24,8 +24,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ScreenInk"
-                android:textColor="#0F2433"
+                android:text="Atelier"
+                android:textColor="#1D1C22"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -33,8 +33,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Draw over any app"
-                android:textColor="#476275"
+                android:text="Digital Workspace"
+                android:textColor="#5E5C68"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -43,10 +43,10 @@
             android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="#D9EFF4"
+            android:backgroundTint="#ECE8FA"
             android:text="Notes"
             android:textAllCaps="false"
-            android:textColor="#0B6E7A"
+            android:textColor="#6D5BD0"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -54,8 +54,8 @@
             android:id="@+id/widget_start_draw_btn"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:backgroundTint="#0B6E7A"
-            android:text="Start"
+            android:backgroundTint="#6D5BD0"
+            android:text="Annotate"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="12sp"

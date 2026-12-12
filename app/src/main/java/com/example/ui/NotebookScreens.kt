@@ -158,9 +158,7 @@ fun NotebooksLibraryTab(
     onMoveNotebookToFolder: (notebookId: Long, folderId: Long?) -> Unit = { _, _ -> },
     onToggleFavoriteNotebook: (Long) -> Unit = {},
     onDuplicateNotebook: (Long) -> Unit = {},
-    @Suppress("UNUSED_PARAMETER") isPremium: Boolean = false,
     onMergeFolderPdf: ((folderId: Long, folderName: String) -> Unit)? = null,
-    @Suppress("UNUSED_PARAMETER") onOpenPremium: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -761,13 +759,11 @@ fun NotebookEditorScreen(
     viewModel: NotebookViewModel,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
-    isPremium: Boolean = false,
     settings: PersonalizationSettings = PersonalizationSettings(),
     onSavePenPreset: (SavedPenPreset) -> Unit = {},
     onSavePalette: (String, List<Int>) -> Unit = { _, _ -> },
     onDeletePalette: (String) -> Unit = {},
     onAddCustomSticker: (String) -> Unit = {},
-    onOpenPremium: () -> Unit = {},
     onToggleStylusMenuAction: (StylusQuickMenuAction) -> Unit = {},
     onMoveStylusMenuAction: (Int, Int) -> Unit = { _, _ -> },
     onSaveStylusMenuColors: (List<Int>) -> Unit = {},
@@ -874,7 +870,6 @@ fun NotebookEditorScreen(
                 isCanvasLocked = isCanvasLocked,
                 eraserWidth = uiState.eraserWidth,
                 eraserCursorWorld = uiState.eraserCursorWorld,
-                isPremium = isPremium,
                 inputDrawMode = settings.inputDrawMode,
                 palmRejectionEnabled = settings.palmRejectionEnabled,
                 penButtonEraserEnabled = settings.penButtonEraserEnabled,
@@ -1270,7 +1265,6 @@ fun NotebookEditorScreen(
                                 onWidthChange = viewModel::updateStrokeWidth,
                                 onHighlighterOpacityChange = viewModel::updateHighlighterOpacity,
                                 onToggleDashed = viewModel::toggleDashedStroke,
-                                isPremium = isPremium,
                                 activePenStyle = uiState.activePenStyle,
                                 activeLinePattern = uiState.activeLinePattern,
                                 activeLaserMode = uiState.laserMode,
@@ -1304,10 +1298,6 @@ fun NotebookEditorScreen(
                                     )
                                     scope.launch { snackbarHostState.showSnackbar("Saved pen to My Pens") }
                                 },
-                                onOpenPremium = {
-                                    activePopover = ActivePopover.NONE
-                                    onOpenPremium()
-                                },
                                 autoCorrectPenEnabled = uiState.autoCorrectPenEnabled,
                                 handwritingLanguageTag = uiState.handwritingLanguageTag,
                                 onToggleAutoCorrectPen = viewModel::toggleAutoCorrectPen,
@@ -1332,14 +1322,9 @@ fun NotebookEditorScreen(
                                 recentColors = uiState.recentColors,
                                 onSelectColor = viewModel::selectColor,
                                 onOpacityChange = viewModel::updateInkOpacity,
-                                isPremium = isPremium,
                                 savedPalettes = settings.savedPalettes,
                                 onSavePalette = onSavePalette,
-                                onDeletePalette = onDeletePalette,
-                                onOpenPremium = {
-                                    activePopover = ActivePopover.NONE
-                                    onOpenPremium()
-                                }
+                                onDeletePalette = onDeletePalette
                             )
                             ActivePopover.SHAPES -> ShapesPopoverContent(
                                 activeShape = uiState.activeShape,
@@ -1355,16 +1340,11 @@ fun NotebookEditorScreen(
                             ActivePopover.STICKERS -> StickersPopoverContent(
                                 activeSticker = uiState.activeSticker,
                                 stickers = settings.customStickers,
-                                isPremium = isPremium,
                                 onSelectSticker = { glyph ->
                                     viewModel.selectSticker(glyph)
                                     activePopover = ActivePopover.NONE
                                 },
-                                onAddCustomSticker = onAddCustomSticker,
-                                onOpenPremium = {
-                                    activePopover = ActivePopover.NONE
-                                    onOpenPremium()
-                                }
+                                onAddCustomSticker = onAddCustomSticker
                             )
                             else -> Unit
                         }

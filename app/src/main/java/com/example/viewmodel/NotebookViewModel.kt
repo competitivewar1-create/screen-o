@@ -147,7 +147,7 @@ class NotebookViewModel(
     private var lassoMoveAnchorWorld: Offset? = null
     private var lassoMoveUndoPushed = false
     private var autoSaveJob: Job? = null
-    private var maxUndoSteps = 15
+    private var maxUndoSteps = 30
     private var autosaveEnabledFlag = true
 
     companion object {
@@ -170,10 +170,6 @@ class NotebookViewModel(
                     return NotebookViewModel(repo) as T
                 }
             }
-    }
-
-    fun setPremiumEntitlement(isPremium: Boolean) {
-        maxUndoSteps = if (isPremium) 30 else 15
     }
 
     fun applyPersonalizationSettings(settings: PersonalizationSettings) {

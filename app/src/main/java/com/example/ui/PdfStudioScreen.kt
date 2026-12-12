@@ -348,7 +348,7 @@ fun PdfLibraryTab(
         AlertDialog(
             onDismissRequest = { pendingDeleteDoc = null },
             title = { Text("Delete \"${doc.title}\"?") },
-            text = { Text("Removes this imported PDF and its annotations from ScreenInk. Your original file outside the app is untouched.") },
+            text = { Text("Removes this imported PDF and its annotations from Atelier. Your original file outside the app is untouched.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -479,7 +479,6 @@ fun PdfEditorScreen(
     viewModel: PdfStudioViewModel,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
-    isPremium: Boolean = false,
     settings: PersonalizationSettings = PersonalizationSettings(),
     onToggleStylusMenuAction: (StylusQuickMenuAction) -> Unit = {},
     onMoveStylusMenuAction: (Int, Int) -> Unit = { _, _ -> },
@@ -555,7 +554,6 @@ fun PdfEditorScreen(
                 isCanvasLocked = isCanvasLocked,
                 eraserWidth = uiState.eraserWidth,
                 eraserCursorWorld = uiState.eraserCursorWorld,
-                isPremium = isPremium,
                 inputDrawMode = settings.inputDrawMode,
                 palmRejectionEnabled = settings.palmRejectionEnabled,
                 penButtonEraserEnabled = settings.penButtonEraserEnabled,
@@ -1053,7 +1051,7 @@ fun PdfEditorScreen(
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                     ) {
                         Text(
-                            text = "Original PDF Preserved: Exporting creates a brand-new annotated copy in Downloads/ScreenInk without overwriting your source PDF.",
+                            text = "Original PDF Preserved: Exporting creates a brand-new annotated copy in Downloads/Atelier without overwriting your source PDF.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(10.dp)

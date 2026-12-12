@@ -116,7 +116,7 @@ class PdfStudioViewModel(
     private var nextElementId = 1L
     private var viewportSize = IntSize.Zero
     private var eraseBatchUndoPushed = false
-    private var maxUndoSteps = 15
+    private var maxUndoSteps = 30
     val defaultLayers = listOf(CanvasLayer(id = 1L, name = "Annotations"))
 
     companion object {
@@ -139,10 +139,6 @@ class PdfStudioViewModel(
                     return PdfStudioViewModel(repo) as T
                 }
             }
-    }
-
-    fun setPremiumEntitlement(isPremium: Boolean) {
-        maxUndoSteps = if (isPremium) 30 else 15
     }
 
     fun importPdf(uri: Uri, onResult: (Long?) -> Unit) {

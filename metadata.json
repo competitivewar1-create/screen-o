@@ -1,6 +1,8 @@
 {
-  "name": "ScreenInk",
-  "description": "Draw over other apps with floating tools, custom pens, paper templates, notebooks, mascots, and real-time shared rooms.",
+  "name": "Atelier",
+  "description": "Minimalist digital workspace for handwriting notebooks, studio drawing, infinite whiteboard, screen annotation, and PDF markup.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

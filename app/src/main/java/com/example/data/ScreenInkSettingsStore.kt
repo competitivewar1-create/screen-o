@@ -8,10 +8,8 @@ import com.example.model.CanvasStyle
 import com.example.model.CustomThemeConfig
 import com.example.model.FloatingButtonStyle
 import com.example.model.HandwritingLanguageOption
-import com.example.model.HomeWorkspaceModule
 import com.example.model.InputDrawMode
 import com.example.model.LinePattern
-import com.example.model.MascotId
 import com.example.model.PenStyle
 import com.example.model.PersonalizationSettings
 import com.example.model.SavedColorPalette
@@ -22,7 +20,6 @@ import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
 import com.example.model.defaultColorPalettes
 import com.example.model.defaultCustomStickers
-import com.example.model.defaultEnabledHomeModules
 import com.example.model.defaultPenPresets
 import com.example.model.defaultStylusQuickMenuActions
 import com.example.model.defaultStylusQuickMenuColors
@@ -37,8 +34,11 @@ import org.json.JSONObject
 
 class ScreenInkSettingsStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { target ->
+            migrateLegacyPrefsIfNeeded(appContext, target)
+        }
 
     private var isWritingSelf = false
     private val _settings = MutableStateFlow(loadPersonalization())
@@ -57,12 +57,6 @@ class ScreenInkSettingsStore(context: Context) {
     private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
 
-    private val _firstStartModeChosen = MutableStateFlow(prefs.getBoolean(KEY_FIRST_START_DONE, false))
-    val firstStartModeChosen: StateFlow<Boolean> = _firstStartModeChosen.asStateFlow()
-
-    private val _userRating = MutableStateFlow(prefs.getInt(KEY_USER_RATING, 0))
-    val userRating: StateFlow<Int> = _userRating.asStateFlow()
-
     fun completeOnboarding() {
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
         _onboardingCompleted.value = true
@@ -71,18 +65,6 @@ class ScreenInkSettingsStore(context: Context) {
     fun reopenOnboarding() {
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, false).apply()
         _onboardingCompleted.value = false
-    }
-
-    fun confirmFirstStartInputMode(mode: InputDrawMode) {
-        prefs.edit().putBoolean(KEY_FIRST_START_DONE, true).apply()
-        _firstStartModeChosen.value = true
-        setInputDrawMode(mode)
-    }
-
-    fun saveRating(stars: Int) {
-        val clamped = stars.coerceIn(1, 5)
-        prefs.edit().putInt(KEY_USER_RATING, clamped).apply()
-        _userRating.value = clamped
     }
 
     fun setThemeMode(mode: AppThemeMode) = updateAndPersist { it.copy(themeMode = mode) }
@@ -99,29 +81,10 @@ class ScreenInkSettingsStore(context: Context) {
     fun setSmartAutoFadeToolbar(enabled: Boolean) = updateAndPersist { it.copy(smartAutoFadeToolbar = enabled) }
     fun setShrinkToolbarToTwoTools(shrink: Boolean) = updateAndPersist { it.copy(shrinkToolbarToTwoTools = shrink) }
     fun setClearOnSwitchToHand(clear: Boolean) = updateAndPersist { it.copy(clearOnSwitchToHand = clear) }
-    fun setSelectedMascot(mascot: MascotId) = updateAndPersist { it.copy(selectedMascot = mascot) }
-    fun setShowMascotBubble(show: Boolean) = updateAndPersist { it.copy(showMascotBubble = show) }
     fun setAutoCorrectHandwriting(enabled: Boolean) = updateAndPersist { it.copy(autoCorrectHandwriting = enabled) }
     fun setHandwritingLanguageTag(tag: String) = updateAndPersist { it.copy(handwritingLanguageTag = tag) }
     fun setPenBoxLayoutEnabled(enabled: Boolean) = updateAndPersist { it.copy(penBoxLayoutEnabled = enabled) }
     fun setFeatureFlags(flags: FeatureFlags) = updateAndPersist { it.copy(featureFlags = flags) }
-
-    fun setEnabledHomeModules(modules: List<HomeWorkspaceModule>) {
-        val cleaned = modules.distinct().ifEmpty { listOf(HomeWorkspaceModule.WHITEBOARD) }
-        updateAndPersist { it.copy(enabledHomeModules = cleaned) }
-    }
-
-    fun toggleHomeWorkspaceModule(module: HomeWorkspaceModule): Boolean {
-        val current = _settings.value.enabledHomeModules
-        return if (module in current) {
-            if (current.size <= 1) return false
-            updateAndPersist { cur -> cur.copy(enabledHomeModules = cur.enabledHomeModules - module) }
-            true
-        } else {
-            updateAndPersist { cur -> cur.copy(enabledHomeModules = cur.enabledHomeModules + module) }
-            true
-        }
-    }
 
     fun setOverlayPaperColorArgb(colorArgb: Int) = updateAndPersist {
         it.copy(overlayPaperColorArgb = colorArgb)
@@ -170,10 +133,7 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
-    /**
-     * Toggle any of the 29 tools on/off on the floating toolbar freely.
-     */
-    fun toggleToolbarTool(item: ToolbarItemId, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
+    fun toggleToolbarTool(item: ToolbarItemId): Boolean {
         val curList = _settings.value.toolbarOrder
         if (item in curList) {
             if (curList.size <= 2) return false
@@ -185,7 +145,7 @@ class ScreenInkSettingsStore(context: Context) {
         return true
     }
 
-    fun enableAllToolbarTools(@Suppress("UNUSED_PARAMETER") isPremium: Boolean = true) {
+    fun enableAllToolbarTools() {
         updateAndPersist { cur ->
             val merged = (cur.toolbarOrder + ToolbarItemId.entries).distinct()
             cur.copy(toolbarOrder = merged)
@@ -196,7 +156,6 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(toolbarOrder = defaultToolbarOrder)
     }
 
-    /** Toggle any of the 18 actions on/off in the Quick Point / Floating Menu (min 3). */
     fun toggleStylusQuickMenuAction(action: StylusQuickMenuAction): Boolean {
         val current = _settings.value.stylusQuickMenuActions
         if (action in current) {
@@ -271,36 +230,7 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(dashboardGridView = grid)
     }
 
-    fun applyWorkspaceProfile(profile: com.example.model.WorkspaceProfile) = updateAndPersist { cur ->
-        when (profile) {
-            com.example.model.WorkspaceProfile.FULL_STUDIO -> cur.copy(
-                workspaceProfile = profile,
-                enabledHomeModules = defaultEnabledHomeModules,
-                shrinkToolbarToTwoTools = false,
-            )
-            com.example.model.WorkspaceProfile.TEACHER_MODE -> cur.copy(
-                workspaceProfile = profile,
-                enabledHomeModules = profile.modules,
-                floatingButtonStyle = FloatingButtonStyle.SPLIT_CAPSULE,
-                shrinkToolbarToTwoTools = false,
-            )
-            com.example.model.WorkspaceProfile.STUDENT_MODE -> cur.copy(
-                workspaceProfile = profile,
-                enabledHomeModules = profile.modules,
-                floatingButtonStyle = FloatingButtonStyle.GLASS_PILL,
-                shrinkToolbarToTwoTools = false,
-            )
-            com.example.model.WorkspaceProfile.MINIMAL_PEN -> cur.copy(
-                workspaceProfile = profile,
-                enabledHomeModules = profile.modules,
-                floatingButtonStyle = FloatingButtonStyle.ORB_BUBBLE,
-                shrinkToolbarToTwoTools = true,
-            )
-        }
-    }
-
-    /** Save unlimited custom pen presets. */
-    fun addPenPreset(preset: SavedPenPreset, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
+    fun addPenPreset(preset: SavedPenPreset): Boolean {
         updateAndPersist { cur ->
             val updated = listOf(preset) + cur.myPens.filterNot { it.id == preset.id }
             cur.copy(myPens = updated)
@@ -315,8 +245,7 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
-    /** Save custom color palettes without frustrating walls. */
-    fun addColorPalette(name: String, colorsArgb: List<Int>, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
+    fun addColorPalette(name: String, colorsArgb: List<Int>): Boolean {
         val cleanColors = colorsArgb.distinct().take(12)
         if (cleanColors.isEmpty()) return false
         val current = _settings.value.savedPalettes
@@ -338,8 +267,7 @@ class ScreenInkSettingsStore(context: Context) {
         }
     }
 
-    /** Save custom stickers freely. */
-    fun addCustomSticker(glyph: String, @Suppress("UNUSED_PARAMETER") isPremium: Boolean = true): Boolean {
+    fun addCustomSticker(glyph: String): Boolean {
         val clean = glyph.trim()
         if (clean.isBlank()) return false
         updateAndPersist { cur ->
@@ -409,13 +337,11 @@ class ScreenInkSettingsStore(context: Context) {
             put("autoShapeRecognitionEnabled", s.featureFlags.autoShapeRecognitionEnabled)
             put("gradientInkEnabled", s.featureFlags.gradientInkEnabled)
             put("penBoxToolbarEnabled", s.featureFlags.penBoxToolbarEnabled)
-            put("offlineAiAssistantEnabled", s.featureFlags.offlineAiAssistantEnabled)
             put("autoVersionHistoryEnabled", s.featureFlags.autoVersionHistoryEnabled)
         }.toString()
 
         val stylusMenuCsv = s.stylusQuickMenuActions.joinToString(",") { it.name }
         val stylusColorsJson = JSONArray(s.stylusQuickMenuColors).toString()
-        val enabledModulesCsv = s.enabledHomeModules.joinToString(",") { it.name }
 
         isWritingSelf = true
         try {
@@ -434,8 +360,6 @@ class ScreenInkSettingsStore(context: Context) {
                 .putBoolean(KEY_TOOLBAR_AUTOFADE, s.smartAutoFadeToolbar)
                 .putBoolean(KEY_TOOLBAR_SHRINK2, s.shrinkToolbarToTwoTools)
                 .putBoolean(KEY_CLEAR_ON_HAND, s.clearOnSwitchToHand)
-                .putString(KEY_MASCOT, s.selectedMascot.name)
-                .putBoolean(KEY_SHOW_MASCOT, s.showMascotBubble)
                 .putBoolean(KEY_AUTOCORRECT_HW, s.autoCorrectHandwriting)
                 .putString(KEY_HW_LANG_TAG, s.handwritingLanguageTag)
                 .putString(KEY_CUSTOM_THEME, customThemeJson)
@@ -447,7 +371,6 @@ class ScreenInkSettingsStore(context: Context) {
                 .putString(KEY_FEATURE_FLAGS, flagsJson)
                 .putString(KEY_STYLUS_MENU_ACTIONS, stylusMenuCsv)
                 .putString(KEY_STYLUS_MENU_COLORS, stylusColorsJson)
-                .putString(KEY_ENABLED_HOME_MODULES, enabledModulesCsv)
                 .putInt(KEY_OVERLAY_PAPER_COLOR, s.overlayPaperColorArgb)
                 .putFloat(KEY_OVERLAY_PAPER_ALPHA, s.overlayPaperAlpha)
                 .putString(KEY_FLOATING_BUTTON_STYLE, s.floatingButtonStyle.name)
@@ -457,7 +380,6 @@ class ScreenInkSettingsStore(context: Context) {
                 .putBoolean(KEY_FLOATING_BUTTON_LABEL, s.floatingButtonShowLabel)
                 .putBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, s.floatingButtonEdgeSnap)
                 .putBoolean(KEY_FLOATING_BUTTON_DBL_TAP, s.floatingButtonDoubleTapToggle)
-                .putString(KEY_WORKSPACE_PROFILE, s.workspaceProfile.name)
                 .putFloat(KEY_STROKE_STABILIZER, s.strokeStabilizerAmount)
                 .putFloat(KEY_PRESSURE_CURVE, s.pressureCurveIntensity)
                 .putString(KEY_DEFAULT_PEN_STYLE, s.defaultPenStyle.name)
@@ -485,8 +407,6 @@ class ScreenInkSettingsStore(context: Context) {
             ?.let { runCatching { ToolbarSize.valueOf(it) }.getOrNull() } ?: ToolbarSize.MEDIUM
         val dock = prefs.getString(KEY_TOOLBAR_DOCK, ToolbarDockEdge.FLOAT.name)
             ?.let { runCatching { ToolbarDockEdge.valueOf(it) }.getOrNull() } ?: ToolbarDockEdge.FLOAT
-        val mascot = prefs.getString(KEY_MASCOT, MascotId.TEAL_FOX.name)
-            ?.let { runCatching { MascotId.valueOf(it) }.getOrNull() } ?: MascotId.TEAL_FOX
 
         val rawOrder = prefs.getString(KEY_TOOLBAR_ORDER, null)
         val parsedOrder = rawOrder?.split(",")
@@ -546,9 +466,9 @@ class ScreenInkSettingsStore(context: Context) {
                 val obj = JSONObject(rawCustomTheme)
                 CustomThemeConfig(
                     enabled = obj.optBoolean("enabled", false),
-                    name = obj.optString("name", "Custom Teal"),
-                    primaryArgb = obj.optInt("primaryArgb", 0xFF0B6E7A.toInt()),
-                    backgroundArgb = obj.optInt("backgroundArgb", 0xFFEBF4FB.toInt()),
+                    name = obj.optString("name", "Custom Violet"),
+                    primaryArgb = obj.optInt("primaryArgb", 0xFF6D5BD0.toInt()),
+                    backgroundArgb = obj.optInt("backgroundArgb", 0xFFFAF9F6.toInt()),
                     surfaceArgb = obj.optInt("surfaceArgb", 0xFFFFFFFF.toInt()),
                     isDark = obj.optBoolean("isDark", false)
                 )
@@ -565,7 +485,6 @@ class ScreenInkSettingsStore(context: Context) {
                     autoShapeRecognitionEnabled = obj.optBoolean("autoShapeRecognitionEnabled", true),
                     gradientInkEnabled = obj.optBoolean("gradientInkEnabled", true),
                     penBoxToolbarEnabled = obj.optBoolean("penBoxToolbarEnabled", true),
-                    offlineAiAssistantEnabled = obj.optBoolean("offlineAiAssistantEnabled", true),
                     autoVersionHistoryEnabled = obj.optBoolean("autoVersionHistoryEnabled", true),
                 )
             }.getOrNull() ?: FeatureFlags()
@@ -586,13 +505,6 @@ class ScreenInkSettingsStore(context: Context) {
             }.getOrNull()?.take(12)?.ifEmpty { null }
         } else null
 
-        val rawEnabledModules = prefs.getString(KEY_ENABLED_HOME_MODULES, null)
-        val parsedEnabledModules = rawEnabledModules?.split(",")
-            ?.mapNotNull { token -> runCatching { HomeWorkspaceModule.valueOf(token) }.getOrNull() }
-            ?.distinct()
-            ?.ifEmpty { null }
-            ?: defaultEnabledHomeModules
-
         return PersonalizationSettings(
             themeMode = theme,
             language = lang,
@@ -608,8 +520,6 @@ class ScreenInkSettingsStore(context: Context) {
             smartAutoFadeToolbar = prefs.getBoolean(KEY_TOOLBAR_AUTOFADE, true),
             shrinkToolbarToTwoTools = prefs.getBoolean(KEY_TOOLBAR_SHRINK2, false),
             clearOnSwitchToHand = prefs.getBoolean(KEY_CLEAR_ON_HAND, false),
-            selectedMascot = mascot,
-            showMascotBubble = prefs.getBoolean(KEY_SHOW_MASCOT, true),
             autoCorrectHandwriting = prefs.getBoolean(KEY_AUTOCORRECT_HW, false),
             handwritingLanguageTag = prefs.getString(KEY_HW_LANG_TAG, HandwritingLanguageOption.AUTO.tag)
                 ?: HandwritingLanguageOption.AUTO.tag,
@@ -617,12 +527,11 @@ class ScreenInkSettingsStore(context: Context) {
             myPens = parsedPens ?: defaultPenPresets(),
             savedPalettes = parsedPalettes ?: defaultColorPalettes(),
             customStickers = parsedStickers ?: defaultCustomStickers(),
-            schemaVersion = prefs.getInt(KEY_SCHEMA_VERSION, 4),
+            schemaVersion = prefs.getInt(KEY_SCHEMA_VERSION, 5),
             penBoxLayoutEnabled = prefs.getBoolean(KEY_PEN_BOX_ENABLED, true),
             featureFlags = parsedFlags,
             stylusQuickMenuActions = parsedStylusMenu,
             stylusQuickMenuColors = parsedStylusColors ?: defaultStylusQuickMenuColors,
-            enabledHomeModules = parsedEnabledModules,
             overlayPaperColorArgb = prefs.getInt(KEY_OVERLAY_PAPER_COLOR, 0xFFFAF8F2.toInt()),
             overlayPaperAlpha = prefs.getFloat(KEY_OVERLAY_PAPER_ALPHA, 0.92f).coerceIn(0.45f, 1.0f),
             floatingButtonStyle = prefs.getString(KEY_FLOATING_BUTTON_STYLE, FloatingButtonStyle.SPLIT_CAPSULE.name)
@@ -634,12 +543,6 @@ class ScreenInkSettingsStore(context: Context) {
             floatingButtonShowLabel = prefs.getBoolean(KEY_FLOATING_BUTTON_LABEL, true),
             floatingButtonEdgeSnap = prefs.getBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, true),
             floatingButtonDoubleTapToggle = prefs.getBoolean(KEY_FLOATING_BUTTON_DBL_TAP, true),
-            workspaceProfile = prefs.getString(
-                KEY_WORKSPACE_PROFILE,
-                com.example.model.WorkspaceProfile.FULL_STUDIO.name
-            )?.let {
-                runCatching { com.example.model.WorkspaceProfile.valueOf(it) }.getOrNull()
-            } ?: com.example.model.WorkspaceProfile.FULL_STUDIO,
             strokeStabilizerAmount = prefs.getFloat(KEY_STROKE_STABILIZER, 0.45f).coerceIn(0f, 1f),
             pressureCurveIntensity = prefs.getFloat(KEY_PRESSURE_CURVE, 1.0f).coerceIn(0.4f, 1.8f),
             defaultPenStyle = prefs.getString(KEY_DEFAULT_PEN_STYLE, PenStyle.NORMAL.name)
@@ -655,11 +558,29 @@ class ScreenInkSettingsStore(context: Context) {
         )
     }
 
+    private fun migrateLegacyPrefsIfNeeded(context: Context, target: SharedPreferences) {
+        if (target.getBoolean(KEY_MIGRATED_FROM_LEGACY, false)) return
+        val legacy = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = target.edit()
+        val removedLegacyKeys = setOf("selected_mascot", "show_mascot_bubble", "enabled_home_modules", "workspace_profile", "user_rating", "first_start_done")
+        legacy.all.forEach { (key, value) ->
+            if (key in removedLegacyKeys || target.contains(key)) return@forEach
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+            }
+        }
+        editor.putBoolean(KEY_MIGRATED_FROM_LEGACY, true).apply()
+    }
+
     companion object {
-        const val PREFS_NAME = "screenink_prefs"
+        const val PREFS_NAME = "atelier_prefs"
+        private const val LEGACY_PREFS_NAME = "screenink_prefs"
+        private const val KEY_MIGRATED_FROM_LEGACY = "migrated_from_legacy_prefs"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
-        private const val KEY_FIRST_START_DONE = "first_start_done"
-        private const val KEY_USER_RATING = "user_rating"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_INPUT_MODE = "input_draw_mode"
@@ -674,8 +595,6 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_TOOLBAR_AUTOFADE = "toolbar_autofade"
         private const val KEY_TOOLBAR_SHRINK2 = "toolbar_shrink2"
         private const val KEY_CLEAR_ON_HAND = "clear_on_hand"
-        private const val KEY_MASCOT = "selected_mascot"
-        private const val KEY_SHOW_MASCOT = "show_mascot_bubble"
         private const val KEY_AUTOCORRECT_HW = "autocorrect_hw"
         private const val KEY_HW_LANG_TAG = "hw_lang_tag"
         private const val KEY_CUSTOM_THEME = "custom_theme_json"
@@ -687,7 +606,6 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_FEATURE_FLAGS = "feature_flags_json"
         private const val KEY_STYLUS_MENU_ACTIONS = "stylus_menu_actions"
         private const val KEY_STYLUS_MENU_COLORS = "stylus_menu_colors"
-        private const val KEY_ENABLED_HOME_MODULES = "enabled_home_modules"
         private const val KEY_OVERLAY_PAPER_COLOR = "overlay_paper_color"
         private const val KEY_OVERLAY_PAPER_ALPHA = "overlay_paper_alpha"
         private const val KEY_FLOATING_BUTTON_STYLE = "floating_button_style"
@@ -697,7 +615,6 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_FLOATING_BUTTON_LABEL = "floating_button_label"
         private const val KEY_FLOATING_BUTTON_EDGE_SNAP = "floating_button_edge_snap"
         private const val KEY_FLOATING_BUTTON_DBL_TAP = "floating_button_dbl_tap"
-        private const val KEY_WORKSPACE_PROFILE = "workspace_profile"
         private const val KEY_STROKE_STABILIZER = "stroke_stabilizer_amount"
         private const val KEY_PRESSURE_CURVE = "pressure_curve_intensity"
         private const val KEY_DEFAULT_PEN_STYLE = "default_pen_style"

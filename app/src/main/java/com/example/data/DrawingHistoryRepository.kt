@@ -53,7 +53,22 @@ class LocalDrawingHistoryRepository(
 ) : DrawingHistoryRepository {
 
     private val draftFile = File(context.filesDir, "autosave_whiteboard_draft.json")
-    private val draftPrefs = context.getSharedPreferences("pandraw_autosave_prefs", Context.MODE_PRIVATE)
+    private val draftPrefs = context.getSharedPreferences("atelier_autosave_prefs", Context.MODE_PRIVATE).also { target ->
+        if (!target.getBoolean("migrated", false)) {
+            val legacy = context.getSharedPreferences("pandraw_autosave_prefs", Context.MODE_PRIVATE)
+            if (legacy.contains("updatedAt")) {
+                target.edit()
+                    .putString("title", legacy.getString("title", "Untitled Board"))
+                    .putInt("count", legacy.getInt("count", 0))
+                    .putLong("updatedAt", legacy.getLong("updatedAt", 0L))
+                    .putBoolean("hasPhoto", legacy.getBoolean("hasPhoto", false))
+                    .putBoolean("migrated", true)
+                    .apply()
+            } else {
+                target.edit().putBoolean("migrated", true).apply()
+            }
+        }
+    }
     private val _autoSaveDraftSummary = MutableStateFlow(readDraftSummaryFromPrefs())
     override val autoSaveDraftSummary: Flow<WhiteboardDraftSummary?> = _autoSaveDraftSummary.asStateFlow()
 

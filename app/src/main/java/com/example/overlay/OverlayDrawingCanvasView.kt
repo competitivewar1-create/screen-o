@@ -49,7 +49,6 @@ class OverlayDrawingCanvasView(
     context: Context,
     private val onRequestTextAt: (Float, Float) -> Unit,
     private val onSelectionChanged: (Boolean) -> Unit = {},
-    private val onProFeatureBlocked: (String) -> Unit = {},
     private val onPenStrokeCommitted: (Long) -> Unit = {},
     private val onRequestShortcutRing: (Float, Float) -> Unit = { _, _ -> },
 ) : View(context) {
@@ -120,7 +119,7 @@ class OverlayDrawingCanvasView(
     private var items = slides[0].items
     private var undoStack = slides[0].undoStack
     private var redoStack = slides[0].redoStack
-    private var undoLimit = 15
+    private var undoLimit = 30
 
     private var activeTool = OverlayTool.PEN
     private var activePenStyle = PenStyle.NORMAL
@@ -136,7 +135,6 @@ class OverlayDrawingCanvasView(
     private var penOpacity = 1f
     private var highlighterAlpha = 95
     private var angleSnap15 = true
-    private var isPremium = false
 
     private var strokeSmoothingEnabled = true
     private var pressureSensitivityEnabled = true
@@ -176,7 +174,7 @@ class OverlayDrawingCanvasView(
     private var dragLastX = 0f
     private var dragLastY = 0f
 
-    // Multi-finger gesture tracking (2-finger undo, 3-finger redo Pro)
+    // Multi-finger gesture tracking (2-finger undo, 3-finger redo)
     private var maxPointersInGesture = 0
     private var multiFingerMoved = false
     private var gestureDownX = 0f
@@ -212,11 +210,6 @@ class OverlayDrawingCanvasView(
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-    }
-
-    fun setPremiumState(premium: Boolean) {
-        isPremium = premium
-        undoLimit = if (premium) 30 else 15
     }
 
     fun setInputSettings(
@@ -596,11 +589,7 @@ class OverlayDrawingCanvasView(
                 if (maxPointersInGesture == 2) {
                     undoLastStroke()
                 } else if (maxPointersInGesture >= 3) {
-                    if (isPremium) {
-                        redoLastStroke()
-                    } else {
-                        onProFeatureBlocked("3-finger Redo is a ScreenInk Pro feature")
-                    }
+                    redoLastStroke()
                 }
             }
             maxPointersInGesture = 0

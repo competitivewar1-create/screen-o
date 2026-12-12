@@ -17,11 +17,7 @@ enum class AppDestination {
     PDF_EDITOR,
     NOTEBOOK_EDITOR,
     SCREEN_ANNOTATION,
-    FRIEND_ROOM,
     PERSONALIZE,
-    ALL_FEATURES,
-    PREMIUM,
-    FUTURE_FEATURES,
     CAPTURE_VAULT,
 }
 
@@ -57,7 +53,6 @@ enum class HomeTab {
     STUDIO,
     PDF_STUDIO,
     NOTEBOOKS,
-    STUDY_TIMER,
 }
 
 enum class AppThemeMode {
@@ -143,16 +138,16 @@ enum class CanvasStyle(val isPremium: Boolean) {
     DARK_BOARD(false),
 }
 
-enum class OverlayPaperStyle(val isPremium: Boolean) {
+enum class OverlayPaperStyle(val isPremium: Boolean = false) {
     TRANSPARENT(false),
     BLANK(false),
     LINED(false),
     GRID(false),
-    DOT_MATRIX(true),
-    ISOMETRIC(true),
-    CORNELL(true),
-    MUSIC_STAFF(true),
-    BLUEPRINT(true),
+    DOT_MATRIX(false),
+    ISOMETRIC(false),
+    CORNELL(false),
+    MUSIC_STAFF(false),
+    BLUEPRINT(false),
 }
 
 enum class CaptureKind(val label: String) {
@@ -210,7 +205,6 @@ enum class ToolbarItemId(val shortLabel: String, val iconGlyph: String) {
     RULER("Ruler", "📏"),
     AUTO_CORRECT("AutoTxt", "✍"),
     PALETTE("Color", "🎨"),
-    TIMER("Timer", "⏱"),
     HIDE_INK("Ink", "👁"),
     SCREENSHOT("Snap", "📸"),
 }
@@ -295,21 +289,6 @@ enum class FloatingButtonStyle(
     NEON_RING("Neon Halo", "Glowing minimal ring for fullscreen", "💠"),
     EDGE_HANDLE("Edge Tab", "Slim edge handle docked neatly aside", "▎◀"),
     MINI_DOCK("Quick Strip", "Live Pen, Erase, Capture, Hub & Bar", "⚡"),
-}
-
-enum class MascotId(val displayName: String, val isPremium: Boolean) {
-    TEAL_FOX("Teal Fox", false),
-    CLOUD_OWL("Cloud Owl", false),
-    INK_FROG("Ink Frog", false),
-    MINT_PANDA("Mint Panda", false),
-    STAR_CAT("Star Cat", false),
-    ROBO_NIB("Robo Nib", true),
-    ASTRO_DUCK("Astro Duck", true),
-    DRAGON_BRUSH("Dragon Brush", true),
-    CYBER_KOI("Cyber Koi", true),
-    CORGI_ARTIST("Corgi Artist", true),
-    CRYSTAL_AXOLOTL("Crystal Axolotl", true),
-    GOLD_PHOENIX("Golden Phoenix", true),
 }
 
 data class SavedPenPreset(
@@ -556,11 +535,6 @@ data class PdfDocumentSummary(
     val isFavorite: Boolean = false,
 )
 
-enum class TimerPhase {
-    FOCUS,
-    BREAK,
-}
-
 data class StudySessionRecord(
     val id: Long,
     val label: String,
@@ -568,82 +542,6 @@ data class StudySessionRecord(
     val completedAt: Long,
     val dayKey: String,
 )
-
-data class DailyStudyBucket(
-    val dayKey: String,
-    val dayLabel: String,
-    val totalMinutes: Int,
-    val sessionCount: Int,
-)
-
-data class StudyTimerUiState(
-    val phase: TimerPhase = TimerPhase.FOCUS,
-    val isRunning: Boolean = false,
-    val studyDurationMinutes: Int = 25,
-    val breakDurationMinutes: Int = 5,
-    val remainingMillis: Long = 25 * 60 * 1000L,
-    val totalPhaseMillis: Long = 25 * 60 * 1000L,
-    val sessionLabel: String = "Deep Study",
-    val todayMinutes: Int = 0,
-    val todaySessions: Int = 0,
-    val streakDays: Int = 0,
-    val weeklyBuckets: List<DailyStudyBucket> = emptyList(),
-    val recentSessions: List<StudySessionRecord> = emptyList(),
-)
-
-enum class HomeWorkspaceModule(val title: String, val subtitle: String) {
-    OVERLAY("Floating Overlay", "Draw over any app or screen"),
-    WHITEBOARD("Whiteboard Canvas", "Infinite paper, layers & vector tools"),
-    PDF_STUDIO("PDF Studio", "Annotate, highlight & export PDFs"),
-    NOTEBOOKS("Smart Notebooks", "Folders, ruled pages & PDF merge"),
-    STUDY_TIMER("Focus Timer", "Pomodoro timer & daily study log"),
-    FRIEND_ROOM("Draw Together", "Local live room & shared strokes"),
-}
-
-enum class WorkspaceProfile(
-    val title: String,
-    val subtitle: String,
-    val glyph: String,
-    val modules: List<HomeWorkspaceModule>,
-) {
-    FULL_STUDIO(
-        title = "Full Studio",
-        subtitle = "All 6 workspaces enabled",
-        glyph = "✨",
-        modules = HomeWorkspaceModule.entries.toList()
-    ),
-    TEACHER_MODE(
-        title = "Teacher Mode",
-        subtitle = "Overlay, Whiteboard & Captures",
-        glyph = "🎓",
-        modules = listOf(
-            HomeWorkspaceModule.OVERLAY,
-            HomeWorkspaceModule.WHITEBOARD,
-            HomeWorkspaceModule.PDF_STUDIO,
-            HomeWorkspaceModule.NOTEBOOKS,
-        )
-    ),
-    STUDENT_MODE(
-        title = "Student Mode",
-        subtitle = "PDFs, Notebooks & Focus Timer",
-        glyph = "📚",
-        modules = listOf(
-            HomeWorkspaceModule.PDF_STUDIO,
-            HomeWorkspaceModule.NOTEBOOKS,
-            HomeWorkspaceModule.STUDY_TIMER,
-            HomeWorkspaceModule.OVERLAY,
-        )
-    ),
-    MINIMAL_PEN(
-        title = "Minimal Pen",
-        subtitle = "Fast Floating Hub + Screen Capture",
-        glyph = "⚡",
-        modules = listOf(
-            HomeWorkspaceModule.OVERLAY,
-            HomeWorkspaceModule.WHITEBOARD,
-        )
-    ),
-}
 
 data class RecordedLessonItem(
     val id: String,
@@ -653,8 +551,6 @@ data class RecordedLessonItem(
     val hasAudio: Boolean,
     val createdAt: Long,
 )
-
-val defaultEnabledHomeModules: List<HomeWorkspaceModule> = HomeWorkspaceModule.entries.toList()
 
 data class PersonalizationSettings(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
@@ -671,20 +567,17 @@ data class PersonalizationSettings(
     val smartAutoFadeToolbar: Boolean = true,
     val shrinkToolbarToTwoTools: Boolean = false,
     val clearOnSwitchToHand: Boolean = false,
-    val selectedMascot: MascotId = MascotId.TEAL_FOX,
-    val showMascotBubble: Boolean = true,
     val autoCorrectHandwriting: Boolean = false,
     val handwritingLanguageTag: String = HandwritingLanguageOption.AUTO.tag,
     val customTheme: CustomThemeConfig = CustomThemeConfig(),
     val myPens: List<SavedPenPreset> = defaultPenPresets(),
     val savedPalettes: List<SavedColorPalette> = defaultColorPalettes(),
     val customStickers: List<String> = defaultCustomStickers(),
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val penBoxLayoutEnabled: Boolean = true,
     val featureFlags: com.example.platform.FeatureFlags = com.example.platform.FeatureFlags(),
     val stylusQuickMenuActions: List<StylusQuickMenuAction> = defaultStylusQuickMenuActions,
     val stylusQuickMenuColors: List<Int> = defaultStylusQuickMenuColors,
-    val enabledHomeModules: List<HomeWorkspaceModule> = defaultEnabledHomeModules,
     val overlayPaperColorArgb: Int = 0xFFFAF8F2.toInt(),
     val overlayPaperAlpha: Float = 0.92f,
     val floatingButtonStyle: FloatingButtonStyle = FloatingButtonStyle.SPLIT_CAPSULE,
@@ -694,7 +587,6 @@ data class PersonalizationSettings(
     val floatingButtonShowLabel: Boolean = true,
     val floatingButtonEdgeSnap: Boolean = true,
     val floatingButtonDoubleTapToggle: Boolean = true,
-    val workspaceProfile: WorkspaceProfile = WorkspaceProfile.FULL_STUDIO,
     val strokeStabilizerAmount: Float = 0.45f,
     val pressureCurveIntensity: Float = 1.0f,
     val defaultPenStyle: PenStyle = PenStyle.NORMAL,

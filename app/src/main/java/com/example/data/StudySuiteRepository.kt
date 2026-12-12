@@ -609,8 +609,10 @@ class LocalStudySuiteRepository(
         val assets = dirSize(File(context.filesDir, "thumbnails")) +
             dirSize(File(context.filesDir, "overlay_photos")) +
             dirSize(File(context.filesDir, "canvas_images"))
-        val dbDir = context.getDatabasePath("pandraw_database").parentFile
-        val dbBytes = dbDir?.listFiles()?.filter { it.name.startsWith("pandraw_database") }?.sumOf { it.length() } ?: 0L
+        val dbDir = context.getDatabasePath(PanDrawDatabase.DB_NAME).parentFile
+        val dbBytes = dbDir?.listFiles()
+            ?.filter { it.name.startsWith(PanDrawDatabase.DB_NAME) || it.name.startsWith("pandraw_history.db") }
+            ?.sumOf { it.length() } ?: 0L
         val total = pdfs + captures + assets + dbBytes
         WorkspaceStorageStats(
             totalBytes = total,

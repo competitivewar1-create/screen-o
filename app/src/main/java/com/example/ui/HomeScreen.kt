@@ -42,7 +42,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -56,14 +55,13 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -117,15 +115,11 @@ import com.example.model.CanvasWorkspaceMode
 import com.example.model.DocumentSortOrder
 import com.example.model.HomeFilterType
 import com.example.model.HomeTab
-import com.example.model.HomeWorkspaceModule
-import com.example.model.MascotId
 import com.example.model.NotebookFolderSummary
 import com.example.model.NotebookSummary
 import com.example.model.PdfDocumentSummary
 import com.example.model.SavedDrawingSummary
 import com.example.model.WhiteboardDraftSummary
-import com.example.model.WorkspaceProfile
-import com.example.model.defaultEnabledHomeModules
 import com.example.ui.theme.InkSwatchPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -143,7 +137,6 @@ private val homeNavTabs = listOf(
     NavTabMeta(HomeTab.STUDIO, R.string.tab_studio, Icons.Default.Home),
     NavTabMeta(HomeTab.NOTEBOOKS, R.string.tab_notebooks, Icons.AutoMirrored.Filled.MenuBook),
     NavTabMeta(HomeTab.PDF_STUDIO, R.string.tab_pdf_studio, Icons.Default.PictureAsPdf),
-    NavTabMeta(HomeTab.STUDY_TIMER, R.string.tab_study_timer, Icons.Default.Timer),
 )
 
 private enum class DocKind(val label: String) {
@@ -173,38 +166,20 @@ fun HomeScreen(
     activeTab: HomeTab,
     themeMode: AppThemeMode,
     isOverlayActive: Boolean,
-    isPremium: Boolean = false,
-    selectedMascot: MascotId = MascotId.TEAL_FOX,
-    activeWorkspaceProfile: WorkspaceProfile = WorkspaceProfile.FULL_STUDIO,
-    enabledModules: List<HomeWorkspaceModule> = defaultEnabledHomeModules,
     drawingHistory: List<SavedDrawingSummary>,
     notebooks: List<NotebookSummary> = emptyList(),
     pdfDocuments: List<PdfDocumentSummary> = emptyList(),
     folders: List<NotebookFolderSummary> = emptyList(),
     isGridView: Boolean = true,
     autoSaveDraft: WhiteboardDraftSummary?,
-    studyTodayMinutes: Int,
-    isTimerRunning: Boolean,
     captureCount: Int = 0,
-    signedInAccountLabel: String? = null,
     snackbarHostState: SnackbarHostState,
     onSelectTab: (HomeTab) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onToggleGridView: (Boolean) -> Unit = {},
     onToggleOverlay: (Boolean) -> Unit,
-    onStartButtonClicked: () -> Unit = { onToggleOverlay(!isOverlayActive) },
-    onSelectWorkspaceProfile: (WorkspaceProfile) -> Unit = {},
-    onToggleHomeModule: (HomeWorkspaceModule) -> Unit = {},
-    onEnableAllHomeModules: () -> Unit = {},
     onOpenCaptureVault: () -> Unit = {},
-    onOpenFriendRoom: () -> Unit = {},
     onOpenPersonalize: () -> Unit = {},
-    onOpenAllFeatures: () -> Unit = {},
-    onOpenFutureFeatures: () -> Unit = {},
-    onOpenPremium: () -> Unit = {},
-    onOpenRateDialog: () -> Unit = {},
-    onShareApp: () -> Unit = {},
-    onOpenAppUpdates: () -> Unit = {},
     onOpenNotebookStudio: () -> Unit = { onSelectTab(HomeTab.NOTEBOOKS) },
     onOpenDrawingStudio: () -> Unit = {},
     onOpenWhiteboard: () -> Unit,
@@ -235,7 +210,6 @@ fun HomeScreen(
     onDeleteFolder: (Long) -> Unit = {},
     pdfContent: @Composable () -> Unit,
     notebooksContent: @Composable () -> Unit,
-    timerContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -326,9 +300,8 @@ fun HomeScreen(
                                 onOpenScreenAnnotation = onOpenScreenAnnotation,
                                 onImportPdfFromHome = onImportPdfFromHome,
                                 onAnnotateScreenshot = onAnnotateScreenshot,
+                                onOpenCaptureVault = onOpenCaptureVault,
                                 onOpenPersonalize = onOpenPersonalize,
-                                onOpenFutureFeatures = onOpenFutureFeatures,
-                                onOpenAppUpdates = onOpenAppUpdates,
                                 onResumeDraft = onResumeDraft,
                                 onDiscardDraft = onDiscardDraft,
                                 onOpenSavedDrawing = onOpenSavedDrawing,
@@ -354,7 +327,6 @@ fun HomeScreen(
                             )
                             HomeTab.PDF_STUDIO -> pdfContent()
                             HomeTab.NOTEBOOKS -> notebooksContent()
-                            HomeTab.STUDY_TIMER -> timerContent()
                         }
                     }
                 }
@@ -380,9 +352,8 @@ private fun DashboardContent(
     onOpenScreenAnnotation: () -> Unit,
     onImportPdfFromHome: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
+    onOpenCaptureVault: () -> Unit,
     onOpenPersonalize: () -> Unit,
-    onOpenFutureFeatures: () -> Unit,
-    onOpenAppUpdates: () -> Unit,
     onResumeDraft: () -> Unit,
     onDiscardDraft: () -> Unit,
     onOpenSavedDrawing: (Long) -> Unit,
@@ -529,8 +500,8 @@ private fun DashboardContent(
                         modifier = Modifier.weight(1f)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_screenink_brand_1796977260525),
-                            contentDescription = "ScreenInk logo",
+                            painter = painterResource(id = R.drawable.ic_atelier_mark_1796979956557),
+                            contentDescription = "Atelier logo",
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
@@ -638,21 +609,17 @@ private fun DashboardContent(
                                         onAnnotateScreenshot()
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Capture Vault ($captureCount)") },
+                                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                                    onClick = {
+                                        showNewDocMenu = false
+                                        onOpenCaptureVault()
+                                    }
+                                )
                             }
                         }
 
-                        IconButton(
-                            onClick = onOpenFutureFeatures,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_future_hub_card")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "Cloud & Tools",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
                         IconButton(
                             onClick = onOpenPersonalize,
                             modifier = Modifier
@@ -926,7 +893,7 @@ private fun DashboardContent(
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
-                MinimalVersionFooter(onOpenAppUpdates = onOpenAppUpdates)
+                MinimalVersionFooter()
             }
         }
     }
@@ -1527,31 +1494,18 @@ private fun EmptyDocumentsState(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MinimalVersionFooter(
-    onOpenAppUpdates: () -> Unit,
-) {
+private fun MinimalVersionFooter() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 8.dp),
+            .padding(top = 4.dp, bottom = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        TextButton(
-            onClick = onOpenAppUpdates,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("home_updates_card")
-        ) {
-            Icon(
-                imageVector = Icons.Default.SystemUpdate,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "ScreenInk v${BuildConfig.VERSION_NAME} • Check for Updates",
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
+        Text(
+            text = "Atelier Digital Workspace • v${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
+

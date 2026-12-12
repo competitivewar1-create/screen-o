@@ -192,7 +192,6 @@ fun TopStudioBar(
     onToggleExport: () -> Unit,
     onClearRequest: () -> Unit,
     onHideUi: () -> Unit,
-    onOpenAiStudio: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -337,15 +336,6 @@ fun TopStudioBar(
                         onClick = onClearRequest,
                         testTag = "clear_canvas_button"
                     )
-                    if (onOpenAiStudio != null) {
-                        StudioIconButton(
-                            icon = Icons.Default.AutoAwesome,
-                            contentDescription = "Offline Study AI & Math Solver",
-                            onClick = onOpenAiStudio,
-                            tint = MaterialTheme.colorScheme.primary,
-                            testTag = "open_ai_studio_button"
-                        )
-                    }
                 }
             }
             }
@@ -1180,12 +1170,10 @@ fun StudioGridPopoverContent(
     onToggleDashed: () -> Unit,
     onToggleMinimap: () -> Unit,
     onToggleOverlay: (Boolean) -> Unit,
-    isPremium: Boolean = true,
     rulerVisible: Boolean = false,
     angleSnap15: Boolean = true,
     onToggleRuler: () -> Unit = {},
     onToggleAngleSnap15: () -> Unit = {},
-    onOpenPremium: () -> Unit = {},
     paperSize: PaperSize = PaperSize.INFINITE,
     onSelectPaperSize: (PaperSize) -> Unit = {},
 ) {
@@ -1224,7 +1212,6 @@ fun StudioGridPopoverContent(
             )
             styles.forEach { (style, label) ->
                 val isSelected = currentStyle == style
-                val locked = style.isPremium && !isPremium
                 val previewBg = when (style) {
                     CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
                     CanvasStyle.DARK_BOARD -> CanvasDarkBg
@@ -1239,9 +1226,7 @@ fun StudioGridPopoverContent(
                     ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clickable {
-                            if (locked) onOpenPremium() else onSelectStyle(style)
-                        }
+                        .clickable { onSelectStyle(style) }
                         .testTag("canvas_style_${style.name.lowercase()}")
                 ) {
                     Column(
@@ -1257,7 +1242,7 @@ fun StudioGridPopoverContent(
                                 .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         )
                         Text(
-                            text = if (locked) "🔒 $label" else label,
+                            text = label,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1289,9 +1274,9 @@ fun StudioGridPopoverContent(
 
         ProToggleRow(
             icon = Icons.Default.Tune,
-            label = if (!isPremium) "Interactive Ruler (Pro)" else "Interactive Ruler",
+            label = "Interactive Ruler",
             checked = rulerVisible,
-            onToggle = { if (!isPremium) onOpenPremium() else onToggleRuler() },
+            onToggle = onToggleRuler,
             testTag = "ruler_switch"
         )
         ProToggleRow(
@@ -1570,11 +1555,9 @@ fun ColorPalettePopoverContent(
     recentColors: List<Color>,
     onSelectColor: (Color) -> Unit,
     onOpacityChange: (Float) -> Unit,
-    isPremium: Boolean = false,
     savedPalettes: List<SavedColorPalette> = defaultColorPalettes(),
     onSavePalette: (String, List<Int>) -> Unit = { _, _ -> },
     onDeletePalette: (String) -> Unit = {},
-    onOpenPremium: () -> Unit = {},
 ) {
     val hsv = remember(selectedColor) {
         val arr = FloatArray(3)
@@ -1913,7 +1896,6 @@ fun StrokeWidthPopoverContent(
     onWidthChange: (Float) -> Unit,
     onHighlighterOpacityChange: (Float) -> Unit,
     onToggleDashed: () -> Unit,
-    isPremium: Boolean = true,
     activePenStyle: PenStyle = PenStyle.NORMAL,
     activeLinePattern: LinePattern = LinePattern.SOLID,
     activeLaserMode: LaserMode = LaserMode.SINGLE_COLOR,
@@ -1925,7 +1907,6 @@ fun StrokeWidthPopoverContent(
     onSelectEraserMode: (EraserMode) -> Unit = {},
     onApplyPenPreset: (SavedPenPreset) -> Unit = {},
     onSaveCurrentPen: () -> Unit = {},
-    onOpenPremium: () -> Unit = {},
     autoCorrectPenEnabled: Boolean = false,
     handwritingLanguageTag: String = HandwritingLanguageOption.AUTO.tag,
     onToggleAutoCorrectPen: () -> Unit = {},

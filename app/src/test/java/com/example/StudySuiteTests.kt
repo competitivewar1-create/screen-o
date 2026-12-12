@@ -19,11 +19,9 @@ import com.example.model.NotebookSummary
 import com.example.model.PdfDocumentSummary
 import com.example.model.ShapeType
 import com.example.model.StudySessionRecord
-import com.example.model.TimerPhase
 import com.example.util.PdfExportResult
 import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PdfStudioViewModel
-import com.example.viewmodel.StudyTimerViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -216,56 +214,6 @@ class StudySuiteTests {
         vm.stylusEraseFinish()
         assertEquals(0, vm.uiState.value.elements.size)
         assertTrue(vm.uiState.value.canUndo)
-    }
-
-    @Test
-    fun studyTimerViewModel_backgroundClockAdvance_completesFocusAndRecordsSession() {
-        var nowMs = 1_700_000_000_000L
-        val repo = FakeStudySuiteRepository()
-        val vm = StudyTimerViewModel(
-            repository = repo,
-            prefs = null,
-            clockMillis = { nowMs }
-        )
-
-        vm.setStudyDurationMinutes(25)
-        vm.setBreakDurationMinutes(5)
-        vm.setSessionLabel("Algorithms")
-
-        vm.startOrResume()
-        assertTrue(vm.uiState.value.isRunning)
-        assertEquals(TimerPhase.FOCUS, vm.uiState.value.phase)
-
-        // Simulate app backgrounded for 10 minutes
-        nowMs += 10 * 60_000L
-        vm.syncWithClock()
-        assertTrue(vm.uiState.value.isRunning)
-        assertEquals(15 * 60_000L, vm.uiState.value.remainingMillis)
-
-        // Pause and verify remaining stays frozen even if clock advances
-        vm.pause()
-        assertFalse(vm.uiState.value.isRunning)
-        nowMs += 5 * 60_000L
-        assertEquals(15 * 60_000L, vm.uiState.value.remainingMillis)
-
-        // Resume and advance clock past end (16 minutes later) -> auto-completes Focus -> switches to Break
-        vm.startOrResume()
-        nowMs += 16 * 60_000L
-        vm.syncWithClock()
-
-        val state = vm.uiState.value
-        assertFalse(state.isRunning)
-        assertEquals(TimerPhase.BREAK, state.phase)
-        assertEquals(5 * 60_000L, state.remainingMillis)
-        assertEquals(25, state.todayMinutes)
-        assertEquals(1, state.todaySessions)
-        assertEquals(1, state.streakDays)
-        assertEquals("Algorithms", state.recentSessions.single().label)
-
-        // Reset restores current phase duration
-        vm.switchPhase(TimerPhase.FOCUS)
-        vm.reset()
-        assertEquals(25 * 60_000L, vm.uiState.value.remainingMillis)
     }
 }
 

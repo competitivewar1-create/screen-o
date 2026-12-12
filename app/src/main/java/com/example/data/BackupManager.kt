@@ -238,8 +238,8 @@ object BackupManager {
         }
 
         val root = JSONObject().apply {
-            put("app", "ScreenInk")
-            put("schemaVersion", 4)
+            put("app", "Atelier")
+            put("schemaVersion", 5)
             put("exportedAt", System.currentTimeMillis())
             put("folders", foldersArr)
             put("notebooks", notebooksArr)
@@ -250,7 +250,7 @@ object BackupManager {
         }
 
         val jsonText = root.toString(2)
-        val fileName = "screenink_backup_${System.currentTimeMillis()}.screenink.json"
+        val fileName = "atelier_backup_${System.currentTimeMillis()}.atelier.json"
         val outDir = File(context.cacheDir, "backups").apply { mkdirs() }
         val cacheFile = File(outDir, fileName)
         cacheFile.writeText(jsonText)
@@ -261,7 +261,7 @@ object BackupManager {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                     put(MediaStore.Downloads.MIME_TYPE, "application/json")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ScreenInk")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Atelier")
                 }
                 val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 if (uri != null) {

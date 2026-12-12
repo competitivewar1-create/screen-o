@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,11 +33,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -50,14 +56,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,16 +75,22 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.BackupManager
 import com.example.data.ScreenInkSettingsStore
 import com.example.data.WorkspaceStorageStats
+import com.example.data.local.DocumentVersionEntity
+import com.example.data.local.PanDrawDatabase
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CanvasStyle
@@ -90,20 +105,21 @@ import com.example.model.ToolbarSize
 import com.example.ui.components.StylusMenuCustomizerDialog
 import com.example.ui.components.ThemeModeSegmentedRow
 import com.example.ui.theme.InkSwatchPalette
-import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.roundToInt
 
-@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonalizeScreen(
     settings: PersonalizationSettings,
-    isPremium: Boolean,
     settingsStore: ScreenInkSettingsStore,
     storageStats: WorkspaceStorageStats = WorkspaceStorageStats(),
     onSelectTheme: (AppThemeMode) -> Unit,
-    onOpenPremium: () -> Unit,
-    onOpenFutureFeatures: () -> Unit = {},
+    onRestoreVersionSnapshot: (DocumentVersionEntity) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -176,9 +192,7 @@ fun PersonalizeScreen(
                         item {
                             OverlayButtonSettingsSection(
                                 settings = settings,
-                                isPremium = isPremium,
                                 settingsStore = settingsStore,
-                                onOpenPremium = onOpenPremium,
                                 toolbarToolsExpanded = toolbarToolsExpanded,
                                 onToggleToolbarToolsExpanded = { toolbarToolsExpanded = !toolbarToolsExpanded }
                             )
@@ -195,9 +209,7 @@ fun PersonalizeScreen(
                         item {
                             PenAndStylusSection(
                                 settings = settings,
-                                isPremium = isPremium,
                                 settingsStore = settingsStore,
-                                onOpenPremium = onOpenPremium,
                                 onOpenStylusMenuCustomizer = { showStylusMenuCustomizer = true }
                             )
                         }
@@ -213,16 +225,20 @@ fun PersonalizeScreen(
                         item {
                             AppearanceAndLanguageSection(
                                 settings = settings,
-                                isPremium = isPremium,
                                 settingsStore = settingsStore,
-                                onSelectTheme = onSelectTheme,
-                                onOpenPremium = onOpenPremium
+                                onSelectTheme = onSelectTheme
                             )
                         }
                         item {
                             AutosaveAndExportSection(
                                 settings = settings,
                                 settingsStore = settingsStore
+                            )
+                        }
+                        item {
+                            BackupAndRecoverySection(
+                                onReplayOnboarding = onReplayOnboarding,
+                                onRestoreVersionSnapshot = onRestoreVersionSnapshot
                             )
                         }
                         item {
@@ -255,9 +271,7 @@ fun PersonalizeScreen(
 @Composable
 private fun OverlayButtonSettingsSection(
     settings: PersonalizationSettings,
-    isPremium: Boolean,
     settingsStore: ScreenInkSettingsStore,
-    onOpenPremium: () -> Unit,
     toolbarToolsExpanded: Boolean,
     onToggleToolbarToolsExpanded: () -> Unit,
 ) {
@@ -560,7 +574,7 @@ private fun OverlayButtonSettingsSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { settingsStore.enableAllToolbarTools(true) },
+                            onClick = { settingsStore.enableAllToolbarTools() },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Enable All $cap")
@@ -587,7 +601,7 @@ private fun OverlayButtonSettingsSection(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(
                                         checked = true,
-                                        onCheckedChange = { settingsStore.toggleToolbarTool(item, true) }
+                                        onCheckedChange = { settingsStore.toggleToolbarTool(item) }
                                     )
                                     Text(
                                         text = "${index + 1}. ${item.shortLabel}",
@@ -626,7 +640,7 @@ private fun OverlayButtonSettingsSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable { settingsStore.toggleToolbarTool(item, true) }
+                                    .clickable { settingsStore.toggleToolbarTool(item) }
                                     .testTag("add_overlay_tool_${item.name.lowercase()}")
                             ) {
                                 Row(
@@ -656,9 +670,7 @@ private fun OverlayButtonSettingsSection(
 @Composable
 private fun PenAndStylusSection(
     settings: PersonalizationSettings,
-    isPremium: Boolean,
     settingsStore: ScreenInkSettingsStore,
-    onOpenPremium: () -> Unit,
     onOpenStylusMenuCustomizer: () -> Unit,
 ) {
     SectionCard(title = stringResource(R.string.personalize_touch_stylus)) {
@@ -666,13 +678,13 @@ private fun PenAndStylusSection(
             FilterChip(
                 selected = settings.inputDrawMode == InputDrawMode.FINGER_AND_PEN,
                 onClick = { settingsStore.setInputDrawMode(InputDrawMode.FINGER_AND_PEN) },
-                label = { Text(stringResource(R.string.first_start_finger)) },
+                label = { Text(stringResource(R.string.input_mode_finger_stylus)) },
                 modifier = Modifier.testTag("input_finger_pen_chip")
             )
             FilterChip(
                 selected = settings.inputDrawMode == InputDrawMode.PEN_ONLY,
                 onClick = { settingsStore.setInputDrawMode(InputDrawMode.PEN_ONLY) },
-                label = { Text(stringResource(R.string.first_start_pen_only)) },
+                label = { Text(stringResource(R.string.input_mode_stylus_only)) },
                 modifier = Modifier.testTag("input_pen_only_chip")
             )
         }
@@ -781,10 +793,8 @@ private fun HandwritingLanguageSection(
 @Composable
 private fun AppearanceAndLanguageSection(
     settings: PersonalizationSettings,
-    isPremium: Boolean,
     settingsStore: ScreenInkSettingsStore,
     onSelectTheme: (AppThemeMode) -> Unit,
-    onOpenPremium: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionCard(title = stringResource(R.string.theme_label)) {
@@ -1020,6 +1030,186 @@ private fun AutosaveAndExportSection(
 }
 
 @Composable
+private fun BackupAndRecoverySection(
+    onReplayOnboarding: () -> Unit,
+    onRestoreVersionSnapshot: (DocumentVersionEntity) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val db = remember(context) { PanDrawDatabase.getInstance(context) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var recentVersions by remember { mutableStateOf<List<DocumentVersionEntity>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        recentVersions = withContext(Dispatchers.IO) {
+            db.documentVersionDao().getAllRecent().filter { it.docType == "whiteboard" }.take(5)
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    BackupManager.importBackupFromUri(context, db, uri)
+                }.onSuccess { outcome ->
+                    statusMessage = "Restored ${outcome.notebooksRestored} notebooks, ${outcome.drawingsRestored} drawings & boards, and ${outcome.foldersRestored} folders."
+                    recentVersions = withContext(Dispatchers.IO) {
+                        db.documentVersionDao().getAllRecent().filter { it.docType == "whiteboard" }.take(5)
+                    }
+                }.onFailure { err ->
+                    statusMessage = err.message ?: "Could not import selected backup file."
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(title = "Backup & Restore") {
+            Text(
+                text = "Export a portable .atelier.json archive of all notebooks, drawings, boards, PDFs, and recovery snapshots, or restore an existing backup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                BackupManager.exportFullBackup(context, db)
+                            }.onSuccess { outcome ->
+                                statusMessage = if (outcome.savedToDownloads) {
+                                    "Saved ${outcome.fileName} (${outcome.totalRecords} records) to Downloads/Atelier."
+                                } else {
+                                    "Created backup ${outcome.fileName} (${outcome.totalRecords} records)."
+                                }
+                                runCatching {
+                                    val shareUri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        outcome.cacheFile
+                                    )
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Atelier Backup"))
+                                }
+                            }.onFailure { err ->
+                                statusMessage = err.message ?: "Backup export failed."
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_export_backup_button")
+                ) {
+                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export Backup")
+                }
+
+                OutlinedButton(
+                    onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_import_backup_button")
+                ) {
+                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import Backup")
+                }
+            }
+
+            if (statusMessage != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onReplayOnboarding,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_replay_onboarding_button")
+            ) {
+                Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Replay Welcome Setup")
+            }
+        }
+
+        SectionCard(title = "Document Version Recovery") {
+            if (recentVersions.isEmpty()) {
+                Text(
+                    text = "No recovery snapshots saved yet. Save a recovery snapshot from any Drawing or Whiteboard export menu.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                recentVersions.forEach { version ->
+                    val timeStr = remember(version.createdAt) {
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                            .format(Date(version.createdAt))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = version.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${version.summary} • $timeStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(onClick = { onRestoreVersionSnapshot(version) }) {
+                                Text("Restore")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StorageAndAppInfoSection(
     storageStats: WorkspaceStorageStats,
 ) {
@@ -1044,7 +1234,7 @@ private fun StorageAndAppInfoSection(
         }
 
         SectionCard(title = "App Information") {
-            StorageBreakdownRow("Application", "ScreenInk Digital Workspace")
+            StorageBreakdownRow("Application", "Atelier Digital Workspace")
             StorageBreakdownRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             Text(
                 text = "Local-first storage keeps all notebooks, drawings, whiteboards, and PDFs saved reliably on your device.",

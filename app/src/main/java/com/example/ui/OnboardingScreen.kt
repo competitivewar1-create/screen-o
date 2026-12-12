@@ -62,7 +62,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppThemeMode
-import com.example.model.HomeWorkspaceModule
 import com.example.model.InputDrawMode
 import com.example.model.PersonalizationSettings
 import com.example.ui.components.ThemeModeSegmentedRow
@@ -70,7 +69,6 @@ import kotlinx.coroutines.launch
 
 private const val ONBOARDING_STEP_COUNT = 2
 
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun OnboardingScreen(
     hasOverlayPermission: Boolean,
@@ -78,12 +76,7 @@ fun OnboardingScreen(
     onOpenAppInfo: () -> Unit,
     onComplete: () -> Unit,
     settings: PersonalizationSettings = PersonalizationSettings(),
-    onToggleHomeModule: (HomeWorkspaceModule) -> Unit = {},
-    onSelectAllModules: () -> Unit = {},
     onSelectInputMode: (InputDrawMode) -> Unit = {},
-    onToggleAutoCorrect: (Boolean) -> Unit = {},
-    onToggleStylusMenu: (Boolean) -> Unit = {},
-    onToggleSmartFadeBar: (Boolean) -> Unit = {},
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
 ) {
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_STEP_COUNT })
@@ -283,25 +276,74 @@ private fun WelcomePreferencesPage(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Image(
-                painter = painterResource(R.drawable.img_onboarding_hero_1796660855567),
-                contentDescription = stringResource(R.string.app_name),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(148.dp)
-                    .clip(RoundedCornerShape(18.dp))
-            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_atelier_mark_1796979956557),
+                            contentDescription = stringResource(R.string.app_name),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Atelier Digital Studio",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Notebooks • Drawing • Whiteboard • Screen Ink",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            R.drawable.img_ws_notebook_1796977240611 to "Notebook",
+                            R.drawable.img_ws_drawing_1796977245597 to "Drawing",
+                            R.drawable.img_ws_whiteboard_1796977242113 to "Board",
+                            R.drawable.img_ws_screen_1796977241197 to "Screen"
+                        ).forEach { (resId, label) ->
+                            Image(
+                                painter = painterResource(resId),
+                                contentDescription = label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
+                    }
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Welcome to ScreenInk",
+                    text = "Welcome to Atelier",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Sketch over any app, annotate PDFs, and organize your study notes without clutter.",
+                    text = "Write natural notes, illustrate on layers, map ideas on an infinite board, and annotate PDFs or any screen.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -416,7 +458,7 @@ private fun OverlayPermissionPage(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Allow ScreenInk's floating toolbar so you can write or highlight directly on top of videos, slides, and websites.",
+                    text = "Allow Atelier's floating toolbar so you can write or highlight directly on top of videos, slides, and websites.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

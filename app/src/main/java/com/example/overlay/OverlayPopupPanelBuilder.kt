@@ -128,12 +128,10 @@ internal class OverlayPopupPanelBuilder(
     fun chip(
         label: String,
         selected: Boolean,
-        proLocked: Boolean = false,
         onClick: () -> Unit,
     ): TextView {
-        val display = if (proLocked) "🔒 $label" else label
         return TextView(context).apply {
-            text = display
+            text = label
             setTextColor(if (selected) Color.WHITE else textPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -415,7 +413,6 @@ internal class OverlayPopupPanelBuilder(
     }
 
     fun buildPenPopup(
-        isPremium: Boolean,
         activeStyle: PenStyle,
         activePattern: LinePattern,
         activeWidthDp: Float,
@@ -739,7 +736,6 @@ internal class OverlayPopupPanelBuilder(
     }
 
     fun buildShortcutRingPopup(
-        isPremium: Boolean,
         activeTool: OverlayTool,
         activeColor: Int,
         autoCorrectEnabled: Boolean,
@@ -825,7 +821,6 @@ internal class OverlayPopupPanelBuilder(
     }
 
     fun buildPaperPopup(
-        isPremium: Boolean,
         activePaper: OverlayPaperStyle,
         activePaperColorArgb: Int,
         activePaperOpacity: Float,
@@ -840,9 +835,8 @@ internal class OverlayPopupPanelBuilder(
         body.addView(sectionLabel("Background Sheet"))
         val (pScroll, pRow) = chipRow()
         OverlayPaperStyle.entries.forEach { paper ->
-            val locked = paper.isPremium && !isPremium
             val label = paper.name.lowercase().replace("_", " ").replaceFirstChar { it.uppercase() }
-            pRow.addView(chip(label, activePaper == paper, locked) { onSelectPaper(paper) })
+            pRow.addView(chip(label, activePaper == paper) { onSelectPaper(paper) })
         }
         body.addView(pScroll)
 
@@ -868,8 +862,7 @@ internal class OverlayPopupPanelBuilder(
         rRow.addView(
             chip(
                 if (rulerVisible) "Hide Ruler" else "Show Ruler",
-                selected = rulerVisible,
-                proLocked = !isPremium
+                selected = rulerVisible
             ) { onToggleRuler() }
         )
         body.addView(rScroll)
@@ -1013,7 +1006,7 @@ internal class OverlayPopupPanelBuilder(
         onStopOverlay: () -> Unit,
         onClose: () -> Unit,
     ): LinearLayout {
-        val (root, body) = createPanelContainer("⚡ ScreenInk Floating Hub", onClose)
+        val (root, body) = createPanelContainer("⚡ Atelier Floating Hub", onClose)
 
         // 1. Primary Mode & Bar Switch Row
         body.addView(sectionLabel("Quick Controls (${floatingButtonStyle.displayName})"))
@@ -1141,7 +1134,7 @@ internal class OverlayPopupPanelBuilder(
 
     /**
      * Live Floating Button Type & Full Overlay Customizer — customize style, size, opacity,
-     * accent color, label badge, edge snap, double-tap, all 29 toolbar tools & all 18 quick actions!
+     * accent color, label badge, edge snap, double-tap, all 28 toolbar tools & all 18 quick actions!
      */
     fun buildFloatingButtonCustomizePopup(
         activeButtonStyle: FloatingButtonStyle,
@@ -1244,7 +1237,7 @@ internal class OverlayPopupPanelBuilder(
 
         body.addView(sectionLabel("6. Floating Toolbar Tools (${enabledTools.size}/${ToolbarItemId.entries.size})"))
         val (bulkScroll, bulkRow) = chipRow()
-        bulkRow.addView(chip("+ Enable All 29", enabledTools.size == ToolbarItemId.entries.size) {
+        bulkRow.addView(chip("+ Enable All 28", enabledTools.size == ToolbarItemId.entries.size) {
             onEnableAllToolbarTools()
         })
         bulkRow.addView(chip("↺ Reset Default", false) { onResetToolbarTools() })
@@ -1274,7 +1267,6 @@ internal class OverlayPopupPanelBuilder(
     }
 
     fun buildMorePopup(
-        isPremium: Boolean,
         activeTool: OverlayTool,
         laserMode: LaserMode,
         angleSnap15: Boolean,
@@ -1315,7 +1307,7 @@ internal class OverlayPopupPanelBuilder(
         body.addView(sectionLabel("Floating Button & Toolbar Add-Ons"))
         val (custScroll, custRow) = chipRow()
         custRow.addView(chip("🔘 Type: ${floatingButtonStyle.displayName}", true) { onOpenFloatingCustomizer() })
-        custRow.addView(chip("+ Add Tools ($enabledToolsCount/29)", true) { onOpenFloatingCustomizer() })
+        custRow.addView(chip("+ Add Tools ($enabledToolsCount/28)", true) { onOpenFloatingCustomizer() })
         body.addView(custScroll)
 
         body.addView(sectionLabel("Shapes & Smart Tools"))
@@ -1353,8 +1345,8 @@ internal class OverlayPopupPanelBuilder(
         val (bScroll, bRow) = chipRow()
         bRow.addView(chip("Glass: ${(toolbarOpacity * 100).roundToInt()}%", false) { onCycleOpacity() })
         bRow.addView(chip(if (smartAutoFade) "Auto-Fade: ON" else "Auto-Fade: OFF", smartAutoFade) { onToggleSmartFade() })
-        bRow.addView(chip("2-Tool Pill", shrinkTwoTools, proLocked = !isPremium) { onToggleShrinkTwoTools() })
-        bRow.addView(chip("Clear on Hand", clearOnHand, proLocked = !isPremium) { onToggleClearOnHand() })
+        bRow.addView(chip("2-Tool Pill", shrinkTwoTools) { onToggleShrinkTwoTools() })
+        bRow.addView(chip("Clear on Hand", clearOnHand) { onToggleClearOnHand() })
         body.addView(bScroll)
 
         body.addView(sectionLabel("Overlay & Capture"))
@@ -1362,7 +1354,7 @@ internal class OverlayPopupPanelBuilder(
         aRow.addView(chip("Redo", false) { onRedo() })
         aRow.addView(chip("📸 Capture & PDF", true) { onOpenCaptureMenu() })
         aRow.addView(chip("👁 Hide 3.5s", false) { onScreenshotHide() })
-        aRow.addView(chip("⏱ Timer", false, proLocked = !isPremium) { onOpenTimer() })
+        aRow.addView(chip("⏱ Timer", false) { onOpenTimer() })
         aRow.addView(chip("💾 Save PNG", false) { onSavePng() })
         aRow.addView(chip("Size: ${toolbarSize.name.first()}", false) { onCycleBarSize() })
         aRow.addView(chip("Dock: ${dockEdge.name}", false) { onCycleDockEdge() })

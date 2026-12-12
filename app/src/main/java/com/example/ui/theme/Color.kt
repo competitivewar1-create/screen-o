@@ -2,7 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ScreenInk Premium Minimal Palette: Warm White, Soft Neutral Grey, Muted Violet, Deep Charcoal
+// Atelier Minimal Palette: Warm White, Soft Neutral Grey, Muted Violet, Deep Charcoal
 val VioletPrimary = Color(0xFF6D5BD0)
 val VioletPrimaryPressed = Color(0xFF5848B8)
 val VioletBright = Color(0xFFA190FF)

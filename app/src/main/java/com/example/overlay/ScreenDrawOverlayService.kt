@@ -50,7 +50,6 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.HandwritingAutoCorrectEngine
-import com.example.data.LocalBillingRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
 import com.example.model.AppThemeMode
@@ -59,7 +58,6 @@ import com.example.model.EraserMode
 import com.example.model.FloatingButtonStyle
 import com.example.model.LaserMode
 import com.example.model.LinePattern
-import com.example.model.MascotId
 import com.example.model.OverlayPaperStyle
 import com.example.model.PenStyle
 import com.example.model.SavedPenPreset
@@ -93,7 +91,7 @@ import kotlin.math.roundToInt
 class ScreenDrawOverlayService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "pandraw_overlay_channel"
+        private const val CHANNEL_ID = "atelier_overlay_channel"
         private const val NOTIFICATION_ID = 4091
         private const val ACTION_STOP = "com.example.overlay.ACTION_STOP"
         private const val ACTION_TOGGLE_DRAW = "com.example.overlay.ACTION_TOGGLE_DRAW"
@@ -160,7 +158,6 @@ class ScreenDrawOverlayService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var windowManager: WindowManager
     private lateinit var settingsStore: ScreenInkSettingsStore
-    private lateinit var billingRepo: LocalBillingRepository
     private lateinit var handwritingEngine: HandwritingAutoCorrectEngine
     private lateinit var captureRepo: OverlayCaptureRepository
     private var isScreenCapturing = false
@@ -241,7 +238,28 @@ class ScreenDrawOverlayService : Service() {
     private var isCountdownMode = true
     private var timerMillis = 60_000L
 
-    private val overlayPrefs by lazy { getSharedPreferences("pandraw_overlay_prefs", MODE_PRIVATE) }
+    private val overlayPrefs by lazy { openMigratedOverlayPrefs() }
+
+    private fun openMigratedOverlayPrefs(): android.content.SharedPreferences {
+        val target = getSharedPreferences("atelier_overlay_prefs", MODE_PRIVATE)
+        if (target.all.isEmpty()) {
+            val legacy = getSharedPreferences("pandraw_overlay_prefs", MODE_PRIVATE)
+            if (legacy.all.isNotEmpty()) {
+                val editor = target.edit()
+                legacy.all.forEach { (k, v) ->
+                    when (v) {
+                        is Boolean -> editor.putBoolean(k, v)
+                        is Int -> editor.putInt(k, v)
+                        is Long -> editor.putLong(k, v)
+                        is Float -> editor.putFloat(k, v)
+                        is String -> editor.putString(k, v)
+                    }
+                }
+                editor.apply()
+            }
+        }
+        return target
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -253,7 +271,6 @@ class ScreenDrawOverlayService : Service() {
         }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         settingsStore = ScreenInkSettingsStore(this)
-        billingRepo = LocalBillingRepository(this)
         handwritingEngine = HandwritingAutoCorrectEngine(this)
         captureRepo = OverlayCaptureRepository.getInstance(this)
         autoCorrectPenEnabled = settingsStore.settings.value.autoCorrectHandwriting
@@ -418,7 +435,7 @@ class ScreenDrawOverlayService : Service() {
         val modeLabel = if (isHandPassThrough) "Use App (Tap: Draw)" else "Drawing (Tap: App)"
         val slideSuffix = canvasView?.let { " • Slide ${it.currentSlideIndex + 1}/${it.slideCount}" } ?: ""
         val title = if (isRecording) {
-            "● REC ${formatTimer(recordingElapsedSec * 1000L)} • ScreenInk Lesson"
+            "● REC ${formatTimer(recordingElapsedSec * 1000L)} • Atelier Lesson"
         } else {
             "${getString(R.string.overlay_notification_title)}$slideSuffix"
         }
@@ -482,9 +499,7 @@ class ScreenDrawOverlayService : Service() {
 
     private fun syncSettingsToCanvas() {
         val s = settingsStore.settings.value
-        val pro = billingRepo.state.value.isPremium
         autoCorrectPenEnabled = s.autoCorrectHandwriting
-        canvasView?.setPremiumState(pro)
         canvasView?.setPaperColor(s.overlayPaperColorArgb)
         canvasView?.setPaperOpacity(s.overlayPaperAlpha)
         canvasView?.setInputSettings(
@@ -509,18 +524,15 @@ class ScreenDrawOverlayService : Service() {
     private fun attachOverlayViews(): Boolean {
         return try {
             val s = settingsStore.settings.value
-            val pro = billingRepo.state.value.isPremium
             val drawingView = OverlayDrawingCanvasView(
                 context = this,
                 onRequestTextAt = { x, y -> showTextEntryPopup(x, y) },
                 onSelectionChanged = { hasSel -> updateLassoBarVisibility(hasSel) },
-                onProFeatureBlocked = { msg -> showToast(msg) },
                 onPenStrokeCommitted = { strokeId -> handleOverlayPenStrokeCommitted(strokeId) },
                 onRequestShortcutRing = { anchorX, anchorY ->
                     showShortcutRingPopup(anchorX, anchorY)
                 }
             ).apply {
-                setPremiumState(pro)
                 setPaperColor(s.overlayPaperColorArgb)
                 setPaperOpacity(s.overlayPaperAlpha)
                 setInputSettings(s.inputDrawMode, s.palmRejectionEnabled, s.penButtonEraserEnabled, s.penShortcutRingEnabled)
@@ -627,20 +639,6 @@ class ScreenDrawOverlayService : Service() {
         }
     }
 
-    private fun mascotEmoji(id: MascotId): String = when (id) {
-        MascotId.TEAL_FOX -> "🦊"
-        MascotId.CLOUD_OWL -> "🦉"
-        MascotId.INK_FROG -> "🐸"
-        MascotId.MINT_PANDA -> "🐼"
-        MascotId.STAR_CAT -> "🐱"
-        MascotId.ROBO_NIB -> "🤖"
-        MascotId.ASTRO_DUCK -> "🦆"
-        MascotId.DRAGON_BRUSH -> "🐉"
-        MascotId.CYBER_KOI -> "🐟"
-        MascotId.CORGI_ARTIST -> "🐶"
-        MascotId.CRYSTAL_AXOLOTL -> "🦄"
-        MascotId.GOLD_PHOENIX -> "🔥"
-    }
 
     private fun resolveGlassBackgroundColor(): Int {
         val s = settingsStore.settings.value
@@ -780,7 +778,7 @@ class ScreenDrawOverlayService : Service() {
         expanded.addView(fullscreenBtn)
 
         val collapseBtn = TextView(this).apply {
-            text = mascotEmoji(s.selectedMascot)
+            text = "✦"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setPadding(dp(4), dp(6), dp(6), dp(6))
             contentDescription = "Collapse toolbar to floating button"
@@ -855,7 +853,6 @@ class ScreenDrawOverlayService : Service() {
         val accent = if (isHandPassThrough) 0xFFFF5A36.toInt() else s.floatingButtonAccentArgb
         val accentBg = applyAlpha(accent, btnOpacity)
         val glassBg = applyAlpha(if (dark) 0xFF0E1D2B.toInt() else 0xFFF8FCFF.toInt(), btnOpacity)
-        val mascot = mascotEmoji(s.selectedMascot)
         val toolGlyph = activeToolGlyph()
         val textCol = if (dark) Color.WHITE else 0xFF0F2433.toInt()
         val showLabel = s.floatingButtonShowLabel
@@ -953,7 +950,7 @@ class ScreenDrawOverlayService : Service() {
                     addView(makeInkDotView((11 * scale).roundToInt().coerceIn(9, 15)))
                     addView(TextView(context).apply {
                         val modeWord = if (isHandPassThrough) "Screen" else "Draw"
-                        text = if (showLabel) "$mascot $toolGlyph $modeWord" else "$mascot $toolGlyph"
+                        text = if (showLabel) "✦ $toolGlyph $modeWord" else "✦ $toolGlyph"
                         setTextColor(Color.WHITE)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 16f))
                         typeface = Typeface.DEFAULT_BOLD
@@ -977,7 +974,7 @@ class ScreenDrawOverlayService : Service() {
                         setColor(0x33FFFFFF)
                         cornerRadius = dp(16).toFloat()
                     }
-                    contentDescription = "Expand ScreenInk toolbar"
+                    contentDescription = "Expand Atelier toolbar"
                 }
                 attachDragOrClickListener(
                     target = barChip,
@@ -1095,7 +1092,7 @@ class ScreenDrawOverlayService : Service() {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     addView(TextView(context).apply {
-                        text = "⋮\n$mascot\n$toolGlyph"
+                        text = "⋮\n✦\n$toolGlyph"
                         setTextColor(Color.WHITE)
                         gravity = Gravity.CENTER
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(10.5f, 15f))
@@ -1239,15 +1236,14 @@ class ScreenDrawOverlayService : Service() {
         toolbarButtons.clear()
         penBoxButtons.clear()
         val s = settingsStore.settings.value
-        val pro = billingRepo.state.value.isPremium
         val dark = isDarkUi()
 
-        if (s.penBoxLayoutEnabled && !(s.shrinkToolbarToTwoTools && pro)) {
-            buildAllVisiblePenBoxRow(row, dark, pro)
+        if (s.penBoxLayoutEnabled && !s.shrinkToolbarToTwoTools) {
+            buildAllVisiblePenBoxRow(row, dark)
             return
         }
 
-        val itemsToShow = if (s.shrinkToolbarToTwoTools && pro) {
+        val itemsToShow = if (s.shrinkToolbarToTwoTools) {
             listOf(ToolbarItemId.HAND, ToolbarItemId.PEN, ToolbarItemId.MORE)
         } else {
             s.toolbarOrder
@@ -1292,7 +1288,7 @@ class ScreenDrawOverlayService : Service() {
         }
     }
 
-    private fun buildAllVisiblePenBoxRow(row: LinearLayout, dark: Boolean, isPro: Boolean) {
+    private fun buildAllVisiblePenBoxRow(row: LinearLayout, dark: Boolean) {
         fun dividerView(): View = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(1), dp(26)).apply {
                 marginStart = dp(4)
@@ -1516,7 +1512,6 @@ class ScreenDrawOverlayService : Service() {
     private fun onToolbarItemClicked(itemId: ToolbarItemId, anchorView: View? = null) {
         wakeSmartToolbar()
         lastAnchorView = anchorView
-        val pro = billingRepo.state.value.isPremium
         when (itemId) {
             ToolbarItemId.HAND -> toggleHandPassThrough(!isHandPassThrough)
             ToolbarItemId.PEN -> {
@@ -1641,15 +1636,10 @@ class ScreenDrawOverlayService : Service() {
             }
             ToolbarItemId.CLEAR_ALL -> canvasView?.clearStrokes()
             ToolbarItemId.RULER -> {
-                if (!pro) showToast("Interactive Ruler requires ScreenInk Pro")
-                else canvasView?.toggleRuler()
+                canvasView?.toggleRuler()
             }
             ToolbarItemId.AUTO_CORRECT -> showAutoCorrectPopup(anchorView)
             ToolbarItemId.PALETTE -> showPenPopup(anchorView)
-            ToolbarItemId.TIMER -> {
-                if (!pro) showToast("Screen Stopwatch & Countdown requires ScreenInk Pro")
-                else toggleTimerOverlay()
-            }
             ToolbarItemId.HIDE_INK -> {
                 isInkVisible = !isInkVisible
                 canvasView?.visibility = if (isInkVisible) View.VISIBLE else View.GONE
@@ -1738,7 +1728,7 @@ class ScreenDrawOverlayService : Service() {
 
     private fun toggleHandPassThrough(passThrough: Boolean) {
         isHandPassThrough = passThrough
-        if (passThrough && settingsStore.settings.value.clearOnSwitchToHand && billingRepo.state.value.isPremium) {
+        if (passThrough && settingsStore.settings.value.clearOnSwitchToHand) {
             canvasView?.clearStrokes()
         }
         val view = canvasView ?: return
@@ -1786,10 +1776,8 @@ class ScreenDrawOverlayService : Service() {
     private fun showPenPopup(anchorView: View? = lastAnchorView) {
         lastAnchorView = anchorView
         val builder = currentPanelBuilder()
-        val isPro = billingRepo.state.value.isPremium
         val s = settingsStore.settings.value
         val panel = builder.buildPenPopup(
-            isPremium = isPro,
             activeStyle = activePenStyle,
             activePattern = activeLinePattern,
             activeWidthDp = activeWidthDp,
@@ -1866,7 +1854,7 @@ class ScreenDrawOverlayService : Service() {
                 showPenPopup(anchorView)
             },
             onSavePalette = {
-                settingsStore.addColorPalette("Custom ${s.savedPalettes.size + 1}", inkPalette.take(8), isPro)
+                settingsStore.addColorPalette("Custom ${s.savedPalettes.size + 1}", inkPalette.take(8))
                 showToast("Palette saved")
                 showPenPopup(anchorView)
             },
@@ -1901,7 +1889,7 @@ class ScreenDrawOverlayService : Service() {
                     linePattern = activeLinePattern,
                     strokeWidth = activeWidthDp
                 )
-                settingsStore.addPenPreset(preset, isPremium = true)
+                settingsStore.addPenPreset(preset)
                 showToast("Saved to My Pens")
                 showPenPopup(anchorView)
             },
@@ -1941,7 +1929,6 @@ class ScreenDrawOverlayService : Service() {
         lastAnchorView = anchor
         val builder = currentPanelBuilder()
         val s = settingsStore.settings.value
-        val pro = billingRepo.state.value.isPremium
         val panel = builder.buildFloatingHubPopup(
             isHandPassThrough = isHandPassThrough,
             isInkVisible = isInkVisible,
@@ -2044,13 +2031,9 @@ class ScreenDrawOverlayService : Service() {
             onOpenPaper = { showPaperPopup(anchor) },
             onOpenCapture = { showCapturePopup(anchor) },
             onToggleRuler = {
-                if (!pro) {
-                    showToast("Interactive Ruler requires ScreenInk Pro")
-                } else {
-                    val vis = canvasView?.toggleRuler() ?: false
-                    showToast(if (vis) "Ruler shown" else "Ruler hidden")
-                    dismissAllPopups()
-                }
+                val vis = canvasView?.toggleRuler() ?: false
+                showToast(if (vis) "Ruler shown" else "Ruler hidden")
+                dismissAllPopups()
             },
             onToggleAutoCorrect = {
                 autoCorrectPenEnabled = !autoCorrectPenEnabled
@@ -2185,7 +2168,7 @@ class ScreenDrawOverlayService : Service() {
                 showFloatingButtonCustomizerPopup(nextAnchor)
             },
             onToggleToolbarTool = { item ->
-                val ok = settingsStore.toggleToolbarTool(item, isPremium = true)
+                val ok = settingsStore.toggleToolbarTool(item)
                 if (!ok) {
                     showToast("Keep at least 2 tools on toolbar")
                 } else {
@@ -2195,10 +2178,10 @@ class ScreenDrawOverlayService : Service() {
                 showFloatingButtonCustomizerPopup(anchor)
             },
             onEnableAllToolbarTools = {
-                settingsStore.enableAllToolbarTools(isPremium = true)
+                settingsStore.enableAllToolbarTools()
                 toolRow?.let { populateToolbarButtons(it) }
                 refreshToolbarStates()
-                showToast("All 29 tools added to floating bar")
+                showToast("All 28 tools added to floating bar")
                 showFloatingButtonCustomizerPopup(anchor)
             },
             onResetToolbarTools = {
@@ -2223,10 +2206,8 @@ class ScreenDrawOverlayService : Service() {
         isCustomizing: Boolean = false,
     ) {
         val builder = currentPanelBuilder()
-        val isPro = billingRepo.state.value.isPremium
         val currentSettings = settingsStore.settings.value
         val panel = builder.buildShortcutRingPopup(
-            isPremium = isPro,
             activeTool = activeTool,
             activeColor = activeColor,
             autoCorrectEnabled = autoCorrectPenEnabled,
@@ -2474,23 +2455,17 @@ class ScreenDrawOverlayService : Service() {
     private fun showPaperPopup(anchorView: View? = lastAnchorView) {
         lastAnchorView = anchorView
         val builder = currentPanelBuilder()
-        val isPro = billingRepo.state.value.isPremium
         val s = settingsStore.settings.value
         val panel = builder.buildPaperPopup(
-            isPremium = isPro,
             activePaper = activePaperStyle,
             activePaperColorArgb = s.overlayPaperColorArgb,
             activePaperOpacity = s.overlayPaperAlpha,
             rulerVisible = canvasView?.rulerVisible == true,
             onSelectPaper = { paper ->
-                if (paper.isPremium && !isPro) {
-                    showToast("${paper.name.lowercase()} paper requires ScreenInk Pro")
-                } else {
-                    activePaperStyle = paper
-                    canvasView?.setPaperStyle(paper)
-                    refreshToolbarStates()
-                    showPaperPopup(anchorView)
-                }
+                activePaperStyle = paper
+                canvasView?.setPaperStyle(paper)
+                refreshToolbarStates()
+                showPaperPopup(anchorView)
             },
             onSelectPaperColor = { colorArgb ->
                 settingsStore.setOverlayPaperColorArgb(colorArgb)
@@ -2512,12 +2487,8 @@ class ScreenDrawOverlayService : Service() {
                 refreshToolbarStates()
             },
             onToggleRuler = {
-                if (!isPro) {
-                    showToast("Interactive Ruler requires ScreenInk Pro")
-                } else {
-                    canvasView?.toggleRuler()
-                    showPaperPopup(anchorView)
-                }
+                canvasView?.toggleRuler()
+                showPaperPopup(anchorView)
             },
             onClose = { dismissAllPopups() }
         )
@@ -2599,10 +2570,8 @@ class ScreenDrawOverlayService : Service() {
     private fun showMorePopup(anchorView: View? = lastAnchorView) {
         lastAnchorView = anchorView
         val builder = currentPanelBuilder()
-        val isPro = billingRepo.state.value.isPremium
         val s = settingsStore.settings.value
         val panel = builder.buildMorePopup(
-            isPremium = isPro,
             activeTool = activeTool,
             laserMode = activeLaserMode,
             angleSnap15 = angleSnap15,
@@ -2651,12 +2620,8 @@ class ScreenDrawOverlayService : Service() {
             onOpenCaptureMenu = { showCapturePopup(anchorView) },
             onScreenshotHide = { triggerScreenshotHideMode() },
             onOpenTimer = {
-                if (!isPro) {
-                    showToast("Overlay Stopwatch / Countdown requires ScreenInk Pro")
-                } else {
-                    dismissAllPopups()
-                    toggleTimerOverlay()
-                }
+                dismissAllPopups()
+                toggleTimerOverlay()
             },
             onSavePng = { saveOverlayPng(); dismissAllPopups() },
             onCycleOpacity = {
@@ -2672,22 +2637,14 @@ class ScreenDrawOverlayService : Service() {
                 showMorePopup(anchorView)
             },
             onToggleShrinkTwoTools = {
-                if (!isPro) {
-                    showToast("2-Tool Shrink requires ScreenInk Pro")
-                } else {
-                    settingsStore.setShrinkToolbarToTwoTools(!s.shrinkToolbarToTwoTools)
-                    toolRow?.let { populateToolbarButtons(it) }
-                    refreshToolbarStates()
-                    showMorePopup(anchorView)
-                }
+                settingsStore.setShrinkToolbarToTwoTools(!s.shrinkToolbarToTwoTools)
+                toolRow?.let { populateToolbarButtons(it) }
+                refreshToolbarStates()
+                showMorePopup(anchorView)
             },
             onToggleClearOnHand = {
-                if (!isPro) {
-                    showToast("Clear on Hand requires ScreenInk Pro")
-                } else {
-                    settingsStore.setClearOnSwitchToHand(!s.clearOnSwitchToHand)
-                    showMorePopup(anchorView)
-                }
+                settingsStore.setClearOnSwitchToHand(!s.clearOnSwitchToHand)
+                showMorePopup(anchorView)
             },
             onCycleBarSize = {
                 val all = ToolbarSize.entries
@@ -3010,8 +2967,8 @@ class ScreenDrawOverlayService : Service() {
             }
             setOnClickListener {
                 val glyph = input.text?.toString()?.trim().orEmpty()
-                val ok = settingsStore.addCustomSticker(glyph, billingRepo.state.value.isPremium)
-                showToast(if (ok) "Added $glyph" else "Unlock up to 100 stickers in Pro")
+                val ok = settingsStore.addCustomSticker(glyph)
+                showToast(if (ok) "Added $glyph" else "Could not add sticker")
                 dismissAllPopups()
                 showMorePopup()
             }
@@ -3138,13 +3095,13 @@ class ScreenDrawOverlayService : Service() {
             }
             val pdfResult = if (savedItems.isNotEmpty()) {
                 captureRepo.exportCapturesAsPdf(
-                    title = "ScreenInk Slides (${savedItems.size}p)",
+                    title = "Atelier Slides (${savedItems.size}p)",
                     items = savedItems,
                     saveToDownloads = true
                 )
             } else null
             if (pdfResult != null) {
-                showToast("Exported ${savedItems.size} slides to PDF (Downloads/ScreenInk & Vault)")
+                showToast("Exported ${savedItems.size} slides to PDF (Downloads/Atelier & Vault)")
             } else {
                 showToast("Saved ${savedItems.size} slides to Vault")
             }
@@ -3300,7 +3257,7 @@ class ScreenDrawOverlayService : Service() {
             mediaRecorder = recorder
 
             val vd = projection.createVirtualDisplay(
-                "ScreenInkLessonRec",
+                "AtelierLessonRec",
                 recW,
                 recH,
                 densityDpi,
@@ -3546,7 +3503,7 @@ class ScreenDrawOverlayService : Service() {
             projectionManager.getMediaProjection(resultCode, data)
         }.getOrNull() ?: return null
 
-        val thread = HandlerThread("ScreenInkCaptureThread").apply { start() }
+        val thread = HandlerThread("AtelierCaptureThread").apply { start() }
         val handler = Handler(thread.looper)
         var imageReader: ImageReader? = null
         var virtualDisplay: VirtualDisplay? = null
@@ -3562,7 +3519,7 @@ class ScreenDrawOverlayService : Service() {
             val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             imageReader = reader
             virtualDisplay = projection.createVirtualDisplay(
-                "ScreenInkCapture",
+                "AtelierCapture",
                 width,
                 height,
                 densityDpi,
@@ -3638,7 +3595,7 @@ class ScreenDrawOverlayService : Service() {
         serviceScope.launch {
             val saved = ImageUtils.saveBitmapToGallery(this@ScreenDrawOverlayService, bitmap)
             bitmap.recycle()
-            showToast(if (saved) "Saved PNG to Pictures/ScreenInk" else "Could not save overlay PNG")
+            showToast(if (saved) "Saved PNG to Pictures/Atelier" else "Could not save overlay PNG")
         }
     }
 

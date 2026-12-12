@@ -37,9 +37,8 @@ import com.example.model.PaperSize
 import com.example.model.PenStyle
 import com.example.model.PersonalizationSettings
 import com.example.model.StickyNoteDraftState
-import com.example.platform.AiExecutionResult
 import com.example.platform.FeatureFlags
-import com.example.platform.LocalOfflineAiService
+import com.example.platform.ShapeRecognitionEngine
 import com.example.util.PdfExportResult
 import com.example.util.SvgExportResult
 import com.example.util.SvgExporter
@@ -101,15 +100,14 @@ class PanDrawViewModel(
     private var objectDragIsResize = false
     private var objectDragUndoPushed = false
     private var autosaveEnabledFlag = true
-    private var maxUndoSteps = FREE_UNDO_STEPS
+    private var maxUndoSteps = MAX_UNDO_STEPS
     private var latestPointerPressure = 0f
     private var featureFlags = FeatureFlags()
 
     companion object {
         const val MIN_ZOOM = 0.20f
         const val MAX_ZOOM = 8.0f
-        const val FREE_UNDO_STEPS = 15
-        const val PREMIUM_UNDO_STEPS = 30
+        const val MAX_UNDO_STEPS = 30
 
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -121,19 +119,6 @@ class PanDrawViewModel(
                     return PanDrawViewModel(repo) as T
                 }
             }
-    }
-
-    fun setPremiumEntitlement(isPremium: Boolean) {
-        maxUndoSteps = if (isPremium) PREMIUM_UNDO_STEPS else FREE_UNDO_STEPS
-        _uiState.update { state ->
-            val trimmedUndo = state.undoStack.takeLast(maxUndoSteps)
-            val trimmedRedo = state.redoStack.takeLast(maxUndoSteps)
-            if (trimmedUndo.size == state.undoStack.size && trimmedRedo.size == state.redoStack.size) {
-                state
-            } else {
-                state.copy(undoStack = trimmedUndo, redoStack = trimmedRedo)
-            }
-        }
     }
 
     fun currentUndoStepLimit(): Int = maxUndoSteps
@@ -1726,7 +1711,7 @@ class PanDrawViewModel(
                 !active.isHighlighter &&
                 active.points.size >= 8
             ) {
-                LocalOfflineAiService.recognizeDrawnShape(active.points)
+                ShapeRecognitionEngine.recognizeDrawnShape(active.points)
             } else null
 
             _uiState.update { current ->
@@ -1894,65 +1879,6 @@ class PanDrawViewModel(
                 elements = payload.elements,
                 undoStack = nextUndo,
                 redoStack = emptyList(),
-                hasInteracted = true
-            )
-        }
-        scheduleAutoSave()
-    }
-
-    fun summarizeBoardOffline(): AiExecutionResult {
-        val state = _uiState.value
-        val lines = state.elements.mapNotNull { el ->
-            when (el) {
-                is DrawingElement.TextElement -> el.text
-                is DrawingElement.StickyNoteElement -> el.text
-                else -> null
-            }
-        }
-        return LocalOfflineAiService.summarize(state.currentDrawingTitle, lines)
-    }
-
-    fun buildMindMapOffline(): AiExecutionResult {
-        val state = _uiState.value
-        val lines = state.elements.mapNotNull { el ->
-            when (el) {
-                is DrawingElement.TextElement -> el.text
-                is DrawingElement.StickyNoteElement -> el.text
-                else -> null
-            }
-        }
-        return LocalOfflineAiService.buildMindMapOutline(state.currentDrawingTitle, lines)
-    }
-
-    fun evaluateMathOffline(expression: String): AiExecutionResult {
-        return LocalOfflineAiService.evaluateMath(expression)
-    }
-
-    fun insertAiTextNoteOnCanvas(content: String) {
-        val trimmed = content.trim()
-        if (trimmed.isBlank()) return
-        val state = _uiState.value
-        val centerWorld = Offset(
-            x = (viewportSize.width / 2f - state.panOffset.x) / state.zoom - 120f,
-            y = (viewportSize.height / 2f - state.panOffset.y) / state.zoom
-        )
-        val el = DrawingElement.TextElement(
-            id = nextElementId++,
-            layerId = state.activeLayerId,
-            text = trimmed,
-            position = centerWorld,
-            fontSizeWorld = state.textFontSize.coerceIn(20f, 34f),
-            colorArgb = ChalkWhite.toArgb(),
-            alpha = 1f,
-            hasBackdrop = true
-        )
-        _uiState.update { cur ->
-            val nextUndo = (cur.undoStack + listOf(cur.elements)).takeLast(maxUndoSteps)
-            cur.copy(
-                elements = cur.elements + el,
-                undoStack = nextUndo,
-                redoStack = emptyList(),
-                isDrawingVisible = true,
                 hasInteracted = true
             )
         }

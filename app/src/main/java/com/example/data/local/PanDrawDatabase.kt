@@ -139,16 +139,41 @@ abstract class PanDrawDatabase : RoomDatabase() {
             }
         }
 
+        const val DB_NAME = "atelier_workspace.db"
+        private const val LEGACY_DB_NAME = "pandraw_history.db"
+
+        private fun migrateLegacyDatabaseIfNeeded(context: Context) {
+            val newDbFile = context.getDatabasePath(DB_NAME)
+            val legacyDbFile = context.getDatabasePath(LEGACY_DB_NAME)
+            if (!newDbFile.exists() && legacyDbFile.exists()) {
+                newDbFile.parentFile?.mkdirs()
+                runCatching {
+                    legacyDbFile.copyTo(newDbFile, overwrite = false)
+                    listOf("-wal", "-shm").forEach { suffix ->
+                        val legacySidecar = context.getDatabasePath("$LEGACY_DB_NAME$suffix")
+                        val newSidecar = context.getDatabasePath("$DB_NAME$suffix")
+                        if (legacySidecar.exists() && !newSidecar.exists()) {
+                            legacySidecar.copyTo(newSidecar, overwrite = false)
+                        }
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): PanDrawDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    PanDrawDatabase::class.java,
-                    "pandraw_history.db"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: run {
+                    val appContext = context.applicationContext
+                    migrateLegacyDatabaseIfNeeded(appContext)
+                    Room.databaseBuilder(
+                        appContext,
+                        PanDrawDatabase::class.java,
+                        DB_NAME
+                    )
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                        .build()
+                        .also { INSTANCE = it }
+                }
             }
         }
     }
