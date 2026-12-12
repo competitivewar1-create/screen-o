@@ -74,11 +74,13 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.TextFields
@@ -119,13 +121,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -204,7 +212,7 @@ fun TopStudioBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = if (isWide) {
@@ -221,7 +229,7 @@ fun TopStudioBar(
             StudioPillSurface {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     StudioIconButton(
                         icon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -229,6 +237,7 @@ fun TopStudioBar(
                         onClick = onNavigateHome,
                         testTag = "back_home_button"
                     )
+                    VerticalPillDivider()
                     StudioIconButton(
                         icon = Icons.Default.Tune,
                         contentDescription = stringResource(R.string.action_canvas_style),
@@ -255,11 +264,11 @@ fun TopStudioBar(
                 }
             }
 
-            // Center cluster: Undo / Redo + Zoom HUD
+            // Center cluster: Undo / Redo + Architectural Tabular Zoom HUD
             StudioPillSurface {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     StudioIconButton(
                         icon = Icons.AutoMirrored.Filled.Undo,
@@ -275,36 +284,47 @@ fun TopStudioBar(
                         onClick = onRedo,
                         testTag = "redo_button"
                     )
-                    Box(
+                    VerticalPillDivider()
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
+                            .padding(horizontal = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onToggleZoomPresets)
                             .minimumInteractiveComponentSize()
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("zoom_presets_button"),
-                        contentAlignment = Alignment.Center
+                            .testTag("zoom_presets_button")
                     ) {
-                        Text(
-                            text = "${(zoom * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${(zoom * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
 
-            // Right cluster: Save + Export + Clear + Focus Mode
+            // Right cluster: Save + Export + Clear
             StudioPillSurface {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 2.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     if (isSavingHistory) {
                         Box(
                             modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         }
                     } else {
                         StudioIconButton(
@@ -320,7 +340,7 @@ fun TopStudioBar(
                             modifier = Modifier.size(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         }
                     } else {
                         StudioIconButton(
@@ -334,6 +354,7 @@ fun TopStudioBar(
                         icon = Icons.Default.DeleteSweep,
                         contentDescription = stringResource(R.string.action_clear_canvas),
                         onClick = onClearRequest,
+                        tint = MaterialTheme.colorScheme.secondary,
                         testTag = "clear_canvas_button"
                     )
                 }
@@ -346,6 +367,7 @@ fun TopStudioBar(
                     icon = Icons.Default.Fullscreen,
                     contentDescription = stringResource(R.string.action_hide_ui),
                     onClick = onHideUi,
+                    tint = MaterialTheme.colorScheme.primary,
                     testTag = "hide_ui_button"
                 )
             }
@@ -384,6 +406,7 @@ fun BottomStudioDock(
     onInsertImage: (() -> Unit)? = null,
     showUnderlineShortcut: Boolean = false,
     onSelectUnderline: (() -> Unit)? = null,
+    activePenStyle: PenStyle = PenStyle.NORMAL,
     modifier: Modifier = Modifier,
 ) {
     val effectiveAlpha = if (activeTool == DrawingTool.HIGHLIGHTER) highlighterOpacity else inkOpacity
@@ -392,7 +415,7 @@ fun BottomStudioDock(
         alpha = barOpacity,
         modifier = modifier
             .padding(horizontal = 10.dp, vertical = 10.dp)
-            .widthIn(max = if (isTabletLayout) 1040.dp else 780.dp)
+            .widthIn(max = if (isTabletLayout) 1060.dp else 780.dp)
     ) {
         AnimatedContent(
             targetState = isToolbarMinimized,
@@ -446,7 +469,7 @@ fun BottomStudioDock(
                             onOpenColorPopover = { onTogglePopover(ActivePopover.COLOR_PALETTE) },
                             onOpenPenPopover = { onTogglePopover(ActivePopover.STROKE_SIZE) }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                     }
                     Row(
                         modifier = Modifier
@@ -464,9 +487,10 @@ fun BottomStudioDock(
                         onClick = { onSelectTool(DrawingTool.PAN) },
                         testTag = "tool_pan_button"
                     )
-                    ToolChipButton(
-                        icon = Icons.Default.Edit,
-                        label = stringResource(R.string.tool_pen),
+                    NibInstrumentButton(
+                        instrument = activePenStyle,
+                        label = if (activePenStyle == PenStyle.NORMAL) stringResource(R.string.tool_pen) else activePenStyle.uiLabel,
+                        inkColor = selectedColor,
                         selected = activeTool == DrawingTool.PEN,
                         onClick = {
                             if (activeTool == DrawingTool.PEN) {
@@ -477,9 +501,10 @@ fun BottomStudioDock(
                         },
                         testTag = "tool_pen_button"
                     )
-                    ToolChipButton(
-                        icon = Icons.Default.Draw,
+                    NibInstrumentButton(
+                        instrument = PenStyle.CALLIGRAPHY,
                         label = stringResource(R.string.tool_calligraphy),
+                        inkColor = selectedColor,
                         selected = activeTool == DrawingTool.CALLIGRAPHY,
                         onClick = {
                             if (activeTool == DrawingTool.CALLIGRAPHY) {
@@ -490,9 +515,9 @@ fun BottomStudioDock(
                         },
                         testTag = "tool_calligraphy_button"
                     )
-                    ToolChipButton(
-                        icon = Icons.Default.Brush,
+                    HighlighterNibButton(
                         label = stringResource(R.string.tool_highlighter),
+                        inkColor = selectedColor.copy(alpha = highlighterOpacity.coerceIn(0.45f, 0.9f)),
                         selected = activeTool == DrawingTool.HIGHLIGHTER,
                         onClick = {
                             if (activeTool == DrawingTool.HIGHLIGHTER) {
@@ -594,8 +619,7 @@ fun BottomStudioDock(
                         },
                         testTag = "tool_text_button"
                     )
-                    ToolChipButton(
-                        icon = Icons.Default.AutoFixHigh,
+                    EraserBlockButton(
                         label = stringResource(R.string.tool_eraser),
                         selected = activeTool == DrawingTool.ERASER,
                         onClick = {
@@ -801,73 +825,115 @@ private fun PenBoxDirectQuickBar(
     Row(
         modifier = Modifier
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        IconButton(
-            onClick = onOpenPenPopover,
-            modifier = Modifier.size(30.dp).testTag("penbox_quick_favorites")
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            modifier = Modifier
+                .clip(RoundedCornerShape(9.dp))
+                .clickable(onClick = onOpenPenPopover)
+                .testTag("penbox_quick_favorites")
         ) {
-            Icon(
-                imageVector = Icons.Default.Star,
-                contentDescription = "Open My Pens & Nib Styles",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = "Open My Pens & Nib Styles",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Nibs",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
         InkSwatchPalette.take(8).forEachIndexed { idx, swatch ->
             val selected = swatch == selectedColor
             Box(
                 modifier = Modifier
                     .size(if (selected) 24.dp else 20.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(7.dp))
                     .background(swatch)
                     .border(
                         width = if (selected) 2.2.dp else 1.dp,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(6.dp)
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(7.dp)
                     )
                     .clickable { onQuickSelectColor(swatch) }
                     .testTag("penbox_quick_color_$idx")
             )
         }
-        TextButton(
-            onClick = onOpenColorPopover,
-            modifier = Modifier.height(30.dp).testTag("penbox_palette_more")
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .clip(RoundedCornerShape(9.dp))
+                .clickable(onClick = onOpenColorPopover)
+                .testTag("penbox_palette_more")
         ) {
-            Text("🎨+", style = MaterialTheme.typography.labelSmall)
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Palette,
+                    contentDescription = "Open Unlimited Color Mixer",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Mix",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
         VerticalPillDivider()
         listOf("0.5" to 3f, "0.7" to 7f, "1.2" to 12f).forEach { (label, px) ->
             val selected = kotlin.math.abs(activeStrokeWidth - px) < 2.1f
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(9.dp),
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                 border = BorderStroke(
                     width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
                 ),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .clickable { onQuickSelectStrokeWidth(px) }
                     .testTag("penbox_quick_width_$label")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .size((px * 0.65f).coerceIn(3f, 9f).dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     )
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -1135,22 +1201,39 @@ fun StudioPopoverContainer(
         exit = fadeOut() + scaleOut(targetScale = 0.94f) + slideOutVertically(targetOffsetY = { it / 6 })
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+            tonalElevation = 4.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)),
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .widthIn(max = 460.dp)
+                .widthIn(max = 468.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .heightIn(max = maxPopoverHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-            ) {
-                content()
+            Column {
+                // Subtle architectural top rail
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .heightIn(max = maxPopoverHeight)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp)
+                ) {
+                    content()
+                }
             }
         }
     }
@@ -1928,51 +2011,123 @@ fun StrokeWidthPopoverContent(
         else -> 2f..44f
     }
     val titleLabel = when (activeTool) {
-        DrawingTool.TEXT -> "Text Options & Size"
-        DrawingTool.HIGHLIGHTER -> "Highlighter Options"
-        DrawingTool.ERASER -> "Eraser Options & Size"
-        DrawingTool.LASER -> "Laser Trail Options"
-        DrawingTool.CALLIGRAPHY -> "Calligraphy & Brush"
-        else -> "Pen, Nib & Customizer"
+        DrawingTool.TEXT -> "Typography & Callout"
+        DrawingTool.HIGHLIGHTER -> "Chisel Highlighter"
+        DrawingTool.ERASER -> "Precision Eraser"
+        DrawingTool.LASER -> "Laser Pointer"
+        DrawingTool.CALLIGRAPHY -> "Calligraphy & Nib Studio"
+        else -> "Pen, Pencil & Nib Studio"
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = titleLabel,
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = "${strokeWidth.roundToInt()} px",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Column {
+                Text(
+                    text = titleLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.CALLIGRAPHY) {
+                    Text(
+                        text = "${activePenStyle.uiLabel} • ${activeLinePattern.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "${strokeWidth.roundToInt()} px",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
         }
 
-        Box(
+        // Live Sinuous Wave Stroke Preview Card
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center
+                .height(58.dp)
         ) {
-            Box(
+            val previewPrimary = when (activeTool) {
+                DrawingTool.ERASER -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                DrawingTool.HIGHLIGHTER -> selectedColor.copy(alpha = highlighterOpacity)
+                else -> selectedColor.copy(alpha = inkOpacity)
+            }
+            val previewSecondary = gradientSecondaryColor.copy(alpha = inkOpacity)
+            val outlineHint = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            Canvas(
                 modifier = Modifier
-                    .fillMaxWidth(0.75f)
-                    .height((strokeWidth / 2f).coerceIn(2f, 28f).dp)
-                    .clip(CircleShape)
-                    .background(
-                        when (activeTool) {
-                            DrawingTool.ERASER -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                            DrawingTool.HIGHLIGHTER -> selectedColor.copy(alpha = highlighterOpacity)
-                            else -> selectedColor.copy(alpha = inkOpacity)
-                        }
+                    .fillMaxSize()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                // Subtle baseline guide
+                drawLine(
+                    color = outlineHint,
+                    start = Offset(0f, size.height * 0.5f),
+                    end = Offset(size.width, size.height * 0.5f),
+                    strokeWidth = 1.dp.toPx()
+                )
+                val path = Path().apply {
+                    moveTo(0f, size.height * 0.62f)
+                    cubicTo(
+                        size.width * 0.24f, size.height * 0.05f,
+                        size.width * 0.42f, size.height * 0.95f,
+                        size.width * 0.68f, size.height * 0.34f
                     )
-            )
+                    cubicTo(
+                        size.width * 0.82f, size.height * 0.08f,
+                        size.width * 0.92f, size.height * 0.68f,
+                        size.width, size.height * 0.42f
+                    )
+                }
+                val renderedWidth = (strokeWidth * 1.15f).coerceIn(2.5f, 34f)
+                val effect = when (activeLinePattern) {
+                    LinePattern.DASHED -> PathEffect.dashPathEffect(floatArrayOf(22f, 14f), 0f)
+                    LinePattern.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(2f, renderedWidth * 1.45f), 0f)
+                    LinePattern.SOLID -> if (dashedStroke) PathEffect.dashPathEffect(floatArrayOf(22f, 14f), 0f) else null
+                }
+                val strokeBrush = if (gradientInkEnabled && activeTool != DrawingTool.ERASER) {
+                    Brush.horizontalGradient(listOf(previewPrimary, previewSecondary))
+                } else {
+                    Brush.horizontalGradient(listOf(previewPrimary, previewPrimary))
+                }
+                drawPath(
+                    path = path,
+                    brush = strokeBrush,
+                    style = Stroke(
+                        width = renderedWidth,
+                        cap = if (activeTool == DrawingTool.HIGHLIGHTER || activePenStyle == PenStyle.CALLIGRAPHY) StrokeCap.Square else StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = effect
+                    )
+                )
+                // Graphite tooth grain overlay when Pencil is active
+                if (activeTool == DrawingTool.PEN && activePenStyle == PenStyle.PENCIL) {
+                    val grainColor = Color.White.copy(alpha = 0.22f)
+                    for (i in 0..16) {
+                        val t = i / 16f
+                        val gx = size.width * t
+                        val gy = size.height * (0.42f + 0.16f * kotlin.math.sin(t * 7f))
+                        drawCircle(color = grainColor, radius = 1.2.dp.toPx(), center = Offset(gx, gy))
+                    }
+                }
+            }
         }
 
         Slider(
@@ -1992,13 +2147,19 @@ fun StrokeWidthPopoverContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Quick Color & Custom", style = MaterialTheme.typography.labelLarge)
+                Text("Ink Swatches", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 if (onOpenColorPicker != null) {
                     TextButton(
                         onClick = onOpenColorPicker,
                         modifier = Modifier.testTag("inline_open_color_picker_button")
                     ) {
-                        Text("🎨 Unlimited Mixer")
+                        Icon(
+                            imageVector = Icons.Default.Palette,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Custom Mixer")
                     }
                 }
             }
@@ -2009,19 +2170,19 @@ fun StrokeWidthPopoverContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InkSwatchPalette.forEachIndexed { idx, sw ->
-                    val picked = sw == selectedColor
+                InkSwatchPalette.forEachIndexed { idx, swatch ->
+                    val picked = swatch == selectedColor
                     Box(
                         modifier = Modifier
                             .size(30.dp)
-                            .clip(CircleShape)
-                            .background(sw)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(swatch)
                             .border(
                                 width = if (picked) 2.5.dp else 1.dp,
                                 color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                shape = CircleShape
+                                shape = RoundedCornerShape(9.dp)
                             )
-                            .clickable { onSelectColor(sw) }
+                            .clickable { onSelectColor(swatch) }
                             .testTag("inline_swatch_$idx")
                     )
                 }
@@ -2079,21 +2240,28 @@ fun StrokeWidthPopoverContent(
         }
 
         if (activeTool == DrawingTool.PEN || activeTool == DrawingTool.CALLIGRAPHY) {
-            Text("Pen & Brush Style", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "Pen & Pencil Case",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 PenStyle.entries.forEach { st ->
-                    FilterChip(
+                    PenNibCaseCard(
+                        style = st,
+                        inkColor = selectedColor,
                         selected = activePenStyle == st,
                         onClick = { onSelectPenStyle(st) },
-                        label = { Text(st.uiLabel) },
-                        modifier = Modifier.testTag("pen_style_${st.name.lowercase()}")
+                        testTag = "pen_style_${st.name.lowercase()}"
                     )
                 }
             }
-            Text("Line Pattern", style = MaterialTheme.typography.labelLarge)
+            Text("Line Pattern", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LinePattern.entries.forEach { pat ->
                     FilterChip(
@@ -2123,12 +2291,12 @@ fun StrokeWidthPopoverContent(
                         Box(
                             modifier = Modifier
                                 .size(24.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(sw)
                                 .border(
                                     width = if (picked) 2.5.dp else 1.dp,
                                     color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                    shape = CircleShape
+                                    shape = RoundedCornerShape(7.dp)
                                 )
                                 .clickable { onSelectGradientSecondaryColor(sw) }
                                 .testTag("gradient_end_swatch_$idx")
@@ -2143,7 +2311,8 @@ fun StrokeWidthPopoverContent(
             ) {
                 Text(
                     text = "${stringResource(R.string.my_pens_title)} (${myPens.size})",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
                 TextButton(
                     onClick = onSaveCurrentPen,
@@ -2161,6 +2330,14 @@ fun StrokeWidthPopoverContent(
                         FilterChip(
                             selected = false,
                             onClick = { onApplyPenPreset(preset) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(preset.colorArgb))
+                                )
+                            },
                             label = { Text(preset.name) },
                             modifier = Modifier.testTag("my_pen_${preset.id}")
                         )
@@ -2173,7 +2350,7 @@ fun StrokeWidthPopoverContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Handwriting Auto-Correct", style = MaterialTheme.typography.labelLarge)
+                Text("Handwriting Auto-Correct", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 TextButton(
                     onClick = onConvertRecentInk,
                     modifier = Modifier.testTag("convert_recent_ink_button")
@@ -2188,7 +2365,14 @@ fun StrokeWidthPopoverContent(
                 FilterChip(
                     selected = autoCorrectPenEnabled,
                     onClick = onToggleAutoCorrectPen,
-                    label = { Text(if (autoCorrectPenEnabled) "✍ Auto-Text: ON" else "✍ Auto-Text: OFF") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Spellcheck,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    label = { Text(if (autoCorrectPenEnabled) "Auto-Text: ON" else "Auto-Text: OFF") },
                     modifier = Modifier.testTag("toggle_autocorrect_pen_chip")
                 )
                 HandwritingLanguageOption.entries.forEach { lang ->
@@ -2776,11 +2960,11 @@ fun StudioPillSurface(
     val safeAlpha = alpha.coerceIn(0.32f, 0.99f)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = safeAlpha),
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        tonalElevation = 2.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)),
         content = content
     )
 }
@@ -2891,28 +3075,28 @@ fun ToolChipButton(
         label = "tool_fg"
     )
     val elevation by animateDpAsState(
-        targetValue = if (selected) 4.dp else 0.dp,
+        targetValue = if (selected) 3.dp else 0.dp,
         label = "tool_elev"
     )
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(13.dp),
         color = bgColor,
         tonalElevation = elevation,
         shadowElevation = elevation,
         border = if (selected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.35f))
+            BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.3f))
         } else {
             null
         },
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(13.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -2920,12 +3104,120 @@ fun ToolChipButton(
                 imageVector = icon,
                 contentDescription = label,
                 tint = fgColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = fgColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Box(
+                modifier = Modifier
+                    .width(14.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) fgColor else Color.Transparent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PenNibCaseCard(
+    style: PenStyle,
+    inkColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        label = "nib_card_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+        label = "nib_card_border"
+    )
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        border = BorderStroke(if (selected) 1.8.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .width(74.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            NibCanvasGraphic(
+                style = style,
+                inkColor = inkColor,
+                modifier = Modifier.size(30.dp)
+            )
+            Text(
+                text = style.uiLabel,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun NibInstrumentButton(
+    instrument: PenStyle,
+    label: String,
+    inkColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val liftOffset by animateDpAsState(targetValue = if (selected) (-2).dp else 0.dp, label = "nib_lift")
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        label = "nib_btn_bg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        label = "nib_btn_fg"
+    )
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = bgColor,
+        border = if (selected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)) else null,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            NibCanvasGraphic(
+                style = instrument,
+                inkColor = inkColor,
+                modifier = Modifier
+                    .size(21.dp)
+                    .padding(top = if (liftOffset < 0.dp) 0.dp else 1.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = fgColor,
                 maxLines = 1
@@ -2935,8 +3227,294 @@ fun ToolChipButton(
                     .width(16.dp)
                     .height(2.5.dp)
                     .clip(CircleShape)
-                    .background(if (selected) fgColor else Color.Transparent)
+                    .background(if (selected) inkColor else Color.Transparent)
             )
+        }
+    }
+}
+
+@Composable
+fun HighlighterNibButton(
+    label: String,
+    inkColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        label = "hi_btn_bg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        label = "hi_btn_fg"
+    )
+    val bodyShade = MaterialTheme.colorScheme.surfaceVariant
+    val outlineShade = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = bgColor,
+        border = if (selected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)) else null,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Canvas(modifier = Modifier.size(21.dp)) {
+                val w = size.width
+                val h = size.height
+                val chisel = Path().apply {
+                    moveTo(w * 0.36f, h * 0.16f)
+                    lineTo(w * 0.64f, h * 0.08f)
+                    lineTo(w * 0.66f, h * 0.42f)
+                    lineTo(w * 0.34f, h * 0.42f)
+                    close()
+                }
+                drawPath(chisel, color = inkColor)
+                drawRect(
+                    color = inkColor.copy(alpha = 0.85f),
+                    topLeft = Offset(w * 0.28f, h * 0.42f),
+                    size = Size(w * 0.44f, h * 0.11f)
+                )
+                drawRect(
+                    color = bodyShade,
+                    topLeft = Offset(w * 0.25f, h * 0.53f),
+                    size = Size(w * 0.50f, h * 0.41f)
+                )
+                drawRect(
+                    color = outlineShade.copy(alpha = 0.45f),
+                    topLeft = Offset(w * 0.25f, h * 0.53f),
+                    size = Size(w * 0.50f, h * 0.41f),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = fgColor,
+                maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .width(16.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) inkColor else Color.Transparent)
+            )
+        }
+    }
+}
+
+@Composable
+fun EraserBlockButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        label = "er_btn_bg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+        label = "er_btn_fg"
+    )
+    val sleeveColor = MaterialTheme.colorScheme.surfaceVariant
+    val eraserCap = MaterialTheme.colorScheme.secondary
+    val outlineColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = RoundedCornerShape(13.dp),
+        color = bgColor,
+        border = if (selected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f)) else null,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(13.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Canvas(modifier = Modifier.size(21.dp)) {
+                val w = size.width
+                val h = size.height
+                drawRoundRect(
+                    color = eraserCap,
+                    topLeft = Offset(w * 0.28f, h * 0.10f),
+                    size = Size(w * 0.44f, h * 0.44f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.14f, w * 0.14f)
+                )
+                drawRoundRect(
+                    color = sleeveColor,
+                    topLeft = Offset(w * 0.25f, h * 0.44f),
+                    size = Size(w * 0.50f, h * 0.48f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f, w * 0.08f)
+                )
+                drawRoundRect(
+                    color = outlineColor.copy(alpha = 0.45f),
+                    topLeft = Offset(w * 0.25f, h * 0.44f),
+                    size = Size(w * 0.50f, h * 0.48f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f, w * 0.08f),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                drawRect(
+                    color = eraserCap.copy(alpha = 0.75f),
+                    topLeft = Offset(w * 0.25f, h * 0.44f),
+                    size = Size(w * 0.50f, h * 0.09f)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = fgColor,
+                maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .width(16.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) eraserCap else Color.Transparent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NibCanvasGraphic(
+    style: PenStyle,
+    inkColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val barrelBase = MaterialTheme.colorScheme.surfaceVariant
+    val barrelBorder = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        when (style) {
+            PenStyle.PENCIL -> {
+                // Graphite lead tip
+                val lead = Path().apply {
+                    moveTo(w * 0.50f, h * 0.06f)
+                    lineTo(w * 0.41f, h * 0.24f)
+                    lineTo(w * 0.59f, h * 0.24f)
+                    close()
+                }
+                drawPath(lead, color = inkColor)
+                // Raw cedar wood cone
+                val woodCone = Path().apply {
+                    moveTo(w * 0.41f, h * 0.24f)
+                    lineTo(w * 0.28f, h * 0.44f)
+                    lineTo(w * 0.72f, h * 0.44f)
+                    lineTo(w * 0.59f, h * 0.24f)
+                    close()
+                }
+                drawPath(woodCone, color = Color(0xFFE7C28D))
+                // Hexagonal lacquered barrel
+                drawRect(
+                    color = Color(0xFFD98A1A),
+                    topLeft = Offset(w * 0.28f, h * 0.44f),
+                    size = Size(w * 0.44f, h * 0.50f)
+                )
+                drawLine(
+                    color = Color(0xFFFDE68A),
+                    start = Offset(w * 0.43f, h * 0.44f),
+                    end = Offset(w * 0.43f, h * 0.94f),
+                    strokeWidth = w * 0.06f
+                )
+                drawLine(
+                    color = Color(0xFFB45309),
+                    start = Offset(w * 0.58f, h * 0.44f),
+                    end = Offset(w * 0.58f, h * 0.94f),
+                    strokeWidth = w * 0.06f
+                )
+            }
+            PenStyle.FOUNTAIN -> {
+                val nib = Path().apply {
+                    moveTo(w * 0.50f, h * 0.07f)
+                    lineTo(w * 0.30f, h * 0.36f)
+                    lineTo(w * 0.37f, h * 0.48f)
+                    lineTo(w * 0.63f, h * 0.48f)
+                    lineTo(w * 0.70f, h * 0.36f)
+                    close()
+                }
+                drawPath(nib, color = Color(0xFFD6DAE3))
+                drawPath(nib, color = Color(0xFF475569), style = Stroke(width = 0.9.dp.toPx()))
+                // Breather hole & slit
+                drawLine(
+                    color = Color(0xFF1E293B),
+                    start = Offset(w * 0.50f, h * 0.10f),
+                    end = Offset(w * 0.50f, h * 0.31f),
+                    strokeWidth = w * 0.05f,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(color = inkColor, radius = w * 0.055f, center = Offset(w * 0.50f, h * 0.32f))
+                // Ink collar & barrel
+                drawRect(color = inkColor, topLeft = Offset(w * 0.29f, h * 0.48f), size = Size(w * 0.42f, h * 0.09f))
+                drawRect(color = barrelBase, topLeft = Offset(w * 0.27f, h * 0.57f), size = Size(w * 0.46f, h * 0.37f))
+                drawRect(color = barrelBorder, topLeft = Offset(w * 0.27f, h * 0.57f), size = Size(w * 0.46f, h * 0.37f), style = Stroke(width = 0.9.dp.toPx()))
+            }
+            PenStyle.CALLIGRAPHY -> {
+                val chisel = Path().apply {
+                    moveTo(w * 0.38f, h * 0.14f)
+                    lineTo(w * 0.66f, h * 0.08f)
+                    lineTo(w * 0.66f, h * 0.44f)
+                    lineTo(w * 0.34f, h * 0.44f)
+                    close()
+                }
+                drawPath(chisel, color = Color(0xFFCBD5E1))
+                drawLine(
+                    color = inkColor,
+                    start = Offset(w * 0.38f, h * 0.14f),
+                    end = Offset(w * 0.66f, h * 0.08f),
+                    strokeWidth = w * 0.08f,
+                    cap = StrokeCap.Square
+                )
+                drawRect(color = inkColor, topLeft = Offset(w * 0.28f, h * 0.44f), size = Size(w * 0.44f, h * 0.10f))
+                drawRect(color = barrelBase, topLeft = Offset(w * 0.26f, h * 0.54f), size = Size(w * 0.48f, h * 0.40f))
+                drawRect(color = barrelBorder, topLeft = Offset(w * 0.26f, h * 0.54f), size = Size(w * 0.48f, h * 0.40f), style = Stroke(width = 0.9.dp.toPx()))
+            }
+            PenStyle.BRUSH -> {
+                val bristles = Path().apply {
+                    moveTo(w * 0.52f, h * 0.06f)
+                    quadraticTo(w * 0.30f, h * 0.26f, w * 0.34f, h * 0.44f)
+                    lineTo(w * 0.66f, h * 0.44f)
+                    quadraticTo(w * 0.69f, h * 0.24f, w * 0.52f, h * 0.06f)
+                    close()
+                }
+                drawPath(bristles, color = inkColor)
+                // Ferrule & handle
+                drawRect(color = Color(0xFF94A3B8), topLeft = Offset(w * 0.31f, h * 0.44f), size = Size(w * 0.38f, h * 0.13f))
+                drawRect(color = barrelBase, topLeft = Offset(w * 0.28f, h * 0.57f), size = Size(w * 0.44f, h * 0.37f))
+                drawRect(color = barrelBorder, topLeft = Offset(w * 0.28f, h * 0.57f), size = Size(w * 0.44f, h * 0.37f), style = Stroke(width = 0.9.dp.toPx()))
+            }
+            PenStyle.NORMAL -> {
+                // Ballpoint precision cone + ink band
+                drawCircle(color = inkColor, radius = w * 0.065f, center = Offset(w * 0.50f, h * 0.11f))
+                val cone = Path().apply {
+                    moveTo(w * 0.50f, h * 0.12f)
+                    lineTo(w * 0.31f, h * 0.44f)
+                    lineTo(w * 0.69f, h * 0.44f)
+                    close()
+                }
+                drawPath(cone, color = Color(0xFFCBD5E1))
+                drawRect(color = inkColor, topLeft = Offset(w * 0.29f, h * 0.44f), size = Size(w * 0.42f, h * 0.10f))
+                drawRect(color = barrelBase, topLeft = Offset(w * 0.28f, h * 0.54f), size = Size(w * 0.44f, h * 0.40f))
+                drawRect(color = barrelBorder, topLeft = Offset(w * 0.28f, h * 0.54f), size = Size(w * 0.44f, h * 0.40f), style = Stroke(width = 0.9.dp.toPx()))
+            }
         }
     }
 }

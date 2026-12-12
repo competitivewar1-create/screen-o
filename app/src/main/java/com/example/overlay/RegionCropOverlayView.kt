@@ -46,7 +46,7 @@ class RegionCropOverlayView(
         style = Paint.Style.FILL
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF14B8A6.toInt()
+        color = 0xFF1C4ED8.toInt()
         style = Paint.Style.STROKE
         strokeWidth = dpF(2.5f)
     }
@@ -55,7 +55,7 @@ class RegionCropOverlayView(
         style = Paint.Style.FILL
     }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xDD0F172A.toInt()
+        color = 0xEE161A22.toInt()
         style = Paint.Style.FILL
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -169,9 +169,9 @@ class RegionCropOverlayView(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(0xEE0F172A.toInt())
-                cornerRadius = dpF(24f)
-                setStroke(dp(1), 0xFF14B8A6.toInt())
+                setColor(0xF0161A22.toInt())
+                cornerRadius = dpF(18f)
+                setStroke(dp(1), 0xFF313949.toInt())
             }
             elevation = dpF(12f)
         }
@@ -188,13 +188,13 @@ class RegionCropOverlayView(
             ).apply { marginEnd = dp(8) }
             background = GradientDrawable().apply {
                 setColor(bgColor)
-                cornerRadius = dpF(16f)
+                cornerRadius = dpF(12f)
             }
             setOnClickListener { onClick() }
         }
 
-        actionBar.addView(pillBtn("✕ Cancel", 0xFF475569.toInt()) { onCancel() })
-        actionBar.addView(pillBtn("✂ Crop & Save", 0xFF0B6E7A.toInt()) {
+        actionBar.addView(pillBtn("Cancel", 0xFF313949.toInt()) { onCancel() })
+        actionBar.addView(pillBtn("Crop & Save", 0xFF1C4ED8.toInt()) {
             val l = cropRect.left.roundToInt().coerceIn(0, screenW.toInt() - 32)
             val t = cropRect.top.roundToInt().coerceIn(0, screenH.toInt() - 32)
             val r = cropRect.right.roundToInt().coerceIn(l + 32, screenW.toInt())

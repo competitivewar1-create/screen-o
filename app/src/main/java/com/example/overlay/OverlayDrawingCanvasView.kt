@@ -1375,7 +1375,7 @@ class OverlayDrawingCanvasView(
         val rect = RectF(-len / 2f, -thick / 2f, len / 2f, thick / 2f)
         canvas.drawRoundRect(rect, dpF(8f), dpF(8f), fillPaint)
         paint.pathEffect = null
-        paint.color = 0xFF0B6E7A.toInt()
+        paint.color = 0xFF1C4ED8.toInt()
         paint.alpha = 230
         paint.strokeWidth = dpF(1.8f)
         canvas.drawRoundRect(rect, dpF(8f), dpF(8f), paint)
@@ -1388,7 +1388,7 @@ class OverlayDrawingCanvasView(
             x += dpF(8f)
             step++
         }
-        textPaint.color = 0xFF0B6E7A.toInt()
+        textPaint.color = 0xFF1C4ED8.toInt()
         textPaint.textSize = dpF(11f)
         canvas.drawText("${rulerAngleDeg.roundToInt()}° ↻", len / 2f - dpF(42f), dpF(5f), textPaint)
         canvas.restore()

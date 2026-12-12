@@ -1093,6 +1093,7 @@ fun PanDrawScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
+                        activePenStyle = uiState.activePenStyle,
                     )
                 }
             }

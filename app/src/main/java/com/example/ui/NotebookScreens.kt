@@ -1399,7 +1399,8 @@ fun NotebookEditorScreen(
                         onToggleFullscreen = {
                             activePopover = ActivePopover.NONE
                             isUiHidden = true
-                        }
+                        },
+                        activePenStyle = uiState.activePenStyle,
                     )
                 }
             }

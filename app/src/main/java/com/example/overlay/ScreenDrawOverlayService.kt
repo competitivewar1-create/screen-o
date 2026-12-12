@@ -192,7 +192,7 @@ class ScreenDrawOverlayService : Service() {
 
     private val toolbarButtons = mutableMapOf<ToolbarItemId, TextView>()
     private val penBoxButtons = mutableMapOf<PenBoxSlot, ImageView>()
-    private var eyeToggleBtn: TextView? = null
+    private var eyeToggleBtn: ImageView? = null
 
     private var isHandPassThrough = false
     private var isInkVisible = true
@@ -214,16 +214,16 @@ class ScreenDrawOverlayService : Service() {
 
     private val readyPaletteSets = listOf(
         intArrayOf(
-            0xFF0B6E7A.toInt(), 0xFF0F2433.toInt(), 0xFFFF5A36.toInt(), 0xFF2563EB.toInt(),
-            0xFF059669.toInt(), 0xFFF59E0B.toInt(), 0xFFEC4899.toInt(), 0xFFFFFFFF.toInt()
+            0xFF141619.toInt(), 0xFF1C4ED8.toInt(), 0xFFD94E34.toInt(), 0xFF158062.toInt(),
+            0xFFD98A1A.toInt(), 0xFF6D5BD0.toInt(), 0xFF0E7490.toInt(), 0xFFFFFFFF.toInt()
         ),
         intArrayOf(
-            0xFF6366F1.toInt(), 0xFF8B5CF6.toInt(), 0xFF06B6D4.toInt(), 0xFF10B981.toInt(),
-            0xFFF97316.toInt(), 0xFFE11D48.toInt(), 0xFF1E293B.toInt(), 0xFFFDE047.toInt()
+            0xFF6B98FF.toInt(), 0xFFF27D66.toInt(), 0xFF10B981.toInt(), 0xFFF59E0B.toInt(),
+            0xFF8B5CF6.toInt(), 0xFFE11D48.toInt(), 0xFF1E293B.toInt(), 0xFFFDE047.toInt()
         ),
         intArrayOf(
-            0xFF0F766E.toInt(), 0xFF0369A1.toInt(), 0xFF4338CA.toInt(), 0xFFB91C1C.toInt(),
-            0xFFB45309.toInt(), 0xFF334155.toInt(), 0xFFEC4899.toInt(), 0xFFFAFAFA.toInt()
+            0xFF1E3A8A.toInt(), 0xFFB91C1C.toInt(), 0xFF0F766E.toInt(), 0xFFB45309.toInt(),
+            0xFF4338CA.toInt(), 0xFF334155.toInt(), 0xFFEC4899.toInt(), 0xFFFFFDF9.toInt()
         )
     )
     private var inkPalette = readyPaletteSets[0].copyOf()
@@ -644,16 +644,16 @@ class ScreenDrawOverlayService : Service() {
         val s = settingsStore.settings.value
         val dark = isDarkUi()
         val alphaByte = (s.toolbarOpacity.coerceIn(0.32f, 0.98f) * 255f).roundToInt()
-        return if (dark) Color.argb(alphaByte, 16, 33, 46) else Color.argb(alphaByte, 250, 253, 255)
+        return if (dark) Color.argb(alphaByte, 22, 26, 34) else Color.argb(alphaByte, 244, 241, 234)
     }
 
     private fun applyFloatingBarGlassAppearance() {
         val dark = isDarkUi()
         val pillBg = resolveGlassBackgroundColor()
-        val borderCol = if (dark) 0x7734D399 else 0x660B6E7A
+        val borderCol = if (dark) 0xAA313949.toInt() else 0x99CBC3B4.toInt()
         expandedRow?.background = GradientDrawable().apply {
             setColor(pillBg)
-            cornerRadius = dp(26).toFloat()
+            cornerRadius = dp(18).toFloat()
             setStroke(dp(1), borderCol)
         }
         minimizedPill?.let { rebuildFloatingButtonContent() }
@@ -682,7 +682,8 @@ class ScreenDrawOverlayService : Service() {
     private fun buildFloatingControlContainer(): LinearLayout {
         val dark = isDarkUi()
         val s = settingsStore.settings.value
-        val textCol = if (dark) Color.WHITE else 0xFF0F2433.toInt()
+        val textCol = if (dark) 0xFFF3F5F8.toInt() else 0xFF141619.toInt()
+        val mutedCol = if (dark) 0xFF9EA6B8.toInt() else 0xFF565A63.toInt()
 
         val wrapper = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -702,15 +703,15 @@ class ScreenDrawOverlayService : Service() {
         val expanded = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            elevation = dp(10).toFloat()
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            elevation = dp(12).toFloat()
         }
 
-        val grip = TextView(this).apply {
-            text = "⋮⋮"
-            setTextColor(0xFF648296.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(6), dp(8), dp(6), dp(8))
+        val grip = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(32))
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(PenBoxIconFactory.createActionDrawable(this@ScreenDrawOverlayService, OverlayActionIcon.GRIP, mutedCol, 18))
             contentDescription = "Drag floating toolbar"
         }
         attachDragOrClickListener(
@@ -738,59 +739,73 @@ class ScreenDrawOverlayService : Service() {
         scroll.addView(row)
         expanded.addView(scroll)
 
-        val eye = TextView(this).apply {
-            text = "👁"
-            setTextColor(textCol)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(8), dp(6), dp(6), dp(6))
+        val eye = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(4); marginEnd = dp(4) }
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(
+                PenBoxIconFactory.createActionDrawable(
+                    this@ScreenDrawOverlayService,
+                    if (isInkVisible) OverlayActionIcon.EYE_ON else OverlayActionIcon.EYE_OFF,
+                    textCol,
+                    18
+                )
+            )
             contentDescription = "Show or hide overlay ink"
             setOnClickListener {
                 wakeSmartToolbar()
                 isInkVisible = !isInkVisible
                 canvasView?.visibility = if (isInkVisible) View.VISIBLE else View.GONE
-                alpha = if (isInkVisible) 1f else 0.45f
+                setImageDrawable(
+                    PenBoxIconFactory.createActionDrawable(
+                        this@ScreenDrawOverlayService,
+                        if (isInkVisible) OverlayActionIcon.EYE_ON else OverlayActionIcon.EYE_OFF,
+                        textCol,
+                        18
+                    )
+                )
+                alpha = if (isInkVisible) 1f else 0.55f
             }
         }
         eyeToggleBtn = eye
         expanded.addView(eye)
 
-        val fullscreenBtn = TextView(this).apply {
-            text = "${s.floatingButtonStyle.glyph} Float"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(9), dp(6), dp(9), dp(6))
+        val floatPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(9), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(4) }
             background = GradientDrawable().apply {
                 setColor(s.floatingButtonAccentArgb)
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(11).toFloat()
             }
             contentDescription = "Switch to Floating Button Mode"
+            addView(ImageView(this@ScreenDrawOverlayService).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(4) }
+                setImageDrawable(PenBoxIconFactory.createActionDrawable(this@ScreenDrawOverlayService, OverlayActionIcon.FLOAT_HUB, Color.WHITE, 15))
+            })
+            addView(TextView(this@ScreenDrawOverlayService).apply {
+                text = "Float"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
             setOnClickListener { toggleMinimized(true) }
             setOnLongClickListener { v ->
                 showFloatingButtonCustomizerPopup(v)
                 true
             }
         }
-        expanded.addView(fullscreenBtn)
+        expanded.addView(floatPill)
 
-        val collapseBtn = TextView(this).apply {
-            text = "✦"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(dp(4), dp(6), dp(6), dp(6))
-            contentDescription = "Collapse toolbar to floating button"
-            setOnClickListener { toggleMinimized(true) }
-        }
-        expanded.addView(collapseBtn)
-
-        val resizeHandle = TextView(this).apply {
-            text = "⇄"
-            setTextColor(0xFF648296.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(8), dp(6), dp(8))
+        val resizeHandle = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(30))
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(PenBoxIconFactory.createActionDrawable(this@ScreenDrawOverlayService, OverlayActionIcon.RESIZE, mutedCol, 18))
             contentDescription = "Resize toolbar width"
         }
         attachHorizontalResizeListener(resizeHandle)
@@ -808,28 +823,51 @@ class ScreenDrawOverlayService : Service() {
         return Color.argb(a, Color.red(argb), Color.green(argb), Color.blue(argb))
     }
 
-    private fun activeToolGlyph(): String {
-        if (isHandPassThrough) return "✋"
+    private fun activeToolShortName(): String {
+        if (isHandPassThrough) return "Screen"
         return when (activeTool) {
             OverlayTool.PEN -> when (activePenStyle) {
-                PenStyle.PENCIL -> "✏"
-                PenStyle.FOUNTAIN -> "✒"
-                PenStyle.CALLIGRAPHY -> "🖋"
-                PenStyle.BRUSH -> "🖌"
-                else -> "✎"
+                PenStyle.PENCIL -> "Pencil"
+                PenStyle.FOUNTAIN -> "Fountain"
+                PenStyle.CALLIGRAPHY -> "Chisel"
+                PenStyle.BRUSH -> "Brush"
+                else -> "Pen"
             }
-            OverlayTool.HIGHLIGHTER -> "🖍"
-            OverlayTool.ERASER -> "⌫"
-            OverlayTool.LASSO -> "➰"
-            OverlayTool.LINE -> "╱"
-            OverlayTool.ARROW -> "↗"
-            OverlayTool.RECT -> "▭"
-            OverlayTool.CIRCLE -> "◯"
-            OverlayTool.LASER -> if (activeLaserMode == LaserMode.RAINBOW) "🌈" else "🔴"
-            OverlayTool.TEXT -> "T"
-            OverlayTool.STICKER -> "⭐"
-            OverlayTool.HAND -> "✋"
+            OverlayTool.HIGHLIGHTER -> "Highlight"
+            OverlayTool.ERASER -> "Erase"
+            OverlayTool.LASSO -> "Lasso"
+            OverlayTool.LINE -> "Line"
+            OverlayTool.ARROW -> "Arrow"
+            OverlayTool.RECT -> "Rect"
+            OverlayTool.CIRCLE -> "Circle"
+            OverlayTool.LASER -> "Laser"
+            OverlayTool.TEXT -> "Text"
+            OverlayTool.STICKER -> "Stamp"
+            OverlayTool.HAND -> "Screen"
         }
+    }
+
+    private fun activeToolDrawable(sizeDp: Int = 22, darkSurface: Boolean = true): android.graphics.drawable.Drawable {
+        if (isHandPassThrough) {
+            return PenBoxIconFactory.createActionDrawable(this, OverlayActionIcon.HAND, Color.WHITE, sizeDp)
+        }
+        val slot = when (activeTool) {
+            OverlayTool.HIGHLIGHTER -> PenBoxSlot.HIGHLIGHTER_NIB
+            OverlayTool.ERASER -> PenBoxSlot.ERASER_NIB
+            OverlayTool.LASSO -> PenBoxSlot.LASSO_NIB
+            OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE -> PenBoxSlot.SHAPE_PEN_NIB
+            OverlayTool.LASER -> PenBoxSlot.LASER_PEN_NIB
+            OverlayTool.TEXT -> PenBoxSlot.TEXT_BOX
+            else -> PenBoxSlot.PEN_NIB
+        }
+        return PenBoxIconFactory.createSlotDrawable(
+            context = this,
+            slot = slot,
+            accentColor = activeColor,
+            isDark = darkSurface,
+            sizeDp = sizeDp,
+            penStyle = activePenStyle
+        )
     }
 
     private fun makeInkDotView(sizeDp: Int = 11): View = View(this).apply {
@@ -837,7 +875,7 @@ class ScreenDrawOverlayService : Service() {
         layoutParams = LinearLayout.LayoutParams(px, px).apply { marginEnd = dp(6) }
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (isHandPassThrough) 0xFFFF5A36.toInt() else activeColor)
+            setColor(if (isHandPassThrough) 0xFFD94E34.toInt() else activeColor)
             setStroke(dp(1), Color.WHITE)
         }
     }
@@ -850,12 +888,13 @@ class ScreenDrawOverlayService : Service() {
         val sizeDp = s.floatingButtonSizeDp.coerceIn(44, 78)
         val scale = sizeDp / 54f
         val btnOpacity = s.floatingButtonOpacity.coerceIn(0.35f, 1.0f)
-        val accent = if (isHandPassThrough) 0xFFFF5A36.toInt() else s.floatingButtonAccentArgb
+        val accent = if (isHandPassThrough) 0xFFD94E34.toInt() else s.floatingButtonAccentArgb
         val accentBg = applyAlpha(accent, btnOpacity)
-        val glassBg = applyAlpha(if (dark) 0xFF0E1D2B.toInt() else 0xFFF8FCFF.toInt(), btnOpacity)
-        val toolGlyph = activeToolGlyph()
-        val textCol = if (dark) Color.WHITE else 0xFF0F2433.toInt()
+        val glassBg = applyAlpha(if (dark) 0xFF161A22.toInt() else 0xFFF4F1EA.toInt(), btnOpacity)
+        val borderGlass = if (dark) 0xAA313949.toInt() else 0x99CBC3B4.toInt()
+        val textCol = if (dark) 0xFFF3F5F8.toInt() else 0xFF141619.toInt()
         val showLabel = s.floatingButtonShowLabel
+        val toolName = activeToolShortName()
         val doubleTapHandler: (() -> Unit)? = if (s.floatingButtonDoubleTapToggle) {
             {
                 toggleHandPassThrough(!isHandPassThrough)
@@ -868,14 +907,14 @@ class ScreenDrawOverlayService : Service() {
 
         when (s.floatingButtonStyle) {
             FloatingButtonStyle.SPLIT_CAPSULE -> {
-                val padH = (dp(11) * scale).roundToInt().coerceAtLeast(dp(8))
-                val padV = (dp(7) * scale).roundToInt().coerceAtLeast(dp(5))
+                val padH = (dp(10) * scale).roundToInt().coerceAtLeast(dp(8))
+                val padV = (dp(6) * scale).roundToInt().coerceAtLeast(dp(5))
                 host.orientation = LinearLayout.HORIZONTAL
                 host.setPadding(dp(4), dp(4), dp(4), dp(4))
                 host.background = GradientDrawable().apply {
                     setColor(glassBg)
-                    cornerRadius = dp(28).toFloat()
-                    setStroke(dp(1), applyAlpha(accent, 0.72f))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), borderGlass)
                 }
                 val hubZone = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -883,16 +922,25 @@ class ScreenDrawOverlayService : Service() {
                     setPadding(padH, padV, padH, padV)
                     background = GradientDrawable().apply {
                         setColor(accentBg)
-                        cornerRadius = dp(22).toFloat()
+                        cornerRadius = dp(13).toFloat()
                     }
                     contentDescription = "Open All-In-One Floating Hub"
                     addView(makeInkDotView((10 * scale).roundToInt().coerceIn(8, 14)))
-                    addView(TextView(context).apply {
-                        text = if (showLabel) "$toolGlyph Hub ▾" else "$toolGlyph"
-                        setTextColor(Color.WHITE)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 15.5f))
-                        typeface = Typeface.DEFAULT_BOLD
+                    addView(ImageView(context).apply {
+                        val iconPx = dp((18 * scale).roundToInt().coerceIn(15, 22))
+                        layoutParams = LinearLayout.LayoutParams(iconPx, iconPx).apply {
+                            if (showLabel) marginEnd = dp(5)
+                        }
+                        setImageDrawable(activeToolDrawable(20, darkSurface = true))
                     })
+                    if (showLabel) {
+                        addView(TextView(context).apply {
+                            text = "Hub"
+                            setTextColor(Color.WHITE)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(11f, 15f))
+                            typeface = Typeface.DEFAULT_BOLD
+                        })
+                    }
                 }
                 attachDragOrClickListener(
                     target = hubZone,
@@ -900,12 +948,19 @@ class ScreenDrawOverlayService : Service() {
                     onLongClick = { showFloatingButtonCustomizerPopup(hubZone) },
                     onDoubleClick = doubleTapHandler
                 )
-                val modeZone = TextView(this).apply {
-                    text = if (isHandPassThrough) "✋" else "✎"
-                    setTextColor(if (isHandPassThrough) 0xFFFF5A36.toInt() else textCol)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (13f * scale).coerceIn(11.5f, 16f))
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(9), padV, dp(7), padV)
+                val modeZone = ImageView(this).apply {
+                    val iconPx = dp((19 * scale).roundToInt().coerceIn(16, 24))
+                    layoutParams = LinearLayout.LayoutParams(iconPx + dp(14), iconPx + dp(10))
+                    setPadding(dp(7), dp(5), dp(7), dp(5))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageDrawable(
+                        PenBoxIconFactory.createActionDrawable(
+                            this@ScreenDrawOverlayService,
+                            if (isHandPassThrough) OverlayActionIcon.HAND else OverlayActionIcon.DRAW,
+                            if (isHandPassThrough) 0xFFD94E34.toInt() else textCol,
+                            19
+                        )
+                    )
                     contentDescription = "Switch Draw and Use Screen mode"
                 }
                 attachDragOrClickListener(
@@ -916,12 +971,12 @@ class ScreenDrawOverlayService : Service() {
                     },
                     onLongClick = { showFloatingButtonCustomizerPopup(modeZone) }
                 )
-                val expandZone = TextView(this).apply {
-                    text = if (showLabel) "⛶ Bar" else "⛶"
-                    setTextColor(textCol)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(11f, 15f))
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(7), padV, padH, padV)
+                val expandZone = ImageView(this).apply {
+                    val iconPx = dp((18 * scale).roundToInt().coerceIn(15, 22))
+                    layoutParams = LinearLayout.LayoutParams(iconPx + dp(12), iconPx + dp(10))
+                    setPadding(dp(6), dp(5), dp(6), dp(5))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageDrawable(PenBoxIconFactory.createActionDrawable(this@ScreenDrawOverlayService, OverlayActionIcon.EXPAND, textCol, 18))
                     contentDescription = "Expand full toolbar"
                 }
                 attachDragOrClickListener(
@@ -935,27 +990,33 @@ class ScreenDrawOverlayService : Service() {
             }
 
             FloatingButtonStyle.GLASS_PILL -> {
-                val padH = (dp(12) * scale).roundToInt().coerceAtLeast(dp(9))
-                val padV = (dp(8) * scale).roundToInt().coerceAtLeast(dp(6))
+                val padH = (dp(10) * scale).roundToInt().coerceAtLeast(dp(8))
+                val padV = (dp(7) * scale).roundToInt().coerceAtLeast(dp(5))
                 host.orientation = LinearLayout.HORIZONTAL
                 host.setPadding(padH, padV, dp(6), padV)
                 host.background = GradientDrawable().apply {
                     setColor(accentBg)
-                    cornerRadius = dp(28).toFloat()
-                    setStroke(dp(1), applyAlpha(Color.WHITE, 0.72f))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), applyAlpha(Color.WHITE, 0.55f))
                 }
                 val mainTap = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(makeInkDotView((11 * scale).roundToInt().coerceIn(9, 15)))
-                    addView(TextView(context).apply {
-                        val modeWord = if (isHandPassThrough) "Screen" else "Draw"
-                        text = if (showLabel) "✦ $toolGlyph $modeWord" else "✦ $toolGlyph"
-                        setTextColor(Color.WHITE)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 16f))
-                        typeface = Typeface.DEFAULT_BOLD
-                        setPadding(0, 0, dp(8), 0)
+                    addView(makeInkDotView((10 * scale).roundToInt().coerceIn(8, 14)))
+                    addView(ImageView(context).apply {
+                        val iconPx = dp((19 * scale).roundToInt().coerceIn(16, 24))
+                        layoutParams = LinearLayout.LayoutParams(iconPx, iconPx).apply { marginEnd = dp(6) }
+                        setImageDrawable(activeToolDrawable(20, darkSurface = true))
                     })
+                    if (showLabel) {
+                        addView(TextView(context).apply {
+                            text = toolName
+                            setTextColor(Color.WHITE)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(11f, 15f))
+                            typeface = Typeface.DEFAULT_BOLD
+                            setPadding(0, 0, dp(8), 0)
+                        })
+                    }
                     contentDescription = "Tap for Floating Hub, double-tap Draw/Screen, long press to customize"
                 }
                 attachDragOrClickListener(
@@ -964,15 +1025,14 @@ class ScreenDrawOverlayService : Service() {
                     onLongClick = { showFloatingButtonCustomizerPopup(mainTap) },
                     onDoubleClick = doubleTapHandler
                 )
-                val barChip = TextView(this).apply {
-                    text = "⛶"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 15f))
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                val barChip = ImageView(this).apply {
+                    val iconPx = dp((17 * scale).roundToInt().coerceIn(14, 21))
+                    layoutParams = LinearLayout.LayoutParams(iconPx + dp(12), iconPx + dp(10))
+                    setPadding(dp(6), dp(5), dp(6), dp(5))
+                    setImageDrawable(PenBoxIconFactory.createActionDrawable(this@ScreenDrawOverlayService, OverlayActionIcon.EXPAND, Color.WHITE, 17))
                     background = GradientDrawable().apply {
                         setColor(0x33FFFFFF)
-                        cornerRadius = dp(16).toFloat()
+                        cornerRadius = dp(11).toFloat()
                     }
                     contentDescription = "Expand Atelier toolbar"
                 }
@@ -987,14 +1047,14 @@ class ScreenDrawOverlayService : Service() {
 
             FloatingButtonStyle.ORB_BUBBLE -> {
                 val outerPx = dp(sizeDp)
-                val innerInset = dp(5)
+                val innerInset = dp(4)
                 host.orientation = LinearLayout.VERTICAL
                 host.gravity = Gravity.CENTER
                 host.setPadding(innerInset, innerInset, innerInset, innerInset)
                 host.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(applyAlpha(if (dark) 0xFF0A1622.toInt() else 0xFFFFFFFF.toInt(), (btnOpacity * 0.88f).coerceAtLeast(0.35f)))
-                    setStroke(dp(3), accent)
+                    setColor(applyAlpha(if (dark) 0xFF161A22.toInt() else 0xFFFFFDF9.toInt(), (btnOpacity * 0.90f).coerceAtLeast(0.4f)))
+                    setStroke(dp(2), accent)
                 }
                 val core = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1006,20 +1066,18 @@ class ScreenDrawOverlayService : Service() {
                         setColor(accentBg)
                         setStroke(dp(2), activeColor)
                     }
-                    addView(TextView(context).apply {
-                        text = toolGlyph
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (18f * scale).coerceIn(14f, 24f))
-                        typeface = Typeface.DEFAULT_BOLD
+                    addView(ImageView(context).apply {
+                        val iconPx = dp((21 * scale).roundToInt().coerceIn(18, 28))
+                        layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+                        setImageDrawable(activeToolDrawable(22, darkSurface = true))
                     })
                     if (showLabel) {
                         addView(TextView(context).apply {
                             text = if (isHandPassThrough) "APP" else "INK"
                             setTextColor(0xEEFFFFFF.toInt())
                             gravity = Gravity.CENTER
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (8.5f * scale).coerceIn(7.5f, 11f))
-                            typeface = Typeface.DEFAULT_BOLD
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (8f * scale).coerceIn(7f, 10.5f))
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                         })
                     }
                     contentDescription = "Assistive Orb: tap for Floating Hub, double-tap Draw/Screen, long-press to customize"
@@ -1040,7 +1098,7 @@ class ScreenDrawOverlayService : Service() {
                 host.setPadding(dp(4), dp(4), dp(4), dp(4))
                 host.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(applyAlpha(0xFF07111C.toInt(), (btnOpacity * 0.78f).coerceAtLeast(0.35f)))
+                    setColor(applyAlpha(0xFF0D0F14.toInt(), (btnOpacity * 0.84f).coerceAtLeast(0.4f)))
                     setStroke(dp(3), accent)
                 }
                 val inner = LinearLayout(this).apply {
@@ -1053,22 +1111,21 @@ class ScreenDrawOverlayService : Service() {
                         setColor(Color.TRANSPARENT)
                         setStroke(dp(1), applyAlpha(activeColor, 0.9f))
                     }
-                    addView(TextView(context).apply {
-                        text = if (isHandPassThrough) "✋" else "✦"
-                        setTextColor(accent)
-                        gravity = Gravity.CENTER
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (18f * scale).coerceIn(15f, 25f))
-                        typeface = Typeface.DEFAULT_BOLD
+                    addView(ImageView(context).apply {
+                        val iconPx = dp((20 * scale).roundToInt().coerceIn(16, 26))
+                        layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+                        setImageDrawable(activeToolDrawable(20, darkSurface = true))
                     })
                     if (showLabel) {
                         addView(TextView(context).apply {
-                            text = toolGlyph
+                            text = if (isHandPassThrough) "APP" else toolName.take(4).uppercase()
                             setTextColor(Color.WHITE)
                             gravity = Gravity.CENTER
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (9.5f * scale).coerceIn(8f, 12f))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, (8f * scale).coerceIn(7f, 10.5f))
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                         })
                     }
-                    contentDescription = "Neon Halo: tap for Floating Hub, long-press to customize"
+                    contentDescription = "Halo Ring: tap for Floating Hub, long-press to customize"
                 }
                 attachDragOrClickListener(
                     target = inner,
@@ -1085,26 +1142,29 @@ class ScreenDrawOverlayService : Service() {
                 host.setPadding(dp(7), (dp(10) * scale).roundToInt(), dp(7), (dp(10) * scale).roundToInt())
                 host.background = GradientDrawable().apply {
                     setColor(accentBg)
-                    cornerRadius = dp(18).toFloat()
-                    setStroke(dp(1), applyAlpha(Color.WHITE, 0.72f))
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), applyAlpha(Color.WHITE, 0.55f))
                 }
                 val tab = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    addView(TextView(context).apply {
-                        text = "⋮\n✦\n$toolGlyph"
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12f * scale).coerceIn(10.5f, 15f))
-                        typeface = Typeface.DEFAULT_BOLD
+                    addView(ImageView(context).apply {
+                        val iconPx = dp((16 * scale).roundToInt().coerceIn(14, 20))
+                        layoutParams = LinearLayout.LayoutParams(iconPx, iconPx).apply { bottomMargin = dp(4) }
+                        setImageDrawable(PenBoxIconFactory.createActionDrawable(this@ScreenDrawOverlayService, OverlayActionIcon.GRIP, Color.WHITE, 16))
+                    })
+                    addView(ImageView(context).apply {
+                        val iconPx = dp((20 * scale).roundToInt().coerceIn(16, 24))
+                        layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+                        setImageDrawable(activeToolDrawable(20, darkSurface = true))
                     })
                     if (showLabel) {
                         addView(TextView(context).apply {
                             text = if (isHandPassThrough) "APP" else "HUB"
                             setTextColor(0xEEFFFFFF.toInt())
                             gravity = Gravity.CENTER
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                            typeface = Typeface.DEFAULT_BOLD
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                             setPadding(0, dp(3), 0, 0)
                         })
                     }
@@ -1120,36 +1180,35 @@ class ScreenDrawOverlayService : Service() {
             }
 
             FloatingButtonStyle.MINI_DOCK -> {
-                val padH = (dp(8) * scale).roundToInt().coerceAtLeast(dp(6))
-                val padV = (dp(6) * scale).roundToInt().coerceAtLeast(dp(5))
+                val padH = (dp(7) * scale).roundToInt().coerceAtLeast(dp(5))
+                val padV = (dp(5) * scale).roundToInt().coerceAtLeast(dp(4))
                 host.orientation = LinearLayout.HORIZONTAL
-                host.setPadding(dp(6), dp(4), dp(6), dp(4))
+                host.setPadding(dp(5), dp(4), dp(5), dp(4))
                 host.background = GradientDrawable().apply {
                     setColor(glassBg)
-                    cornerRadius = dp(24).toFloat()
-                    setStroke(dp(1), applyAlpha(accent, 0.7f))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), borderGlass)
                 }
-                fun stripBtn(
-                    txt: String,
+                fun stripIconBtn(
+                    drawable: android.graphics.drawable.Drawable,
                     desc: String,
                     highlighted: Boolean = false,
                     highlightColor: Int = accentBg,
                     click: (View) -> Unit,
                     longClick: ((View) -> Unit)? = null,
-                ): TextView {
-                    return TextView(this).apply {
-                        text = txt
-                        setTextColor(if (highlighted) Color.WHITE else textCol)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, (12.5f * scale).coerceIn(11f, 15f))
-                        typeface = Typeface.DEFAULT_BOLD
+                ): ImageView {
+                    val iconPx = dp((18 * scale).roundToInt().coerceIn(16, 22))
+                    return ImageView(this).apply {
+                        setImageDrawable(drawable)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
                         setPadding(padH, padV, padH, padV)
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = dp(4) }
+                        layoutParams = LinearLayout.LayoutParams(iconPx + padH * 2, iconPx + padV * 2).apply {
+                            marginEnd = dp(4)
+                        }
                         background = GradientDrawable().apply {
-                            setColor(if (highlighted) highlightColor else if (dark) 0x44FFFFFF else 0x220B6E7A)
-                            cornerRadius = dp(16).toFloat()
+                            setColor(if (highlighted) highlightColor else if (dark) 0xFF202632.toInt() else 0xFFFFFDF9.toInt())
+                            cornerRadius = dp(11).toFloat()
+                            if (!highlighted) setStroke(dp(1), borderGlass)
                         }
                         contentDescription = desc
                         attachDragOrClickListener(
@@ -1160,8 +1219,8 @@ class ScreenDrawOverlayService : Service() {
                     }
                 }
                 host.addView(
-                    stripBtn(
-                        txt = "✎",
+                    stripIconBtn(
+                        drawable = PenBoxIconFactory.createSlotDrawable(this, PenBoxSlot.PEN_NIB, activeColor, dark || (!isHandPassThrough && activeTool == OverlayTool.PEN), 20, activePenStyle),
                         desc = "Pen & unlimited colors",
                         highlighted = !isHandPassThrough && activeTool == OverlayTool.PEN,
                         highlightColor = applyAlpha(activeColor, btnOpacity),
@@ -1176,8 +1235,8 @@ class ScreenDrawOverlayService : Service() {
                     )
                 )
                 host.addView(
-                    stripBtn(
-                        txt = "⌫",
+                    stripIconBtn(
+                        drawable = PenBoxIconFactory.createSlotDrawable(this, PenBoxSlot.ERASER_NIB, activeColor, dark, 20),
                         desc = "Eraser options",
                         highlighted = !isHandPassThrough && activeTool == OverlayTool.ERASER,
                         click = { anchor ->
@@ -1190,11 +1249,16 @@ class ScreenDrawOverlayService : Service() {
                     )
                 )
                 host.addView(
-                    stripBtn(
-                        txt = if (isHandPassThrough) "✋" else "Draw",
+                    stripIconBtn(
+                        drawable = PenBoxIconFactory.createActionDrawable(
+                            this,
+                            if (isHandPassThrough) OverlayActionIcon.HAND else OverlayActionIcon.DRAW,
+                            if (isHandPassThrough) Color.WHITE else textCol,
+                            18
+                        ),
                         desc = "Toggle Draw and Touch Screen mode",
                         highlighted = isHandPassThrough,
-                        highlightColor = applyAlpha(0xFFFF5A36.toInt(), btnOpacity),
+                        highlightColor = applyAlpha(0xFFD94E34.toInt(), btnOpacity),
                         click = {
                             toggleHandPassThrough(!isHandPassThrough)
                             showToast(if (isHandPassThrough) "Use Screen Mode" else "Draw Mode")
@@ -1202,15 +1266,15 @@ class ScreenDrawOverlayService : Service() {
                     )
                 )
                 host.addView(
-                    stripBtn(
-                        txt = "📸",
+                    stripIconBtn(
+                        drawable = PenBoxIconFactory.createActionDrawable(this, OverlayActionIcon.CAPTURE, textCol, 18),
                         desc = "Capture Screen or Paper & PDF",
                         click = { anchor -> showCapturePopup(anchor) }
                     )
                 )
                 host.addView(
-                    stripBtn(
-                        txt = if (showLabel) "⚡Hub" else "⚡",
+                    stripIconBtn(
+                        drawable = PenBoxIconFactory.createActionDrawable(this, OverlayActionIcon.FLOAT_HUB, Color.WHITE, 18),
                         desc = "Open All-In-One Floating Hub",
                         highlighted = true,
                         click = { anchor -> showFloatingButtonQuickHub(anchor) },
@@ -1218,8 +1282,8 @@ class ScreenDrawOverlayService : Service() {
                     )
                 )
                 host.addView(
-                    stripBtn(
-                        txt = "⛶",
+                    stripIconBtn(
+                        drawable = PenBoxIconFactory.createActionDrawable(this, OverlayActionIcon.EXPAND, textCol, 18),
                         desc = "Expand full bar",
                         click = { toggleMinimized(false) }
                     )
@@ -1278,8 +1342,8 @@ class ScreenDrawOverlayService : Service() {
         typeface = Typeface.DEFAULT_BOLD
         setPadding(dp(10), dp(7), dp(10), dp(7))
         background = GradientDrawable().apply {
-            setColor(if (dark) 0xEE0E7490.toInt() else 0xEE0B6E7A.toInt())
-            cornerRadius = dp(16).toFloat()
+            setColor(if (dark) 0xEE2B5BF0.toInt() else 0xEE1C4ED8.toInt())
+            cornerRadius = dp(11).toFloat()
         }
         contentDescription = "Add tools and change Floating Button Type"
         setOnClickListener { anchor ->
@@ -1354,8 +1418,8 @@ class ScreenDrawOverlayService : Service() {
 
         row.addView(dividerView())
 
-        // Direct 2x5 Color Swatch Grid + Palette Star
-        val tenColors = (inkPalette.toList() + listOf(0xFF000000.toInt(), 0xFF9333EA.toInt())).take(10)
+        // Direct 2x5 Color Swatch Grid + Palette Mixer
+        val tenColors = (inkPalette.toList() + listOf(0xFF141619.toInt(), 0xFF6D5BD0.toInt())).take(10)
         val gridCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1382,10 +1446,11 @@ class ScreenDrawOverlayService : Service() {
                     }
                     background = GradientDrawable().apply {
                         setColor(color)
-                        cornerRadius = dp(4).toFloat()
+                        cornerRadius = dp(5).toFloat()
                         setStroke(
                             dp(if (isSelected) 2 else 1),
-                            if (isSelected) 0xFF0284C7.toInt() else (if (dark) 0x77FFFFFF else 0x55334155)
+                            if (isSelected) (if (dark) 0xFF6B98FF.toInt() else 0xFF1C4ED8.toInt())
+                            else (if (dark) 0x77313949 else 0x88CBC3B4.toInt())
                         )
                     }
                     setOnClickListener {
@@ -1406,10 +1471,19 @@ class ScreenDrawOverlayService : Service() {
 
         // Palette star button beside swatches
         val paletteStar = TextView(this).apply {
-            text = "★"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(if (dark) 0xFFFDE047.toInt() else 0xFF0B6E7A.toInt())
-            setPadding(dp(4), dp(6), dp(6), dp(6))
+            text = "★ Mix"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (dark) 0xFF6B98FF.toInt() else 0xFF1C4ED8.toInt())
+            setPadding(dp(7), dp(5), dp(7), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(2) }
+            background = GradientDrawable().apply {
+                setColor(if (dark) 0x336B98FF else 0x1A1C4ED8)
+                cornerRadius = dp(10).toFloat()
+            }
             contentDescription = "Open Pen Box palettes, custom colors & nib styles"
             setOnClickListener { anchor ->
                 wakeSmartToolbar()
@@ -1651,39 +1725,40 @@ class ScreenDrawOverlayService : Service() {
 
     private fun refreshToolbarStates() {
         val dark = isDarkUi()
-        val glassChipAlpha = if (dark) 0xBB else 0xCC
-        val inactiveBg = if (dark) Color.argb(glassChipAlpha, 26, 47, 64) else Color.argb(glassChipAlpha, 232, 243, 251)
-        val inactiveText = if (dark) Color.WHITE else 0xFF0F2433.toInt()
-        val activeBg = 0xEE0B6E7A.toInt()
-        val handBg = 0xEEFF5A36.toInt()
+        val glassChipAlpha = if (dark) 0xCC else 0xE6
+        val inactiveBg = if (dark) Color.argb(glassChipAlpha, 32, 38, 50) else Color.argb(glassChipAlpha, 255, 253, 249)
+        val inactiveBorder = if (dark) 0xFF313949.toInt() else 0xFFD9D2C4.toInt()
+        val inactiveText = if (dark) 0xFFF3F5F8.toInt() else 0xFF141619.toInt()
+        val activeBg = 0xEE1C4ED8.toInt()
+        val handBg = 0xEED94E34.toInt()
 
         toolbarButtons.forEach { (id, btn) ->
             val (label, selected, useHandAccent) = when (id) {
-                ToolbarItemId.HAND -> Triple(if (isHandPassThrough) "✋ App" else "✋", isHandPassThrough, isHandPassThrough)
-                ToolbarItemId.PEN -> Triple(if (autoCorrectPenEnabled) "✎✍ Pen" else "✎ Pen", !isHandPassThrough && activeTool == OverlayTool.PEN, false)
-                ToolbarItemId.HIGHLIGHTER -> Triple("🖍 Hi", !isHandPassThrough && activeTool == OverlayTool.HIGHLIGHTER, false)
-                ToolbarItemId.PAPER -> Triple("📄 Paper", activePaperStyle != OverlayPaperStyle.TRANSPARENT, false)
-                ToolbarItemId.ERASER -> Triple("⌫ Erase", !isHandPassThrough && activeTool == OverlayTool.ERASER, false)
-                ToolbarItemId.UNDO -> Triple("↩", false, false)
-                ToolbarItemId.MORE -> Triple("•••", activeTool !in setOf(OverlayTool.PEN, OverlayTool.HIGHLIGHTER, OverlayTool.ERASER), false)
-                ToolbarItemId.AUTO_CORRECT -> Triple("✍ AutoTxt", autoCorrectPenEnabled, false)
-                ToolbarItemId.SCREENSHOT -> Triple("📸 Snap", false, false)
-                ToolbarItemId.RULER -> Triple("📏 Ruler", canvasView?.rulerVisible == true, false)
-                ToolbarItemId.FOUNTAIN -> Triple("✒ Fnt", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.FOUNTAIN, false)
-                ToolbarItemId.CALLIGRAPHY -> Triple("🖋 Cal", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.CALLIGRAPHY, false)
-                ToolbarItemId.PENCIL -> Triple("✏ Pcl", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.PENCIL, false)
-                ToolbarItemId.LASER -> Triple("🔴 Lsr", !isHandPassThrough && activeTool == OverlayTool.LASER && activeLaserMode == LaserMode.SINGLE_COLOR, false)
-                ToolbarItemId.RAINBOW_LASER -> Triple("🌈 Lsr", !isHandPassThrough && activeTool == OverlayTool.LASER && activeLaserMode == LaserMode.RAINBOW, false)
-                ToolbarItemId.LASSO -> Triple("➰", !isHandPassThrough && activeTool == OverlayTool.LASSO, false)
-                ToolbarItemId.LINE -> Triple("╱", !isHandPassThrough && activeTool == OverlayTool.LINE, false)
-                ToolbarItemId.ARROW, ToolbarItemId.DOUBLE_ARROW -> Triple("↗", !isHandPassThrough && activeTool == OverlayTool.ARROW, false)
-                ToolbarItemId.RECT -> Triple("▭", !isHandPassThrough && activeTool == OverlayTool.RECT, false)
-                ToolbarItemId.CIRCLE -> Triple("◯", !isHandPassThrough && activeTool == OverlayTool.CIRCLE, false)
-                ToolbarItemId.TEXT -> Triple("T", !isHandPassThrough && activeTool == OverlayTool.TEXT, false)
-                ToolbarItemId.STICKERS -> Triple("⭐", !isHandPassThrough && activeTool == OverlayTool.STICKER, false)
-                ToolbarItemId.PIXEL_ERASER -> Triple("🩹", !isHandPassThrough && activeTool == OverlayTool.ERASER && activeEraserMode == EraserMode.PIXEL, false)
-                ToolbarItemId.REDO -> Triple("↪", false, false)
-                else -> Triple(id.iconGlyph, false, false)
+                ToolbarItemId.HAND -> Triple(if (isHandPassThrough) "Screen" else "Hand", isHandPassThrough, isHandPassThrough)
+                ToolbarItemId.PEN -> Triple(if (autoCorrectPenEnabled) "Pen•A" else "Pen", !isHandPassThrough && activeTool == OverlayTool.PEN, false)
+                ToolbarItemId.HIGHLIGHTER -> Triple("Highlight", !isHandPassThrough && activeTool == OverlayTool.HIGHLIGHTER, false)
+                ToolbarItemId.PAPER -> Triple("Paper", activePaperStyle != OverlayPaperStyle.TRANSPARENT, false)
+                ToolbarItemId.ERASER -> Triple("Erase", !isHandPassThrough && activeTool == OverlayTool.ERASER, false)
+                ToolbarItemId.UNDO -> Triple("Undo", false, false)
+                ToolbarItemId.MORE -> Triple("More", activeTool !in setOf(OverlayTool.PEN, OverlayTool.HIGHLIGHTER, OverlayTool.ERASER), false)
+                ToolbarItemId.AUTO_CORRECT -> Triple("Auto-Txt", autoCorrectPenEnabled, false)
+                ToolbarItemId.SCREENSHOT -> Triple("Capture", false, false)
+                ToolbarItemId.RULER -> Triple("Ruler", canvasView?.rulerVisible == true, false)
+                ToolbarItemId.FOUNTAIN -> Triple("Fountain", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.FOUNTAIN, false)
+                ToolbarItemId.CALLIGRAPHY -> Triple("Chisel", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.CALLIGRAPHY, false)
+                ToolbarItemId.PENCIL -> Triple("Pencil", !isHandPassThrough && activeTool == OverlayTool.PEN && activePenStyle == PenStyle.PENCIL, false)
+                ToolbarItemId.LASER -> Triple("Laser", !isHandPassThrough && activeTool == OverlayTool.LASER && activeLaserMode == LaserMode.SINGLE_COLOR, false)
+                ToolbarItemId.RAINBOW_LASER -> Triple("Rainbow", !isHandPassThrough && activeTool == OverlayTool.LASER && activeLaserMode == LaserMode.RAINBOW, false)
+                ToolbarItemId.LASSO -> Triple("Lasso", !isHandPassThrough && activeTool == OverlayTool.LASSO, false)
+                ToolbarItemId.LINE -> Triple("Line", !isHandPassThrough && activeTool == OverlayTool.LINE, false)
+                ToolbarItemId.ARROW, ToolbarItemId.DOUBLE_ARROW -> Triple("Arrow", !isHandPassThrough && activeTool == OverlayTool.ARROW, false)
+                ToolbarItemId.RECT -> Triple("Rect", !isHandPassThrough && activeTool == OverlayTool.RECT, false)
+                ToolbarItemId.CIRCLE -> Triple("Circle", !isHandPassThrough && activeTool == OverlayTool.CIRCLE, false)
+                ToolbarItemId.TEXT -> Triple("Text", !isHandPassThrough && activeTool == OverlayTool.TEXT, false)
+                ToolbarItemId.STICKERS -> Triple("Stamp", !isHandPassThrough && activeTool == OverlayTool.STICKER, false)
+                ToolbarItemId.PIXEL_ERASER -> Triple("Pixel", !isHandPassThrough && activeTool == OverlayTool.ERASER && activeEraserMode == EraserMode.PIXEL, false)
+                ToolbarItemId.REDO -> Triple("Redo", false, false)
+                else -> Triple(id.shortLabel, false, false)
             }
             btn.text = label
             btn.setTextColor(if (selected) Color.WHITE else inactiveText)
@@ -1693,10 +1768,12 @@ class ScreenDrawOverlayService : Service() {
                     selected -> activeBg
                     else -> inactiveBg
                 })
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(11).toFloat()
+                if (!selected && !useHandAccent) setStroke(dp(1), inactiveBorder)
             }
         }
 
+        val activeBorder = if (dark) 0xFF6B98FF.toInt() else 0xFF1C4ED8.toInt()
         penBoxButtons.forEach { (slot, iv) ->
             val selected = !isHandPassThrough && when (slot) {
                 PenBoxSlot.FAVORITES -> false
@@ -1714,14 +1791,15 @@ class ScreenDrawOverlayService : Service() {
                     slot = slot,
                     accentColor = activeColor,
                     isDark = dark,
-                    sizeDp = 30
+                    sizeDp = 30,
+                    penStyle = activePenStyle
                 )
             )
             iv.translationY = if (selected) -dp(3).toFloat() else 0f
             iv.background = GradientDrawable().apply {
-                setColor(if (selected) (if (dark) 0x550B6E7A else 0x330284C7) else Color.TRANSPARENT)
+                setColor(if (selected) (if (dark) 0x336B98FF else 0x1E1C4ED8) else Color.TRANSPARENT)
                 cornerRadius = dp(10).toFloat()
-                if (selected) setStroke(dp(1), 0xFF0284C7.toInt())
+                if (selected) setStroke(dp(1), activeBorder)
             }
         }
     }
@@ -1859,7 +1937,7 @@ class ScreenDrawOverlayService : Service() {
                 showPenPopup(anchorView)
             },
             onApplySavedPalette = { pal ->
-                val base = pal.colorsArgb + listOf(0xFF0F2433.toInt(), 0xFFFFFFFF.toInt(), 0xFFF59E0B.toInt())
+                val base = pal.colorsArgb + listOf(0xFF141619.toInt(), 0xFFFFFFFF.toInt(), 0xFFD98A1A.toInt())
                 inkPalette = base.take(8).toIntArray()
                 activeColor = inkPalette.first()
                 canvasView?.setStrokeColor(activeColor)
@@ -2761,16 +2839,17 @@ class ScreenDrawOverlayService : Service() {
     }
 
     private fun buildLassoFloatingBar() {
+        val dark = isDarkUi()
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 setColor(resolveGlassBackgroundColor())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), 0xFF0B6E7A.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), if (dark) 0xAA313949.toInt() else 0x99CBC3B4.toInt())
             }
-            elevation = dp(10).toFloat()
+            elevation = dp(12).toFloat()
             visibility = View.GONE
         }
         fun actionBtn(label: String, bg: Int, onClick: () -> Unit): TextView = TextView(this).apply {
@@ -2785,17 +2864,17 @@ class ScreenDrawOverlayService : Service() {
             ).apply { marginEnd = dp(6) }
             background = GradientDrawable().apply {
                 setColor(bg)
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(11).toFloat()
             }
             setOnClickListener { onClick() }
         }
-        bar.addView(actionBtn("✍ Auto-Text", 0xFF0E7490.toInt()) {
+        bar.addView(actionBtn("Auto-Text", 0xFF1C4ED8.toInt()) {
             val selIds = canvasView?.getSelectedItemIds().orEmpty()
             runAutoCorrectOnOverlayStrokes(selIds)
         })
-        bar.addView(actionBtn("Duplicate", 0xFF0B6E7A.toInt()) { canvasView?.duplicateSelection() })
-        bar.addView(actionBtn("Delete", 0xFFDC2626.toInt()) { canvasView?.deleteSelection() })
-        bar.addView(actionBtn("Done", 0xFF476275.toInt()) { canvasView?.clearSelection() })
+        bar.addView(actionBtn("Duplicate", 0xFF158062.toInt()) { canvasView?.duplicateSelection() })
+        bar.addView(actionBtn("Delete", 0xFFD94E34.toInt()) { canvasView?.deleteSelection() })
+        bar.addView(actionBtn("Done", 0xFF313949.toInt()) { canvasView?.clearSelection() })
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -2837,28 +2916,29 @@ class ScreenDrawOverlayService : Service() {
             timerDisplayView = null
             return
         }
+        val dark = isDarkUi()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 setColor(resolveGlassBackgroundColor())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), 0xFF0B6E7A.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), if (dark) 0xAA313949.toInt() else 0x99CBC3B4.toInt())
             }
-            elevation = dp(10).toFloat()
+            elevation = dp(12).toFloat()
         }
         val display = TextView(this).apply {
             text = formatTimer(timerMillis)
-            setTextColor(if (isDarkUi()) Color.WHITE else 0xFF0F2433.toInt())
+            setTextColor(if (dark) 0xFFF3F5F8.toInt() else 0xFF141619.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.MONOSPACE
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setPadding(dp(6), dp(4), dp(10), dp(4))
         }
         timerDisplayView = display
         box.addView(display)
 
-        fun miniChip(txt: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        fun miniChip(txt: String, bg: Int = 0xFF1C4ED8.toInt(), onClick: () -> Unit): TextView = TextView(this).apply {
             text = txt
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -2869,23 +2949,23 @@ class ScreenDrawOverlayService : Service() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(4) }
             background = GradientDrawable().apply {
-                setColor(0xFF0B6E7A.toInt())
-                cornerRadius = dp(12).toFloat()
+                setColor(bg)
+                cornerRadius = dp(10).toFloat()
             }
             setOnClickListener { onClick() }
         }
-        box.addView(miniChip("▶/⏸") {
+        box.addView(miniChip("Start/Pause") {
             timerRunning = !timerRunning
             if (timerRunning) startOverlayTimerTick() else timerJob?.cancel()
         })
-        box.addView(miniChip(if (isCountdownMode) "Down" else "Up") {
+        box.addView(miniChip(if (isCountdownMode) "Down" else "Up", 0xFF313949.toInt()) {
             isCountdownMode = !isCountdownMode
             timerRunning = false
             timerJob?.cancel()
             timerMillis = if (isCountdownMode) 60_000L else 0L
             display.text = formatTimer(timerMillis)
         })
-        box.addView(miniChip("✕") { toggleTimerOverlay() })
+        box.addView(miniChip("Close", 0xFFD94E34.toInt()) { toggleTimerOverlay() })
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -2937,21 +3017,22 @@ class ScreenDrawOverlayService : Service() {
 
     private fun showAddStickerPopup() {
         dismissAllPopups()
+        val dark = isDarkUi()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(0xF8FFFFFF.toInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), 0xFF0B6E7A.toInt())
+                setColor(if (dark) 0xF5161A22.toInt() else 0xF8FFFDF9.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), if (dark) 0xFF313949.toInt() else 0xFFCBC3B4.toInt())
             }
             elevation = dp(12).toFloat()
         }
         val input = EditText(this).apply {
             hint = "Emoji / symbol..."
-            setHintTextColor(0xFF648296.toInt())
-            setTextColor(0xFF0F2433.toInt())
+            setHintTextColor(if (dark) 0xFF9EA6B8.toInt() else 0xFF565A63.toInt())
+            setTextColor(if (dark) 0xFFF3F5F8.toInt() else 0xFF141619.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             isSingleLine = true
             layoutParams = LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -2962,8 +3043,8 @@ class ScreenDrawOverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(0xFF0B6E7A.toInt())
-                cornerRadius = dp(14).toFloat()
+                setColor(0xFF1C4ED8.toInt())
+                cornerRadius = dp(11).toFloat()
             }
             setOnClickListener {
                 val glyph = input.text?.toString()?.trim().orEmpty()
@@ -2974,8 +3055,8 @@ class ScreenDrawOverlayService : Service() {
             }
         }
         val cancelBtn = TextView(this).apply {
-            text = "✕"
-            setTextColor(0xFF648296.toInt())
+            text = "Close"
+            setTextColor(if (dark) 0xFF9EA6B8.toInt() else 0xFF565A63.toInt())
             setPadding(dp(10), dp(8), dp(6), dp(8))
             setOnClickListener { dismissAllPopups() }
         }
@@ -2997,21 +3078,22 @@ class ScreenDrawOverlayService : Service() {
 
     private fun showTextEntryPopup(worldX: Float, worldY: Float) {
         dismissAllPopups()
+        val dark = isDarkUi()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(0xF8FFFFFF.toInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), 0xFF0B6E7A.toInt())
+                setColor(if (dark) 0xF5161A22.toInt() else 0xF8FFFDF9.toInt())
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), if (dark) 0xFF313949.toInt() else 0xFFCBC3B4.toInt())
             }
             elevation = dp(12).toFloat()
         }
         val input = EditText(this).apply {
             hint = "Enter overlay text..."
-            setHintTextColor(0xFF648296.toInt())
-            setTextColor(0xFF0F2433.toInt())
+            setHintTextColor(if (dark) 0xFF9EA6B8.toInt() else 0xFF565A63.toInt())
+            setTextColor(if (dark) 0xFFF3F5F8.toInt() else 0xFF141619.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             imeOptions = EditorInfo.IME_ACTION_DONE
             isSingleLine = true
@@ -3023,8 +3105,8 @@ class ScreenDrawOverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
-                setColor(0xFF0B6E7A.toInt())
-                cornerRadius = dp(14).toFloat()
+                setColor(0xFF1C4ED8.toInt())
+                cornerRadius = dp(11).toFloat()
             }
             setOnClickListener {
                 val txt = input.text?.toString()?.trim().orEmpty()
@@ -3033,8 +3115,8 @@ class ScreenDrawOverlayService : Service() {
             }
         }
         val cancelBtn = TextView(this).apply {
-            text = "✕"
-            setTextColor(0xFF648296.toInt())
+            text = "Close"
+            setTextColor(if (dark) 0xFF9EA6B8.toInt() else 0xFF565A63.toInt())
             setPadding(dp(10), dp(8), dp(6), dp(8))
             setOnClickListener { dismissAllPopups() }
         }

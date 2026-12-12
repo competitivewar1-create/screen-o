@@ -144,12 +144,16 @@ import com.example.model.NotebookFolderSummary
 import com.example.model.PdfDocumentSummary
 import com.example.model.PdfReadingMode
 import com.example.model.PdfReadingTheme
+import com.example.model.PenStyle
 import com.example.model.PersonalizationSettings
 import com.example.model.ShapeType
 import com.example.model.StylusQuickMenuAction
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
 import com.example.ui.components.ColorPalettePopoverContent
+import com.example.ui.components.EraserBlockButton
+import com.example.ui.components.HighlighterNibButton
+import com.example.ui.components.NibInstrumentButton
 import com.example.ui.components.PenShortcutRingOverlay
 import com.example.ui.components.ShapesPopoverContent
 import com.example.ui.components.StrokeWidthPopoverContent
@@ -1227,6 +1231,7 @@ fun PdfEditorScreen(
                         // Adobe Annotate Compact Dock
                         AdobeAnnotateBar(
                             activeTool = uiState.activeTool,
+                            activePenStyle = uiState.activePenStyle,
                             activeShape = uiState.activeShape,
                             selectedColor = uiState.selectedColor,
                             canUndo = uiState.canUndo,
@@ -1858,6 +1863,7 @@ private fun AdobeReaderBottomBar(
 @Composable
 private fun AdobeAnnotateBar(
     activeTool: DrawingTool,
+    activePenStyle: PenStyle,
     activeShape: ShapeType,
     selectedColor: Color,
     canUndo: Boolean,
@@ -1889,17 +1895,30 @@ private fun AdobeAnnotateBar(
                 selected = activeTool == DrawingTool.PAN,
                 onClick = { onSelectTool(DrawingTool.PAN) }
             )
-            AnnotateToolButton(
-                icon = Icons.Default.Edit,
-                label = "Pen",
+            NibInstrumentButton(
+                instrument = activePenStyle,
+                label = when (activePenStyle) {
+                    PenStyle.PENCIL -> "Pencil"
+                    PenStyle.FOUNTAIN -> "Fountain"
+                    PenStyle.CALLIGRAPHY -> "Chisel"
+                    PenStyle.BRUSH -> "Brush"
+                    PenStyle.NORMAL -> "Pen"
+                },
+                inkColor = selectedColor,
                 selected = activeTool == DrawingTool.PEN,
-                onClick = { onSelectTool(DrawingTool.PEN) }
+                onClick = {
+                    if (activeTool == DrawingTool.PEN) onToggleStrokePopover() else onSelectTool(DrawingTool.PEN)
+                },
+                testTag = "pdf_pen_tool_button"
             )
-            AnnotateToolButton(
-                icon = Icons.Default.BorderColor,
+            HighlighterNibButton(
                 label = "Highlight",
+                inkColor = selectedColor,
                 selected = activeTool == DrawingTool.HIGHLIGHTER,
-                onClick = { onSelectTool(DrawingTool.HIGHLIGHTER) }
+                onClick = {
+                    if (activeTool == DrawingTool.HIGHLIGHTER) onToggleStrokePopover() else onSelectTool(DrawingTool.HIGHLIGHTER)
+                },
+                testTag = "pdf_highlighter_tool_button"
             )
             AnnotateToolButton(
                 icon = Icons.Default.FormatUnderlined,
@@ -1919,11 +1938,13 @@ private fun AdobeAnnotateBar(
                 selected = activeTool == DrawingTool.SHAPE && activeShape != ShapeType.UNDERLINE,
                 onClick = onToggleShapesPopover
             )
-            AnnotateToolButton(
-                icon = Icons.Outlined.AutoFixHigh,
+            EraserBlockButton(
                 label = "Eraser",
                 selected = activeTool == DrawingTool.ERASER,
-                onClick = { onSelectTool(DrawingTool.ERASER) }
+                onClick = {
+                    if (activeTool == DrawingTool.ERASER) onToggleStrokePopover() else onSelectTool(DrawingTool.ERASER)
+                },
+                testTag = "pdf_eraser_tool_button"
             )
 
             // Color Dot
@@ -1938,9 +1959,9 @@ private fun AdobeAnnotateBar(
                 Box(
                     modifier = Modifier
                         .size(24.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(selectedColor)
-                        .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                 )
             }
 
@@ -1983,7 +2004,7 @@ private fun AdobeAnnotateBar(
 
             Button(
                 onClick = onDoneAnnotating,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("pdf_done_annotating_button")
             ) {
@@ -2001,11 +2022,12 @@ private fun AnnotateToolButton(
     onClick: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(13.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        border = if (selected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)) else null,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(13.dp))
             .clickable(onClick = onClick)
     ) {
         Box(

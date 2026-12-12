@@ -32,15 +32,31 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,8 +83,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -210,7 +228,9 @@ fun LassoSelectionActionBar(
                     onClick = onAutoCorrectText,
                     modifier = Modifier.testTag("lasso_autocorrect_button")
                 ) {
-                    Text("✍ Auto-Text")
+                    Icon(Icons.Default.Spellcheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Auto-Text")
                 }
             }
             OutlinedButton(onClick = onDuplicate, modifier = Modifier.testTag("lasso_duplicate_button")) {
@@ -264,12 +284,23 @@ fun HandwritingAutoCorrectBanner(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "✍ Pen Auto-Correct • $langLabel",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Spellcheck,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = "Handwriting Auto-Correct • $langLabel",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Text(
                     text = if (pending.usedMlKit) "ML Kit" else "On-device",
                     style = MaterialTheme.typography.labelSmall,
@@ -320,7 +351,7 @@ fun PenShortcutRingOverlay(
     quickColors: List<Int> = defaultStylusQuickMenuColors,
     activeTool: DrawingTool = DrawingTool.PEN,
     activeShape: ShapeType = ShapeType.ARROW,
-    selectedColor: Color = Color(0xFF0B6E7A),
+    selectedColor: Color = Color(0xFF1C4ED8),
     isUiHidden: Boolean = false,
     onExecuteAction: (StylusQuickMenuAction) -> Unit = {},
     onSelectTool: (DrawingTool) -> Unit = {},
@@ -380,13 +411,19 @@ fun PenShortcutRingOverlay(
             maximumValue = (viewportH - bottomClearancePx).coerceAtLeast(viewportH / 2f)
         )
 
-        // Subtle glowing point-of-contact anchor marker where the stylus pressed
+        // Architectural point-of-contact radar ring & anchor marker
         val primaryRingColor = MaterialTheme.colorScheme.primary
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
-                color = primaryRingColor.copy(alpha = 0.16f),
-                radius = ringRadiusPx + nodeSizePx * 0.45f,
+                color = primaryRingColor.copy(alpha = 0.10f),
+                radius = ringRadiusPx + nodeSizePx * 0.42f,
                 center = Offset(centerX, centerY)
+            )
+            drawCircle(
+                color = primaryRingColor.copy(alpha = 0.28f),
+                radius = ringRadiusPx,
+                center = Offset(centerX, centerY),
+                style = Stroke(width = 1.5.dp.toPx())
             )
             drawCircle(
                 color = primaryRingColor.copy(alpha = 0.42f),
@@ -395,7 +432,7 @@ fun PenShortcutRingOverlay(
             )
             drawCircle(
                 color = Color.White,
-                radius = 4.5.dp.toPx(),
+                radius = 4.dp.toPx(),
                 center = rawAnchor
             )
         }
@@ -423,17 +460,17 @@ fun PenShortcutRingOverlay(
             }
 
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(18.dp),
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
                 },
                 border = BorderStroke(
                     width = if (isSelected) 2.dp else 1.dp,
-                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
                 ),
-                shadowElevation = 6.dp,
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .offset {
                         IntOffset(
@@ -446,7 +483,7 @@ fun PenShortcutRingOverlay(
                         scaleX = scaleAnim.value
                         scaleY = scaleAnim.value
                     }
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable {
                         onExecuteAction(action)
                         // Keep fallback compatibility if callers only wired onSelectTool/onUndo
@@ -467,15 +504,17 @@ fun PenShortcutRingOverlay(
                     .testTag("stylus_menu_action_${action.name.lowercase()}")
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(3.dp),
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = action.glyph,
-                        fontSize = 16.sp,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    Icon(
+                        imageVector = quickActionIcon(action),
+                        contentDescription = action.shortLabel,
+                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (action == StylusQuickMenuAction.TOGGLE_FULLSCREEN && isUiHidden) "Show UI" else action.shortLabel,
                         fontSize = 9.sp,
@@ -635,17 +674,17 @@ fun StylusMenuCustomizerDialog(
 ) {
     val curatedSwatches = remember(currentInkColorArgb) {
         (listOf(currentInkColorArgb) + listOf(
-            0xFF0B6E7A.toInt(),
-            0xFF102A3A.toInt(),
-            0xFFEF4444.toInt(),
-            0xFFF59E0B.toInt(),
-            0xFF2563EB.toInt(),
-            0xFF10B981.toInt(),
-            0xFF8B5CF6.toInt(),
-            0xFFEC4899.toInt(),
-            0xFFFFFFFF.toInt(),
+            0xFF1C4ED8.toInt(),
+            0xFFD94E34.toInt(),
+            0xFF141619.toInt(),
+            0xFF158062.toInt(),
+            0xFFD98A1A.toInt(),
+            0xFF0F766E.toInt(),
+            0xFF6D28D9.toInt(),
+            0xFFBE185D.toInt(),
+            0xFFF6F4EE.toInt(),
             0xFF000000.toInt(),
-            0xFF14B8A6.toInt(),
+            0xFF6B98FF.toInt(),
         )).distinct()
     }
 
@@ -691,12 +730,23 @@ fun StylusMenuCustomizerDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "${index + 1}. ${item.glyph} ${item.shortLabel}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = quickActionIcon(item),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "${index + 1}. ${item.shortLabel}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                             IconButton(
                                 enabled = index > 0,
                                 onClick = { onMoveAction(index, -1) },
@@ -731,7 +781,14 @@ fun StylusMenuCustomizerDialog(
                         FilterChip(
                             selected = selected,
                             onClick = { onToggleAction(action) },
-                            label = { Text("${action.glyph} ${action.shortLabel}") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = quickActionIcon(action),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = { Text(action.shortLabel) },
                             modifier = Modifier.testTag("stylus_pick_${action.name.lowercase()}")
                         )
                     }
@@ -783,4 +840,28 @@ fun StylusMenuCustomizerDialog(
         }
     )
 }
+
+private fun quickActionIcon(action: StylusQuickMenuAction): ImageVector {
+    return when (action) {
+        StylusQuickMenuAction.PEN -> Icons.Default.Edit
+        StylusQuickMenuAction.HIGHLIGHTER -> Icons.Default.BorderColor
+        StylusQuickMenuAction.ERASER -> Icons.Default.AutoFixHigh
+        StylusQuickMenuAction.LASSO -> Icons.Default.Gesture
+        StylusQuickMenuAction.LASER -> Icons.Default.CenterFocusStrong
+        StylusQuickMenuAction.LINE -> Icons.Outlined.HorizontalRule
+        StylusQuickMenuAction.ARROW -> Icons.Default.NorthEast
+        StylusQuickMenuAction.RECTANGLE -> Icons.Default.CropSquare
+        StylusQuickMenuAction.CIRCLE -> Icons.Default.Circle
+        StylusQuickMenuAction.TEXT -> Icons.Default.TextFields
+        StylusQuickMenuAction.STICKER -> Icons.Default.Star
+        StylusQuickMenuAction.PAN -> Icons.Default.PanTool
+        StylusQuickMenuAction.UNDO -> Icons.AutoMirrored.Filled.Undo
+        StylusQuickMenuAction.REDO -> Icons.AutoMirrored.Filled.Redo
+        StylusQuickMenuAction.TOGGLE_FULLSCREEN -> Icons.Default.Fullscreen
+        StylusQuickMenuAction.RULER -> Icons.Default.Straighten
+        StylusQuickMenuAction.AUTO_CORRECT -> Icons.Default.Spellcheck
+        StylusQuickMenuAction.CLEAR -> Icons.Default.DeleteSweep
+    }
+}
+
 

@@ -270,7 +270,7 @@ fun PersonalizeScreen(
         StylusMenuCustomizerDialog(
             activeActions = settings.stylusQuickMenuActions,
             activeColors = settings.stylusQuickMenuColors,
-            currentInkColorArgb = settings.stylusQuickMenuColors.firstOrNull() ?: 0xFF0B6E7A.toInt(),
+            currentInkColorArgb = settings.stylusQuickMenuColors.firstOrNull() ?: 0xFF1C4ED8.toInt(),
             onToggleAction = settingsStore::toggleStylusQuickMenuAction,
             onMoveAction = settingsStore::moveStylusQuickMenuAction,
             onSaveColors = settingsStore::setStylusQuickMenuColors,
@@ -407,14 +407,14 @@ private fun OverlayButtonSettingsSection(
 
             Text("Accent Color", style = MaterialTheme.typography.labelLarge)
             val floatingAccents = listOf(
-                0xFF0B6E7A.toInt(),
-                0xFF2563EB.toInt(),
-                0xFF7C3AED.toInt(),
-                0xFFEC4899.toInt(),
-                0xFFFF5A36.toInt(),
-                0xFF059669.toInt(),
-                0xFFF59E0B.toInt(),
-                0xFF0F172A.toInt(),
+                0xFF1C4ED8.toInt(),
+                0xFFD94E34.toInt(),
+                0xFF6D5BD0.toInt(),
+                0xFF158062.toInt(),
+                0xFFD98A1A.toInt(),
+                0xFFD93829.toInt(),
+                0xFF161A22.toInt(),
+                0xFF0E7490.toInt(),
             )
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -823,8 +823,8 @@ private fun AppearanceAndLanguageSection(
             )
             if (settings.customTheme.enabled) {
                 val accentSwatches = listOf(
-                    0xFF0B6E7A.toInt(), 0xFF2563EB.toInt(), 0xFF7C3AED.toInt(),
-                    0xFFDB2777.toInt(), 0xFFEA580C.toInt(), 0xFF16A34A.toInt()
+                    0xFF1C4ED8.toInt(), 0xFFD94E34.toInt(), 0xFF6D5BD0.toInt(),
+                    0xFF158062.toInt(), 0xFFD98A1A.toInt(), 0xFF0E7490.toInt()
                 )
                 val bgSwatches = listOf(
                     0xFFEBF4FB.toInt() to 0xFFFFFFFF.toInt(),
