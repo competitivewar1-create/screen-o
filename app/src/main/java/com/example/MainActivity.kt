@@ -42,6 +42,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.GitHubUpdateChecker
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
@@ -50,10 +51,13 @@ import com.example.data.local.PanDrawDatabase
 import com.example.model.AppDestination
 import com.example.model.AppThemeMode
 import com.example.model.CanvasWorkspaceMode
+import com.example.model.GitHubReleaseInfo
 import com.example.model.HomeTab
 import com.example.overlay.ScreenDrawOverlayService
 import com.example.ui.CaptureVaultScreen
 import com.example.ui.HomeScreen
+import com.example.ui.HtmlLibraryTab
+import com.example.ui.HtmlViewerScreen
 import com.example.ui.NotebookEditorScreen
 import com.example.ui.NotebooksLibraryTab
 import com.example.ui.OnboardingScreen
@@ -65,6 +69,7 @@ import com.example.ui.ScreenAnnotationScreen
 import com.example.ui.components.OverlayPermissionDialog
 import com.example.ui.theme.AtelierTheme
 import com.example.util.ImageUtils
+import com.example.viewmodel.HtmlStudioViewModel
 import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
 import com.example.viewmodel.PdfStudioViewModel
@@ -80,6 +85,7 @@ private const val KEY_LAST_DEST = "last_dest"
 private const val KEY_LAST_TAB = "last_tab"
 private const val KEY_LAST_PDF_ID = "last_pdf_id"
 private const val KEY_LAST_NOTEBOOK_ID = "last_notebook_id"
+private const val KEY_LAST_HTML_ID = "last_html_id"
 
 private fun openMigratedAppPrefs(context: Context): SharedPreferences {
     val target = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -160,7 +166,8 @@ private fun AtelierApp(
             notebookDao = db.notebookDao(),
             pdfDao = db.pdfDocumentDao(),
             studyDao = db.studySessionDao(),
-            drawingDao = db.savedDrawingDao()
+            drawingDao = db.savedDrawingDao(),
+            htmlDao = db.htmlDocumentDao()
         )
     }
 
@@ -179,6 +186,11 @@ private fun AtelierApp(
             NotebookViewModel.factory(activityContext.applicationContext)
         }
     )
+    val htmlViewModel: HtmlStudioViewModel = viewModel(
+        factory = remember(activityContext.applicationContext) {
+            HtmlStudioViewModel.factory(activityContext.applicationContext)
+        }
+    )
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val onboardingCompleted by settingsStore.onboardingCompleted.collectAsStateWithLifecycle()
@@ -188,6 +200,8 @@ private fun AtelierApp(
     val autoSaveDraft by viewModel.autoSaveDraftSummary.collectAsStateWithLifecycle()
     val pdfDocuments by pdfViewModel.pdfDocuments.collectAsStateWithLifecycle()
     val pdfEditorState by pdfViewModel.uiState.collectAsStateWithLifecycle()
+    val htmlDocuments by htmlViewModel.htmlDocuments.collectAsStateWithLifecycle()
+    val htmlEditorState by htmlViewModel.uiState.collectAsStateWithLifecycle()
     val notebooks by notebookViewModel.notebooks.collectAsStateWithLifecycle()
     val notebookFolders by notebookViewModel.folders.collectAsStateWithLifecycle()
     val notebookEditorState by notebookViewModel.uiState.collectAsStateWithLifecycle()
@@ -195,9 +209,28 @@ private fun AtelierApp(
     val captures by captureRepo.captures.collectAsStateWithLifecycle()
     val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
 
+    var availableUpdate by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+
     LaunchedEffect(settings) {
         viewModel.applyPersonalizationSettings(settings)
         notebookViewModel.applyPersonalizationSettings(settings)
+    }
+
+    LaunchedEffect(settings.autoCheckUpdates, settings.githubRepoSlug, settings.dismissedReleaseTag) {
+        if (!settings.autoCheckUpdates) {
+            availableUpdate = null
+            return@LaunchedEffect
+        }
+        val slug = GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
+        if (slug.isBlank()) return@LaunchedEffect
+        val checkResult = GitHubUpdateChecker.checkForUpdate(slug)
+        settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+        availableUpdate = when (checkResult) {
+            is com.example.data.UpdateCheckResult.UpdateAvailable -> {
+                checkResult.release.takeIf { it.tagName != settings.dismissedReleaseTag }
+            }
+            else -> null
+        }
     }
 
     val storageStats by produceState(
@@ -206,6 +239,7 @@ private fun AtelierApp(
         drawingHistory.size,
         notebooks.size,
         pdfDocuments.size,
+        htmlDocuments.size,
         captures.size
     ) {
         if (uiState.currentDestination == AppDestination.PERSONALIZE) {
@@ -237,31 +271,8 @@ private fun AtelierApp(
             return@LaunchedEffect
         }
 
-        val savedTabName = prefs.getString(KEY_LAST_TAB, HomeTab.STUDIO.name)
-        val restoredTab = HomeTab.entries.firstOrNull { it.name == savedTabName } ?: HomeTab.STUDIO
-        viewModel.selectHomeTab(restoredTab)
-
-        val savedDestName = prefs.getString(KEY_LAST_DEST, AppDestination.HOME.name)
-        when (savedDestName) {
-            AppDestination.WHITEBOARD.name -> viewModel.restoreAutoSavedDraft()
-            AppDestination.PDF_EDITOR.name -> {
-                val pdfId = prefs.getLong(KEY_LAST_PDF_ID, -1L)
-                if (pdfId > 0L) {
-                    pdfViewModel.openPdf(pdfId) { ok ->
-                        if (ok) viewModel.setDestination(AppDestination.PDF_EDITOR)
-                    }
-                }
-            }
-            AppDestination.NOTEBOOK_EDITOR.name -> {
-                val nbId = prefs.getLong(KEY_LAST_NOTEBOOK_ID, -1L)
-                if (nbId > 0L) {
-                    notebookViewModel.openNotebook(nbId) { ok ->
-                        if (ok) viewModel.setDestination(AppDestination.NOTEBOOK_EDITOR)
-                    }
-                }
-            }
-            else -> Unit
-        }
+        viewModel.selectHomeTab(HomeTab.STUDIO)
+        viewModel.setDestination(AppDestination.HOME)
     }
 
     LaunchedEffect(launchAction) {
@@ -302,10 +313,12 @@ private fun AtelierApp(
     val overlayStoppedMsg = localizedContext.getString(R.string.overlay_stopped_message)
     val photoErrMsg = localizedContext.getString(R.string.photo_load_error)
     val pdfImportErrMsg = localizedContext.getString(R.string.pdf_import_error)
+    val htmlImportErrMsg = localizedContext.getString(R.string.html_import_error)
 
     fun persistNavigationState(dest: AppDestination, tab: HomeTab) {
         val safeDest = when (dest) {
-            AppDestination.HOME, AppDestination.WHITEBOARD, AppDestination.PDF_EDITOR, AppDestination.NOTEBOOK_EDITOR -> dest
+            AppDestination.HOME, AppDestination.WHITEBOARD, AppDestination.PDF_EDITOR,
+            AppDestination.NOTEBOOK_EDITOR, AppDestination.HTML_STUDIO -> dest
             else -> AppDestination.HOME
         }
         prefs.edit()
@@ -313,6 +326,7 @@ private fun AtelierApp(
             .putString(KEY_LAST_TAB, tab.name)
             .putLong(KEY_LAST_PDF_ID, pdfEditorState.documentId ?: -1L)
             .putLong(KEY_LAST_NOTEBOOK_ID, notebookEditorState.notebookId ?: -1L)
+            .putLong(KEY_LAST_HTML_ID, htmlEditorState.documentId ?: -1L)
             .apply()
     }
 
@@ -396,6 +410,7 @@ private fun AtelierApp(
                     viewModel.flushAutoSaveNow()
                     pdfViewModel.persistCurrentPdf()
                     notebookViewModel.flushSaveNow()
+                    htmlViewModel.persistCurrentHtml()
                     persistNavigationState(
                         dest = viewModel.uiState.value.currentDestination,
                         tab = viewModel.uiState.value.activeHomeTab
@@ -452,6 +467,30 @@ private fun AtelierApp(
         }
     }
 
+    val htmlPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                activityContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            htmlViewModel.importHtml(uri) { docId ->
+                if (docId != null) {
+                    prefs.edit()
+                        .putLong(KEY_LAST_HTML_ID, docId)
+                        .putString(KEY_LAST_DEST, AppDestination.HTML_STUDIO.name)
+                        .apply()
+                    viewModel.setDestination(AppDestination.HTML_STUDIO)
+                } else {
+                    scope.launch { snackbarHostState.showSnackbar(htmlImportErrMsg) }
+                }
+            }
+        }
+    }
+
     val darkTheme = when (settings.themeMode) {
         AppThemeMode.DARK -> true
         AppThemeMode.LIGHT -> false
@@ -486,10 +525,12 @@ private fun AtelierApp(
                         drawingHistory = drawingHistory,
                         notebooks = notebooks,
                         pdfDocuments = pdfDocuments,
+                        htmlDocuments = htmlDocuments,
                         folders = notebookFolders,
                         isGridView = settings.dashboardGridView,
                         autoSaveDraft = autoSaveDraft,
                         captureCount = captures.size,
+                        availableUpdate = availableUpdate,
                         snackbarHostState = snackbarHostState,
                         onSelectTab = { tab ->
                             viewModel.selectHomeTab(tab)
@@ -498,6 +539,20 @@ private fun AtelierApp(
                         onSelectThemeMode = ::updateThemeMode,
                         onToggleGridView = settingsStore::setDashboardGridView,
                         onToggleOverlay = ::toggleOverlay,
+                        onDismissUpdate = {
+                            availableUpdate?.let { settingsStore.setDismissedReleaseTag(it.tagName) }
+                            availableUpdate = null
+                        },
+                        onInstallUpdate = { release ->
+                            val targetUrl = release.apkDownloadUrl.ifBlank { release.htmlUrl }
+                            if (targetUrl.isNotBlank()) {
+                                runCatching {
+                                    activityContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                                }.onFailure {
+                                    scope.launch { snackbarHostState.showSnackbar("No browser app found to open release") }
+                                }
+                            }
+                        },
                         onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
                         onOpenPersonalize = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onOpenNotebookStudio = {
@@ -520,6 +575,13 @@ private fun AtelierApp(
                             viewModel.setDestination(AppDestination.SCREEN_ANNOTATION)
                         },
                         onImportPdfFromHome = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                        onOpenHtmlStudio = {
+                            viewModel.selectHomeTab(HomeTab.HTML_STUDIO)
+                            prefs.edit().putString(KEY_LAST_TAB, HomeTab.HTML_STUDIO.name).apply()
+                        },
+                        onImportHtmlFromHome = {
+                            htmlPickerLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
+                        },
                         onAnnotateScreenshot = {
                             homePhotoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -587,6 +649,23 @@ private fun AtelierApp(
                         onMovePdfToFolder = pdfViewModel::movePdfToFolder,
                         onToggleFavoritePdf = pdfViewModel::toggleFavoritePdf,
                         onDeletePdf = pdfViewModel::deletePdf,
+                        onOpenHtml = { docId ->
+                            htmlViewModel.openHtml(docId) { ok ->
+                                if (ok) {
+                                    prefs.edit()
+                                        .putLong(KEY_LAST_HTML_ID, docId)
+                                        .putString(KEY_LAST_DEST, AppDestination.HTML_STUDIO.name)
+                                        .apply()
+                                    viewModel.setDestination(AppDestination.HTML_STUDIO)
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar(htmlImportErrMsg) }
+                                }
+                            }
+                        },
+                        onRenameHtml = htmlViewModel::renameHtml,
+                        onMoveHtmlToFolder = htmlViewModel::moveHtmlToFolder,
+                        onToggleFavoriteHtml = htmlViewModel::toggleFavoriteHtml,
+                        onDeleteHtml = htmlViewModel::deleteHtml,
                         onCreateFolder = notebookViewModel::createFolder,
                         onRenameFolder = notebookViewModel::renameFolder,
                         onDeleteFolder = notebookViewModel::deleteFolder,
@@ -670,6 +749,55 @@ private fun AtelierApp(
                                         }
                                     }
                                 }
+                            )
+                        },
+                        htmlContent = {
+                            HtmlLibraryTab(
+                                documents = htmlDocuments,
+                                isImporting = htmlEditorState.isImporting,
+                                folders = notebookFolders,
+                                onImportHtml = {
+                                    htmlPickerLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
+                                },
+                                onCreateFromTemplate = { title, template ->
+                                    htmlViewModel.createFromTemplate(title, template) { docId ->
+                                        if (docId != null) {
+                                            prefs.edit()
+                                                .putLong(KEY_LAST_HTML_ID, docId)
+                                                .putString(KEY_LAST_DEST, AppDestination.HTML_STUDIO.name)
+                                                .apply()
+                                            viewModel.setDestination(AppDestination.HTML_STUDIO)
+                                        }
+                                    }
+                                },
+                                onCreateFromRawHtml = { title, raw ->
+                                    htmlViewModel.createFromRawHtml(title, raw) { docId ->
+                                        if (docId != null) {
+                                            prefs.edit()
+                                                .putLong(KEY_LAST_HTML_ID, docId)
+                                                .putString(KEY_LAST_DEST, AppDestination.HTML_STUDIO.name)
+                                                .apply()
+                                            viewModel.setDestination(AppDestination.HTML_STUDIO)
+                                        }
+                                    }
+                                },
+                                onOpenHtml = { docId ->
+                                    htmlViewModel.openHtml(docId) { ok ->
+                                        if (ok) {
+                                            prefs.edit()
+                                                .putLong(KEY_LAST_HTML_ID, docId)
+                                                .putString(KEY_LAST_DEST, AppDestination.HTML_STUDIO.name)
+                                                .apply()
+                                            viewModel.setDestination(AppDestination.HTML_STUDIO)
+                                        } else {
+                                            scope.launch { snackbarHostState.showSnackbar(htmlImportErrMsg) }
+                                        }
+                                    }
+                                },
+                                onRenameHtml = htmlViewModel::renameHtml,
+                                onMoveHtmlToFolder = htmlViewModel::moveHtmlToFolder,
+                                onToggleFavoriteHtml = htmlViewModel::toggleFavoriteHtml,
+                                onDeleteHtml = htmlViewModel::deleteHtml
                             )
                         }
                     )
@@ -906,6 +1034,16 @@ private fun AtelierApp(
                         onOpenCaptureVault = { viewModel.setDestination(AppDestination.CAPTURE_VAULT) },
                         onOpenOverlaySettingsTab = { viewModel.setDestination(AppDestination.PERSONALIZE) },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
+                    )
+
+                    AppDestination.HTML_STUDIO -> HtmlViewerScreen(
+                        viewModel = htmlViewModel,
+                        snackbarHostState = snackbarHostState,
+                        onNavigateBack = {
+                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
+                            viewModel.selectHomeTab(HomeTab.HTML_STUDIO)
+                            viewModel.setDestination(AppDestination.HOME)
+                        }
                     )
                 }
             }

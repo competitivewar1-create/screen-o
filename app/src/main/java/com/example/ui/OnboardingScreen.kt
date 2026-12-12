@@ -300,12 +300,12 @@ private fun WelcomePreferencesPage(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Atelier Digital Studio",
+                                text = "Atelier Digital Workspace",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Notebooks • Drawing • Whiteboard • Screen Ink",
+                                text = "Notebooks • Drawing • Whiteboard • Screen • PDF & HTML",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -337,13 +337,13 @@ private fun WelcomePreferencesPage(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Welcome to Atelier",
+                    text = "One Studio for Every Idea",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Write natural notes, illustrate on layers, map ideas on an infinite board, and annotate PDFs or any screen.",
+                    text = "Handwrite notebooks, illustrate on layers, collaborate on an infinite whiteboard, read & mark up PDFs, and run interactive HTML files with saved progress.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

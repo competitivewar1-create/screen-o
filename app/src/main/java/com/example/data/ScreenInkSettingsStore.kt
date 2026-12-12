@@ -230,6 +230,22 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(dashboardGridView = grid)
     }
 
+    fun setGithubRepoSlug(slug: String) = updateAndPersist {
+        it.copy(githubRepoSlug = slug.trim().removePrefix("https://github.com/").trim('/'))
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) = updateAndPersist {
+        it.copy(autoCheckUpdates = enabled)
+    }
+
+    fun setDismissedReleaseTag(tag: String) = updateAndPersist {
+        it.copy(dismissedReleaseTag = tag)
+    }
+
+    fun setLastUpdateCheckAt(timestampMs: Long) = updateAndPersist {
+        it.copy(lastUpdateCheckAt = timestampMs)
+    }
+
     fun addPenPreset(preset: SavedPenPreset): Boolean {
         updateAndPersist { cur ->
             val updated = listOf(preset) + cur.myPens.filterNot { it.id == preset.id }
@@ -390,6 +406,10 @@ class ScreenInkSettingsStore(context: Context) {
                 .putFloat(KEY_EXPORT_SCALE, s.exportScaleMultiplier)
                 .putString(KEY_EXPORT_FORMAT, s.exportDefaultFormat)
                 .putBoolean(KEY_DASHBOARD_GRID_VIEW, s.dashboardGridView)
+                .putString(KEY_GITHUB_REPO_SLUG, s.githubRepoSlug)
+                .putBoolean(KEY_AUTO_CHECK_UPDATES, s.autoCheckUpdates)
+                .putString(KEY_DISMISSED_RELEASE_TAG, s.dismissedReleaseTag)
+                .putLong(KEY_LAST_UPDATE_CHECK_AT, s.lastUpdateCheckAt)
                 .apply()
         } finally {
             isWritingSelf = false
@@ -555,6 +575,10 @@ class ScreenInkSettingsStore(context: Context) {
             exportScaleMultiplier = prefs.getFloat(KEY_EXPORT_SCALE, 2.0f).coerceIn(1f, 3f),
             exportDefaultFormat = prefs.getString(KEY_EXPORT_FORMAT, "PNG") ?: "PNG",
             dashboardGridView = prefs.getBoolean(KEY_DASHBOARD_GRID_VIEW, true),
+            githubRepoSlug = prefs.getString(KEY_GITHUB_REPO_SLUG, "") ?: "",
+            autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true),
+            dismissedReleaseTag = prefs.getString(KEY_DISMISSED_RELEASE_TAG, "") ?: "",
+            lastUpdateCheckAt = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT, 0L),
         )
     }
 
@@ -625,5 +649,9 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_EXPORT_SCALE = "export_scale_multiplier"
         private const val KEY_EXPORT_FORMAT = "export_default_format"
         private const val KEY_DASHBOARD_GRID_VIEW = "dashboard_grid_view"
+        private const val KEY_GITHUB_REPO_SLUG = "github_repo_slug"
+        private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_DISMISSED_RELEASE_TAG = "dismissed_release_tag"
+        private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
     }
 }

@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
+import com.example.data.local.HtmlDocumentDao
+import com.example.data.local.HtmlDocumentEntity
 import com.example.data.local.NotebookDao
 import com.example.data.local.NotebookEntity
 import com.example.data.local.NotebookFolderEntity
@@ -15,15 +17,21 @@ import com.example.data.local.StudySessionEntity
 import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
+import com.example.model.HtmlDocumentSummary
 import com.example.model.NotebookFolderSummary
 import com.example.model.NotebookPageData
 import com.example.model.NotebookSummary
+import com.example.model.PdfBookmarkItem
 import com.example.model.PdfDocumentSummary
+import com.example.model.PdfReadingMode
+import com.example.model.PdfReadingTheme
 import com.example.model.StudySessionRecord
+import com.example.util.HtmlUtils
 import com.example.util.PdfExportResult
 import com.example.util.PdfUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -82,6 +90,16 @@ interface StudySuiteRepository {
         lastOpenedPage: Int,
         annotationsByPage: Map<Int, List<DrawingElement>>,
     )
+    suspend fun savePdfState(
+        id: Long,
+        lastOpenedPage: Int,
+        annotationsByPage: Map<Int, List<DrawingElement>>,
+        bookmarks: List<PdfBookmarkItem>,
+        readingMode: PdfReadingMode,
+        readingTheme: PdfReadingTheme,
+    ) {
+        savePdfAnnotations(id, lastOpenedPage, annotationsByPage)
+    }
     suspend fun renamePdf(id: Long, title: String) {}
     suspend fun movePdfToFolder(id: Long, folderId: Long?) {}
     suspend fun toggleFavoritePdf(id: Long) {}
@@ -95,6 +113,29 @@ interface StudySuiteRepository {
     suspend fun reorderPdfPages(id: Long, newOrderZeroBased: List<Int>): PdfDocumentEntity? = null
     suspend fun mergePdfDocuments(firstId: Long, secondId: Long, newTitle: String): PdfDocumentEntity? = null
     suspend fun splitPdfDocument(id: Long, startOneBased: Int, endOneBased: Int, newTitle: String): PdfDocumentEntity? = null
+
+    // HTML Studio
+    val htmlDocuments: Flow<List<HtmlDocumentSummary>> get() = flowOf(emptyList())
+    suspend fun importHtml(uri: Uri): HtmlDocumentEntity? = null
+    suspend fun createHtmlDocument(title: String, htmlContent: String): HtmlDocumentEntity? = null
+    suspend fun getHtmlDocument(id: Long): HtmlDocumentEntity? = null
+    suspend fun saveHtmlProgress(
+        id: Long,
+        scrollY: Int,
+        scrollPercent: Float,
+        localStorageJson: String,
+        domStateJson: String,
+        bookmarksJson: String,
+        notesText: String,
+        readerTheme: String,
+        zoomPercent: Int,
+        interactionCount: Int,
+    ) {}
+    suspend fun updateHtmlContent(id: Long, htmlContent: String): Boolean = false
+    suspend fun renameHtml(id: Long, title: String) {}
+    suspend fun moveHtmlToFolder(id: Long, folderId: Long?) {}
+    suspend fun toggleFavoriteHtml(id: Long) {}
+    suspend fun deleteHtml(id: Long) {}
 
     // Study Timer Sessions
     val studySessions: Flow<List<StudySessionRecord>>
@@ -110,7 +151,11 @@ class LocalStudySuiteRepository(
     private val pdfDao: PdfDocumentDao,
     private val studyDao: StudySessionDao,
     private val drawingDao: SavedDrawingDao? = null,
+    private val htmlDao: HtmlDocumentDao? = null,
 ) : StudySuiteRepository {
+
+    private val resolvedHtmlDao: HtmlDocumentDao
+        get() = htmlDao ?: PanDrawDatabase.getInstance(context).htmlDocumentDao()
 
     override val folders: Flow<List<NotebookFolderSummary>> =
         notebookDao.observeFoldersWithCount().map { rows ->
@@ -161,6 +206,7 @@ class LocalStudySuiteRepository(
     override suspend fun deleteFolder(folderId: Long) = withContext(Dispatchers.IO) {
         notebookDao.clearFolderFromNotebooks(folderId)
         pdfDao.clearFolderFromPdfs(folderId)
+        runCatching { resolvedHtmlDao.clearFolderFromHtml(folderId) }
         runCatching {
             val sDao = drawingDao ?: PanDrawDatabase.getInstance(context).savedDrawingDao()
             sDao.clearFolderFromDrawings(folderId)
@@ -443,11 +489,36 @@ class LocalStudySuiteRepository(
         lastOpenedPage: Int,
         annotationsByPage: Map<Int, List<DrawingElement>>,
     ) = withContext(Dispatchers.IO) {
+        val existing = pdfDao.getById(id)
         val json = DrawingSerializer.encodePdfAnnotations(annotationsByPage)
         pdfDao.updateAnnotations(
             id = id,
             pageIndex = lastOpenedPage,
             annotationsJson = json,
+            bookmarksJson = existing?.bookmarksJson ?: "[]",
+            readingMode = existing?.readingMode ?: PdfReadingMode.CONTINUOUS.name,
+            readingTheme = existing?.readingTheme ?: PdfReadingTheme.DAY.name,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    override suspend fun savePdfState(
+        id: Long,
+        lastOpenedPage: Int,
+        annotationsByPage: Map<Int, List<DrawingElement>>,
+        bookmarks: List<PdfBookmarkItem>,
+        readingMode: PdfReadingMode,
+        readingTheme: PdfReadingTheme,
+    ) = withContext(Dispatchers.IO) {
+        val json = DrawingSerializer.encodePdfAnnotations(annotationsByPage)
+        val bmJson = DrawingSerializer.encodePdfBookmarks(bookmarks)
+        pdfDao.updateAnnotations(
+            id = id,
+            pageIndex = lastOpenedPage,
+            annotationsJson = json,
+            bookmarksJson = bmJson,
+            readingMode = readingMode.name,
+            readingTheme = readingTheme.name,
             updatedAt = System.currentTimeMillis()
         )
     }
@@ -569,6 +640,113 @@ class LocalStudySuiteRepository(
         pdfDao.getById(newId)
     }
 
+    override val htmlDocuments: Flow<List<HtmlDocumentSummary>>
+        get() = resolvedHtmlDao.observeAll().map { list ->
+            list.map { e ->
+                HtmlDocumentSummary(
+                    id = e.id,
+                    title = e.title,
+                    filePath = e.filePath,
+                    scrollPercent = e.scrollPercent,
+                    interactionCount = e.interactionCount,
+                    hasSavedState = e.scrollPercent > 0.01f ||
+                        (e.savedLocalStorageJson.isNotBlank() && e.savedLocalStorageJson != "{}") ||
+                        (e.savedDomStateJson.isNotBlank() && e.savedDomStateJson != "{}") ||
+                        e.notesText.isNotBlank(),
+                    folderId = e.folderId,
+                    isFavorite = e.isFavorite,
+                    updatedAt = e.updatedAt
+                )
+            }
+        }
+
+    override suspend fun importHtml(uri: Uri): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
+        val result = HtmlUtils.importHtmlToInternalStorage(context, uri) ?: return@withContext null
+        val now = System.currentTimeMillis()
+        val id = resolvedHtmlDao.upsert(
+            HtmlDocumentEntity(
+                title = result.title,
+                filePath = result.localPath,
+                sourceUri = result.sourceUri.ifBlank { null },
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        resolvedHtmlDao.getById(id)
+    }
+
+    override suspend fun createHtmlDocument(title: String, htmlContent: String): HtmlDocumentEntity? =
+        withContext(Dispatchers.IO) {
+            val result = HtmlUtils.saveNewHtmlToInternalStorage(context, title, htmlContent)
+                ?: return@withContext null
+            val now = System.currentTimeMillis()
+            val id = resolvedHtmlDao.upsert(
+                HtmlDocumentEntity(
+                    title = result.title,
+                    filePath = result.localPath,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            resolvedHtmlDao.getById(id)
+        }
+
+    override suspend fun getHtmlDocument(id: Long): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
+        resolvedHtmlDao.getById(id)
+    }
+
+    override suspend fun saveHtmlProgress(
+        id: Long,
+        scrollY: Int,
+        scrollPercent: Float,
+        localStorageJson: String,
+        domStateJson: String,
+        bookmarksJson: String,
+        notesText: String,
+        readerTheme: String,
+        zoomPercent: Int,
+        interactionCount: Int,
+    ) = withContext(Dispatchers.IO) {
+        resolvedHtmlDao.updateProgress(
+            id = id,
+            scrollY = scrollY,
+            scrollPercent = scrollPercent.coerceIn(0f, 100f),
+            localStorageJson = localStorageJson,
+            domStateJson = domStateJson,
+            bookmarksJson = bookmarksJson,
+            notesText = notesText,
+            readerTheme = readerTheme,
+            zoomPercent = zoomPercent.coerceIn(60, 220),
+            interactionCount = interactionCount,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    override suspend fun updateHtmlContent(id: Long, htmlContent: String): Boolean = withContext(Dispatchers.IO) {
+        val entity = resolvedHtmlDao.getById(id) ?: return@withContext false
+        HtmlUtils.writeHtmlContent(entity.filePath, htmlContent)
+    }
+
+    override suspend fun renameHtml(id: Long, title: String) = withContext(Dispatchers.IO) {
+        val clean = title.trim().ifBlank { return@withContext }
+        resolvedHtmlDao.renameHtml(id, clean, System.currentTimeMillis())
+    }
+
+    override suspend fun moveHtmlToFolder(id: Long, folderId: Long?) = withContext(Dispatchers.IO) {
+        resolvedHtmlDao.moveToFolder(id, folderId, System.currentTimeMillis())
+    }
+
+    override suspend fun toggleFavoriteHtml(id: Long) = withContext(Dispatchers.IO) {
+        val existing = resolvedHtmlDao.getById(id) ?: return@withContext
+        resolvedHtmlDao.setFavorite(id, !existing.isFavorite, System.currentTimeMillis())
+    }
+
+    override suspend fun deleteHtml(id: Long) = withContext(Dispatchers.IO) {
+        val existing = resolvedHtmlDao.getById(id)
+        existing?.filePath?.let { path -> runCatching { File(path).delete() } }
+        resolvedHtmlDao.deleteById(id)
+    }
+
     override val studySessions: Flow<List<StudySessionRecord>> =
         studyDao.observeAll().map { list ->
             list.map { e ->
@@ -604,7 +782,7 @@ class LocalStudySuiteRepository(
             if (!dir.exists()) return 0L
             return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         }
-        val pdfs = dirSize(File(context.filesDir, "pdfs"))
+        val pdfs = dirSize(File(context.filesDir, "pdfs")) + dirSize(File(context.filesDir, "html_apps"))
         val captures = dirSize(File(context.filesDir, "captures")) + dirSize(File(context.filesDir, "recordings"))
         val assets = dirSize(File(context.filesDir, "thumbnails")) +
             dirSize(File(context.filesDir, "overlay_photos")) +

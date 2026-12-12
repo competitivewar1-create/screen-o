@@ -14,16 +14,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NotebookEntity::class,
         NotebookPageEntity::class,
         PdfDocumentEntity::class,
+        HtmlDocumentEntity::class,
         StudySessionEntity::class,
         DocumentVersionEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class PanDrawDatabase : RoomDatabase() {
     abstract fun savedDrawingDao(): SavedDrawingDao
     abstract fun notebookDao(): NotebookDao
     abstract fun pdfDocumentDao(): PdfDocumentDao
+    abstract fun htmlDocumentDao(): HtmlDocumentDao
     abstract fun studySessionDao(): StudySessionDao
     abstract fun documentVersionDao(): DocumentVersionDao
 
@@ -139,6 +141,37 @@ abstract class PanDrawDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pdf_documents` ADD COLUMN `bookmarksJson` TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE `pdf_documents` ADD COLUMN `readingMode` TEXT NOT NULL DEFAULT 'CONTINUOUS'")
+                db.execSQL("ALTER TABLE `pdf_documents` ADD COLUMN `readingTheme` TEXT NOT NULL DEFAULT 'DAY'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `html_documents` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `filePath` TEXT NOT NULL,
+                        `sourceUri` TEXT DEFAULT NULL,
+                        `lastScrollY` INTEGER NOT NULL DEFAULT 0,
+                        `scrollPercent` REAL NOT NULL DEFAULT 0,
+                        `savedLocalStorageJson` TEXT NOT NULL DEFAULT '{}',
+                        `savedDomStateJson` TEXT NOT NULL DEFAULT '{}',
+                        `bookmarksJson` TEXT NOT NULL DEFAULT '[]',
+                        `notesText` TEXT NOT NULL DEFAULT '',
+                        `readerTheme` TEXT NOT NULL DEFAULT 'DAY',
+                        `zoomPercent` INTEGER NOT NULL DEFAULT 100,
+                        `interactionCount` INTEGER NOT NULL DEFAULT 0,
+                        `folderId` INTEGER DEFAULT NULL,
+                        `isFavorite` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         const val DB_NAME = "atelier_workspace.db"
         private const val LEGACY_DB_NAME = "pandraw_history.db"
 
@@ -170,7 +203,7 @@ abstract class PanDrawDatabase : RoomDatabase() {
                         PanDrawDatabase::class.java,
                         DB_NAME
                     )
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                         .build()
                         .also { INSTANCE = it }
                 }

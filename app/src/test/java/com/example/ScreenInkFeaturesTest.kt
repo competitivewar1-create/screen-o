@@ -238,7 +238,8 @@ class ScreenInkFeaturesTest {
         )
         assertTrue(AppDestination.CAPTURE_VAULT in AppDestination.entries)
         assertTrue(AppDestination.SCREEN_ANNOTATION in AppDestination.entries)
-        assertEquals(8, AppDestination.entries.size)
+        assertTrue(AppDestination.HTML_STUDIO in AppDestination.entries)
+        assertEquals(9, AppDestination.entries.size)
     }
 
     @Test

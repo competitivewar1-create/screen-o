@@ -1,15 +1,20 @@
 package com.example.ui
 
 import android.content.Intent
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,59 +24,83 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Brightness4
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FormatUnderlined
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.ViewDay
+import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -80,7 +109,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,28 +119,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asComposeColorFilter
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.CanvasStyle
+import com.example.model.DrawingElement
 import com.example.model.DrawingTool
 import com.example.model.NotebookFolderSummary
 import com.example.model.PdfDocumentSummary
+import com.example.model.PdfReadingMode
+import com.example.model.PdfReadingTheme
 import com.example.model.PersonalizationSettings
 import com.example.model.ShapeType
 import com.example.model.StylusQuickMenuAction
 import com.example.ui.canvas.PanDrawCanvas
 import com.example.ui.components.ActivePopover
-import com.example.ui.components.BottomStudioDock
 import com.example.ui.components.ColorPalettePopoverContent
 import com.example.ui.components.PenShortcutRingOverlay
 import com.example.ui.components.ShapesPopoverContent
@@ -118,12 +157,42 @@ import com.example.ui.components.StudioIconButton
 import com.example.ui.components.StudioPillSurface
 import com.example.ui.components.StudioPopoverContainer
 import com.example.ui.components.TextAnnotationDialog
+import com.example.util.ImageUtils
+import com.example.util.PdfUtils
 import com.example.viewmodel.PdfStudioViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+
+private val AdobeCrimson = Color(0xFFD93829)
+
+private fun buildReadingThemeMatrix(theme: PdfReadingTheme): ColorMatrix? = when (theme) {
+    PdfReadingTheme.DAY -> null
+    PdfReadingTheme.SEPIA -> ColorMatrix(
+        floatArrayOf(
+            0.96f, 0f, 0f, 0f, 0f,
+            0f, 0.90f, 0f, 0f, 0f,
+            0f, 0f, 0.78f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    )
+    PdfReadingTheme.NIGHT -> ColorMatrix(
+        floatArrayOf(
+            -0.92f, 0f, 0f, 0f, 240f,
+            0f, -0.92f, 0f, 0f, 240f,
+            0f, 0f, -0.90f, 0f, 244f,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    )
+}
+
+private fun readingDeskColor(theme: PdfReadingTheme): Color = when (theme) {
+    PdfReadingTheme.DAY -> Color(0xFFEAE8F1)
+    PdfReadingTheme.SEPIA -> Color(0xFFE0D7C3)
+    PdfReadingTheme.NIGHT -> Color(0xFF0E0E13)
+}
 
 @Composable
 fun PdfLibraryTab(
@@ -168,7 +237,7 @@ fun PdfLibraryTab(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Annotate multi-page PDFs or convert stored Screen/Paper captures",
+                        text = "Continuous reader, Day/Sepia/Night modes, bookmarks & ink markup",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -177,6 +246,7 @@ fun PdfLibraryTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = onOpenCaptureVault,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("pdf_from_captures_button")
                     ) {
                         Icon(Icons.Default.Collections, contentDescription = null, modifier = Modifier.size(17.dp))
@@ -186,6 +256,7 @@ fun PdfLibraryTab(
                     Button(
                         onClick = onImportPdf,
                         enabled = !isImporting,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("import_pdf_button")
                     ) {
                         if (isImporting) {
@@ -203,7 +274,7 @@ fun PdfLibraryTab(
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -215,16 +286,25 @@ fun PdfLibraryTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(AdobeCrimson.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = null,
+                                tint = AdobeCrimson,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
                         Text(
                             text = stringResource(R.string.pdf_empty_title),
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -234,7 +314,7 @@ fun PdfLibraryTab(
                             modifier = Modifier.widthIn(max = 420.dp)
                         )
                         Spacer(Modifier.height(18.dp))
-                        OutlinedButton(onClick = onImportPdf) {
+                        Button(onClick = onImportPdf, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.pdf_import_button))
@@ -380,100 +460,113 @@ private fun PdfDocumentCard(
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(doc.updatedAt))
     }
     var menuExpanded by remember { mutableStateOf(false) }
+    val progressFraction = ((doc.lastOpenedPage + 1).toFloat() / doc.pageCount.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onOpen)
             .testTag("pdf_card_${doc.id}")
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.PictureAsPdf,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = doc.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${doc.pageCount} pages • Page ${doc.lastOpenedPage + 1} • $dateStr",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = if (doc.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = "Favorite PDF",
-                    tint = if (doc.isFavorite) Color(0xFFD99126) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Box {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AdobeCrimson.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PictureAsPdf,
+                        contentDescription = null,
+                        tint = AdobeCrimson,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = doc.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Page ${doc.lastOpenedPage + 1} of ${doc.pageCount} • $dateStr",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 IconButton(
-                    onClick = { menuExpanded = true },
+                    onClick = onToggleFavorite,
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "PDF actions")
+                    Icon(
+                        imageVector = if (doc.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = "Favorite PDF",
+                        tint = if (doc.isFavorite) Color(0xFFD99126) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Move to Folder") },
-                        leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onMoveToFolder()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        }
-                    )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "PDF actions")
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onRename()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to Folder") },
+                            leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onMoveToFolder()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
+            LinearProgressIndicator(
+                progress = { progressFraction },
+                color = AdobeCrimson,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape)
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfEditorScreen(
     viewModel: PdfStudioViewModel,
@@ -489,32 +582,58 @@ fun PdfEditorScreen(
     val allDocs by viewModel.pdfDocuments.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
 
     var activePopover by remember { mutableStateOf(ActivePopover.NONE) }
-    var isToolbarMinimized by remember { mutableStateOf(false) }
     var isUiHidden by remember { mutableStateOf(false) }
     var isCanvasLocked by remember { mutableStateOf(false) }
-    var isDrawingVisible by remember { mutableStateOf(true) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showPageToolsDialog by remember { mutableStateOf(false) }
+    var showJumpDialog by remember { mutableStateOf(false) }
+    var showThumbnailsSheet by remember { mutableStateOf(false) }
+    var showBookmarksSheet by remember { mutableStateOf(false) }
     var showShortcutRing by remember { mutableStateOf(false) }
     var shortcutRingAnchor by remember { mutableStateOf<Offset?>(null) }
-    var dockDragOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = uiState.currentPageIndex.coerceAtLeast(0))
+    var continuousZoom by remember { mutableFloatStateOf(1f) }
+    var continuousPanX by remember { mutableFloatStateOf(0f) }
 
     val exportedSavedMsg = stringResource(R.string.pdf_export_saved)
     val exportErrMsg = stringResource(R.string.pdf_export_error)
+
+    val deskColor = readingDeskColor(uiState.readingTheme)
+    val androidThemeFilter = remember(uiState.readingTheme) {
+        buildReadingThemeMatrix(uiState.readingTheme)?.let { ColorMatrixColorFilter(it) }
+    }
+    val composeThemeFilter = remember(androidThemeFilter) {
+        androidThemeFilter?.asComposeColorFilter()
+    }
+
+    // Track visible page while scrolling in Continuous Read Mode
+    val firstVisiblePage by remember {
+        derivedStateOf { listState.firstVisibleItemIndex }
+    }
+    LaunchedEffect(firstVisiblePage, uiState.readingMode, uiState.isAnnotateMode) {
+        if (!uiState.isAnnotateMode && uiState.readingMode == PdfReadingMode.CONTINUOUS) {
+            viewModel.updateVisibleContinuousPage(firstVisiblePage)
+        }
+    }
 
     BackHandler {
         when {
             uiState.pendingTextDraft != null -> viewModel.dismissTextDraft()
             showShortcutRing -> showShortcutRing = false
+            showThumbnailsSheet -> showThumbnailsSheet = false
+            showBookmarksSheet -> showBookmarksSheet = false
+            showJumpDialog -> showJumpDialog = false
             showClearDialog -> showClearDialog = false
             showExportDialog -> showExportDialog = false
             showPageToolsDialog -> showPageToolsDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
             isUiHidden -> isUiHidden = false
+            uiState.isAnnotateMode -> viewModel.toggleAnnotateMode(false)
             else -> {
                 viewModel.persistCurrentPdf()
                 onNavigateBack()
@@ -526,69 +645,242 @@ fun PdfEditorScreen(
         activePopover = if (activePopover == target) ActivePopover.NONE else target
     }
 
+    fun jumpAndScrollToPage(pageIdx: Int) {
+        val clamped = pageIdx.coerceIn(0, (uiState.pageCount - 1).coerceAtLeast(0))
+        viewModel.jumpToPage(clamped)
+        if (!uiState.isAnnotateMode && uiState.readingMode == PdfReadingMode.CONTINUOUS) {
+            scope.launch { listState.animateScrollToItem(clamped) }
+        }
+    }
+
     Scaffold(
+        containerColor = deskColor,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 88.dp)
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 92.dp)
             )
         }
     ) { _ ->
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(deskColor)
+        ) {
             val isTabletLayout = maxWidth >= 720.dp
-            val maxPopoverHeight = (maxHeight * 0.54f).coerceIn(220.dp, 420.dp)
-            val maxXPx = with(density) { (maxWidth * 0.36f).toPx() }
-            val maxYPx = with(density) { (maxHeight * 0.65f).toPx() }
+            val maxPopoverHeight = (maxHeight * 0.52f).coerceIn(220.dp, 400.dp)
 
-            PanDrawCanvas(
-                layers = viewModel.defaultLayers,
-                elements = uiState.currentElements,
-                activeElement = uiState.activeElement,
-                activeTool = uiState.activeTool,
-                canvasStyle = CanvasStyle.DARK_BOARD,
-                zoom = uiState.zoom,
-                panOffset = uiState.panOffset,
-                overlayPhoto = uiState.renderedPagePhoto,
-                isDrawingVisible = isDrawingVisible,
-                isCanvasLocked = isCanvasLocked,
-                eraserWidth = uiState.eraserWidth,
-                eraserCursorWorld = uiState.eraserCursorWorld,
-                inputDrawMode = settings.inputDrawMode,
-                palmRejectionEnabled = settings.palmRejectionEnabled,
-                penButtonEraserEnabled = settings.penButtonEraserEnabled,
-                fingerScrollEnabled = settings.fingerScrollEnabled,
-                penShortcutRingEnabled = settings.penShortcutRingEnabled,
-                onViewportSized = viewModel::onViewportSized,
-                onPanZoom = viewModel::panAndZoom,
-                onStartStroke = { pt ->
-                    if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
-                    viewModel.startStrokeOrErase(pt)
-                },
-                onUpdateStrokeBatch = viewModel::updateStrokeBatch,
-                onFinishStroke = viewModel::finishStrokeOrErase,
-                onCancelStroke = viewModel::cancelActiveStroke,
-                onStylusEraseStart = { pt ->
-                    if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
-                    viewModel.stylusEraseStart(pt)
-                },
-                onStylusEraseMove = viewModel::stylusEraseMove,
-                onStylusEraseFinish = viewModel::stylusEraseFinish,
-                onTapText = { pt ->
-                    if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
-                    viewModel.openTextDraftAt(pt)
-                },
-                onLockedAttempt = {
-                    scope.launch { snackbarHostState.showSnackbar("PDF annotations locked") }
-                },
-                onOpenShortcutRing = { pt ->
-                    shortcutRingAnchor = pt
-                    showShortcutRing = true
-                },
-                isFullscreen = isUiHidden
-            )
+            if (!uiState.isAnnotateMode && uiState.readingMode == PdfReadingMode.CONTINUOUS) {
+                // Adobe Reader Continuous Vertical Scroll Mode
+                val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+                    val nextZoom = (continuousZoom * zoomChange).coerceIn(1f, 3.0f)
+                    continuousZoom = nextZoom
+                    continuousPanX = if (nextZoom <= 1.02f) 0f else (continuousPanX + panChange.x).coerceIn(-600f, 600f)
+                }
 
-            if (uiState.isLoadingPage) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        top = if (isUiHidden) 24.dp else 88.dp,
+                        bottom = if (isUiHidden) 32.dp else 132.dp,
+                        start = if (isTabletLayout) 36.dp else 12.dp,
+                        end = if (isTabletLayout) 36.dp else 12.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .transformable(state = transformState, lockRotationOnZoomPan = true)
+                        .graphicsLayer {
+                            scaleX = continuousZoom
+                            scaleY = continuousZoom
+                            translationX = continuousPanX
+                        }
+                ) {
+                    items(count = uiState.pageCount, key = { it }) { pageIdx ->
+                        LaunchedEffect(pageIdx, uiState.filePath) {
+                            viewModel.loadPageForContinuousView(pageIdx)
+                        }
+                        val cachedPhoto = uiState.renderedPagesCache[pageIdx]
+                        val pageElements = uiState.annotationsByPage[pageIdx].orEmpty()
+                        val isBookmarked = uiState.bookmarks.any { it.pageIndex == pageIdx }
+                        val aspect = if (cachedPhoto != null && cachedPhoto.worldHeight > 0f) {
+                            (cachedPhoto.worldWidth / cachedPhoto.worldHeight).coerceIn(0.45f, 1.8f)
+                        } else {
+                            0.72f
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 820.dp)
+                                .shadow(6.dp, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when (uiState.readingTheme) {
+                                        PdfReadingTheme.DAY -> Color.White
+                                        PdfReadingTheme.SEPIA -> Color(0xFFF6EFDE)
+                                        PdfReadingTheme.NIGHT -> Color(0xFF1A1A20)
+                                    }
+                                )
+                                .clickable {
+                                    activePopover = ActivePopover.NONE
+                                    isUiHidden = !isUiHidden
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(aspect)
+                            ) {
+                                if (cachedPhoto != null) {
+                                    Image(
+                                        bitmap = cachedPhoto.imageBitmap,
+                                        contentDescription = "PDF Page ${pageIdx + 1}",
+                                        contentScale = ContentScale.FillBounds,
+                                        colorFilter = composeThemeFilter,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                                    }
+                                }
+
+                                // Vector Annotations Overlay scaled from PDF world width (1000f)
+                                if (pageElements.isNotEmpty() && cachedPhoto != null) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val scale = size.width / PdfUtils.PDF_PAGE_WORLD_WIDTH
+                                        drawIntoCanvas { canvas ->
+                                            val native = canvas.nativeCanvas
+                                            native.save()
+                                            native.translate(size.width / 2f, size.height / 2f)
+                                            native.scale(scale, scale)
+                                            for (el in pageElements) {
+                                                if (!(el is DrawingElement.InkStroke && el.isLaser)) {
+                                                    ImageUtils.drawElementToAndroidCanvas(native, el, 1f)
+                                                }
+                                            }
+                                            native.restore()
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Subtle page badge + quick annotate shortcut in corner
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.Black.copy(alpha = 0.52f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        viewModel.jumpToPage(pageIdx)
+                                        viewModel.toggleAnnotateMode(true)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (isBookmarked) {
+                                        Icon(
+                                            Icons.Default.Bookmark,
+                                            contentDescription = "Bookmarked",
+                                            tint = AdobeCrimson,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${pageIdx + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (pageElements.isNotEmpty()) {
+                                        Text(
+                                            text = "• ${pageElements.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFFCD34D)
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Annotate page ${pageIdx + 1}",
+                                        tint = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Single-Page Reader OR Active Adobe Annotate Mode Canvas
+                val effectiveTool = if (uiState.isAnnotateMode) uiState.activeTool else DrawingTool.PAN
+                PanDrawCanvas(
+                    layers = viewModel.defaultLayers,
+                    elements = uiState.currentElements,
+                    activeElement = uiState.activeElement,
+                    activeTool = effectiveTool,
+                    canvasStyle = CanvasStyle.PAPER,
+                    customDeskColor = deskColor,
+                    overlayPhotoColorFilter = androidThemeFilter,
+                    zoom = uiState.zoom,
+                    panOffset = uiState.panOffset,
+                    overlayPhoto = uiState.renderedPagePhoto,
+                    isDrawingVisible = true,
+                    isCanvasLocked = isCanvasLocked || !uiState.isAnnotateMode,
+                    eraserWidth = uiState.eraserWidth,
+                    eraserCursorWorld = uiState.eraserCursorWorld,
+                    inputDrawMode = settings.inputDrawMode,
+                    palmRejectionEnabled = settings.palmRejectionEnabled,
+                    penButtonEraserEnabled = settings.penButtonEraserEnabled,
+                    fingerScrollEnabled = settings.fingerScrollEnabled,
+                    penShortcutRingEnabled = settings.penShortcutRingEnabled,
+                    onViewportSized = viewModel::onViewportSized,
+                    onPanZoom = viewModel::panAndZoom,
+                    onStartStroke = { pt ->
+                        if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
+                        if (uiState.isAnnotateMode) viewModel.startStrokeOrErase(pt)
+                    },
+                    onUpdateStrokeBatch = viewModel::updateStrokeBatch,
+                    onFinishStroke = viewModel::finishStrokeOrErase,
+                    onCancelStroke = viewModel::cancelActiveStroke,
+                    onStylusEraseStart = { pt ->
+                        if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
+                        if (uiState.isAnnotateMode) viewModel.stylusEraseStart(pt)
+                    },
+                    onStylusEraseMove = viewModel::stylusEraseMove,
+                    onStylusEraseFinish = viewModel::stylusEraseFinish,
+                    onTapText = { pt ->
+                        if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
+                        if (uiState.isAnnotateMode) viewModel.openTextDraftAt(pt)
+                    },
+                    onLockedAttempt = {
+                        if (!uiState.isAnnotateMode) {
+                            scope.launch { snackbarHostState.showSnackbar("Tap Annotate to draw or add comments") }
+                        } else {
+                            scope.launch { snackbarHostState.showSnackbar("PDF annotations locked") }
+                        }
+                    },
+                    onOpenShortcutRing = { pt ->
+                        shortcutRingAnchor = pt
+                        showShortcutRing = true
+                    },
+                    isFullscreen = isUiHidden
+                )
+            }
+
+            if (uiState.isLoadingPage && (uiState.isAnnotateMode || uiState.readingMode == PdfReadingMode.SINGLE_PAGE)) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
@@ -609,13 +901,14 @@ fun PdfEditorScreen(
             LaunchedEffect(isUiHidden) {
                 if (isUiHidden) {
                     showFullscreenHint = true
-                    delay(2800L)
+                    delay(2400L)
                     showFullscreenHint = false
                 } else {
                     showFullscreenHint = false
                 }
             }
 
+            // Fullscreen restore pill
             AnimatedVisibility(
                 visible = isUiHidden,
                 enter = fadeIn(),
@@ -627,20 +920,19 @@ fun PdfEditorScreen(
                     .padding(12.dp)
             ) {
                 StudioPillSurface {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    ) {
-                        StudioIconButton(
-                            icon = Icons.Default.Tune,
-                            contentDescription = "Open Quick Point Menu",
-                            onClick = {
-                                shortcutRingAnchor = null
-                                showShortcutRing = true
-                            },
-                            tint = MaterialTheme.colorScheme.primary,
-                            testTag = "pdf_fullscreen_quick_menu_button"
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                        if (uiState.isAnnotateMode) {
+                            StudioIconButton(
+                                icon = Icons.Default.Tune,
+                                contentDescription = "Quick Point Menu",
+                                onClick = {
+                                    shortcutRingAnchor = null
+                                    showShortcutRing = true
+                                },
+                                tint = MaterialTheme.colorScheme.primary,
+                                testTag = "pdf_fullscreen_quick_menu_button"
+                            )
+                        }
                         StudioIconButton(
                             icon = Icons.Default.FullscreenExit,
                             contentDescription = stringResource(R.string.action_show_ui),
@@ -666,15 +958,14 @@ fun PdfEditorScreen(
                     tonalElevation = 4.dp
                 ) {
                     Text(
-                        text = "Fullscreen • Long-press anywhere for Quick Menu",
+                        text = "Focus Mode • Tap page or control to show toolbar",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
             }
 
-            // Top Studio Bar for PDF Navigation & Export
+            // Adobe Acrobat Top Chrome Bar
             AnimatedVisibility(
                 visible = !isUiHidden,
                 enter = fadeIn(),
@@ -683,151 +974,185 @@ fun PdfEditorScreen(
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-            StudioPillSurface(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    StudioIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to PDF Studio",
-                        onClick = {
-                            viewModel.persistCurrentPdf()
-                            onNavigateBack()
-                        },
-                        testTag = "pdf_back_button"
-                    )
-                    Text(
-                        text = uiState.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = if (isTabletLayout) 220.dp else 110.dp)
-                    )
-                    StudioIconButton(
-                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Previous page",
-                        enabled = uiState.currentPageIndex > 0,
-                        onClick = viewModel::previousPage,
-                        testTag = "pdf_prev_page_button"
-                    )
-                    Text(
-                        text = "${uiState.currentPageIndex + 1}/${uiState.pageCount.coerceAtLeast(1)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    StudioIconButton(
-                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Next page",
-                        enabled = uiState.currentPageIndex < uiState.pageCount - 1,
-                        onClick = viewModel::nextPage,
-                        testTag = "pdf_next_page_button"
-                    )
-                    StudioIconButton(
-                        icon = Icons.AutoMirrored.Filled.Undo,
-                        contentDescription = stringResource(R.string.action_undo),
-                        enabled = uiState.canUndo,
-                        onClick = viewModel::undo,
-                        testTag = "pdf_undo_button"
-                    )
-                    StudioIconButton(
-                        icon = Icons.AutoMirrored.Filled.Redo,
-                        contentDescription = stringResource(R.string.action_redo),
-                        enabled = uiState.canRedo,
-                        onClick = viewModel::redo,
-                        testTag = "pdf_redo_button"
-                    )
-                    StudioIconButton(
-                        icon = Icons.Default.FitScreen,
-                        contentDescription = "Fit page",
-                        onClick = viewModel::fitPageToViewport,
-                        testTag = "pdf_fit_page_button"
-                    )
-                    StudioIconButton(
-                        icon = Icons.Default.DeleteSweep,
-                        contentDescription = "Clear page annotations",
-                        onClick = { showClearDialog = true },
-                        testTag = "pdf_clear_page_button"
-                    )
-                    StudioIconButton(
-                        icon = Icons.Default.Tune,
-                        contentDescription = "PDF Page Reorder, Merge & Split",
-                        onClick = { showPageToolsDialog = true },
-                        testTag = "pdf_page_tools_button"
-                    )
-                    if (uiState.isExporting) {
-                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        }
-                    } else {
-                        StudioIconButton(
-                            icon = Icons.Default.Share,
-                            contentDescription = "Save & Share Annotated PDF",
-                            onClick = { showExportDialog = true },
-                            testTag = "pdf_export_button"
-                        )
-                    }
-                }
-            }
-            StudioPillSurface {
-                StudioIconButton(
-                    icon = Icons.Default.Fullscreen,
-                    contentDescription = stringResource(R.string.action_hide_ui),
-                    onClick = {
-                        activePopover = ActivePopover.NONE
-                        isUiHidden = true
-                    },
-                    testTag = "pdf_fullscreen_button"
-                )
-            }
-            }
-            }
-
-            // Auto-saved status indicator badge
-            AnimatedVisibility(
-                visible = uiState.lastSavedAt != null && !isUiHidden,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
-                    .padding(top = 68.dp, start = 14.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                ) {
+                StudioPillSurface(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(14.dp)
+                        StudioIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to PDF Studio",
+                            onClick = {
+                                viewModel.persistCurrentPdf()
+                                onNavigateBack()
+                            },
+                            testTag = "pdf_back_button"
                         )
-                        Text(
-                            text = stringResource(R.string.autosave_saved_label),
-                            style = MaterialTheme.typography.labelSmall
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = uiState.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    append("Page ${uiState.currentPageIndex + 1} of ${uiState.pageCount.coerceAtLeast(1)}")
+                                    if (uiState.isAnnotateMode) append(" • Annotating")
+                                    else append(" • ${uiState.readingTheme.label}")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Jump-to-page quick chip
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showJumpDialog = true }
+                                .testTag("pdf_jump_page_chip")
+                        ) {
+                            Text(
+                                text = "${uiState.currentPageIndex + 1}/${uiState.pageCount.coerceAtLeast(1)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        // Continuous / Single Page Toggle
+                        StudioIconButton(
+                            icon = if (uiState.readingMode == PdfReadingMode.CONTINUOUS) Icons.Default.ViewDay else Icons.Default.CropSquare,
+                            contentDescription = "Switch reading mode",
+                            onClick = {
+                                val next = if (uiState.readingMode == PdfReadingMode.CONTINUOUS) {
+                                    PdfReadingMode.SINGLE_PAGE
+                                } else {
+                                    PdfReadingMode.CONTINUOUS
+                                }
+                                viewModel.setReadingMode(next)
+                            },
+                            testTag = "pdf_reading_mode_button"
                         )
+
+                        // Bookmark current page
+                        StudioIconButton(
+                            icon = if (uiState.isCurrentPageBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = "Bookmark page",
+                            tint = if (uiState.isCurrentPageBookmarked) AdobeCrimson else MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                viewModel.toggleBookmarkForCurrentPage()
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (!uiState.isCurrentPageBookmarked) "Bookmarked Page ${uiState.currentPageIndex + 1}"
+                                        else "Removed bookmark"
+                                    )
+                                }
+                            },
+                            testTag = "pdf_bookmark_button"
+                        )
+
+                        if (uiState.isExporting) {
+                            Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        } else {
+                            StudioIconButton(
+                                icon = Icons.Default.Share,
+                                contentDescription = "Save & Share Annotated PDF",
+                                onClick = { showExportDialog = true },
+                                testTag = "pdf_export_button"
+                            )
+                        }
+
+                        Box {
+                            StudioIconButton(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = "More PDF options",
+                                onClick = { showOverflowMenu = true },
+                                testTag = "pdf_more_menu_button"
+                            )
+                            DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Bookmarks & Notes (${uiState.bookmarks.size})") },
+                                    leadingIcon = { Icon(Icons.Default.Bookmarks, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showBookmarksSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Page Thumbnails") },
+                                    leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.loadThumbnails()
+                                        showThumbnailsSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Reorder / Split / Merge") },
+                                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showPageToolsDialog = true
+                                    }
+                                )
+                                if (uiState.isAnnotateMode || uiState.readingMode == PdfReadingMode.SINGLE_PAGE) {
+                                    DropdownMenuItem(
+                                        text = { Text("Fit Page to Screen") },
+                                        leadingIcon = { Icon(Icons.Default.FitScreen, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.fitPageToViewport()
+                                        }
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("Reset Zoom (100%)") },
+                                        leadingIcon = { Icon(Icons.Default.FitScreen, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            continuousZoom = 1f
+                                            continuousPanX = 0f
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Focus / Fullscreen") },
+                                    leadingIcon = { Icon(Icons.Default.Fullscreen, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        activePopover = ActivePopover.NONE
+                                        isUiHidden = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Clear Page Annotations", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showClearDialog = true
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Bottom Drawing Toolbar
+            // Bottom Adobe Reader Scrubber OR Adobe Annotate Toolbar
             AnimatedVisibility(
                 visible = !isUiHidden,
                 enter = fadeIn(),
@@ -836,20 +1161,17 @@ fun PdfEditorScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .displayCutoutPadding()
-                    .offset {
-                        IntOffset(dockDragOffset.x.roundToInt(), dockDragOffset.y.roundToInt())
-                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val isBottomPopover = activePopover == ActivePopover.STROKE_SIZE ||
                         activePopover == ActivePopover.COLOR_PALETTE ||
-                        activePopover == ActivePopover.SHAPES ||
-                        activePopover == ActivePopover.STICKERS
+                        activePopover == ActivePopover.SHAPES
 
                     StudioPopoverContainer(
-                        visible = isBottomPopover && !isToolbarMinimized,
+                        visible = uiState.isAnnotateMode && isBottomPopover,
                         maxPopoverHeight = maxPopoverHeight,
-                        modifier = Modifier.padding(bottom = 4.dp)
+                        modifier = Modifier.padding(bottom = 6.dp)
                     ) {
                         when (activePopover) {
                             ActivePopover.STROKE_SIZE -> StrokeWidthPopoverContent(
@@ -897,69 +1219,307 @@ fun PdfEditorScreen(
                                 onToggleFilled = viewModel::toggleShapeFilled,
                                 onToggleAspectLocked = viewModel::toggleShapeAspectLocked
                             )
-                            ActivePopover.STICKERS -> com.example.ui.components.StickersPopoverContent(
-                                activeSticker = uiState.activeSticker,
-                                onSelectSticker = { glyph ->
-                                    viewModel.selectSticker(glyph)
-                                    activePopover = ActivePopover.NONE
-                                }
-                            )
                             else -> Unit
                         }
                     }
 
-                    BottomStudioDock(
-                        activeTool = uiState.activeTool,
-                        activeShape = uiState.activeShape,
-                        selectedColor = uiState.selectedColor,
-                        inkOpacity = uiState.inkOpacity,
-                        highlighterOpacity = uiState.highlighterOpacity,
-                        activeStrokeWidth = uiState.activeStrokeWidth,
-                        isToolbarMinimized = isToolbarMinimized,
-                        isCanvasLocked = isCanvasLocked,
-                        isDrawingVisible = isDrawingVisible,
-                        isTabletLayout = isTabletLayout,
-                        activePopover = activePopover,
-                        onSelectTool = { tool ->
-                            activePopover = ActivePopover.NONE
-                            viewModel.selectTool(tool)
-                        },
-                        onSelectShape = { shape ->
-                            activePopover = ActivePopover.NONE
-                            viewModel.selectShape(shape)
-                        },
-                        onTogglePopover = ::togglePopover,
-                        onToggleMinimize = {
-                            activePopover = ActivePopover.NONE
-                            isToolbarMinimized = !isToolbarMinimized
-                        },
-                        onToggleCanvasLock = { isCanvasLocked = !isCanvasLocked },
-                        onToggleDrawingVisible = { isDrawingVisible = !isDrawingVisible },
-                        onZoomIn = { viewModel.zoomByStep(1.35f) },
-                        onZoomOut = { viewModel.zoomByStep(1f / 1.35f) },
-                        onDockDrag = { delta ->
-                            dockDragOffset = Offset(
-                                x = (dockDragOffset.x + delta.x).coerceIn(-maxXPx, maxXPx),
-                                y = (dockDragOffset.y + delta.y).coerceIn(-maxYPx, 24f)
-                            )
-                        },
-                        barOpacity = settings.toolbarOpacity,
-                        showPenBoxQuickStrip = settings.penBoxLayoutEnabled,
-                        onQuickSelectColor = viewModel::selectColor,
-                        onQuickSelectStrokeWidth = viewModel::updateStrokeWidth,
-                        showUnderlineShortcut = true,
-                        onSelectUnderline = {
-                            activePopover = ActivePopover.NONE
-                            viewModel.selectUnderlineTool()
-                        },
-                        onToggleFullscreen = {
-                            activePopover = ActivePopover.NONE
-                            isUiHidden = true
-                        }
-                    )
+                    if (uiState.isAnnotateMode) {
+                        // Adobe Annotate Compact Dock
+                        AdobeAnnotateBar(
+                            activeTool = uiState.activeTool,
+                            activeShape = uiState.activeShape,
+                            selectedColor = uiState.selectedColor,
+                            canUndo = uiState.canUndo,
+                            canRedo = uiState.canRedo,
+                            canPrev = uiState.currentPageIndex > 0,
+                            canNext = uiState.currentPageIndex < uiState.pageCount - 1,
+                            onSelectTool = { tool ->
+                                activePopover = ActivePopover.NONE
+                                viewModel.selectTool(tool)
+                            },
+                            onSelectUnderline = {
+                                activePopover = ActivePopover.NONE
+                                viewModel.selectUnderlineTool()
+                            },
+                            onToggleShapesPopover = { togglePopover(ActivePopover.SHAPES) },
+                            onToggleStrokePopover = { togglePopover(ActivePopover.STROKE_SIZE) },
+                            onToggleColorPopover = { togglePopover(ActivePopover.COLOR_PALETTE) },
+                            onUndo = viewModel::undo,
+                            onRedo = viewModel::redo,
+                            onPrevPage = viewModel::previousPage,
+                            onNextPage = viewModel::nextPage,
+                            onDoneAnnotating = {
+                                activePopover = ActivePopover.NONE
+                                viewModel.persistCurrentPdf()
+                                viewModel.toggleAnnotateMode(false)
+                            }
+                        )
+                    } else {
+                        // Adobe Reader Bottom Scrubber & Action Bar
+                        AdobeReaderBottomBar(
+                            currentPage = uiState.currentPageIndex,
+                            pageCount = uiState.pageCount.coerceAtLeast(1),
+                            readingTheme = uiState.readingTheme,
+                            readingMode = uiState.readingMode,
+                            bookmarkCount = uiState.bookmarks.size,
+                            onScrubToPage = { jumpAndScrollToPage(it) },
+                            onOpenThumbnails = {
+                                viewModel.loadThumbnails()
+                                showThumbnailsSheet = true
+                            },
+                            onOpenBookmarks = { showBookmarksSheet = true },
+                            onCycleTheme = viewModel::cycleReadingTheme,
+                            onPrevPage = { jumpAndScrollToPage(uiState.currentPageIndex - 1) },
+                            onNextPage = { jumpAndScrollToPage(uiState.currentPageIndex + 1) },
+                            onEnterAnnotate = { viewModel.toggleAnnotateMode(true) }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    // Page Thumbnails Modal Sheet
+    if (showThumbnailsSheet) {
+        ModalBottomSheet(onDismissRequest = { showThumbnailsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Page Thumbnails (${uiState.pageCount})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = {
+                        showThumbnailsSheet = false
+                        showPageToolsDialog = true
+                    }) {
+                        Text("Reorder / Split / Merge")
+                    }
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 104.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(count = uiState.pageCount, key = { it }) { idx ->
+                        val isCurrent = idx == uiState.currentPageIndex
+                        val thumb = uiState.pageThumbnails[idx]
+                        val annCount = uiState.annotationsByPage[idx].orEmpty().size
+                        val bookmarked = uiState.bookmarks.any { it.pageIndex == idx }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                width = if (isCurrent) 2.dp else 1.dp,
+                                color = if (isCurrent) AdobeCrimson else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                            ),
+                            modifier = Modifier
+                                .aspectRatio(0.75f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    showThumbnailsSheet = false
+                                    jumpAndScrollToPage(idx)
+                                }
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb,
+                                        contentDescription = "Page ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        colorFilter = composeThemeFilter,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text("${idx + 1}", style = MaterialTheme.typography.titleMedium)
+                                    }
+                                }
+                                if (bookmarked) {
+                                    Icon(
+                                        Icons.Default.Bookmark,
+                                        contentDescription = null,
+                                        tint = AdobeCrimson,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(16.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.Black.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (annCount > 0) "${idx + 1} • $annCount" else "${idx + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    // Bookmarks & Sticky Comments Sheet
+    if (showBookmarksSheet) {
+        val textComments = remember(uiState.annotationsByPage) {
+            uiState.annotationsByPage.entries
+                .sortedBy { it.key }
+                .flatMap { (pageIdx, els) ->
+                    els.filterIsInstance<DrawingElement.TextElement>().map { pageIdx to it.text }
+                }
+        }
+        ModalBottomSheet(onDismissRequest = { showBookmarksSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Bookmarks & Comments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = { viewModel.toggleBookmarkForCurrentPage() },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            if (uiState.isCurrentPageBookmarked) Icons.Default.Check else Icons.Default.Bookmark,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (uiState.isCurrentPageBookmarked) "Bookmarked" else "Bookmark P.${uiState.currentPageIndex + 1}")
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (uiState.bookmarks.isEmpty() && textComments.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Tap the bookmark icon on any page or place Text comments while annotating to index key sections.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                    if (uiState.bookmarks.isNotEmpty()) {
+                        item {
+                            Text("Bookmarked Pages", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        items(uiState.bookmarks, key = { "bm_${it.pageIndex}" }) { bm ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        showBookmarksSheet = false
+                                        jumpAndScrollToPage(bm.pageIndex)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Default.Bookmark, contentDescription = null, tint = AdobeCrimson)
+                                    Text(bm.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    IconButton(onClick = { viewModel.removeBookmark(bm.pageIndex) }) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Remove bookmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (textComments.isNotEmpty()) {
+                        item {
+                            Spacer(Modifier.height(4.dp))
+                            Text("Text Comments", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        items(textComments) { (pageIdx, commentText) ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        showBookmarksSheet = false
+                                        jumpAndScrollToPage(pageIdx)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Page ${pageIdx + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        Text(commentText, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showJumpDialog) {
+        var pageInput by remember { mutableStateOf((uiState.currentPageIndex + 1).toString()) }
+        AlertDialog(
+            onDismissRequest = { showJumpDialog = false },
+            title = { Text("Go to Page") },
+            text = {
+                OutlinedTextField(
+                    value = pageInput,
+                    onValueChange = { pageInput = it.filter(Char::isDigit) },
+                    label = { Text("Page (1–${uiState.pageCount.coerceAtLeast(1)})") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val target = (pageInput.toIntOrNull() ?: 1) - 1
+                    showJumpDialog = false
+                    jumpAndScrollToPage(target)
+                }) { Text("Go") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showShortcutRing) {
@@ -988,12 +1548,8 @@ fun PdfEditorScreen(
                     StylusQuickMenuAction.UNDO -> viewModel.undo()
                     StylusQuickMenuAction.REDO -> viewModel.redo()
                     StylusQuickMenuAction.TOGGLE_FULLSCREEN -> isUiHidden = !isUiHidden
-                    StylusQuickMenuAction.RULER -> {
-                        scope.launch { snackbarHostState.showSnackbar("Ruler is available in Whiteboard & Notebook") }
-                    }
-                    StylusQuickMenuAction.AUTO_CORRECT -> {
-                        scope.launch { snackbarHostState.showSnackbar("Pen Auto-Correct is available in Whiteboard & Notebook") }
-                    }
+                    StylusQuickMenuAction.RULER -> scope.launch { snackbarHostState.showSnackbar("Ruler is available in Whiteboard & Notebook") }
+                    StylusQuickMenuAction.AUTO_CORRECT -> scope.launch { snackbarHostState.showSnackbar("Auto-Correct is available in Whiteboard & Notebook") }
                     StylusQuickMenuAction.CLEAR -> showClearDialog = true
                 }
             },
@@ -1028,14 +1584,10 @@ fun PdfEditorScreen(
                         showClearDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Clear Page")
-                }
+                ) { Text("Clear Page") }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text(stringResource(R.string.clear_dialog_cancel))
-                }
+                TextButton(onClick = { showClearDialog = false }) { Text(stringResource(R.string.clear_dialog_cancel)) }
             }
         )
     }
@@ -1101,9 +1653,7 @@ fun PdfEditorScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showExportDialog = false }) {
-                    Text(stringResource(R.string.clear_dialog_cancel))
-                }
+                TextButton(onClick = { showExportDialog = false }) { Text(stringResource(R.string.clear_dialog_cancel)) }
             }
         )
     }
@@ -1121,11 +1671,7 @@ fun PdfEditorScreen(
             title = { Text("PDF Page Tools (${uiState.currentPageIndex + 1}/${uiState.pageCount.coerceAtLeast(1)})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Reorder Current Page",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Reorder Current Page", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
@@ -1151,11 +1697,7 @@ fun PdfEditorScreen(
                         ) { Text("Move Later") }
                     }
 
-                    Text(
-                        "Split Page Range",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Split Page Range", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = splitStartInput,
@@ -1187,11 +1729,7 @@ fun PdfEditorScreen(
                     ) { Text("Split Range into New PDF") }
 
                     if (otherPdfs.isNotEmpty()) {
-                        Text(
-                            "Merge with Another PDF",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Merge with Another PDF", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         otherPdfs.take(3).forEach { target ->
                             OutlinedButton(
                                 onClick = {
@@ -1214,5 +1752,272 @@ fun PdfEditorScreen(
                 TextButton(onClick = { showPageToolsDialog = false }) { Text("Done") }
             }
         )
+    }
+}
+
+@Composable
+private fun AdobeReaderBottomBar(
+    currentPage: Int,
+    pageCount: Int,
+    readingTheme: PdfReadingTheme,
+    readingMode: PdfReadingMode,
+    bookmarkCount: Int,
+    onScrubToPage: (Int) -> Unit,
+    onOpenThumbnails: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onCycleTheme: () -> Unit,
+    onPrevPage: () -> Unit,
+    onNextPage: () -> Unit,
+    onEnterAnnotate: () -> Unit,
+) {
+    StudioPillSurface(modifier = Modifier.widthIn(max = 680.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (pageCount > 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (readingMode == PdfReadingMode.SINGLE_PAGE) {
+                        StudioIconButton(
+                            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Previous page",
+                            enabled = currentPage > 0,
+                            onClick = onPrevPage,
+                            testTag = "pdf_prev_page_button"
+                        )
+                    }
+                    Slider(
+                        value = currentPage.toFloat(),
+                        onValueChange = { onScrubToPage(it.roundToInt()) },
+                        valueRange = 0f..(pageCount - 1).coerceAtLeast(1).toFloat(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (readingMode == PdfReadingMode.SINGLE_PAGE) {
+                        StudioIconButton(
+                            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next page",
+                            enabled = currentPage < pageCount - 1,
+                            onClick = onNextPage,
+                            testTag = "pdf_next_page_button"
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    StudioIconButton(
+                        icon = Icons.Default.GridView,
+                        contentDescription = "Page Thumbnails",
+                        onClick = onOpenThumbnails,
+                        testTag = "pdf_thumbnails_button"
+                    )
+                    StudioIconButton(
+                        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                        contentDescription = "Bookmarks & Comments ($bookmarkCount)",
+                        onClick = onOpenBookmarks,
+                        testTag = "pdf_bookmarks_sheet_button"
+                    )
+                    FilterChip(
+                        selected = readingTheme != PdfReadingTheme.DAY,
+                        onClick = onCycleTheme,
+                        leadingIcon = { Icon(Icons.Default.Brightness4, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(readingTheme.label) },
+                        modifier = Modifier.testTag("pdf_theme_cycle_button")
+                    )
+                }
+
+                Button(
+                    onClick = onEnterAnnotate,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AdobeCrimson,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("pdf_annotate_toggle_button")
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Annotate", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdobeAnnotateBar(
+    activeTool: DrawingTool,
+    activeShape: ShapeType,
+    selectedColor: Color,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    canPrev: Boolean,
+    canNext: Boolean,
+    onSelectTool: (DrawingTool) -> Unit,
+    onSelectUnderline: () -> Unit,
+    onToggleShapesPopover: () -> Unit,
+    onToggleStrokePopover: () -> Unit,
+    onToggleColorPopover: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onPrevPage: () -> Unit,
+    onNextPage: () -> Unit,
+    onDoneAnnotating: () -> Unit,
+) {
+    StudioPillSurface {
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AnnotateToolButton(
+                icon = Icons.Default.PanTool,
+                label = "Pan",
+                selected = activeTool == DrawingTool.PAN,
+                onClick = { onSelectTool(DrawingTool.PAN) }
+            )
+            AnnotateToolButton(
+                icon = Icons.Default.Edit,
+                label = "Pen",
+                selected = activeTool == DrawingTool.PEN,
+                onClick = { onSelectTool(DrawingTool.PEN) }
+            )
+            AnnotateToolButton(
+                icon = Icons.Default.BorderColor,
+                label = "Highlight",
+                selected = activeTool == DrawingTool.HIGHLIGHTER,
+                onClick = { onSelectTool(DrawingTool.HIGHLIGHTER) }
+            )
+            AnnotateToolButton(
+                icon = Icons.Default.FormatUnderlined,
+                label = "Underline",
+                selected = activeTool == DrawingTool.SHAPE && activeShape == ShapeType.UNDERLINE,
+                onClick = onSelectUnderline
+            )
+            AnnotateToolButton(
+                icon = Icons.Default.TextFields,
+                label = "Comment",
+                selected = activeTool == DrawingTool.TEXT,
+                onClick = { onSelectTool(DrawingTool.TEXT) }
+            )
+            AnnotateToolButton(
+                icon = Icons.Outlined.Category,
+                label = "Shapes",
+                selected = activeTool == DrawingTool.SHAPE && activeShape != ShapeType.UNDERLINE,
+                onClick = onToggleShapesPopover
+            )
+            AnnotateToolButton(
+                icon = Icons.Outlined.AutoFixHigh,
+                label = "Eraser",
+                selected = activeTool == DrawingTool.ERASER,
+                onClick = { onSelectTool(DrawingTool.ERASER) }
+            )
+
+            // Color Dot
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleColorPopover)
+                    .testTag("pdf_color_button")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(selectedColor)
+                        .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                )
+            }
+
+            // Stroke / Settings button
+            StudioIconButton(
+                icon = Icons.Default.Tune,
+                contentDescription = "Stroke Width & Opacity",
+                onClick = onToggleStrokePopover,
+                testTag = "pdf_stroke_button"
+            )
+
+            StudioIconButton(
+                icon = Icons.AutoMirrored.Filled.Undo,
+                contentDescription = "Undo",
+                enabled = canUndo,
+                onClick = onUndo,
+                testTag = "pdf_undo_button"
+            )
+            StudioIconButton(
+                icon = Icons.AutoMirrored.Filled.Redo,
+                contentDescription = "Redo",
+                enabled = canRedo,
+                onClick = onRedo,
+                testTag = "pdf_redo_button"
+            )
+            StudioIconButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Prev page",
+                enabled = canPrev,
+                onClick = onPrevPage,
+                testTag = "pdf_prev_page_button"
+            )
+            StudioIconButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Next page",
+                enabled = canNext,
+                onClick = onNextPage,
+                testTag = "pdf_next_page_button"
+            )
+
+            Button(
+                onClick = onDoneAnnotating,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("pdf_done_annotating_button")
+            ) {
+                Text("Done", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnnotateToolButton(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }

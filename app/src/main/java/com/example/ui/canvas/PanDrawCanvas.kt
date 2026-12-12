@@ -152,6 +152,8 @@ fun PanDrawCanvas(
     onObjectTapOrStartDrag: (Offset) -> Boolean = { false },
     onObjectDragDelta: (Offset) -> Unit = {},
     onObjectDragEnd: () -> Unit = {},
+    customDeskColor: Color? = null,
+    overlayPhotoColorFilter: android.graphics.ColorFilter? = null,
 ) {
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(zoom)
@@ -226,6 +228,8 @@ fun PanDrawCanvas(
     val staticPicture: Picture? = remember(
         viewportSize,
         canvasStyle,
+        customDeskColor,
+        overlayPhotoColorFilter,
         panOffset,
         zoom,
         overlayPhoto,
@@ -238,7 +242,7 @@ fun PanDrawCanvas(
         if (w <= 0 || h <= 0) return@remember null
         val pic = Picture()
         val rec = pic.beginRecording(w, h)
-        val bgArgb = when (canvasStyle) {
+        val bgArgb = customDeskColor?.toArgb() ?: when (canvasStyle) {
             CanvasStyle.BLUEPRINT -> CanvasBlueprintBg.toArgb()
             CanvasStyle.DARK_BOARD -> CanvasDarkBg.toArgb()
             else -> CanvasPaperBg.toArgb()
@@ -253,15 +257,17 @@ fun PanDrawCanvas(
         val vRight = (w - panOffset.x) / zoom
         val vBottom = (h - panOffset.y) / zoom
 
-        ImageUtils.drawWorldGrid(
-            canvas = rec,
-            canvasStyle = canvasStyle,
-            viewLeft = vLeft,
-            viewTop = vTop,
-            viewRight = vRight,
-            viewBottom = vBottom,
-            zoom = zoom
-        )
+        if (customDeskColor == null) {
+            ImageUtils.drawWorldGrid(
+                canvas = rec,
+                canvasStyle = canvasStyle,
+                viewLeft = vLeft,
+                viewTop = vTop,
+                viewRight = vRight,
+                viewBottom = vBottom,
+                zoom = zoom
+            )
+        }
 
         overlayPhoto?.takeIf { it.isVisible }?.let { photo ->
             val destRect = RectF(
@@ -272,6 +278,7 @@ fun PanDrawCanvas(
             )
             val pPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 alpha = (photo.opacity * 255f).toInt().coerceIn(0, 255)
+                colorFilter = overlayPhotoColorFilter
             }
             rec.drawBitmap(photo.bitmap, null, destRect, pPaint)
         }
@@ -662,7 +669,7 @@ fun PanDrawCanvas(
                 canvas.nativeCanvas.drawPicture(staticPicture)
             }
         } else {
-            val bgColor = when (canvasStyle) {
+            val bgColor = customDeskColor ?: when (canvasStyle) {
                 CanvasStyle.BLUEPRINT -> CanvasBlueprintBg
                 CanvasStyle.DARK_BOARD -> CanvasDarkBg
                 else -> CanvasPaperBg

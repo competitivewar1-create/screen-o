@@ -99,8 +99,13 @@ jobs:
           PY
 
       - name: Build APK
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           chmod +x gradlew
+          echo "Building for repo=$GITHUB_REPOSITORY build=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA"
           ./gradlew assembleDebug
 
       - name: Upload APK
@@ -113,7 +118,7 @@ jobs:
         id: app_version
         run: |
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
-          echo "version_name=${VERSION_NAME:-1.1}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME:-1.2}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -121,4 +126,5 @@ jobs:
           tag_name: v${{ steps.app_version.outputs.version_name }}+build${{ github.run_number }}
           name: Atelier v${{ steps.app_version.outputs.version_name }} (Build ${{ github.run_number }})
           generate_release_notes: true
+          make_latest: true
           files: app/build/outputs/apk/debug/*.apk

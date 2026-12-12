@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.example.data.local.DocumentVersionEntity
+import com.example.data.local.HtmlDocumentEntity
 import com.example.data.local.NotebookEntity
 import com.example.data.local.NotebookFolderEntity
 import com.example.data.local.NotebookPageEntity
@@ -115,6 +116,22 @@ object OfflineDocumentSearchEngine {
                 }
             }
 
+            val htmls = db.htmlDocumentDao().observeAll().first()
+            htmls.forEach { html ->
+                if (query.isBlank() ||
+                    html.title.contains(query, ignoreCase = true) ||
+                    html.notesText.contains(query, ignoreCase = true)
+                ) {
+                    hits += OfflineSearchHit(
+                        sourceType = "HTML",
+                        primaryId = html.id,
+                        title = html.title,
+                        snippet = html.notesText.ifBlank { "${html.scrollPercent.toInt()}% progress • ${html.interactionCount} interactions" },
+                        updatedAt = html.updatedAt
+                    )
+                }
+            }
+
             val versions = if (query.isBlank()) {
                 db.documentVersionDao().getAllRecent().take(15)
             } else {
@@ -145,6 +162,7 @@ object BackupManager {
         val notebooks = db.notebookDao().observeNotebooksWithCount().first()
         val drawings = db.savedDrawingDao().observeAll().first()
         val pdfs = db.pdfDocumentDao().observeAll().first()
+        val htmls = db.htmlDocumentDao().observeAll().first()
         val sessions = db.studySessionDao().observeAll().first()
         val versions = db.documentVersionDao().getAllRecent()
 
@@ -237,14 +255,35 @@ object BackupManager {
             }
         }
 
+        val htmlsArr = JSONArray().apply {
+            htmls.forEach { h ->
+                put(JSONObject().apply {
+                    put("title", h.title)
+                    put("filePath", h.filePath)
+                    put("lastScrollY", h.lastScrollY)
+                    put("scrollPercent", h.scrollPercent.toDouble())
+                    put("savedLocalStorageJson", h.savedLocalStorageJson)
+                    put("savedDomStateJson", h.savedDomStateJson)
+                    put("bookmarksJson", h.bookmarksJson)
+                    put("notesText", h.notesText)
+                    put("readerTheme", h.readerTheme)
+                    put("zoomPercent", h.zoomPercent)
+                    put("interactionCount", h.interactionCount)
+                    put("createdAt", h.createdAt)
+                    put("updatedAt", h.updatedAt)
+                })
+            }
+        }
+
         val root = JSONObject().apply {
             put("app", "Atelier")
-            put("schemaVersion", 5)
+            put("schemaVersion", 6)
             put("exportedAt", System.currentTimeMillis())
             put("folders", foldersArr)
             put("notebooks", notebooksArr)
             put("drawings", drawingsArr)
             put("pdfs", pdfsArr)
+            put("htmlDocuments", htmlsArr)
             put("studySessions", sessionsArr)
             put("documentVersions", versionsArr)
         }
@@ -395,6 +434,31 @@ object BackupManager {
                         annotationsMapJson = p.optString("annotationsMapJson", "{}"),
                         createdAt = p.optLong("createdAt", now),
                         updatedAt = p.optLong("updatedAt", now),
+                    )
+                )
+            }
+        }
+
+        val htmlArr = root.optJSONArray("htmlDocuments") ?: JSONArray()
+        for (i in 0 until htmlArr.length()) {
+            val h = htmlArr.getJSONObject(i)
+            val path = h.optString("filePath", "")
+            if (path.isNotBlank() && File(path).exists()) {
+                db.htmlDocumentDao().upsert(
+                    HtmlDocumentEntity(
+                        title = h.optString("title", "HTML App"),
+                        filePath = path,
+                        lastScrollY = h.optInt("lastScrollY", 0),
+                        scrollPercent = h.optDouble("scrollPercent", 0.0).toFloat(),
+                        savedLocalStorageJson = h.optString("savedLocalStorageJson", "{}"),
+                        savedDomStateJson = h.optString("savedDomStateJson", "{}"),
+                        bookmarksJson = h.optString("bookmarksJson", "[]"),
+                        notesText = h.optString("notesText", ""),
+                        readerTheme = h.optString("readerTheme", "DAY"),
+                        zoomPercent = h.optInt("zoomPercent", 100),
+                        interactionCount = h.optInt("interactionCount", 0),
+                        createdAt = h.optLong("createdAt", now),
+                        updatedAt = h.optLong("updatedAt", now),
                     )
                 )
             }

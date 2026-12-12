@@ -225,6 +225,35 @@ object DrawingSerializer {
         return result
     }
 
+    fun encodePdfBookmarks(bookmarks: List<com.example.model.PdfBookmarkItem>): String {
+        val arr = org.json.JSONArray()
+        bookmarks.forEach { b ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("pageIndex", b.pageIndex)
+                    put("label", b.label)
+                    put("createdAt", b.createdAt)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    fun decodePdfBookmarks(jsonString: String): List<com.example.model.PdfBookmarkItem> {
+        if (jsonString.isBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(jsonString)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                com.example.model.PdfBookmarkItem(
+                    pageIndex = obj.optInt("pageIndex", 0),
+                    label = obj.optString("label", "Page ${obj.optInt("pageIndex", 0) + 1}"),
+                    createdAt = obj.optLong("createdAt", 0L)
+                )
+            }.sortedBy { it.pageIndex }
+        }.getOrDefault(emptyList())
+    }
+
     private fun DrawingElement.toDto(): ElementDto = when (this) {
         is DrawingElement.InkStroke -> ElementDto(
             type = "ink",

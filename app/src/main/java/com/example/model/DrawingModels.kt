@@ -19,6 +19,7 @@ enum class AppDestination {
     SCREEN_ANNOTATION,
     PERSONALIZE,
     CAPTURE_VAULT,
+    HTML_STUDIO,
 }
 
 enum class CanvasWorkspaceMode(val label: String) {
@@ -39,6 +40,7 @@ enum class HomeFilterType(val label: String) {
     DRAWINGS("Drawings"),
     WHITEBOARDS("Whiteboards"),
     PDFS("PDFs"),
+    HTML("HTML Apps"),
     FAVORITES("Favorites"),
 }
 
@@ -51,8 +53,9 @@ enum class PaperSize(val label: String, val ratioWidth: Float, val ratioHeight: 
 
 enum class HomeTab {
     STUDIO,
-    PDF_STUDIO,
     NOTEBOOKS,
+    PDF_STUDIO,
+    HTML_STUDIO,
 }
 
 enum class AppThemeMode {
@@ -524,6 +527,23 @@ data class NotebookPageData(
     val updatedAt: Long,
 )
 
+enum class PdfReadingMode(val label: String) {
+    CONTINUOUS("Continuous"),
+    SINGLE_PAGE("Single Page"),
+}
+
+enum class PdfReadingTheme(val label: String) {
+    DAY("Day"),
+    SEPIA("Sepia"),
+    NIGHT("Night"),
+}
+
+data class PdfBookmarkItem(
+    val pageIndex: Int,
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 data class PdfDocumentSummary(
     val id: Long,
     val title: String,
@@ -533,6 +553,42 @@ data class PdfDocumentSummary(
     val updatedAt: Long,
     val folderId: Long? = null,
     val isFavorite: Boolean = false,
+)
+
+enum class HtmlReaderTheme(val label: String) {
+    DAY("Day"),
+    SEPIA("Sepia"),
+    NIGHT("Night"),
+}
+
+data class HtmlBookmarkItem(
+    val id: String,
+    val label: String,
+    val scrollY: Int,
+    val scrollPercent: Float,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+data class HtmlDocumentSummary(
+    val id: Long,
+    val title: String,
+    val filePath: String,
+    val scrollPercent: Float,
+    val interactionCount: Int,
+    val hasSavedState: Boolean,
+    val folderId: Long? = null,
+    val isFavorite: Boolean = false,
+    val updatedAt: Long,
+)
+
+data class GitHubReleaseInfo(
+    val tagName: String,
+    val releaseName: String,
+    val body: String,
+    val apkDownloadUrl: String,
+    val htmlUrl: String,
+    val buildNumber: Int,
+    val publishedAt: String,
 )
 
 data class StudySessionRecord(
@@ -573,7 +629,7 @@ data class PersonalizationSettings(
     val myPens: List<SavedPenPreset> = defaultPenPresets(),
     val savedPalettes: List<SavedColorPalette> = defaultColorPalettes(),
     val customStickers: List<String> = defaultCustomStickers(),
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 6,
     val penBoxLayoutEnabled: Boolean = true,
     val featureFlags: com.example.platform.FeatureFlags = com.example.platform.FeatureFlags(),
     val stylusQuickMenuActions: List<StylusQuickMenuAction> = defaultStylusQuickMenuActions,
@@ -597,6 +653,10 @@ data class PersonalizationSettings(
     val exportScaleMultiplier: Float = 2.0f,
     val exportDefaultFormat: String = "PNG",
     val dashboardGridView: Boolean = true,
+    val githubRepoSlug: String = "",
+    val autoCheckUpdates: Boolean = true,
+    val dismissedReleaseTag: String = "",
+    val lastUpdateCheckAt: Long = 0L,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

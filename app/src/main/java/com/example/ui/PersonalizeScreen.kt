@@ -108,6 +108,12 @@ import com.example.ui.theme.InkSwatchPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.net.Uri
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import com.example.data.GitHubUpdateChecker
+import com.example.model.GitHubReleaseInfo
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -231,6 +237,12 @@ fun PersonalizeScreen(
                         }
                         item {
                             AutosaveAndExportSection(
+                                settings = settings,
+                                settingsStore = settingsStore
+                            )
+                        }
+                        item {
+                            GitHubAutoUpdateSection(
                                 settings = settings,
                                 settingsStore = settingsStore
                             )
@@ -1235,10 +1247,155 @@ private fun StorageAndAppInfoSection(
 
         SectionCard(title = "App Information") {
             StorageBreakdownRow("Application", "Atelier Digital Workspace")
-            StorageBreakdownRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            StorageBreakdownRow("Version", "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.CI_BUILD_NUMBER})")
+            if (BuildConfig.GITHUB_REPO.isNotBlank()) {
+                StorageBreakdownRow("GitHub Source", BuildConfig.GITHUB_REPO)
+            }
             Text(
-                text = "Local-first storage keeps all notebooks, drawings, whiteboards, and PDFs saved reliably on your device.",
+                text = "Local-first storage keeps all notebooks, drawings, whiteboards, PDFs, and HTML apps saved reliably on your device.",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun GitHubAutoUpdateSection(
+    settings: PersonalizationSettings,
+    settingsStore: ScreenInkSettingsStore,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val effectiveDefaultRepo = remember(settings.githubRepoSlug) {
+        GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
+    }
+    var repoInput by remember(settings.githubRepoSlug) {
+        mutableStateOf(settings.githubRepoSlug.ifBlank { BuildConfig.GITHUB_REPO })
+    }
+    var isChecking by remember { mutableStateOf(false) }
+    var checkMessage by remember { mutableStateOf<String?>(null) }
+    var foundRelease by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+
+    SectionCard(title = "GitHub Auto-Update") {
+        Text(
+            text = "Every push to GitHub builds a new APK release. Keep auto-check enabled to get an instant prompt when a newer build is published.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        StorageBreakdownRow(
+            label = "Installed Build",
+            value = "v${BuildConfig.VERSION_NAME} (b${BuildConfig.CI_BUILD_NUMBER})",
+            highlight = true
+        )
+        ToggleSettingRow(
+            label = "Auto-check GitHub Releases on launch",
+            checked = settings.autoCheckUpdates,
+            onCheckedChange = { settingsStore.setAutoCheckUpdates(it) }
+        )
+        OutlinedTextField(
+            value = repoInput,
+            onValueChange = {
+                repoInput = it
+                settingsStore.setGithubRepoSlug(it)
+            },
+            label = { Text("GitHub Repository (owner/repo)") },
+            placeholder = { Text("username/atelier-android") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("github_repo_input")
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = {
+                    val slug = GitHubUpdateChecker.resolveRepoSlug(repoInput)
+                    if (slug.isBlank()) {
+                        checkMessage = "Enter your GitHub owner/repo above to check Releases."
+                        return@Button
+                    }
+                    settingsStore.setGithubRepoSlug(repoInput)
+                    isChecking = true
+                    checkMessage = null
+                    scope.launch {
+                        val result = GitHubUpdateChecker.checkForUpdate(slug)
+                        isChecking = false
+                        settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+                        when (result) {
+                            is com.example.data.UpdateCheckResult.UpdateAvailable -> {
+                                foundRelease = result.release
+                                checkMessage = "New release found: ${result.release.tagName}"
+                            }
+                            is com.example.data.UpdateCheckResult.UpToDate -> {
+                                foundRelease = null
+                                checkMessage = if (!result.latestTag.isNullOrBlank()) {
+                                    "You are up to date (${result.latestTag})."
+                                } else {
+                                    "You are up to date."
+                                }
+                            }
+                            is com.example.data.UpdateCheckResult.RepoNotConfigured -> {
+                                foundRelease = null
+                                checkMessage = "Enter your GitHub owner/repo above to check Releases."
+                            }
+                            is com.example.data.UpdateCheckResult.Error -> {
+                                foundRelease = null
+                                checkMessage = result.message
+                            }
+                        }
+                    }
+                },
+                enabled = !isChecking,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("check_github_updates_button")
+            ) {
+                if (isChecking) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("Check Now")
+            }
+
+            if (foundRelease != null) {
+                OutlinedButton(
+                    onClick = {
+                        val url = foundRelease?.apkDownloadUrl?.ifBlank { foundRelease?.htmlUrl.orEmpty() }.orEmpty()
+                        if (url.isNotBlank()) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("download_github_update_button")
+                ) {
+                    Text("Download APK")
+                }
+            }
+        }
+        if (checkMessage != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = checkMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        } else if (effectiveDefaultRepo.isNotBlank()) {
+            Text(
+                text = "Watching $effectiveDefaultRepo/releases",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

@@ -111,7 +111,7 @@ object PdfUtils {
                 PdfRenderer(pfd).use { renderer ->
                     if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
                     renderer.openPage(pageIndex).use { page ->
-                        val w = targetWidthPx.coerceIn(600, 1800)
+                        val w = targetWidthPx.coerceIn(200, 1800)
                         val aspect = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
                         val h = (w * aspect).roundToInt().coerceAtLeast(100)
                         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

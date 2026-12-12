@@ -20,6 +20,9 @@ data class PdfDocumentEntity(
     val updatedAt: Long,
     val folderId: Long? = null,
     val isFavorite: Boolean = false,
+    val bookmarksJson: String = "[]",
+    val readingMode: String = "CONTINUOUS",
+    val readingTheme: String = "DAY",
 )
 
 @Dao
@@ -34,11 +37,25 @@ interface PdfDocumentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: PdfDocumentEntity): Long
 
-    @Query("UPDATE pdf_documents SET lastOpenedPage = :pageIndex, annotationsMapJson = :annotationsJson, updatedAt = :updatedAt WHERE id = :id")
+    @Query(
+        """
+        UPDATE pdf_documents SET
+            lastOpenedPage = :pageIndex,
+            annotationsMapJson = :annotationsJson,
+            bookmarksJson = :bookmarksJson,
+            readingMode = :readingMode,
+            readingTheme = :readingTheme,
+            updatedAt = :updatedAt
+        WHERE id = :id
+        """
+    )
     suspend fun updateAnnotations(
         id: Long,
         pageIndex: Int,
         annotationsJson: String,
+        bookmarksJson: String,
+        readingMode: String,
+        readingTheme: String,
         updatedAt: Long,
     )
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
@@ -21,7 +22,10 @@ import com.example.model.EraserMode
 import com.example.model.LaserMode
 import com.example.model.LinePattern
 import com.example.model.OverlayPhoto
+import com.example.model.PdfBookmarkItem
 import com.example.model.PdfDocumentSummary
+import com.example.model.PdfReadingMode
+import com.example.model.PdfReadingTheme
 import com.example.model.PenStyle
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
@@ -77,6 +81,12 @@ data class PdfEditorUiState(
     val isImporting: Boolean = false,
     val isExporting: Boolean = false,
     val lastSavedAt: Long? = null,
+    val readingMode: PdfReadingMode = PdfReadingMode.CONTINUOUS,
+    val readingTheme: PdfReadingTheme = PdfReadingTheme.DAY,
+    val isAnnotateMode: Boolean = false,
+    val bookmarks: List<PdfBookmarkItem> = emptyList(),
+    val pageThumbnails: Map<Int, ImageBitmap> = emptyMap(),
+    val renderedPagesCache: Map<Int, OverlayPhoto> = emptyMap(),
 ) {
     val currentElements: List<DrawingElement>
         get() = annotationsByPage[currentPageIndex].orEmpty()
@@ -86,6 +96,9 @@ data class PdfEditorUiState(
 
     val canRedo: Boolean
         get() = pageRedoStacks[currentPageIndex].orEmpty().isNotEmpty()
+
+    val isCurrentPageBookmarked: Boolean
+        get() = bookmarks.any { it.pageIndex == currentPageIndex }
 
     val activeStrokeWidth: Float
         get() = when (activeTool) {
@@ -195,6 +208,11 @@ class PdfStudioViewModel(
                 return@launch
             }
             val decodedMap = DrawingSerializer.decodePdfAnnotations(entity.annotationsMapJson)
+            val decodedBookmarks = DrawingSerializer.decodePdfBookmarks(entity.bookmarksJson)
+            val restoredMode = PdfReadingMode.entries.firstOrNull { it.name == entity.readingMode }
+                ?: PdfReadingMode.CONTINUOUS
+            val restoredTheme = PdfReadingTheme.entries.firstOrNull { it.name == entity.readingTheme }
+                ?: PdfReadingTheme.DAY
             val maxId = decodedMap.values.flatten().maxOfOrNull { it.id } ?: 0L
             nextElementId = maxId + 1L
             val startPage = entity.lastOpenedPage.coerceIn(0, (entity.pageCount - 1).coerceAtLeast(0))
@@ -207,6 +225,12 @@ class PdfStudioViewModel(
                     pageCount = entity.pageCount,
                     currentPageIndex = startPage,
                     annotationsByPage = decodedMap,
+                    bookmarks = decodedBookmarks,
+                    readingMode = restoredMode,
+                    readingTheme = restoredTheme,
+                    isAnnotateMode = false,
+                    pageThumbnails = emptyMap(),
+                    renderedPagesCache = emptyMap(),
                     pageUndoStacks = emptyMap(),
                     pageRedoStacks = emptyMap(),
                     activeElement = null,
@@ -224,24 +248,180 @@ class PdfStudioViewModel(
         if (state.pageCount <= 0) return
         val clamped = index.coerceIn(0, state.pageCount - 1)
         if (clamped == state.currentPageIndex) return
+        val cached = state.renderedPagesCache[clamped]
         _uiState.update {
             it.copy(
                 currentPageIndex = clamped,
+                renderedPagePhoto = cached ?: it.renderedPagePhoto,
                 activeElement = null,
                 pendingTextDraft = null,
                 eraserCursorWorld = null,
-                isLoadingPage = true
+                isLoadingPage = cached == null
             )
         }
         persistCurrentPdf()
-        viewModelScope.launch {
-            loadPageBitmap(state.filePath, clamped)
+        if (cached == null) {
+            viewModelScope.launch {
+                loadPageBitmap(state.filePath, clamped)
+            }
+        } else {
+            fitPageToViewport()
+        }
+    }
+
+    fun jumpToPage(index: Int) {
+        goToPage(index)
+    }
+
+    fun updateVisibleContinuousPage(index: Int) {
+        val state = _uiState.value
+        if (state.pageCount <= 0) return
+        val clamped = index.coerceIn(0, state.pageCount - 1)
+        if (clamped == state.currentPageIndex) return
+        val cached = state.renderedPagesCache[clamped]
+        _uiState.update {
+            it.copy(
+                currentPageIndex = clamped,
+                renderedPagePhoto = cached ?: it.renderedPagePhoto
+            )
         }
     }
 
     fun nextPage() = goToPage(_uiState.value.currentPageIndex + 1)
 
     fun previousPage() = goToPage(_uiState.value.currentPageIndex - 1)
+
+    fun setReadingMode(mode: PdfReadingMode) {
+        _uiState.update {
+            it.copy(
+                readingMode = mode,
+                isAnnotateMode = if (mode == PdfReadingMode.CONTINUOUS) false else it.isAnnotateMode
+            )
+        }
+        persistCurrentPdf()
+        if (mode == PdfReadingMode.SINGLE_PAGE) {
+            val s = _uiState.value
+            if (s.filePath.isNotBlank() && s.renderedPagesCache[s.currentPageIndex] == null) {
+                viewModelScope.launch { loadPageBitmap(s.filePath, s.currentPageIndex) }
+            }
+        }
+    }
+
+    fun setReadingTheme(theme: PdfReadingTheme) {
+        _uiState.update { it.copy(readingTheme = theme) }
+        persistCurrentPdf()
+    }
+
+    fun cycleReadingTheme() {
+        val entries = PdfReadingTheme.entries
+        val next = entries[(_uiState.value.readingTheme.ordinal + 1) % entries.size]
+        setReadingTheme(next)
+    }
+
+    fun toggleAnnotateMode(enabled: Boolean = !_uiState.value.isAnnotateMode) {
+        val state = _uiState.value
+        _uiState.update {
+            it.copy(
+                isAnnotateMode = enabled,
+                readingMode = if (enabled) PdfReadingMode.SINGLE_PAGE else it.readingMode,
+                activeTool = if (enabled && it.activeTool == DrawingTool.PAN) DrawingTool.PEN else it.activeTool
+            )
+        }
+        if (enabled && state.filePath.isNotBlank()) {
+            val cached = state.renderedPagesCache[state.currentPageIndex]
+            if (cached != null) {
+                _uiState.update { it.copy(renderedPagePhoto = cached, isLoadingPage = false) }
+                fitPageToViewport()
+            } else {
+                viewModelScope.launch { loadPageBitmap(state.filePath, state.currentPageIndex) }
+            }
+        }
+    }
+
+    fun toggleBookmarkForCurrentPage(customLabel: String? = null) {
+        val page = _uiState.value.currentPageIndex
+        _uiState.update { state ->
+            val exists = state.bookmarks.any { it.pageIndex == page }
+            val updated = if (exists && customLabel.isNullOrBlank()) {
+                state.bookmarks.filterNot { it.pageIndex == page }
+            } else {
+                val label = customLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "Page ${page + 1}"
+                (state.bookmarks.filterNot { it.pageIndex == page } +
+                    PdfBookmarkItem(pageIndex = page, label = label))
+                    .sortedBy { it.pageIndex }
+            }
+            state.copy(bookmarks = updated)
+        }
+        persistCurrentPdf()
+    }
+
+    fun removeBookmark(pageIndex: Int) {
+        _uiState.update { state ->
+            state.copy(bookmarks = state.bookmarks.filterNot { it.pageIndex == pageIndex })
+        }
+        persistCurrentPdf()
+    }
+
+    private val loadingPagesInFlight = mutableSetOf<Int>()
+
+    fun loadPageForContinuousView(pageIndex: Int) {
+        val state = _uiState.value
+        if (state.filePath.isBlank() || pageIndex !in 0 until state.pageCount) return
+        if (state.renderedPagesCache.containsKey(pageIndex) || !loadingPagesInFlight.add(pageIndex)) return
+        viewModelScope.launch {
+            try {
+                val rendered = PdfUtils.renderPdfPage(state.filePath, pageIndex, targetWidthPx = 1100)
+                val photo = rendered?.let { r ->
+                    val worldW = PdfUtils.PDF_PAGE_WORLD_WIDTH
+                    val aspect = r.intrinsicHeight.toFloat() / r.intrinsicWidth.coerceAtLeast(1).toFloat()
+                    OverlayPhoto(
+                        bitmap = r.bitmap,
+                        imageBitmap = r.bitmap.asImageBitmap(),
+                        worldWidth = worldW,
+                        worldHeight = worldW * aspect,
+                        opacity = 1f,
+                        isVisible = true
+                    )
+                }
+                if (photo != null) {
+                    _uiState.update { current ->
+                        if (current.filePath == state.filePath) {
+                            current.copy(
+                                renderedPagesCache = current.renderedPagesCache + (pageIndex to photo),
+                                renderedPagePhoto = if (current.currentPageIndex == pageIndex && current.renderedPagePhoto == null) {
+                                    photo
+                                } else current.renderedPagePhoto
+                            )
+                        } else current
+                    }
+                }
+            } finally {
+                loadingPagesInFlight.remove(pageIndex)
+            }
+        }
+    }
+
+    fun loadThumbnails() {
+        val state = _uiState.value
+        if (state.filePath.isBlank() || state.pageCount <= 0) return
+        viewModelScope.launch {
+            val filePath = state.filePath
+            val total = state.pageCount.coerceAtMost(80)
+            for (idx in 0 until total) {
+                if (_uiState.value.filePath != filePath) break
+                if (_uiState.value.pageThumbnails.containsKey(idx)) continue
+                val rendered = PdfUtils.renderPdfPage(filePath, idx, targetWidthPx = 280)
+                if (rendered != null) {
+                    val bmp = rendered.bitmap.asImageBitmap()
+                    _uiState.update { cur ->
+                        if (cur.filePath == filePath) {
+                            cur.copy(pageThumbnails = cur.pageThumbnails + (idx to bmp))
+                        } else cur
+                    }
+                }
+            }
+        }
+    }
 
     private suspend fun loadPageBitmap(filePath: String, pageIndex: Int) {
         val rendered = PdfUtils.renderPdfPage(filePath, pageIndex)
@@ -257,7 +437,13 @@ class PdfStudioViewModel(
                 isVisible = true
             )
         }
-        _uiState.update { it.copy(renderedPagePhoto = photo, isLoadingPage = false) }
+        _uiState.update {
+            it.copy(
+                renderedPagePhoto = photo,
+                renderedPagesCache = if (photo != null) it.renderedPagesCache + (pageIndex to photo) else it.renderedPagesCache,
+                isLoadingPage = false
+            )
+        }
         fitPageToViewport()
     }
 
@@ -698,7 +884,14 @@ class PdfStudioViewModel(
         val state = _uiState.value
         val docId = state.documentId ?: return
         viewModelScope.launch {
-            repo.savePdfAnnotations(docId, state.currentPageIndex, state.annotationsByPage)
+            repo.savePdfState(
+                id = docId,
+                lastOpenedPage = state.currentPageIndex,
+                annotationsByPage = state.annotationsByPage,
+                bookmarks = state.bookmarks,
+                readingMode = state.readingMode,
+                readingTheme = state.readingTheme
+            )
             _uiState.update { it.copy(lastSavedAt = System.currentTimeMillis()) }
         }
     }
