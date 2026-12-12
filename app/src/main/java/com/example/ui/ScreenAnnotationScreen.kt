@@ -166,11 +166,11 @@ fun ScreenAnnotationScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.img_ws_screen_1796977241197),
+                                    painter = painterResource(id = R.drawable.ic_atelier_cobalt_icon_1797085915740),
                                     contentDescription = "Screen Annotation Studio illustration",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(72.dp)
+                                        .size(66.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

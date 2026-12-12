@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="atelier_violet_primary">#FF6D5BD0</color>
-    <color name="atelier_violet_bright">#FFA190FF</color>
-    <color name="atelier_warm_white">#FFFAF9F6</color>
-    <color name="atelier_soft_grey">#FFF1F0F4</color>
-    <color name="atelier_graphite">#FF131317</color>
-    <color name="atelier_charcoal">#FF1D1C22</color>
+    <color name="atelier_cobalt_primary">#FF1C4ED8</color>
+    <color name="atelier_terracotta">#FFD94E34</color>
+    <color name="atelier_sandstone">#FFF4F1EA</color>
+    <color name="atelier_rag_paper">#FFFFFDF9</color>
+    <color name="atelier_obsidian">#FF0D0F14</color>
+    <color name="atelier_ink">#FF141619</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

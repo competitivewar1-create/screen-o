@@ -2770,17 +2770,17 @@ fun OverlayPermissionDialog(
 @Composable
 fun StudioPillSurface(
     modifier: Modifier = Modifier,
-    alpha: Float = 0.94f,
+    alpha: Float = 0.96f,
     content: @Composable () -> Unit,
 ) {
-    val safeAlpha = alpha.coerceIn(0.32f, 0.98f)
+    val safeAlpha = alpha.coerceIn(0.32f, 0.99f)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = safeAlpha),
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
         content = content
     )
 }

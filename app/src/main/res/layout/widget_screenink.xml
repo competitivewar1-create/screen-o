@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FAF9F6"
+    android:background="#F4F1EA"
     android:gravity="center_vertical"
     android:orientation="vertical"
     android:padding="12dp">
@@ -10,7 +10,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FFFFFF"
+        android:background="#FFFDF9"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="12dp">
@@ -25,7 +25,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Atelier"
-                android:textColor="#1D1C22"
+                android:textColor="#141619"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -34,7 +34,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="Digital Workspace"
-                android:textColor="#5E5C68"
+                android:textColor="#565A63"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -43,10 +43,10 @@
             android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="#ECE8FA"
+            android:backgroundTint="#E0E8FF"
             android:text="Notes"
             android:textAllCaps="false"
-            android:textColor="#6D5BD0"
+            android:textColor="#1C4ED8"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -54,7 +54,7 @@
             android:id="@+id/widget_start_draw_btn"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:backgroundTint="#6D5BD0"
+            android:backgroundTint="#1C4ED8"
             android:text="Annotate"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"

@@ -151,17 +151,17 @@ object HtmlUtils {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>$safeTitle</title>
 <style>
-  :root { --accent:#6D5BD0; --bg:#FAF9F6; --card:#FFFFFF; --text:#1D1C22; --muted:#5E5C68; }
+  :root { --accent:#1C4ED8; --bg:#F4F1EA; --card:#FFFDF9; --text:#14171F; --muted:#565D6D; }
   body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; line-height: 1.5; }
-  .card { background: var(--card); border-radius: 18px; padding: 18px; margin-bottom: 14px; border: 1px solid #E5E3EE; }
+  .card { background: var(--card); border-radius: 14px; padding: 18px; margin-bottom: 14px; border: 1px solid #DDD8CE; }
   h1 { margin: 0 0 6px; font-size: 1.4rem; }
-  .bar { height: 10px; background: #ECEAF4; border-radius: 999px; overflow: hidden; margin: 12px 0; }
+  .bar { height: 10px; background: #E6E1D6; border-radius: 999px; overflow: hidden; margin: 12px 0; }
   .fill { height: 100%; background: var(--accent); width: 0%; transition: width .25s; }
-  .row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #F1F0F6; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #EDE9DF; }
   .row:last-child { border-bottom: none; }
   input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
-  textarea, input[type="text"] { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 12px; border: 1px solid #DAD7E6; font: inherit; }
-  button { background: var(--accent); color: #fff; border: none; border-radius: 12px; padding: 10px 14px; font-weight: 600; cursor: pointer; }
+  textarea, input[type="text"] { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px; border: 1px solid #D3CDC1; font: inherit; background: #FFFDF9; color: #14171F; }
+  button { background: var(--accent); color: #fff; border: none; border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -207,17 +207,17 @@ object HtmlUtils {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>$safeTitle</title>
 <style>
-  body { font-family: system-ui, sans-serif; background:#FAF9F6; color:#1D1C22; margin:0; padding:20px; }
-  .flash { background:#fff; border:1px solid #E2E0EC; border-radius:20px; padding:28px 20px; min-height:170px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; cursor:pointer; }
+  body { font-family: system-ui, sans-serif; background:#F4F1EA; color:#14171F; margin:0; padding:20px; }
+  .flash { background:#FFFDF9; border:1px solid #DDD8CE; border-radius:16px; padding:28px 20px; min-height:170px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; cursor:pointer; }
   .controls { display:flex; gap:10px; margin-top:14px; }
-  button { flex:1; padding:12px; border-radius:14px; border:none; font-weight:600; background:#6D5BD0; color:#fff; }
-  button.sec { background:#ECEAF5; color:#1D1C22; }
+  button { flex:1; padding:12px; border-radius:12px; border:none; font-weight:600; background:#1C4ED8; color:#fff; }
+  button.sec { background:#E6E1D6; color:#14171F; }
 </style>
 </head>
 <body>
   <h2 style="margin-top:0;">$safeTitle</h2>
-  <p id="status" style="color:#5E5C68;"></p>
-  <div class="flash" onclick="flip()"><div id="cardText" style="font-size:1.2rem;font-weight:600;"></div><small style="margin-top:10px;color:#6D5BD0;">Tap card to flip</small></div>
+  <p id="status" style="color:#565D6D;"></p>
+  <div class="flash" onclick="flip()"><div id="cardText" style="font-size:1.2rem;font-weight:600;"></div><small style="margin-top:10px;color:#1C4ED8;">Tap card to flip</small></div>
   <div class="controls">
     <button class="sec" onclick="next(false)">Review Again</button>
     <button onclick="next(true)">Got It (+1)</button>
@@ -248,8 +248,8 @@ object HtmlUtils {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>$safeTitle</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin:0; padding:22px; background:#FAF9F6; color:#1D1C22; }
-  .box { background:#fff; border-radius:18px; padding:18px; border:1px solid #E3E1EC; }
+  body { font-family: system-ui, sans-serif; margin:0; padding:22px; background:#F4F1EA; color:#14171F; }
+  .box { background:#FFFDF9; border-radius:16px; padding:18px; border:1px solid #DDD8CE; }
 </style>
 </head>
 <body>

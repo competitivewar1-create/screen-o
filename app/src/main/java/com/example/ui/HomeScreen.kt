@@ -8,10 +8,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -76,9 +79,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
@@ -100,6 +102,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -128,6 +131,8 @@ import com.example.model.PdfDocumentSummary
 import com.example.model.SavedDrawingSummary
 import com.example.model.WhiteboardDraftSummary
 import com.example.ui.theme.InkSwatchPalette
+import com.example.ui.theme.StudioSage
+import com.example.ui.theme.TerracottaSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -138,23 +143,24 @@ import kotlin.math.roundToInt
 private data class NavTabMeta(
     val tab: HomeTab,
     val labelRes: Int,
+    val shortLabel: String,
     val icon: ImageVector,
 )
 
 private val homeNavTabs = listOf(
-    NavTabMeta(HomeTab.STUDIO, R.string.tab_studio, Icons.Default.Home),
-    NavTabMeta(HomeTab.NOTEBOOKS, R.string.tab_notebooks, Icons.AutoMirrored.Filled.MenuBook),
-    NavTabMeta(HomeTab.PDF_STUDIO, R.string.tab_pdf_studio, Icons.Default.PictureAsPdf),
-    NavTabMeta(HomeTab.HTML_STUDIO, R.string.tab_html_studio, Icons.Default.Web),
+    NavTabMeta(HomeTab.STUDIO, R.string.tab_studio, "Studio", Icons.Default.Home),
+    NavTabMeta(HomeTab.NOTEBOOKS, R.string.tab_notebooks, "Notes", Icons.AutoMirrored.Filled.MenuBook),
+    NavTabMeta(HomeTab.PDF_STUDIO, R.string.tab_pdf_studio, "PDF", Icons.Default.PictureAsPdf),
+    NavTabMeta(HomeTab.HTML_STUDIO, R.string.tab_html_studio, "HTML", Icons.Default.Web),
 )
 
 private enum class DocKind(val label: String) {
-    NOTEBOOK("Notebook"),
-    DRAWING("Drawing"),
-    WHITEBOARD("Whiteboard"),
-    MARKUP("Screen Markup"),
+    NOTEBOOK("NOTEBOOK"),
+    DRAWING("DRAWING"),
+    WHITEBOARD("BOARD"),
+    MARKUP("MARKUP"),
     PDF("PDF"),
-    HTML("HTML App"),
+    HTML("HTML APP"),
 }
 
 private data class UnifiedDocumentItem(
@@ -168,6 +174,7 @@ private data class UnifiedDocumentItem(
     val isFavorite: Boolean,
     val thumbnailPath: String? = null,
     val accentColorArgb: Int? = null,
+    val progressFraction: Float? = null,
 )
 
 @Suppress("UNUSED_PARAMETER")
@@ -234,6 +241,12 @@ fun HomeScreen(
     htmlContent: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val isDark = when (themeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -248,23 +261,11 @@ fun HomeScreen(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (!useNavRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp
-                    ) {
-                        homeNavTabs.forEach { meta ->
-                            val label = stringResource(meta.labelRes)
-                            NavigationBarItem(
-                                selected = activeTab == meta.tab,
-                                onClick = { onSelectTab(meta.tab) },
-                                icon = { Icon(imageVector = meta.icon, contentDescription = label) },
-                                label = {
-                                    Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                                modifier = Modifier.testTag("nav_tab_${meta.tab.name.lowercase()}")
-                            )
-                        }
-                    }
+                    FloatingObsidianDock(
+                        activeTab = activeTab,
+                        isDark = isDark,
+                        onSelectTab = onSelectTab
+                    )
                 }
             }
         ) { innerPadding ->
@@ -278,6 +279,14 @@ fun HomeScreen(
                         containerColor = MaterialTheme.colorScheme.surface
                     ) {
                         Spacer(Modifier.height(14.dp))
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_atelier_cobalt_icon_1797085915740),
+                            contentDescription = "Atelier icon",
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                        Spacer(Modifier.height(14.dp))
                         homeNavTabs.forEach { meta ->
                             val label = stringResource(meta.labelRes)
                             NavigationRailItem(
@@ -285,7 +294,7 @@ fun HomeScreen(
                                 onClick = { onSelectTab(meta.tab) },
                                 icon = { Icon(imageVector = meta.icon, contentDescription = label) },
                                 label = {
-                                    Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(text = meta.shortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 },
                                 modifier = Modifier
                                     .padding(vertical = 4.dp)
@@ -293,7 +302,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                 }
 
                 Box(
@@ -362,6 +371,79 @@ fun HomeScreen(
                             HomeTab.PDF_STUDIO -> pdfContent()
                             HomeTab.NOTEBOOKS -> notebooksContent()
                             HomeTab.HTML_STUDIO -> htmlContent()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingObsidianDock(
+    activeTab: HomeTab,
+    isDark: Boolean,
+    onSelectTab: (HomeTab) -> Unit,
+) {
+    val dockContainer = if (isDark) Color(0xFF181D27) else Color(0xFF141619)
+    val dockBorder = if (isDark) Color(0xFF2D3546) else Color(0xFF2B2E36)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = dockContainer,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, dockBorder),
+            modifier = Modifier.widthIn(max = 460.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                homeNavTabs.forEach { meta ->
+                    val selected = activeTab == meta.tab
+                    val label = stringResource(meta.labelRes)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable { onSelectTab(meta.tab) }
+                            .minimumInteractiveComponentSize()
+                            .testTag("nav_tab_${meta.tab.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = meta.icon,
+                                contentDescription = label,
+                                tint = if (selected) MaterialTheme.colorScheme.onPrimary else Color(0xFF9EA4B0),
+                                modifier = Modifier.size(19.dp)
+                            )
+                            if (selected) {
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = meta.shortLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -481,6 +563,7 @@ private fun DashboardContent(
                 )
             }
             pdfDocuments.forEach { pdf ->
+                val frac = if (pdf.pageCount > 0) ((pdf.lastOpenedPage + 1).toFloat() / pdf.pageCount.toFloat()).coerceIn(0f, 1f) else null
                 add(
                     UnifiedDocumentItem(
                         key = "pdf_${pdf.id}",
@@ -490,13 +573,14 @@ private fun DashboardContent(
                         subtitle = "P.${pdf.lastOpenedPage + 1}/${pdf.pageCount}",
                         updatedAt = pdf.updatedAt,
                         folderId = pdf.folderId,
-                        isFavorite = pdf.isFavorite
+                        isFavorite = pdf.isFavorite,
+                        progressFraction = frac
                     )
                 )
             }
             htmlDocuments.forEach { html ->
-                val pct = (html.scrollPercent * 100f).roundToInt().coerceIn(0, 100)
-                val sub = if (html.hasSavedState) "$pct% read • ${html.interactionCount} saves" else "HTML App"
+                val pct = html.scrollPercent.roundToInt().coerceIn(0, 100)
+                val sub = if (html.hasSavedState) "$pct% read • ${html.interactionCount} saves" else "HTML Runner"
                 add(
                     UnifiedDocumentItem(
                         key = "html_${html.id}",
@@ -506,7 +590,8 @@ private fun DashboardContent(
                         subtitle = sub,
                         updatedAt = html.updatedAt,
                         folderId = html.folderId,
-                        isFavorite = html.isFavorite
+                        isFavorite = html.isFavorite,
+                        progressFraction = (html.scrollPercent / 100f).coerceIn(0f, 1f)
                     )
                 )
             }
@@ -546,7 +631,6 @@ private fun DashboardContent(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val width = maxWidth
-        val workspaceCols = if (width >= 900.dp) 4 else 2
         val docGridCols = when {
             !isGridView -> 1
             width >= 1020.dp -> 4
@@ -561,13 +645,13 @@ private fun DashboardContent(
                 .fillMaxSize()
                 .widthIn(max = 1280.dp)
                 .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Editorial Top Header
+            // Architectural Masthead Header
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -575,44 +659,50 @@ private fun DashboardContent(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.ic_atelier_mark_1796979956557),
+                                painter = painterResource(id = R.drawable.ic_atelier_cobalt_icon_1797085915740),
                                 contentDescription = "Atelier logo",
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.app_name),
+                                        text = stringResource(R.string.app_name).uppercase(),
                                         style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(TerracottaSecondary)
+                                    )
                                     AnimatedVisibility(visible = isOverlayActive, enter = fadeIn(), exit = fadeOut()) {
                                         Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.primaryContainer
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = StudioSage.copy(alpha = 0.18f)
                                         ) {
                                             Text(
                                                 text = "LIVE",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                color = StudioSage,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
                                 }
                                 Text(
-                                    text = "Creative Workspace • PDF Reader • HTML Studio",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "STUDIO WORKSPACE • ${unifiedDocs.size} FILES",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -624,54 +714,39 @@ private fun DashboardContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            IconButton(
+                            OutlinedIconBadgeButton(
+                                icon = if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = "Search workspace",
                                 onClick = {
                                     searchExpanded = !searchExpanded
                                     if (!searchExpanded) searchQuery = ""
                                 },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_search_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
-                                    contentDescription = "Search workspace"
-                                )
-                            }
-                            IconButton(
+                                modifier = Modifier.testTag("home_search_toggle")
+                            )
+                            OutlinedIconBadgeButton(
+                                icon = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
+                                contentDescription = if (isGridView) "List view" else "Grid view",
                                 onClick = { onToggleGridView(!isGridView) },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_view_toggle")
-                            ) {
-                                Icon(
-                                    imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                                    contentDescription = if (isGridView) "List view" else "Grid view"
-                                )
-                            }
-                            IconButton(
+                                modifier = Modifier.testTag("home_view_toggle")
+                            )
+                            OutlinedIconBadgeButton(
+                                icon = Icons.Default.Tune,
+                                contentDescription = "Settings",
                                 onClick = onOpenPersonalize,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_personalize_card")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = "Settings"
-                                )
-                            }
+                                modifier = Modifier.testTag("home_personalize_card")
+                            )
                             Box {
                                 Button(
                                     onClick = { showNewDocMenu = true },
                                     shape = RoundedCornerShape(14.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
                                     modifier = Modifier
                                         .height(42.dp)
                                         .testTag("home_new_document_button")
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Create", fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("New", fontWeight = FontWeight.Bold)
                                 }
                                 DropdownMenu(
                                     expanded = showNewDocMenu,
@@ -765,7 +840,7 @@ private fun DashboardContent(
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_search_input")
@@ -774,7 +849,7 @@ private fun DashboardContent(
                 }
             }
 
-            // GitHub Auto-Update Banner (when newer release exists)
+            // GitHub Auto-Update Banner
             if (availableUpdate != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     GitHubUpdateBanner(
@@ -785,7 +860,7 @@ private fun DashboardContent(
                 }
             }
 
-            // Hero Spotlight: Draft Resume or Most Recent Document
+            // Resume Draft or Continue Spotlight
             val latestDoc = unifiedDocs.firstOrNull()
             if (autoSaveDraft != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -800,78 +875,73 @@ private fun DashboardContent(
                 }
             }
 
-            // Modern Bento Studio Grid + PDF & HTML Quick Strip
+            // Architectural Hero Launchpad Banner + Asymmetric Studio Bento
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Studios",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                    HeroStudioLaunchpad(
+                        onOpenNotebookStudio = onOpenNotebookStudio,
+                        onOpenDrawingStudio = onOpenDrawingStudio
                     )
-                    val cards = listOf(
-                        WorkspaceCardSpec(
-                            title = "Notebook Studio",
-                            subtitle = "Pages & templates",
-                            imageRes = R.drawable.img_ws_notebook_1796977240611,
-                            testTag = "home_notebook_studio_card",
-                            onClick = onOpenNotebookStudio
-                        ),
-                        WorkspaceCardSpec(
-                            title = "Drawing Studio",
-                            subtitle = "Layers & brushes",
-                            imageRes = R.drawable.img_ws_drawing_1796977245597,
-                            testTag = "home_drawing_studio_card",
-                            onClick = onOpenDrawingStudio
-                        ),
-                        WorkspaceCardSpec(
-                            title = "Infinite Whiteboard",
-                            subtitle = "Stickies & diagrams",
-                            imageRes = R.drawable.img_ws_whiteboard_1796977242113,
-                            testTag = "home_whiteboard_card",
-                            onClick = onOpenWhiteboard
-                        ),
-                        WorkspaceCardSpec(
-                            title = "Screen Annotation",
-                            subtitle = if (isOverlayActive) "Live • $captureCount snaps" else "Float ink & capture",
-                            imageRes = R.drawable.img_ws_screen_1796977241197,
-                            testTag = "home_screenshot_card",
-                            onClick = onOpenScreenAnnotation
-                        )
-                    )
-                    cards.chunked(workspaceCols).forEach { rowCards ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            rowCards.forEach { card ->
-                                EditorialWorkspaceCard(
-                                    spec = card,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
 
-                    // Dual Reader & Interactive HTML Strip
+                    // Asymmetric 2-Column Bento: Infinite Whiteboard + Screen Annotation/Capture Vault
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        ReaderQuickTile(
-                            icon = Icons.Default.PictureAsPdf,
-                            accent = Color(0xFFD93829),
+                        InfiniteWhiteboardBentoTile(
+                            onClick = onOpenWhiteboard,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(166.dp)
+                                .testTag("home_whiteboard_card")
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(166.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ScreenAnnotationCompactTile(
+                                isOverlayActive = isOverlayActive,
+                                onClick = onOpenScreenAnnotation,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("home_screenshot_card")
+                            )
+                            QuickSnapVaultTile(
+                                captureCount = captureCount,
+                                onAnnotateScreenshot = onAnnotateScreenshot,
+                                onOpenVault = onOpenCaptureVault,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Illustrated Reader & Interactive HTML Cards
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IllustratedFeatureCard(
+                            imageRes = R.drawable.img_pdf_editorial_art_1797085917888,
+                            badge = if (pdfDocuments.isEmpty()) "READER" else "${pdfDocuments.size} PDFS",
                             title = "PDF Reader & Editor",
-                            subtitle = if (pdfDocuments.isEmpty()) "Import & mark up PDFs" else "${pdfDocuments.size} PDFs • Continuous & Sepia",
+                            subtitle = "Continuous, Sepia & markups",
+                            badgeColor = TerracottaSecondary,
                             onClick = if (pdfDocuments.isEmpty()) onImportPdfFromHome else onOpenPdfTab,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("home_pdf_quick_card")
                         )
-                        ReaderQuickTile(
-                            icon = Icons.Default.Code,
-                            accent = MaterialTheme.colorScheme.primary,
+                        IllustratedFeatureCard(
+                            imageRes = R.drawable.img_html_code_art_1797085917479,
+                            badge = if (htmlDocuments.isEmpty()) "RUNNER" else "${htmlDocuments.size} APPS",
                             title = "Interactive HTML",
-                            subtitle = if (htmlDocuments.isEmpty()) "Run .html & save progress" else "${htmlDocuments.size} HTML apps saved",
+                            subtitle = "Save scroll, forms & state",
+                            badgeColor = StudioSage,
                             onClick = onOpenHtmlStudio,
                             modifier = Modifier
                                 .weight(1f)
@@ -881,7 +951,7 @@ private fun DashboardContent(
                 }
             }
 
-            // Streamlined Library Controls (Segmented Filters + Folder Pill + Sort Pill)
+            // Library Section Header + Folder & Sort Controls
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -889,24 +959,34 @@ private fun DashboardContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Library",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Compact Folder Selector Dropdown
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 4.dp, height = 18.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Text(
+                                text = "Recent & Library",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Box {
                                 val selectedFolderName = folders.firstOrNull { it.id == selectedFolderId }?.name ?: "All Folders"
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = if (selectedFolderId != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { showFolderMenu = true }
                                         .testTag("home_folder_dropdown")
                                 ) {
@@ -915,15 +995,15 @@ private fun DashboardContent(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Text(
                                             text = selectedFolderName,
                                             style = MaterialTheme.typography.labelMedium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 110.dp)
+                                            modifier = Modifier.widthIn(max = 105.dp)
                                         )
-                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
                                 }
                                 DropdownMenu(expanded = showFolderMenu, onDismissRequest = { showFolderMenu = false }) {
@@ -972,14 +1052,13 @@ private fun DashboardContent(
                                 }
                             }
 
-                            // Compact Sort Dropdown
                             Box {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { showSortMenu = true }
                                         .testTag("home_sort_button")
                                 ) {
@@ -988,7 +1067,7 @@ private fun DashboardContent(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort", modifier = Modifier.size(15.dp))
+                                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort", modifier = Modifier.size(14.dp))
                                         Text(sortOrder.label, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
@@ -1007,29 +1086,33 @@ private fun DashboardContent(
                         }
                     }
 
-                    // Single Clean Segmented Filter Row
+                    // Architectural Tab Strip
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         HomeFilterType.entries.forEach { filter ->
                             val selected = activeFilter == filter
                             Surface(
-                                shape = CircleShape,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                ),
                                 modifier = Modifier
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { activeFilter = filter }
                                     .testTag("home_filter_${filter.name.lowercase()}")
                             ) {
                                 Text(
                                     text = filter.label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                                 )
                             }
                         }
@@ -1277,35 +1360,50 @@ private fun DashboardContent(
     }
 }
 
-private data class WorkspaceCardSpec(
-    val title: String,
-    val subtitle: String,
-    val imageRes: Int,
-    val testTag: String,
-    val onClick: () -> Unit,
-)
-
 @Composable
-private fun EditorialWorkspaceCard(
-    spec: WorkspaceCardSpec,
+private fun OutlinedIconBadgeButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         modifier = modifier
-            .height(152.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = spec.onClick)
-            .testTag(spec.testTag)
+            .size(42.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroStudioLaunchpad(
+    onOpenNotebookStudio: () -> Unit,
+    onOpenDrawingStudio: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Image(
-                painter = painterResource(id = spec.imageRes),
-                contentDescription = spec.title,
+                painter = painterResource(id = R.drawable.img_studio_hero_banner_1797085917209),
+                contentDescription = "Atelier creative desk",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1313,30 +1411,277 @@ private fun EditorialWorkspaceCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            0.25f to Color.Transparent,
-                            1.0f to Color(0xD915131E)
+                        Brush.horizontalGradient(
+                            0.0f to Color(0xEB0E1117),
+                            0.58f to Color(0xCC121722),
+                            1.0f to Color(0x66121722)
                         )
                     )
             )
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .fillMaxSize()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = TerracottaSecondary
+                ) {
+                    Text(
+                        text = "ATELIER STUDIO 2.0",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Write, Sketch & Annotate",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Notebooks, multi-layer art, PDF & interactive HTML",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenNotebookStudio)
+                            .testTag("home_notebook_studio_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Notebooks",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenDrawingStudio)
+                            .testTag("home_drawing_studio_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.Brush, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Draw Studio",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfiniteWhiteboardBentoTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val step = 22.dp.toPx()
+                var x = step
+                while (x < size.width) {
+                    var y = step
+                    while (y < size.height) {
+                        drawCircle(color = dotColor, radius = 1.6.dp.toPx(), center = Offset(x, y))
+                        y += step
+                    }
+                    x += step
+                }
+                drawLine(
+                    color = accent.copy(alpha = 0.25f),
+                    start = Offset(size.width * 0.55f, size.height * 0.24f),
+                    end = Offset(size.width * 0.85f, size.height * 0.44f),
+                    strokeWidth = 2.dp.toPx()
+                )
+                drawCircle(color = accent.copy(alpha = 0.35f), radius = 6.dp.toPx(), center = Offset(size.width * 0.55f, size.height * 0.24f))
+                drawCircle(color = TerracottaSecondary.copy(alpha = 0.45f), radius = 5.dp.toPx(), center = Offset(size.width * 0.85f, size.height * 0.44f))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Draw,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "Infinite\nWhiteboard",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Stickies, shapes & pan",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenAnnotationCompactTile(
+    isOverlayActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (isOverlayActive) StudioSage.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isOverlayActive) StudioSage.copy(alpha = 0.5f) else TerracottaSecondary.copy(alpha = 0.35f)
+        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isOverlayActive) StudioSage else TerracottaSecondary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Screenshot, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = spec.title,
+                    text = "Screen Ink",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1
                 )
                 Text(
-                    text = spec.subtitle,
+                    text = if (isOverlayActive) "Overlay Live" else "Float toolbar",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.86f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSnapVaultTile(
+    captureCount: Int,
+    onAnnotateScreenshot: () -> Unit,
+    onOpenVault: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = if (captureCount > 0) onOpenVault else onAnnotateScreenshot)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhotoLibrary,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Snaps & Vault",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = if (captureCount > 0) "$captureCount saved captures" else "Mark up photo",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1346,44 +1691,75 @@ private fun EditorialWorkspaceCard(
 }
 
 @Composable
-private fun ReaderQuickTile(
-    icon: ImageVector,
-    accent: Color,
+private fun IllustratedFeatureCard(
+    imageRes: Int,
+    badge: String,
     title: String,
     subtitle: String,
+    badgeColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Column {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(82.dp)
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Image(
+                    painter = painterResource(id = imageRes),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = badgeColor,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -1392,12 +1768,6 @@ private fun ReaderQuickTile(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }
@@ -1409,9 +1779,9 @@ private fun GitHubUpdateBanner(
     onDismiss: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_github_update_banner")
@@ -1423,12 +1793,12 @@ private fun GitHubUpdateBanner(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
                     .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -1447,7 +1817,7 @@ private fun GitHubUpdateBanner(
             TextButton(onClick = onDismiss) { Text("Later") }
             Button(
                 onClick = onInstall,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("home_install_update_button")
             ) {
@@ -1463,32 +1833,32 @@ private fun ContinueSpotlightCard(
     onOpen: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
             .testTag("home_continue_spotlight")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    text = "CONTINUE WHERE YOU LEFT OFF",
+                    text = "CONTINUE • ${item.kind.label}",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -1501,14 +1871,14 @@ private fun ContinueSpotlightCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.kind.label} • ${item.subtitle}",
+                    text = item.subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
             }
-            Button(onClick = onOpen, shape = RoundedCornerShape(12.dp)) {
-                Text("Open")
+            Button(onClick = onOpen, shape = RoundedCornerShape(10.dp)) {
+                Text("Resume")
             }
         }
     }
@@ -1546,6 +1916,12 @@ private fun UnifiedDocumentCard(
         DocKind.PDF -> Icons.Default.PictureAsPdf
         DocKind.HTML -> Icons.Default.Web
     }
+    val accentTint = when (item.kind) {
+        DocKind.NOTEBOOK -> item.accentColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+        DocKind.PDF -> TerracottaSecondary
+        DocKind.HTML -> StudioSage
+        else -> MaterialTheme.colorScheme.primary
+    }
 
     val cardTag = if (item.kind in listOf(DocKind.DRAWING, DocKind.WHITEBOARD, DocKind.MARKUP)) {
         "history_card_${item.rawId}"
@@ -1554,13 +1930,12 @@ private fun UnifiedDocumentCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
             .testTag(cardTag)
     ) {
@@ -1569,7 +1944,7 @@ private fun UnifiedDocumentCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(106.dp)
+                        .height(102.dp)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1585,13 +1960,13 @@ private fun UnifiedDocumentCard(
                         Icon(
                             imageVector = kindIcon,
                             contentDescription = null,
-                            tint = item.accentColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary,
+                            tint = accentTint,
                             modifier = Modifier.size(34.dp)
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(7.dp),
+                        color = accentTint,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
@@ -1599,10 +1974,20 @@ private fun UnifiedDocumentCard(
                         Text(
                             text = item.kind.label,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
+                }
+                if (item.progressFraction != null) {
+                    LinearProgressIndicator(
+                        progress = { item.progressFraction },
+                        color = accentTint,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
                 }
                 Row(
                     modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
@@ -1612,7 +1997,7 @@ private fun UnifiedDocumentCard(
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1628,7 +2013,7 @@ private fun UnifiedDocumentCard(
                         Icon(
                             imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                             contentDescription = "Favorite",
-                            tint = if (item.isFavorite) Color(0xFFD99126) else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (item.isFavorite) Color(0xFFD98A1A) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     DocumentMoreMenu(
@@ -1649,9 +2034,9 @@ private fun UnifiedDocumentCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 64.dp, height = 50.dp)
+                        .size(width = 60.dp, height = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(accentTint.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     val bmp = thumbnailBitmap
@@ -1666,7 +2051,7 @@ private fun UnifiedDocumentCard(
                         Icon(
                             imageVector = kindIcon,
                             contentDescription = null,
-                            tint = item.accentColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary,
+                            tint = accentTint,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1675,7 +2060,7 @@ private fun UnifiedDocumentCard(
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1691,7 +2076,7 @@ private fun UnifiedDocumentCard(
                     Icon(
                         imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                         contentDescription = "Favorite",
-                        tint = if (item.isFavorite) Color(0xFFD99126) else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (item.isFavorite) Color(0xFFD98A1A) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 DocumentMoreMenu(
@@ -1769,9 +2154,9 @@ private fun CompactDraftBanner(
     onDiscard: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("resume_draft_card")
@@ -1803,7 +2188,7 @@ private fun CompactDraftBanner(
             }
             Button(
                 onClick = onResume,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("resume_draft_button")
             ) {
@@ -1824,20 +2209,20 @@ private fun CompactDraftBanner(
 @Composable
 private fun EmptyDocumentsState(modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -1845,11 +2230,11 @@ private fun EmptyDocumentsState(modifier: Modifier = Modifier) {
                     imageVector = Icons.Default.Layers,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(21.dp)
                 )
             }
             Text(
-                text = "Create a notebook, drawing, infinite whiteboard, PDF, or HTML app to get started.",
+                text = "Tap New or pick any studio above to create a notebook, sketch, whiteboard, PDF, or HTML app.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1862,12 +2247,12 @@ private fun MinimalVersionFooter() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 10.dp),
+            .padding(top = 4.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "Atelier Digital Workspace • v${BuildConfig.VERSION_NAME} (b${BuildConfig.CI_BUILD_NUMBER})",
-            style = MaterialTheme.typography.labelMedium,
+            text = "ATELIER 2.0 • v${BuildConfig.VERSION_NAME} (b${BuildConfig.CI_BUILD_NUMBER})",
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
