@@ -584,9 +584,10 @@ fun PanDrawCanvas(
                                         latestOnOpenRing(lastSinglePos)
                                     }
                                 } else if (supportsStraighten) {
-                                    delay(520L)
-                                    if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 36f) {
+                                    delay(500L)
+                                    if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 28f) {
                                         straightened = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         latestOnStraighten()
                                     }
                                 }

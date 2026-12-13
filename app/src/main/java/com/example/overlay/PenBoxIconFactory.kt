@@ -53,6 +53,7 @@ enum class OverlayActionIcon {
     TIMER,
     TRASH,
     CLOSE,
+    SPOTLIGHT,
 }
 
 /**
@@ -293,6 +294,14 @@ object PenBoxIconFactory {
             OverlayActionIcon.CLOSE -> {
                 c.drawLine(w * 0.26f, h * 0.26f, w * 0.74f, h * 0.74f, p)
                 c.drawLine(w * 0.74f, h * 0.26f, w * 0.26f, h * 0.74f, p)
+            }
+            OverlayActionIcon.SPOTLIGHT -> {
+                c.drawCircle(w * 0.50f, h * 0.50f, w * 0.34f, p)
+                c.drawCircle(w * 0.50f, h * 0.50f, w * 0.14f, fill)
+                c.drawLine(w * 0.50f, h * 0.08f, w * 0.50f, h * 0.16f, p)
+                c.drawLine(w * 0.50f, h * 0.84f, w * 0.50f, h * 0.92f, p)
+                c.drawLine(w * 0.08f, h * 0.50f, w * 0.16f, h * 0.50f, p)
+                c.drawLine(w * 0.84f, h * 0.50f, w * 0.92f, h * 0.50f, p)
             }
         }
         return BitmapDrawable(context.resources, bmp)

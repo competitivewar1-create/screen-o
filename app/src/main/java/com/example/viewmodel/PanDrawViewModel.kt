@@ -1638,23 +1638,40 @@ class PanDrawViewModel(
         _uiState.update { state ->
             val stroke = state.activeElement as? DrawingElement.InkStroke ?: return@update state
             if (stroke.isLaser || stroke.points.size < 2) return@update state
-            val start = stroke.points.first()
-            val rawEnd = stroke.points.last()
-            val end = if (state.angleSnap15) DrawingGeometry.snap15Degrees(start, rawEnd) else rawEnd
-            val shape = DrawingElement.ShapeElement(
-                id = stroke.id,
-                layerId = stroke.layerId,
-                shapeType = ShapeType.LINE,
-                start = start,
-                end = end,
-                colorArgb = stroke.colorArgb,
-                strokeWidth = stroke.strokeWidth,
-                alpha = stroke.alpha,
-                isFilled = false,
-                isDashed = stroke.isDashed,
-                linePattern = stroke.linePattern
-            )
-            state.copy(activeElement = shape)
+            val recognized = ShapeRecognitionEngine.recognizeDrawnShape(stroke.points)
+            val shape = if (recognized != null) {
+                DrawingElement.ShapeElement(
+                    id = stroke.id,
+                    layerId = stroke.layerId,
+                    shapeType = recognized.shapeType,
+                    start = recognized.start,
+                    end = recognized.end,
+                    colorArgb = stroke.colorArgb,
+                    strokeWidth = stroke.strokeWidth,
+                    alpha = stroke.alpha,
+                    isFilled = false,
+                    isDashed = stroke.isDashed,
+                    linePattern = stroke.linePattern
+                )
+            } else {
+                val start = stroke.points.first()
+                val rawEnd = stroke.points.last()
+                val end = if (state.angleSnap15) DrawingGeometry.snap15Degrees(start, rawEnd) else rawEnd
+                DrawingElement.ShapeElement(
+                    id = stroke.id,
+                    layerId = stroke.layerId,
+                    shapeType = ShapeType.LINE,
+                    start = start,
+                    end = end,
+                    colorArgb = stroke.colorArgb,
+                    strokeWidth = stroke.strokeWidth,
+                    alpha = stroke.alpha,
+                    isFilled = false,
+                    isDashed = stroke.isDashed,
+                    linePattern = stroke.linePattern
+                )
+            }
+            state.copy(activeElement = shape, recognizedShapeSuggestion = null)
         }
     }
 

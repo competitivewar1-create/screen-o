@@ -93,6 +93,7 @@ import com.example.data.local.DocumentVersionEntity
 import com.example.data.local.PanDrawDatabase
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
+import com.example.model.AutoBackupFrequency
 import com.example.model.CanvasStyle
 import com.example.model.FloatingButtonStyle
 import com.example.model.HandwritingLanguageOption
@@ -249,6 +250,8 @@ fun PersonalizeScreen(
                         }
                         item {
                             BackupAndRecoverySection(
+                                settings = settings,
+                                settingsStore = settingsStore,
                                 onReplayOnboarding = onReplayOnboarding,
                                 onRestoreVersionSnapshot = onRestoreVersionSnapshot
                             )
@@ -465,6 +468,11 @@ private fun OverlayButtonSettingsSection(
                 label = "Snap button to screen edge",
                 checked = settings.floatingButtonEdgeSnap,
                 onCheckedChange = { settingsStore.setFloatingButtonEdgeSnap(it) }
+            )
+            ToggleSettingRow(
+                label = "Auto-tuck idle handle to screen edge",
+                checked = settings.autoTuckEdgeHandle,
+                onCheckedChange = { settingsStore.setAutoTuckEdgeHandle(it) }
             )
             ToggleSettingRow(
                 label = "Double-tap to toggle Draw ↔ Screen",
@@ -1043,6 +1051,8 @@ private fun AutosaveAndExportSection(
 
 @Composable
 private fun BackupAndRecoverySection(
+    settings: PersonalizationSettings,
+    settingsStore: ScreenInkSettingsStore,
     onReplayOnboarding: () -> Unit,
     onRestoreVersionSnapshot: (DocumentVersionEntity) -> Unit,
 ) {
@@ -1150,6 +1160,74 @@ private fun BackupAndRecoverySection(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(10.dp)
                     )
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            Text(
+                text = "Scheduled Auto-Backup",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AutoBackupFrequency.entries.forEach { freq ->
+                    FilterChip(
+                        selected = settings.autoBackupFrequency == freq,
+                        onClick = { settingsStore.setAutoBackupFrequency(freq) },
+                        label = { Text(freq.label) },
+                        modifier = Modifier.testTag("auto_backup_freq_${freq.name.lowercase()}")
+                    )
+                }
+            }
+            val lastBackupLabel = remember(settings.lastAutoBackupAt) {
+                if (settings.lastAutoBackupAt <= 0L) {
+                    "Last auto-backup: Never run"
+                } else {
+                    "Last auto-backup: ${
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                            .format(Date(settings.lastAutoBackupAt))
+                    }"
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = lastBackupLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                BackupManager.runScheduledAutoBackupIfDue(
+                                    context = context,
+                                    db = db,
+                                    settingsStore = settingsStore,
+                                    forceNow = true
+                                )
+                            }.onSuccess { outcome ->
+                                if (outcome != null) {
+                                    statusMessage = "Auto-backup saved ${outcome.fileName} (${outcome.totalRecords} records)."
+                                }
+                            }.onFailure { err ->
+                                statusMessage = err.message ?: "Auto-backup failed."
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_run_autobackup_now")
+                ) {
+                    Text("Run Now")
                 }
             }
 

@@ -232,11 +232,20 @@ class ScreenDrawOverlayService : Service() {
     private val pendingAutoCorrectStrokeIds = mutableSetOf<Long>()
     private var autoCorrectDebounceJob: Job? = null
     private var smartFadeJob: Job? = null
+    private var autoTuckJob: Job? = null
     private var screenshotRestoreJob: Job? = null
     private var timerJob: Job? = null
     private var timerRunning = false
     private var isCountdownMode = true
     private var timerMillis = 60_000L
+
+    private var spotlightRadiusDp = 110f
+    private var isEdgeTucked = false
+    private var tuckedEdgeIsLeft = true
+    private var preTuckSavedX = -1
+    private var edgeTuckHandle: LinearLayout? = null
+    private var edgeTuckChevron: TextView? = null
+    private var edgeTuckDot: View? = null
 
     private val overlayPrefs by lazy { openMigratedOverlayPrefs() }
 
@@ -369,6 +378,7 @@ class ScreenDrawOverlayService : Service() {
         screenshotRestoreJob?.cancel()
         autoCorrectDebounceJob?.cancel()
         smartFadeJob?.cancel()
+        autoTuckJob?.cancel()
         timerJob?.cancel()
         recordingTickJob?.cancel()
         serviceScope.cancel()
@@ -519,6 +529,11 @@ class ScreenDrawOverlayService : Service() {
         toolRow?.let { populateToolbarButtons(it) }
         refreshToolbarStates()
         scheduleSmartAutoFade()
+        if (!s.autoTuckEdgeHandle && isEdgeTucked) {
+            untuckFromEdge(reschedule = false)
+        } else {
+            scheduleAutoTuck()
+        }
     }
 
     private fun attachOverlayViews(): Boolean {
@@ -660,8 +675,12 @@ class ScreenDrawOverlayService : Service() {
     }
 
     private fun wakeSmartToolbar() {
+        if (isEdgeTucked) {
+            untuckFromEdge(reschedule = false)
+        }
         controlPill?.animate()?.alpha(1f)?.setDuration(140)?.start()
         scheduleSmartAutoFade()
+        scheduleAutoTuck()
     }
 
     private fun scheduleSmartAutoFade() {
@@ -673,9 +692,96 @@ class ScreenDrawOverlayService : Service() {
         }
         smartFadeJob = serviceScope.launch {
             delay(3600L)
-            if (activePopupView == null && textInputOverlay == null) {
+            if (activePopupView == null && textInputOverlay == null && !isEdgeTucked) {
                 controlPill?.animate()?.alpha(0.46f)?.setDuration(380)?.start()
             }
+        }
+    }
+
+    private fun scheduleAutoTuck() {
+        autoTuckJob?.cancel()
+        val s = settingsStore.settings.value
+        if (!s.autoTuckEdgeHandle || (!isMinimized && !isHandPassThrough) || isEdgeTucked) return
+        if (activePopupView != null || textInputOverlay != null || cropOverlayView != null) return
+        autoTuckJob = serviceScope.launch {
+            delay(3800L)
+            val latest = settingsStore.settings.value
+            if (latest.autoTuckEdgeHandle &&
+                (isMinimized || isHandPassThrough) &&
+                !isEdgeTucked &&
+                activePopupView == null &&
+                textInputOverlay == null &&
+                cropOverlayView == null
+            ) {
+                tuckToNearestEdge()
+            }
+        }
+    }
+
+    private fun styleEdgeTuckHandle(leftEdge: Boolean) {
+        val handle = edgeTuckHandle ?: return
+        val s = settingsStore.settings.value
+        val dark = isDarkUi()
+        val accent = if (isHandPassThrough) 0xFFD94E34.toInt() else s.floatingButtonAccentArgb
+        val r = dp(14).toFloat()
+        val radii = if (leftEdge) {
+            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+        } else {
+            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+        }
+        handle.background = GradientDrawable().apply {
+            setColor(applyAlpha(if (dark) 0xFF161A22.toInt() else 0xFFF4F1EA.toInt(), 0.92f))
+            cornerRadii = radii
+            setStroke(dp(1), accent)
+        }
+        edgeTuckChevron?.apply {
+            text = if (leftEdge) "›" else "‹"
+            setTextColor(accent)
+        }
+        edgeTuckDot?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (isHandPassThrough) 0xFFD94E34.toInt() else activeColor)
+            setStroke(dp(1), Color.WHITE)
+        }
+    }
+
+    private fun tuckToNearestEdge() {
+        val params = controlParams ?: return
+        val pill = controlPill ?: return
+        val handle = edgeTuckHandle ?: return
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+        preTuckSavedX = params.x
+        val currentW = pill.width.takeIf { it > 0 } ?: dp(64)
+        tuckedEdgeIsLeft = (params.x + currentW / 2) < (screenW / 2)
+        isEdgeTucked = true
+        styleEdgeTuckHandle(tuckedEdgeIsLeft)
+        expandedRow?.visibility = View.GONE
+        minimizedPill?.visibility = View.GONE
+        handle.visibility = View.VISIBLE
+        val handleW = dp(24)
+        params.x = if (tuckedEdgeIsLeft) 0 else max(0, screenW - handleW)
+        runCatching { windowManager.updateViewLayout(pill, params) }
+        pill.animate()?.alpha(0.80f)?.setDuration(240)?.start()
+    }
+
+    private fun untuckFromEdge(reschedule: Boolean = true) {
+        if (!isEdgeTucked) return
+        val pill = controlPill
+        val params = controlParams
+        isEdgeTucked = false
+        edgeTuckHandle?.visibility = View.GONE
+        minimizedPill?.visibility = if (isMinimized) View.VISIBLE else View.GONE
+        expandedRow?.visibility = if (isMinimized) View.GONE else View.VISIBLE
+        if (pill != null && params != null) {
+            val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(320)
+            val fallbackX = if (tuckedEdgeIsLeft) dp(8) else max(0, screenW - dp(96))
+            params.x = if (preTuckSavedX >= 0) preTuckSavedX.coerceIn(0, max(0, screenW - dp(64))) else fallbackX
+            runCatching { windowManager.updateViewLayout(pill, params) }
+            pill.animate()?.alpha(1f)?.setDuration(160)?.start()
+        }
+        if (reschedule) {
+            scheduleSmartAutoFade()
+            scheduleAutoTuck()
         }
     }
 
@@ -699,6 +805,36 @@ class ScreenDrawOverlayService : Service() {
         minimizedPill = miniContainer
         rebuildFloatingButtonContent()
         wrapper.addView(miniContainer)
+
+        val tuckDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                bottomMargin = dp(4)
+            }
+        }
+        edgeTuckDot = tuckDot
+        val tuckChevron = TextView(this).apply {
+            text = "›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        edgeTuckChevron = tuckChevron
+        val tuckHandle = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(64))
+            elevation = dp(10).toFloat()
+            visibility = View.GONE
+            contentDescription = "Restore tucked floating toolbar"
+            addView(tuckDot)
+            addView(tuckChevron)
+            setOnClickListener {
+                untuckFromEdge()
+            }
+        }
+        edgeTuckHandle = tuckHandle
+        styleEdgeTuckHandle(leftEdge = true)
+        wrapper.addView(tuckHandle)
 
         val expanded = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -843,6 +979,7 @@ class ScreenDrawOverlayService : Service() {
             OverlayTool.LASER -> "Laser"
             OverlayTool.TEXT -> "Text"
             OverlayTool.STICKER -> "Stamp"
+            OverlayTool.SPOTLIGHT -> "Focus"
             OverlayTool.HAND -> "Screen"
         }
     }
@@ -850,6 +987,9 @@ class ScreenDrawOverlayService : Service() {
     private fun activeToolDrawable(sizeDp: Int = 22, darkSurface: Boolean = true): android.graphics.drawable.Drawable {
         if (isHandPassThrough) {
             return PenBoxIconFactory.createActionDrawable(this, OverlayActionIcon.HAND, Color.WHITE, sizeDp)
+        }
+        if (activeTool == OverlayTool.SPOTLIGHT) {
+            return PenBoxIconFactory.createActionDrawable(this, OverlayActionIcon.SPOTLIGHT, Color.WHITE, sizeDp)
         }
         val slot = when (activeTool) {
             OverlayTool.HIGHLIGHTER -> PenBoxSlot.HIGHLIGHTER_NIB
@@ -1806,6 +1946,7 @@ class ScreenDrawOverlayService : Service() {
 
     private fun toggleHandPassThrough(passThrough: Boolean) {
         isHandPassThrough = passThrough
+        canvasView?.setPassThrough(passThrough)
         if (passThrough && settingsStore.settings.value.clearOnSwitchToHand) {
             canvasView?.clearStrokes()
         }
@@ -1820,16 +1961,20 @@ class ScreenDrawOverlayService : Service() {
         rebuildFloatingButtonContent()
         refreshToolbarStates()
         refreshNotification()
+        scheduleAutoTuck()
     }
 
     private fun toggleMinimized(minimize: Boolean, silent: Boolean = false) {
+        if (isEdgeTucked) untuckFromEdge(reschedule = false)
         wakeSmartToolbar()
         isMinimized = minimize
         if (minimize && !silent) dismissAllPopups()
         canvasView?.setFullscreenMode(minimize)
         expandedRow?.visibility = if (minimize) View.GONE else View.VISIBLE
         minimizedPill?.visibility = if (minimize) View.VISIBLE else View.GONE
+        edgeTuckHandle?.visibility = View.GONE
         refreshNotification()
+        scheduleAutoTuck()
         if (minimize && !silent) {
             showToast("Floating Button • Tap to open Hub, long-press to customize")
         }
@@ -2051,6 +2196,7 @@ class ScreenDrawOverlayService : Service() {
                     OverlayTool.LINE, OverlayTool.ARROW, OverlayTool.RECT, OverlayTool.CIRCLE -> showShapePopup(anchor)
                     OverlayTool.LASER -> showLaserPopup(anchor)
                     OverlayTool.STICKER -> showStickerPopup(anchor)
+                    OverlayTool.SPOTLIGHT -> showFloatingButtonQuickHub(anchor)
                     else -> dismissAllPopups()
                 }
             },
@@ -2170,7 +2316,13 @@ class ScreenDrawOverlayService : Service() {
                 dismissAllPopups()
                 stopSelf()
             },
-            onClose = { dismissAllPopups() }
+            onClose = { dismissAllPopups() },
+            spotlightRadiusDp = canvasView?.getSpotlightRadiusDp() ?: spotlightRadiusDp,
+            onSelectSpotlightRadius = { rad ->
+                spotlightRadiusDp = rad
+                canvasView?.setSpotlightRadiusDp(rad)
+                showFloatingButtonQuickHub(anchor)
+            }
         )
         attachPopupPanelNearView(panel, anchor)
     }
@@ -2273,7 +2425,14 @@ class ScreenDrawOverlayService : Service() {
                 if (!ok) showToast("Keep at least 3 actions in Quick Menu")
                 showFloatingButtonCustomizerPopup(anchor)
             },
-            onClose = { dismissAllPopups() }
+            onClose = { dismissAllPopups() },
+            autoTuckEdge = s.autoTuckEdgeHandle,
+            onToggleAutoTuckEdge = {
+                val next = !settingsStore.settings.value.autoTuckEdgeHandle
+                settingsStore.setAutoTuckEdgeHandle(next)
+                if (!next && isEdgeTucked) untuckFromEdge(reschedule = false) else scheduleAutoTuck()
+                showFloatingButtonCustomizerPopup(if (isMinimized) (minimizedPill ?: anchor) else anchor)
+            }
         )
         attachPopupPanelNearView(panel, anchor)
     }
@@ -2665,7 +2824,11 @@ class ScreenDrawOverlayService : Service() {
             customStickers = s.customStickers,
             onSelectTool = { t ->
                 selectDrawingTool(t)
+                rebuildFloatingButtonContent()
                 refreshToolbarStates()
+                if (t == OverlayTool.SPOTLIGHT) {
+                    showMorePopup(anchorView)
+                }
             },
             onSelectLaser = { mode ->
                 if (isHandPassThrough) toggleHandPassThrough(false)
@@ -2745,7 +2908,13 @@ class ScreenDrawOverlayService : Service() {
                 showMorePopup(anchorView)
             },
             onStopOverlay = { stopSelf() },
-            onClose = { dismissAllPopups() }
+            onClose = { dismissAllPopups() },
+            spotlightRadiusDp = canvasView?.getSpotlightRadiusDp() ?: spotlightRadiusDp,
+            onSelectSpotlightRadius = { rad ->
+                spotlightRadiusDp = rad
+                canvasView?.setSpotlightRadiusDp(rad)
+                showMorePopup(anchorView)
+            }
         )
         attachPopupPanelNearView(panel, anchorView)
     }
@@ -2836,6 +3005,7 @@ class ScreenDrawOverlayService : Service() {
         textInputOverlay?.let { runCatching { windowManager.removeView(it) } }
         textInputOverlay = null
         scheduleSmartAutoFade()
+        scheduleAutoTuck()
     }
 
     private fun buildLassoFloatingBar() {

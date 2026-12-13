@@ -608,6 +608,12 @@ data class RecordedLessonItem(
     val createdAt: Long,
 )
 
+enum class AutoBackupFrequency(val label: String, val intervalMs: Long) {
+    OFF("Off", 0L),
+    DAILY("Daily", 24L * 60L * 60L * 1000L),
+    WEEKLY("Weekly", 7L * 24L * 60L * 60L * 1000L),
+}
+
 data class PersonalizationSettings(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val language: AppLanguage = AppLanguage.EN,
@@ -643,6 +649,7 @@ data class PersonalizationSettings(
     val floatingButtonShowLabel: Boolean = true,
     val floatingButtonEdgeSnap: Boolean = true,
     val floatingButtonDoubleTapToggle: Boolean = true,
+    val autoTuckEdgeHandle: Boolean = true,
     val strokeStabilizerAmount: Float = 0.45f,
     val pressureCurveIntensity: Float = 1.0f,
     val defaultPenStyle: PenStyle = PenStyle.NORMAL,
@@ -657,6 +664,8 @@ data class PersonalizationSettings(
     val autoCheckUpdates: Boolean = true,
     val dismissedReleaseTag: String = "",
     val lastUpdateCheckAt: Long = 0L,
+    val autoBackupFrequency: AutoBackupFrequency = AutoBackupFrequency.OFF,
+    val lastAutoBackupAt: Long = 0L,
 )
 
 fun defaultPenPresets(): List<SavedPenPreset> = listOf(

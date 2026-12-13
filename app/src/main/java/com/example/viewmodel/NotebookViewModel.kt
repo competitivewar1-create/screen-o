@@ -36,6 +36,7 @@ import com.example.model.SavedPenPreset
 import com.example.model.ShapeType
 import com.example.model.StickyNoteDraftState
 import com.example.model.TextDraftState
+import com.example.platform.ShapeRecognitionEngine
 import com.example.ui.theme.ChalkWhite
 import com.example.ui.theme.InkBlack
 import com.example.util.PdfExportResult
@@ -846,10 +847,25 @@ class NotebookViewModel(
         _uiState.update { state ->
             val stroke = state.activeElement as? DrawingElement.InkStroke ?: return@update state
             if (stroke.isLaser || stroke.points.size < 2) return@update state
-            val start = stroke.points.first()
-            val end = if (state.angleSnap15) DrawingGeometry.snap15Degrees(start, stroke.points.last()) else stroke.points.last()
-            state.copy(
-                activeElement = DrawingElement.ShapeElement(
+            val recognized = ShapeRecognitionEngine.recognizeDrawnShape(stroke.points)
+            val shape = if (recognized != null) {
+                DrawingElement.ShapeElement(
+                    id = stroke.id,
+                    layerId = stroke.layerId,
+                    shapeType = recognized.shapeType,
+                    start = recognized.start,
+                    end = recognized.end,
+                    colorArgb = stroke.colorArgb,
+                    strokeWidth = stroke.strokeWidth,
+                    alpha = stroke.alpha,
+                    isFilled = false,
+                    isDashed = stroke.isDashed,
+                    linePattern = stroke.linePattern
+                )
+            } else {
+                val start = stroke.points.first()
+                val end = if (state.angleSnap15) DrawingGeometry.snap15Degrees(start, stroke.points.last()) else stroke.points.last()
+                DrawingElement.ShapeElement(
                     id = stroke.id,
                     layerId = stroke.layerId,
                     shapeType = ShapeType.LINE,
@@ -862,7 +878,8 @@ class NotebookViewModel(
                     isDashed = stroke.isDashed,
                     linePattern = stroke.linePattern
                 )
-            )
+            }
+            state.copy(activeElement = shape)
         }
     }
 

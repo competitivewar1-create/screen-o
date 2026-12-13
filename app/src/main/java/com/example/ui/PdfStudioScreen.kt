@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -72,6 +73,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
@@ -80,6 +82,7 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Category
@@ -124,6 +127,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asComposeColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -577,6 +581,8 @@ fun PdfEditorScreen(
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     settings: PersonalizationSettings = PersonalizationSettings(),
+    isSplitViewActive: Boolean = false,
+    onToggleSplitView: (() -> Unit)? = null,
     onToggleStylusMenuAction: (StylusQuickMenuAction) -> Unit = {},
     onMoveStylusMenuAction: (Int, Int) -> Unit = { _, _ -> },
     onSaveStylusMenuColors: (List<Int>) -> Unit = {},
@@ -594,6 +600,7 @@ fun PdfEditorScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showPageToolsDialog by remember { mutableStateOf(false) }
+    var showInsertNotePageDialog by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showThumbnailsSheet by remember { mutableStateOf(false) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
@@ -634,6 +641,7 @@ fun PdfEditorScreen(
             showJumpDialog -> showJumpDialog = false
             showClearDialog -> showClearDialog = false
             showExportDialog -> showExportDialog = false
+            showInsertNotePageDialog -> showInsertNotePageDialog = false
             showPageToolsDialog -> showPageToolsDialog = false
             activePopover != ActivePopover.NONE -> activePopover = ActivePopover.NONE
             isUiHidden -> isUiHidden = false
@@ -709,10 +717,29 @@ fun PdfEditorScreen(
                             viewModel.loadPageForContinuousView(pageIdx)
                         }
                         val cachedPhoto = uiState.renderedPagesCache[pageIdx]
+                        val cropBounds = if (uiState.isSmartCropEnabled) uiState.cropBoundsByPage[pageIdx] else null
                         val pageElements = uiState.annotationsByPage[pageIdx].orEmpty()
                         val isBookmarked = uiState.bookmarks.any { it.pageIndex == pageIdx }
+                        val croppedBitmap = remember(cachedPhoto, cropBounds) {
+                            if (cachedPhoto != null && cropBounds != null &&
+                                (cropBounds.left > 0.01f || cropBounds.top > 0.01f || cropBounds.right < 0.99f || cropBounds.bottom < 0.99f)
+                            ) {
+                                val src = cachedPhoto.bitmap
+                                val cx = (cropBounds.left * src.width).roundToInt().coerceIn(0, src.width - 2)
+                                val cy = (cropBounds.top * src.height).roundToInt().coerceIn(0, src.height - 2)
+                                val cw = ((cropBounds.width() * src.width).roundToInt()).coerceIn(2, src.width - cx)
+                                val ch = ((cropBounds.height() * src.height).roundToInt()).coerceIn(2, src.height - cy)
+                                android.graphics.Bitmap.createBitmap(src, cx, cy, cw, ch).asImageBitmap()
+                            } else {
+                                cachedPhoto?.imageBitmap
+                            }
+                        }
                         val aspect = if (cachedPhoto != null && cachedPhoto.worldHeight > 0f) {
-                            (cachedPhoto.worldWidth / cachedPhoto.worldHeight).coerceIn(0.45f, 1.8f)
+                            val rawAspect = cachedPhoto.worldWidth / cachedPhoto.worldHeight
+                            val cropRatio = if (cropBounds != null && cropBounds.height() > 0.1f) {
+                                cropBounds.width() / cropBounds.height()
+                            } else 1f
+                            (rawAspect * cropRatio).coerceIn(0.45f, 2.0f)
                         } else {
                             0.72f
                         }
@@ -740,9 +767,9 @@ fun PdfEditorScreen(
                                     .fillMaxWidth()
                                     .aspectRatio(aspect)
                             ) {
-                                if (cachedPhoto != null) {
+                                if (croppedBitmap != null) {
                                     Image(
-                                        bitmap = cachedPhoto.imageBitmap,
+                                        bitmap = croppedBitmap,
                                         contentDescription = "PDF Page ${pageIdx + 1}",
                                         contentScale = ContentScale.FillBounds,
                                         colorFilter = composeThemeFilter,
@@ -760,11 +787,19 @@ fun PdfEditorScreen(
                                 // Vector Annotations Overlay scaled from PDF world width (1000f)
                                 if (pageElements.isNotEmpty() && cachedPhoto != null) {
                                     Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val scale = size.width / PdfUtils.PDF_PAGE_WORLD_WIDTH
+                                        val fullW = if (cropBounds != null && cropBounds.width() > 0.1f) {
+                                            size.width / cropBounds.width()
+                                        } else size.width
+                                        val fullH = if (cropBounds != null && cropBounds.height() > 0.1f) {
+                                            size.height / cropBounds.height()
+                                        } else size.height
+                                        val offsetX = if (cropBounds != null) -cropBounds.left * fullW else 0f
+                                        val offsetY = if (cropBounds != null) -cropBounds.top * fullH else 0f
+                                        val scale = fullW / PdfUtils.PDF_PAGE_WORLD_WIDTH
                                         drawIntoCanvas { canvas ->
                                             val native = canvas.nativeCanvas
                                             native.save()
-                                            native.translate(size.width / 2f, size.height / 2f)
+                                            native.translate(offsetX + fullW / 2f, offsetY + fullH / 2f)
                                             native.scale(scale, scale)
                                             for (el in pageElements) {
                                                 if (!(el is DrawingElement.InkStroke && el.isLaser)) {
@@ -1067,6 +1102,17 @@ fun PdfEditorScreen(
                             testTag = "pdf_bookmark_button"
                         )
 
+                        // Split Workspace Toggle (PDF + Notebook side-by-side)
+                        if (onToggleSplitView != null) {
+                            StudioIconButton(
+                                icon = Icons.Default.VerticalSplit,
+                                contentDescription = if (isSplitViewActive) "Exit Split Workspace" else "Split with Notebook",
+                                tint = if (isSplitViewActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                onClick = onToggleSplitView,
+                                testTag = "pdf_split_view_button"
+                            )
+                        }
+
                         if (uiState.isExporting) {
                             Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -1089,7 +1135,7 @@ fun PdfEditorScreen(
                             )
                             DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Bookmarks & Notes (${uiState.bookmarks.size})") },
+                                    text = { Text("Outline & Bookmarks (${uiState.bookmarks.size})") },
                                     leadingIcon = { Icon(Icons.Default.Bookmarks, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
@@ -1103,6 +1149,36 @@ fun PdfEditorScreen(
                                         showOverflowMenu = false
                                         viewModel.loadThumbnails()
                                         showThumbnailsSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Insert Note Page After P.${uiState.currentPageIndex + 1}") },
+                                    leadingIcon = { Icon(Icons.Default.NoteAdd, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showInsertNotePageDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (uiState.isSmartCropEnabled) "Smart Margin Crop: ON" else "Smart Margin Crop: OFF")
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Crop,
+                                            contentDescription = null,
+                                            tint = if (uiState.isSmartCropEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        viewModel.toggleSmartCrop()
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (!uiState.isSmartCropEnabled) "Smart margin crop enabled"
+                                                else "Showing original page margins"
+                                            )
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -1299,11 +1375,19 @@ fun PdfEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Page Thumbnails (${uiState.pageCount})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = {
-                        showThumbnailsSheet = false
-                        showPageToolsDialog = true
-                    }) {
-                        Text("Reorder / Split / Merge")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            showThumbnailsSheet = false
+                            showInsertNotePageDialog = true
+                        }) {
+                            Text("+ Note Page")
+                        }
+                        TextButton(onClick = {
+                            showThumbnailsSheet = false
+                            showPageToolsDialog = true
+                        }) {
+                            Text("Tools")
+                        }
                     }
                 }
                 LazyVerticalGrid(
@@ -1382,8 +1466,10 @@ fun PdfEditorScreen(
         }
     }
 
-    // Bookmarks & Sticky Comments Sheet
+    // Outline, Bookmarks & Sticky Comments Drawer Sheet
     if (showBookmarksSheet) {
+        var drawerTab by remember { mutableStateOf(0) } // 0=Bookmarks, 1=Outline, 2=Comments
+        var editingBookmark by remember { mutableStateOf<com.example.model.PdfBookmarkItem?>(null) }
         val textComments = remember(uiState.annotationsByPage) {
             uiState.annotationsByPage.entries
                 .sortedBy { it.key }
@@ -1391,10 +1477,23 @@ fun PdfEditorScreen(
                     els.filterIsInstance<DrawingElement.TextElement>().map { pageIdx to it.text }
                 }
         }
+        val outlineEntries = remember(uiState.annotationsByPage, uiState.bookmarks) {
+            val allPages = (uiState.annotationsByPage.filterValues { it.isNotEmpty() }.keys +
+                uiState.bookmarks.map { it.pageIndex }).distinct().sorted()
+            allPages.map { p ->
+                val annCount = uiState.annotationsByPage[p].orEmpty().size
+                val bmLabel = uiState.bookmarks.firstOrNull { it.pageIndex == p }?.label
+                val preview = uiState.annotationsByPage[p].orEmpty()
+                    .filterIsInstance<DrawingElement.TextElement>()
+                    .firstOrNull()?.text
+                Triple(p, bmLabel ?: "Page ${p + 1}", if (annCount > 0) "$annCount markups${if (preview != null) " • $preview" else ""}" else "Bookmarked")
+            }
+        }
         ModalBottomSheet(onDismissRequest = { showBookmarksSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1403,7 +1502,7 @@ fun PdfEditorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Bookmarks & Comments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Outline, Bookmarks & Notes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Button(
                         onClick = { viewModel.toggleBookmarkForCurrentPage() },
                         shape = RoundedCornerShape(12.dp)
@@ -1418,78 +1517,158 @@ fun PdfEditorScreen(
                     }
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = drawerTab == 0,
+                        onClick = { drawerTab = 0 },
+                        label = { Text("Bookmarks (${uiState.bookmarks.size})") }
+                    )
+                    FilterChip(
+                        selected = drawerTab == 1,
+                        onClick = { drawerTab = 1 },
+                        label = { Text("Outline (${outlineEntries.size})") }
+                    )
+                    FilterChip(
+                        selected = drawerTab == 2,
+                        onClick = { drawerTab = 2 },
+                        label = { Text("Comments (${textComments.size})") }
+                    )
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(300.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (uiState.bookmarks.isEmpty() && textComments.isEmpty()) {
-                        item {
-                            Text(
-                                text = "Tap the bookmark icon on any page or place Text comments while annotating to index key sections.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
-                        }
-                    }
-                    if (uiState.bookmarks.isNotEmpty()) {
-                        item {
-                            Text("Bookmarked Pages", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        items(uiState.bookmarks, key = { "bm_${it.pageIndex}" }) { bm ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        showBookmarksSheet = false
-                                        jumpAndScrollToPage(bm.pageIndex)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(Icons.Default.Bookmark, contentDescription = null, tint = AdobeCrimson)
-                                    Text(bm.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    IconButton(onClick = { viewModel.removeBookmark(bm.pageIndex) }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Remove bookmark")
+                    when (drawerTab) {
+                        0 -> {
+                            if (uiState.bookmarks.isEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Tap the bookmark icon on any page to save and label key sections.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
+                            } else {
+                                items(uiState.bookmarks, key = { "bm_${it.pageIndex}" }) { bm ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                showBookmarksSheet = false
+                                                jumpAndScrollToPage(bm.pageIndex)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(Icons.Default.Bookmark, contentDescription = null, tint = AdobeCrimson)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(bm.label, fontWeight = FontWeight.SemiBold)
+                                                Text("Page ${bm.pageIndex + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            IconButton(onClick = { editingBookmark = bm }) {
+                                                Icon(Icons.Default.Edit, contentDescription = "Rename bookmark")
+                                            }
+                                            IconButton(onClick = { viewModel.removeBookmark(bm.pageIndex) }) {
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Remove bookmark")
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (textComments.isNotEmpty()) {
-                        item {
-                            Spacer(Modifier.height(4.dp))
-                            Text("Text Comments", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        items(textComments) { (pageIdx, commentText) ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        showBookmarksSheet = false
-                                        jumpAndScrollToPage(pageIdx)
+                        1 -> {
+                            if (outlineEntries.isEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Annotated or bookmarked pages appear here as a quick document outline.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
+                            } else {
+                                items(outlineEntries, key = { "out_${it.first}" }) { (pageIdx, title, sub) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                showBookmarksSheet = false
+                                                jumpAndScrollToPage(pageIdx)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = "P.${pageIdx + 1}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
                                     }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Page ${pageIdx + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                        Text(commentText, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        else -> {
+                            if (textComments.isEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Place Text comments while annotating to see them indexed here.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp)
+                                    )
+                                }
+                            } else {
+                                items(textComments) { (pageIdx, commentText) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                showBookmarksSheet = false
+                                                jumpAndScrollToPage(pageIdx)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Page ${pageIdx + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                                Text(commentText, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1497,6 +1676,32 @@ fun PdfEditorScreen(
                     }
                 }
             }
+        }
+
+        editingBookmark?.let { target ->
+            var labelInput by remember(target) { mutableStateOf(target.label) }
+            AlertDialog(
+                onDismissRequest = { editingBookmark = null },
+                title = { Text("Label Bookmark (Page ${target.pageIndex + 1})") },
+                text = {
+                    OutlinedTextField(
+                        value = labelInput,
+                        onValueChange = { labelInput = it },
+                        label = { Text("Section / Chapter Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        viewModel.renameBookmark(target.pageIndex, labelInput)
+                        editingBookmark = null
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingBookmark = null }) { Text("Cancel") }
+                }
+            )
         }
     }
 
@@ -1755,6 +1960,50 @@ fun PdfEditorScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showPageToolsDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showInsertNotePageDialog) {
+        val noteTemplates = listOf(
+            CanvasStyle.RULED to "Ruled Lines",
+            CanvasStyle.DOT_GRID to "Dot Grid",
+            CanvasStyle.DRAFT_GRID to "Square Grid",
+            CanvasStyle.PAPER to "Blank Paper",
+            CanvasStyle.CORNELL to "Cornell Study",
+        )
+        AlertDialog(
+            onDismissRequest = { showInsertNotePageDialog = false },
+            title = { Text("Insert Note Page After P.${uiState.currentPageIndex + 1}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Choose a paper style for the inserted note page. Existing annotations on later pages stay aligned automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    noteTemplates.forEach { (style, label) ->
+                        OutlinedButton(
+                            onClick = {
+                                showInsertNotePageDialog = false
+                                viewModel.insertNotePageAfterCurrent(style) { ok ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (ok) "$label note page inserted" else "Could not insert note page"
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("pdf_insert_note_${style.name.lowercase()}")
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showInsertNotePageDialog = false }) { Text("Cancel") }
             }
         )
     }

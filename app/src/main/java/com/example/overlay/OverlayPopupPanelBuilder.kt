@@ -1149,6 +1149,8 @@ internal class OverlayPopupPanelBuilder(
         onExecuteQuickAction: (StylusQuickMenuAction) -> Unit,
         onStopOverlay: () -> Unit,
         onClose: () -> Unit,
+        spotlightRadiusDp: Float = 110f,
+        onSelectSpotlightRadius: (Float) -> Unit = {},
     ): LinearLayout {
         val (root, body) = createPanelContainer("Atelier Floating Hub", onClose)
 
@@ -1254,11 +1256,22 @@ internal class OverlayPopupPanelBuilder(
 
         body.addView(sectionLabel("Workspace Aids"))
         val (aidScroll, aidRow) = chipRow()
+        aidRow.addView(chip("Spotlight", !isHandPassThrough && activeTool == OverlayTool.SPOTLIGHT) {
+            onSelectToolWithOptions(OverlayTool.SPOTLIGHT, null)
+        })
         aidRow.addView(chip("Ruler", false) { onToggleRuler() })
         aidRow.addView(chip("Auto-Text", autoCorrectEnabled) { onToggleAutoCorrect() })
         aidRow.addView(chip(if (isInkVisible) "Hide Ink" else "Show Ink", !isInkVisible) { onToggleInkVisibility() })
         aidRow.addView(chip("Close Overlay", false, highlightTerracotta = true) { onStopOverlay() })
         body.addView(aidScroll)
+
+        if (!isHandPassThrough && activeTool == OverlayTool.SPOTLIGHT) {
+            val (spScroll, spRow) = chipRow()
+            listOf(75f to "Spot: Small", 110f to "Spot: Medium", 165f to "Spot: Wide").forEach { (rad, lbl) ->
+                spRow.addView(chip(lbl, abs(spotlightRadiusDp - rad) < 15f) { onSelectSpotlightRadius(rad) })
+            }
+            body.addView(spScroll)
+        }
 
         if (quickActions.isNotEmpty()) {
             val (qScroll, qRow) = chipRow()
@@ -1306,6 +1319,8 @@ internal class OverlayPopupPanelBuilder(
         onResetToolbarTools: () -> Unit,
         onToggleQuickAction: (StylusQuickMenuAction) -> Unit,
         onClose: () -> Unit,
+        autoTuckEdge: Boolean = true,
+        onToggleAutoTuckEdge: () -> Unit = {},
     ): LinearLayout {
         val (root, body) = createPanelContainer("Customize Overlay & Button", onClose)
 
@@ -1371,6 +1386,7 @@ internal class OverlayPopupPanelBuilder(
         val (gScroll, gRow) = chipRow()
         gRow.addView(chip(if (showLabel) "Labels: ON" else "Labels: OFF", showLabel) { onToggleShowLabel() })
         gRow.addView(chip(if (edgeSnap) "Edge Snap: ON" else "Edge Snap: OFF", edgeSnap) { onToggleEdgeSnap() })
+        gRow.addView(chip(if (autoTuckEdge) "Auto-Tuck Edge: ON" else "Auto-Tuck Edge: OFF", autoTuckEdge) { onToggleAutoTuckEdge() })
         gRow.addView(chip(if (doubleTapToggle) "2x Tap Draw/App: ON" else "2x Tap: OFF", doubleTapToggle) { onToggleDoubleTap() })
         body.addView(gScroll)
 
@@ -1440,6 +1456,8 @@ internal class OverlayPopupPanelBuilder(
         onCycleDockEdge: () -> Unit,
         onStopOverlay: () -> Unit,
         onClose: () -> Unit,
+        spotlightRadiusDp: Float = 110f,
+        onSelectSpotlightRadius: (Float) -> Unit = {},
     ): LinearLayout {
         val (root, body) = createPanelContainer("Workspace & Overlay Setup", onClose)
 
@@ -1458,6 +1476,7 @@ internal class OverlayPopupPanelBuilder(
             OverlayTool.CIRCLE to "Circle",
             OverlayTool.TEXT to "Text",
             OverlayTool.LASSO to "Lasso",
+            OverlayTool.SPOTLIGHT to "Spotlight",
         ).forEach { (tool, lbl) ->
             sRow.addView(chip(lbl, activeTool == tool) { onSelectTool(tool) })
         }
@@ -1465,6 +1484,14 @@ internal class OverlayPopupPanelBuilder(
         sRow.addView(chip("Quick Ring", false) { onOpenShortcutRing() })
         sRow.addView(chip(if (angleSnap15) "15° Snap: ON" else "15° Snap: OFF", angleSnap15) { onToggleSnap15() })
         body.addView(sScroll)
+
+        if (activeTool == OverlayTool.SPOTLIGHT) {
+            val (spScroll, spRow) = chipRow()
+            listOf(75f to "Spot: Small (75dp)", 110f to "Spot: Medium (110dp)", 165f to "Spot: Wide (165dp)").forEach { (rad, lbl) ->
+                spRow.addView(chip(lbl, abs(spotlightRadiusDp - rad) < 15f) { onSelectSpotlightRadius(rad) })
+            }
+            body.addView(spScroll)
+        }
 
         body.addView(sectionLabel("Laser & Stamps (${customStickers.size})"))
         val (lScroll, lRow) = chipRow()

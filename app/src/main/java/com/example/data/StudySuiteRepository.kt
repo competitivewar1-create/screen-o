@@ -111,6 +111,7 @@ interface StudySuiteRepository {
         saveToDownloads: Boolean,
     ): PdfExportResult?
     suspend fun reorderPdfPages(id: Long, newOrderZeroBased: List<Int>): PdfDocumentEntity? = null
+    suspend fun insertPdfNotePage(id: Long, afterZeroBasedPage: Int, canvasStyle: CanvasStyle): PdfDocumentEntity? = null
     suspend fun mergePdfDocuments(firstId: Long, secondId: Long, newTitle: String): PdfDocumentEntity? = null
     suspend fun splitPdfDocument(id: Long, startOneBased: Int, endOneBased: Int, newTitle: String): PdfDocumentEntity? = null
 
@@ -574,6 +575,36 @@ class LocalStudySuiteRepository(
             pageCount = newOrderZeroBased.size,
             lastOpenedPage = 0,
             annotationsMapJson = DrawingSerializer.encodePdfAnnotations(remapped),
+            updatedAt = System.currentTimeMillis()
+        )
+        pdfDao.upsert(updated)
+        updated
+    }
+
+    override suspend fun insertPdfNotePage(
+        id: Long,
+        afterZeroBasedPage: Int,
+        canvasStyle: CanvasStyle,
+    ): PdfDocumentEntity? = withContext(Dispatchers.IO) {
+        val doc = pdfDao.getById(id) ?: return@withContext null
+        val newCount = PdfUtils.insertBlankNotePage(doc.filePath, afterZeroBasedPage, canvasStyle)
+        if (newCount <= 0) return@withContext null
+
+        val oldAnnots = DrawingSerializer.decodePdfAnnotations(doc.annotationsMapJson)
+        val shiftedAnnots = oldAnnots.entries.associate { (idx, els) ->
+            val nextIdx = if (idx > afterZeroBasedPage) idx + 1 else idx
+            nextIdx to els
+        }
+        val oldBookmarks = DrawingSerializer.decodePdfBookmarks(doc.bookmarksJson)
+        val shiftedBookmarks = oldBookmarks.map { bm ->
+            if (bm.pageIndex > afterZeroBasedPage) bm.copy(pageIndex = bm.pageIndex + 1) else bm
+        }
+        val targetPage = (afterZeroBasedPage + 1).coerceIn(0, newCount - 1)
+        val updated = doc.copy(
+            pageCount = newCount,
+            lastOpenedPage = targetPage,
+            annotationsMapJson = DrawingSerializer.encodePdfAnnotations(shiftedAnnots),
+            bookmarksJson = DrawingSerializer.encodePdfBookmarks(shiftedBookmarks),
             updatedAt = System.currentTimeMillis()
         )
         pdfDao.upsert(updated)

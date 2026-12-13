@@ -246,6 +246,18 @@ class ScreenInkSettingsStore(context: Context) {
         it.copy(lastUpdateCheckAt = timestampMs)
     }
 
+    fun setAutoTuckEdgeHandle(enabled: Boolean) = updateAndPersist {
+        it.copy(autoTuckEdgeHandle = enabled)
+    }
+
+    fun setAutoBackupFrequency(frequency: com.example.model.AutoBackupFrequency) = updateAndPersist {
+        it.copy(autoBackupFrequency = frequency)
+    }
+
+    fun setLastAutoBackupAt(timestampMs: Long) = updateAndPersist {
+        it.copy(lastAutoBackupAt = timestampMs)
+    }
+
     fun addPenPreset(preset: SavedPenPreset): Boolean {
         updateAndPersist { cur ->
             val updated = listOf(preset) + cur.myPens.filterNot { it.id == preset.id }
@@ -396,6 +408,7 @@ class ScreenInkSettingsStore(context: Context) {
                 .putBoolean(KEY_FLOATING_BUTTON_LABEL, s.floatingButtonShowLabel)
                 .putBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, s.floatingButtonEdgeSnap)
                 .putBoolean(KEY_FLOATING_BUTTON_DBL_TAP, s.floatingButtonDoubleTapToggle)
+                .putBoolean(KEY_AUTO_TUCK_EDGE, s.autoTuckEdgeHandle)
                 .putFloat(KEY_STROKE_STABILIZER, s.strokeStabilizerAmount)
                 .putFloat(KEY_PRESSURE_CURVE, s.pressureCurveIntensity)
                 .putString(KEY_DEFAULT_PEN_STYLE, s.defaultPenStyle.name)
@@ -410,6 +423,8 @@ class ScreenInkSettingsStore(context: Context) {
                 .putBoolean(KEY_AUTO_CHECK_UPDATES, s.autoCheckUpdates)
                 .putString(KEY_DISMISSED_RELEASE_TAG, s.dismissedReleaseTag)
                 .putLong(KEY_LAST_UPDATE_CHECK_AT, s.lastUpdateCheckAt)
+                .putString(KEY_AUTO_BACKUP_FREQ, s.autoBackupFrequency.name)
+                .putLong(KEY_LAST_AUTO_BACKUP_AT, s.lastAutoBackupAt)
                 .apply()
         } finally {
             isWritingSelf = false
@@ -563,6 +578,7 @@ class ScreenInkSettingsStore(context: Context) {
             floatingButtonShowLabel = prefs.getBoolean(KEY_FLOATING_BUTTON_LABEL, true),
             floatingButtonEdgeSnap = prefs.getBoolean(KEY_FLOATING_BUTTON_EDGE_SNAP, true),
             floatingButtonDoubleTapToggle = prefs.getBoolean(KEY_FLOATING_BUTTON_DBL_TAP, true),
+            autoTuckEdgeHandle = prefs.getBoolean(KEY_AUTO_TUCK_EDGE, true),
             strokeStabilizerAmount = prefs.getFloat(KEY_STROKE_STABILIZER, 0.45f).coerceIn(0f, 1f),
             pressureCurveIntensity = prefs.getFloat(KEY_PRESSURE_CURVE, 1.0f).coerceIn(0.4f, 1.8f),
             defaultPenStyle = prefs.getString(KEY_DEFAULT_PEN_STYLE, PenStyle.NORMAL.name)
@@ -579,6 +595,10 @@ class ScreenInkSettingsStore(context: Context) {
             autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true),
             dismissedReleaseTag = prefs.getString(KEY_DISMISSED_RELEASE_TAG, "") ?: "",
             lastUpdateCheckAt = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT, 0L),
+            autoBackupFrequency = prefs.getString(KEY_AUTO_BACKUP_FREQ, com.example.model.AutoBackupFrequency.OFF.name)
+                ?.let { runCatching { com.example.model.AutoBackupFrequency.valueOf(it) }.getOrNull() }
+                ?: com.example.model.AutoBackupFrequency.OFF,
+            lastAutoBackupAt = prefs.getLong(KEY_LAST_AUTO_BACKUP_AT, 0L),
         )
     }
 
@@ -653,5 +673,8 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_DISMISSED_RELEASE_TAG = "dismissed_release_tag"
         private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
+        private const val KEY_AUTO_TUCK_EDGE = "auto_tuck_edge_handle"
+        private const val KEY_AUTO_BACKUP_FREQ = "auto_backup_frequency"
+        private const val KEY_LAST_AUTO_BACKUP_AT = "last_auto_backup_at"
     }
 }

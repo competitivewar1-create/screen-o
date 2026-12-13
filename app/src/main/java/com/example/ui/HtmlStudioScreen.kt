@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.annotation.SuppressLint
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -10,8 +11,12 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,24 +46,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NoteAlt
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
@@ -85,11 +100,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,7 +114,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -575,6 +598,19 @@ private class AtelierHtmlBridge(
     }
 }
 
+private data class HtmlConsoleEntry(
+    val level: String,
+    val message: String,
+    val line: Int,
+)
+
+private data class HtmlInkStroke(
+    val points: List<Offset>,
+    val color: Color,
+    val widthDp: Float,
+    val isHighlighter: Boolean,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -582,6 +618,8 @@ fun HtmlViewerScreen(
     viewModel: HtmlStudioViewModel,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
+    isSplitViewActive: Boolean = false,
+    onToggleSplitView: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -589,7 +627,20 @@ fun HtmlViewerScreen(
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
-    var showSourceDialog by remember { mutableStateOf(false) }
+    var showCodeSplit by remember { mutableStateOf(false) }
+    var showConsoleDrawer by remember { mutableStateOf(false) }
+    var editedSource by remember(uiState.documentId, uiState.htmlContent) { mutableStateOf(uiState.htmlContent) }
+    val consoleLogs = remember(uiState.documentId) { mutableStateListOf<HtmlConsoleEntry>() }
+
+    // Transparent Ink Overlay State
+    var isInkOverlayActive by remember { mutableStateOf(false) }
+    var showInkStrokes by remember { mutableStateOf(true) }
+    var isInkHighlighter by remember { mutableStateOf(false) }
+    var isInkEraser by remember { mutableStateOf(false) }
+    var activeInkColor by remember { mutableStateOf(Color(0xFF1C4ED8)) }
+    val committedInkStrokes = remember(uiState.documentId) { mutableStateListOf<HtmlInkStroke>() }
+    var liveInkPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
+
     var showResetDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFindBar by remember { mutableStateOf(false) }
@@ -601,8 +652,9 @@ fun HtmlViewerScreen(
                 showFindBar = false
                 webViewRef?.clearMatches()
             }
+            isInkOverlayActive -> isInkOverlayActive = false
+            showCodeSplit -> showCodeSplit = false
             showBookmarksSheet -> showBookmarksSheet = false
-            showSourceDialog -> showSourceDialog = false
             showResetDialog -> showResetDialog = false
             else -> {
                 viewModel.persistCurrentHtml()
@@ -692,6 +744,41 @@ fun HtmlViewerScreen(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = {
+                                isInkOverlayActive = !isInkOverlayActive
+                                if (isInkOverlayActive) showInkStrokes = true
+                            },
+                            modifier = Modifier.testTag("html_ink_overlay_toggle")
+                        ) {
+                            Icon(
+                                Icons.Default.Brush,
+                                contentDescription = "Toggle Ink Overlay on HTML",
+                                tint = if (isInkOverlayActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = { showCodeSplit = !showCodeSplit },
+                            modifier = Modifier.testTag("html_live_editor_toggle")
+                        ) {
+                            Icon(
+                                Icons.Default.Code,
+                                contentDescription = "Live Code Editor & Console",
+                                tint = if (showCodeSplit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (onToggleSplitView != null) {
+                            IconButton(
+                                onClick = onToggleSplitView,
+                                modifier = Modifier.testTag("html_split_view_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.VerticalSplit,
+                                    contentDescription = if (isSplitViewActive) "Exit Split Workspace" else "Split with Notebook",
+                                    tint = if (isSplitViewActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                         IconButton(onClick = { showFindBar = !showFindBar }) {
                             Icon(Icons.Default.Search, contentDescription = "Find in HTML")
                         }
@@ -745,11 +832,11 @@ fun HtmlViewerScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Edit HTML Source") },
+                                    text = { Text(if (showCodeSplit) "Hide Live Code Editor" else "Live Code Editor & Console") },
                                     leadingIcon = { Icon(Icons.Default.Code, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
-                                        showSourceDialog = true
+                                        showCodeSplit = !showCodeSplit
                                     }
                                 )
                                 DropdownMenuItem(
@@ -834,71 +921,404 @@ fun HtmlViewerScreen(
                     )
                 }
 
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.databaseEnabled = true
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-                            settings.builtInZoomControls = true
-                            settings.displayZoomControls = false
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            settings.textZoom = uiState.zoomPercent
-                            addJavascriptInterface(bridge, "AtelierBridge")
-                            webChromeClient = WebChromeClient()
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                ): Boolean {
-                                    val url = request?.url?.toString().orEmpty()
-                                    return url.startsWith("file:", ignoreCase = true) ||
-                                        url.startsWith("content:", ignoreCase = true)
-                                }
+                @Composable
+                fun HtmlWebAndInkPane(paneModifier: Modifier) {
+                    Box(modifier = paneModifier) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.databaseEnabled = true
+                                    settings.useWideViewPort = true
+                                    settings.loadWithOverviewMode = true
+                                    settings.builtInZoomControls = true
+                                    settings.displayZoomControls = false
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    settings.textZoom = uiState.zoomPercent
+                                    addJavascriptInterface(bridge, "AtelierBridge")
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                            if (consoleMessage != null) {
+                                                val lvl = when (consoleMessage.messageLevel()) {
+                                                    ConsoleMessage.MessageLevel.ERROR -> "ERR"
+                                                    ConsoleMessage.MessageLevel.WARNING -> "WARN"
+                                                    else -> "LOG"
+                                                }
+                                                consoleLogs.add(
+                                                    HtmlConsoleEntry(
+                                                        level = lvl,
+                                                        message = consoleMessage.message(),
+                                                        line = consoleMessage.lineNumber()
+                                                    )
+                                                )
+                                                if (consoleLogs.size > 120) consoleLogs.removeAt(0)
+                                            }
+                                            return super.onConsoleMessage(consoleMessage)
+                                        }
+                                    }
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                        ): Boolean {
+                                            val url = request?.url?.toString().orEmpty()
+                                            return url.startsWith("file:", ignoreCase = true) ||
+                                                url.startsWith("content:", ignoreCase = true)
+                                        }
 
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    val snapshot = viewModel.uiState.value
-                                    view?.evaluateJavascript(
-                                        buildStateRestoreAndObserverJs(
-                                            scrollY = snapshot.lastScrollY,
-                                            domStateJson = snapshot.savedDomStateJson,
-                                            theme = snapshot.readerTheme
-                                        ),
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            super.onPageFinished(view, url)
+                                            val snapshot = viewModel.uiState.value
+                                            view?.evaluateJavascript(
+                                                buildStateRestoreAndObserverJs(
+                                                    scrollY = snapshot.lastScrollY,
+                                                    domStateJson = snapshot.savedDomStateJson,
+                                                    theme = snapshot.readerTheme
+                                                ),
+                                                null
+                                            )
+                                        }
+                                    }
+                                    webViewRef = this
+                                    loadDataWithBaseURL(
+                                        "https://atelier.local/doc_${uiState.documentId ?: 0L}.html",
+                                        preparedHtml,
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                    tag = uiState.reloadGeneration
+                                }
+                            },
+                            update = { view ->
+                                view.settings.textZoom = uiState.zoomPercent
+                                if (view.tag != uiState.reloadGeneration) {
+                                    view.tag = uiState.reloadGeneration
+                                    view.loadDataWithBaseURL(
+                                        "https://atelier.local/doc_${uiState.documentId ?: 0L}.html",
+                                        preparedHtml,
+                                        "text/html",
+                                        "UTF-8",
                                         null
                                     )
                                 }
                             }
-                            webViewRef = this
-                            loadDataWithBaseURL(
-                                "https://atelier.local/doc_${uiState.documentId ?: 0L}.html",
-                                preparedHtml,
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
-                            tag = uiState.reloadGeneration
+                        )
+
+                        // Render Ink Strokes over HTML WebView
+                        if (showInkStrokes && (committedInkStrokes.isNotEmpty() || liveInkPoints.isNotEmpty() || isInkOverlayActive)) {
+                            val gestureModifier = if (isInkOverlayActive) {
+                                Modifier.pointerInput(isInkHighlighter, isInkEraser, activeInkColor) {
+                                    detectDragGestures(
+                                        onDragStart = { start ->
+                                            if (isInkEraser) {
+                                                committedInkStrokes.removeAll { stroke ->
+                                                    stroke.points.any { (it - start).getDistance() < 28f }
+                                                }
+                                            } else {
+                                                liveInkPoints = listOf(start)
+                                            }
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            val pos = change.position
+                                            if (isInkEraser) {
+                                                committedInkStrokes.removeAll { stroke ->
+                                                    stroke.points.any { (it - pos).getDistance() < 28f }
+                                                }
+                                            } else {
+                                                liveInkPoints = liveInkPoints + pos
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (!isInkEraser && liveInkPoints.isNotEmpty()) {
+                                                committedInkStrokes.add(
+                                                    HtmlInkStroke(
+                                                        points = liveInkPoints,
+                                                        color = activeInkColor,
+                                                        widthDp = if (isInkHighlighter) 18f else 4f,
+                                                        isHighlighter = isInkHighlighter
+                                                    )
+                                                )
+                                            }
+                                            liveInkPoints = emptyList()
+                                        },
+                                        onDragCancel = { liveInkPoints = emptyList() }
+                                    )
+                                }
+                            } else Modifier
+
+                            Canvas(modifier = Modifier.fillMaxSize().then(gestureModifier)) {
+                                fun drawStroke(pts: List<Offset>, color: Color, widthDp: Float, isHi: Boolean) {
+                                    if (pts.isEmpty()) return
+                                    val path = Path().apply {
+                                        moveTo(pts.first().x, pts.first().y)
+                                        for (i in 1 until pts.size) {
+                                            lineTo(pts[i].x, pts[i].y)
+                                        }
+                                    }
+                                    drawPath(
+                                        path = path,
+                                        color = color.copy(alpha = if (isHi) 0.34f else 0.94f),
+                                        style = Stroke(
+                                            width = widthDp.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                            join = StrokeJoin.Round
+                                        )
+                                    )
+                                }
+                                committedInkStrokes.forEach { s ->
+                                    drawStroke(s.points, s.color, s.widthDp, s.isHighlighter)
+                                }
+                                if (liveInkPoints.isNotEmpty()) {
+                                    drawStroke(
+                                        liveInkPoints,
+                                        activeInkColor,
+                                        if (isInkHighlighter) 18f else 4f,
+                                        isInkHighlighter
+                                    )
+                                }
+                            }
                         }
-                    },
-                    update = { view ->
-                        view.settings.textZoom = uiState.zoomPercent
-                        if (view.tag != uiState.reloadGeneration) {
-                            view.tag = uiState.reloadGeneration
-                            view.loadDataWithBaseURL(
-                                "https://atelier.local/doc_${uiState.documentId ?: 0L}.html",
-                                preparedHtml,
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
+
+                        // Compact Floating Ink Toolbar over HTML
+                        AnimatedVisibility(
+                            visible = isInkOverlayActive,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 14.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                                tonalElevation = 6.dp,
+                                shadowElevation = 8.dp,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                                modifier = Modifier.testTag("html_ink_toolbar")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = !isInkHighlighter && !isInkEraser,
+                                        onClick = { isInkHighlighter = false; isInkEraser = false },
+                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("Pen") }
+                                    )
+                                    FilterChip(
+                                        selected = isInkHighlighter && !isInkEraser,
+                                        onClick = { isInkHighlighter = true; isInkEraser = false },
+                                        leadingIcon = { Icon(Icons.Default.BorderColor, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("Hi-Lite") }
+                                    )
+                                    FilterChip(
+                                        selected = isInkEraser,
+                                        onClick = { isInkEraser = !isInkEraser },
+                                        label = { Text("Erase") }
+                                    )
+                                    val inkSwatches = listOf(
+                                        Color(0xFF1C4ED8),
+                                        Color(0xFFD94E34),
+                                        Color(0xFF158062),
+                                        Color(0xFFD98A1A),
+                                        Color(0xFF141619)
+                                    )
+                                    inkSwatches.forEach { col ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(col)
+                                                .border(
+                                                    width = if (activeInkColor == col && !isInkEraser) 2.5.dp else 1.dp,
+                                                    color = if (activeInkColor == col && !isInkEraser) MaterialTheme.colorScheme.onSurface else Color.White,
+                                                    shape = CircleShape
+                                                )
+                                                .clickable {
+                                                    activeInkColor = col
+                                                    isInkEraser = false
+                                                }
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (committedInkStrokes.isNotEmpty()) {
+                                                committedInkStrokes.removeAt(committedInkStrokes.lastIndex)
+                                            }
+                                        },
+                                        enabled = committedInkStrokes.isNotEmpty()
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo HTML ink")
+                                    }
+                                    IconButton(onClick = { showInkStrokes = !showInkStrokes }) {
+                                        Icon(
+                                            if (showInkStrokes) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = "Toggle ink visibility"
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { committedInkStrokes.clear() },
+                                        enabled = committedInkStrokes.isNotEmpty()
+                                    ) {
+                                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear HTML ink")
+                                    }
+                                    TextButton(onClick = { isInkOverlayActive = false }) {
+                                        Text("Done")
+                                    }
+                                }
+                            }
                         }
                     }
-                )
+                }
+
+                if (showCodeSplit) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val sideBySide = maxWidth >= 680.dp
+
+                        @Composable
+                        fun CodeAndConsolePane(paneMod: Modifier) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = paneMod
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Live HTML / CSS / JS",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            FilterChip(
+                                                selected = showConsoleDrawer,
+                                                onClick = { showConsoleDrawer = !showConsoleDrawer },
+                                                leadingIcon = { Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                                label = { Text("Console (${consoleLogs.size})") },
+                                                modifier = Modifier.testTag("html_console_toggle")
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    viewModel.saveEditedHtmlSource(editedSource) { ok ->
+                                                        scope.launch {
+                                                            snackbarHostState.showSnackbar(
+                                                                if (ok) "Saved & reloaded live preview" else "Failed to save HTML"
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                modifier = Modifier.testTag("html_live_run_button")
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Run & Save")
+                                            }
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = editedSource,
+                                        onValueChange = { editedSource = it },
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .testTag("html_live_source_input")
+                                    )
+
+                                    AnimatedVisibility(visible = showConsoleDrawer) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color(0xFF141820),
+                                            border = BorderStroke(1.dp, Color(0xFF2B3242)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(128.dp)
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "JS CONSOLE",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF94A3B8)
+                                                    )
+                                                    Text(
+                                                        text = "Clear",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF6B98FF),
+                                                        modifier = Modifier.clickable { consoleLogs.clear() }
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(4.dp))
+                                                if (consoleLogs.isEmpty()) {
+                                                    Text(
+                                                        text = "No console output yet. Call console.log(...) in your script.",
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                        color = Color(0xFF64748B)
+                                                    )
+                                                } else {
+                                                    LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        items(consoleLogs) { entry ->
+                                                            val lvlColor = when (entry.level) {
+                                                                "ERR" -> Color(0xFFF87171)
+                                                                "WARN" -> Color(0xFFFBBF24)
+                                                                else -> Color(0xFF60A5FA)
+                                                            }
+                                                            Text(
+                                                                text = "[${entry.level}:${entry.line}] ${entry.message}",
+                                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                                color = lvlColor
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (sideBySide) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                CodeAndConsolePane(Modifier.weight(0.46f).fillMaxHeight())
+                                VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                HtmlWebAndInkPane(Modifier.weight(0.54f).fillMaxHeight())
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                HtmlWebAndInkPane(Modifier.weight(0.54f).fillMaxWidth())
+                                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                CodeAndConsolePane(Modifier.weight(0.46f).fillMaxWidth())
+                            }
+                        }
+                    }
+                } else {
+                    HtmlWebAndInkPane(Modifier.fillMaxSize())
+                }
             }
         }
     }
@@ -975,39 +1395,6 @@ fun HtmlViewerScreen(
                 }
             }
         }
-    }
-
-    if (showSourceDialog) {
-        var editedSource by remember(uiState.htmlContent) { mutableStateOf(uiState.htmlContent) }
-        AlertDialog(
-            onDismissRequest = { showSourceDialog = false },
-            title = { Text("Edit HTML Source") },
-            text = {
-                OutlinedTextField(
-                    value = editedSource,
-                    onValueChange = { editedSource = it },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    minLines = 10,
-                    maxLines = 16,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSourceDialog = false
-                        viewModel.saveEditedHtmlSource(editedSource) { ok ->
-                            scope.launch {
-                                snackbarHostState.showSnackbar(if (ok) "HTML updated & reloaded" else "Failed to save HTML")
-                            }
-                        }
-                    }
-                ) { Text("Save & Run") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSourceDialog = false }) { Text("Cancel") }
-            }
-        )
     }
 
     if (showResetDialog) {

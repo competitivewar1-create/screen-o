@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
@@ -43,6 +45,7 @@ enum class OverlayTool {
     LASER,
     LASSO,
     STICKER,
+    SPOTLIGHT,
 }
 
 class OverlayDrawingCanvasView(
@@ -200,6 +203,14 @@ class OverlayDrawingCanvasView(
         }
     }
 
+    // Spotlight focus veil state
+    private var spotlightX = -1f
+    private var spotlightY = -1f
+    private var spotlightRadiusPx = dpF(110f)
+    private var spotlightPinchStartDist = 0f
+    private var spotlightPinchStartRadius = 0f
+    private var isPassThrough = false
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -210,6 +221,9 @@ class OverlayDrawingCanvasView(
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    private val spotlightClearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
 
     fun setInputSettings(
@@ -239,6 +253,19 @@ class OverlayDrawingCanvasView(
     fun setFullscreenMode(fullscreen: Boolean) {
         isFullscreenMode = fullscreen
     }
+
+    fun setPassThrough(passThrough: Boolean) {
+        isPassThrough = passThrough
+        invalidate()
+    }
+
+    fun setSpotlightRadiusDp(radiusDp: Float) {
+        spotlightRadiusPx = dpF(radiusDp.coerceIn(52f, 240f))
+        invalidate()
+    }
+
+    fun getSpotlightRadiusDp(): Float =
+        spotlightRadiusPx / resources.displayMetrics.density.coerceAtLeast(1f)
 
     private fun saveCurrentSlideState() {
         val cur = slides[currentSlideIndex]
@@ -372,10 +399,19 @@ class OverlayDrawingCanvasView(
     }
 
     fun setTool(tool: OverlayTool) {
+        val prev = activeTool
         activeTool = tool
+        if (tool == OverlayTool.SPOTLIGHT && spotlightX < 0f) {
+            val w = (width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
+            val h = (height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels).toFloat()
+            spotlightX = w / 2f
+            spotlightY = h / 2f
+        }
         if (tool != OverlayTool.LASSO && selectedIds.isNotEmpty()) {
             selectedIds.clear()
             onSelectionChanged(false)
+            invalidate()
+        } else if (prev == OverlayTool.SPOTLIGHT || tool == OverlayTool.SPOTLIGHT) {
             invalidate()
         }
     }
@@ -570,6 +606,7 @@ class OverlayDrawingCanvasView(
         if (action == MotionEvent.ACTION_DOWN) {
             maxPointersInGesture = 1
             multiFingerMoved = false
+            spotlightPinchStartDist = 0f
             gestureDownX = event.x
             gestureDownY = event.y
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -577,14 +614,33 @@ class OverlayDrawingCanvasView(
             mainHandler.removeCallbacks(straightenRunnable)
             currentPoints.clear()
             isDrawingShape = false
+            if (activeTool == OverlayTool.SPOTLIGHT && pointerCount >= 2) {
+                spotlightPinchStartDist = hypot(
+                    event.getX(1) - event.getX(0),
+                    event.getY(1) - event.getY(0)
+                ).coerceAtLeast(10f)
+                spotlightPinchStartRadius = spotlightRadiusPx
+                multiFingerMoved = true
+            }
             invalidate()
             return true
         } else if (action == MotionEvent.ACTION_MOVE && maxPointersInGesture > 1) {
-            if (hypot(event.x - gestureDownX, event.y - gestureDownY) > dpF(28f)) {
+            if (activeTool == OverlayTool.SPOTLIGHT && pointerCount >= 2 && spotlightPinchStartDist > 0f) {
+                val dist = hypot(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
+                spotlightRadiusPx = (spotlightPinchStartRadius * (dist / spotlightPinchStartDist))
+                    .coerceIn(dpF(52f), dpF(240f))
+                spotlightX = ((event.getX(0) + event.getX(1)) * 0.5f)
+                    .coerceIn(0f, max(1f, width.toFloat()))
+                spotlightY = ((event.getY(0) + event.getY(1)) * 0.5f)
+                    .coerceIn(0f, max(1f, height.toFloat()))
+                multiFingerMoved = true
+                invalidate()
+            } else if (hypot(event.x - gestureDownX, event.y - gestureDownY) > dpF(28f)) {
                 multiFingerMoved = true
             }
             return true
         } else if (action == MotionEvent.ACTION_UP && maxPointersInGesture >= 2) {
+            spotlightPinchStartDist = 0f
             if (!multiFingerMoved) {
                 if (maxPointersInGesture == 2) {
                     undoLastStroke()
@@ -658,7 +714,9 @@ class OverlayDrawingCanvasView(
             holdDownX = x
             holdDownY = y
             mainHandler.removeCallbacks(shortcutRingRunnable)
-            if (shortcutRingEnabled && (isStylus || isFullscreenMode || activeTool == OverlayTool.LASER)) {
+            if (shortcutRingEnabled && activeTool != OverlayTool.SPOTLIGHT &&
+                (isStylus || isFullscreenMode || activeTool == OverlayTool.LASER)
+            ) {
                 mainHandler.postDelayed(shortcutRingRunnable, 460L)
             }
         } else if (action == MotionEvent.ACTION_MOVE) {
@@ -677,6 +735,14 @@ class OverlayDrawingCanvasView(
 
         when (activeTool) {
             OverlayTool.HAND -> return false
+            OverlayTool.SPOTLIGHT -> {
+                if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                    spotlightX = x.coerceIn(0f, max(1f, width.toFloat()))
+                    spotlightY = y.coerceIn(0f, max(1f, height.toFloat()))
+                    invalidate()
+                }
+                return true
+            }
             OverlayTool.TEXT -> {
                 if (action == MotionEvent.ACTION_UP) onRequestTextAt(x, y)
                 return true
@@ -1054,9 +1120,59 @@ class OverlayDrawingCanvasView(
             drawRuler(canvas)
         }
 
+        if (!isPassThrough && activeTool == OverlayTool.SPOTLIGHT) {
+            drawSpotlightVeil(canvas)
+        }
+
         if (hasLiveLaser) {
             postInvalidateDelayed(32L)
         }
+    }
+
+    private fun drawSpotlightVeil(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        if (spotlightX < 0f || spotlightY < 0f) {
+            spotlightX = w / 2f
+            spotlightY = h / 2f
+        }
+        val saveCount = canvas.saveLayer(0f, 0f, w, h, null)
+        fillPaint.color = 0xB8090D16.toInt()
+        canvas.drawRect(0f, 0f, w, h, fillPaint)
+        canvas.drawCircle(spotlightX, spotlightY, spotlightRadiusPx, spotlightClearPaint)
+        canvas.restoreToCount(saveCount)
+
+        // Outer soft halo + inner focus ring
+        paint.pathEffect = null
+        paint.color = 0x666D5BD0
+        paint.strokeWidth = dpF(6f)
+        canvas.drawCircle(spotlightX, spotlightY, spotlightRadiusPx + dpF(3f), paint)
+
+        paint.color = 0xF2FFFFFF.toInt()
+        paint.strokeWidth = dpF(2.2f)
+        canvas.drawCircle(spotlightX, spotlightY, spotlightRadiusPx, paint)
+
+        val hint = "SPOTLIGHT • Drag or Pinch"
+        textPaint.textSize = dpF(11f)
+        val tw = textPaint.measureText(hint)
+        val pillW = tw + dpF(16f)
+        val pillH = dpF(22f)
+        val labelY = if (spotlightY - spotlightRadiusPx - pillH - dpF(10f) > dpF(20f)) {
+            spotlightY - spotlightRadiusPx - pillH - dpF(8f)
+        } else {
+            (spotlightY + spotlightRadiusPx + dpF(8f)).coerceAtMost(h - pillH - dpF(8f))
+        }
+        val pillLeft = (spotlightX - pillW / 2f).coerceIn(dpF(8f), max(dpF(8f), w - pillW - dpF(8f)))
+        fillPaint.color = 0xD8161A22.toInt()
+        canvas.drawRoundRect(
+            RectF(pillLeft, labelY, pillLeft + pillW, labelY + pillH),
+            dpF(11f),
+            dpF(11f),
+            fillPaint
+        )
+        textPaint.color = Color.WHITE
+        canvas.drawText(hint, pillLeft + dpF(8f), labelY + dpF(15f), textPaint)
     }
 
     private fun drawPaperBackground(canvas: Canvas) {

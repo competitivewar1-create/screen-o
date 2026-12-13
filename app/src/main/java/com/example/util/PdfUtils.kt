@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -396,6 +397,151 @@ object PdfUtils {
             null
         } finally {
             runCatching { pdfDocument.close() }
+        }
+    }
+
+    /**
+     * Inserts a blank or templated note page (Blank, Ruled, Dotted, Grid, Cornell)
+     * immediately after [afterZeroBasedPage], returning the updated page count or -1 on error.
+     */
+    suspend fun insertBlankNotePage(
+        sourceFilePath: String,
+        afterZeroBasedPage: Int,
+        canvasStyle: CanvasStyle = CanvasStyle.RULED,
+    ): Int = withContext(Dispatchers.IO) {
+        val srcFile = File(sourceFilePath)
+        if (!srcFile.exists()) return@withContext -1
+        val tmpFile = File(srcFile.parentFile, "insert_${System.currentTimeMillis()}.pdf")
+        val pdfDocument = PdfDocument()
+        try {
+            var totalOut = 0
+            ParcelFileDescriptor.open(srcFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val count = renderer.pageCount
+                    if (count <= 0) return@withContext -1
+                    val insertAfter = afterZeroBasedPage.coerceIn(-1, count - 1)
+                    var refW = 595
+                    var refH = 842
+                    if (insertAfter >= 0) {
+                        renderer.openPage(insertAfter).use { refPage ->
+                            refW = refPage.width.coerceAtLeast(120)
+                            refH = refPage.height.coerceAtLeast(120)
+                        }
+                    }
+
+                    fun appendNotePage() {
+                        totalOut++
+                        val notePageData = NotebookPageData(
+                            id = 0L,
+                            notebookId = 0L,
+                            pageIndex = totalOut - 1,
+                            canvasStyle = canvasStyle,
+                            payloadJson = DrawingSerializer.encode(
+                                canvasStyle = canvasStyle,
+                                layers = emptyList(),
+                                activeLayerId = 1L,
+                                elements = emptyList(),
+                                photoPath = null,
+                                photoOpacity = 1f
+                            ),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        renderNotebookPageToPdf(pdfDocument, refW, refH, totalOut, notePageData)
+                    }
+
+                    if (insertAfter < 0) {
+                        appendNotePage()
+                    }
+                    for (idx in 0 until count) {
+                        renderer.openPage(idx).use { srcPage ->
+                            val pageW = srcPage.width.coerceAtLeast(120)
+                            val pageH = srcPage.height.coerceAtLeast(120)
+                            val renderW = (pageW * 2).coerceIn(720, 2048)
+                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(Color.WHITE)
+                            srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                            totalOut++
+                            val outPage = pdfDocument.startPage(
+                                PdfDocument.PageInfo.Builder(pageW, pageH, totalOut).create()
+                            )
+                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                            bmp.recycle()
+                            pdfDocument.finishPage(outPage)
+                        }
+                        if (idx == insertAfter) {
+                            appendNotePage()
+                        }
+                    }
+                }
+            }
+            if (totalOut <= 0) return@withContext -1
+            FileOutputStream(tmpFile).use { out -> pdfDocument.writeTo(out) }
+            tmpFile.copyTo(srcFile, overwrite = true)
+            tmpFile.delete()
+            totalOut
+        } catch (_: Exception) {
+            runCatching { tmpFile.delete() }
+            -1
+        } finally {
+            runCatching { pdfDocument.close() }
+        }
+    }
+
+    /**
+     * Analyzes a rendered PDF page bitmap and returns normalized [0..1] crop bounds
+     * trimming excess white margins while preserving a safe 3% margin around content.
+     */
+    fun detectContentCropMargins(bitmap: Bitmap): RectF {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 32 || h < 32) return RectF(0f, 0f, 1f, 1f)
+
+        val stepX = (w / 120).coerceAtLeast(2)
+        val stepY = (h / 160).coerceAtLeast(2)
+        var minX = w
+        var minY = h
+        var maxX = 0
+        var maxY = 0
+        var foundContent = false
+
+        val rowPixels = IntArray(w)
+        var y = stepY
+        while (y < h - stepY) {
+            bitmap.getPixels(rowPixels, 0, w, 0, y, w, 1)
+            var x = stepX
+            while (x < w - stepX) {
+                val px = rowPixels[x]
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                if (r < 242 || g < 242 || b < 242) {
+                    foundContent = true
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        if (!foundContent || maxX <= minX || maxY <= minY) {
+            return RectF(0f, 0f, 1f, 1f)
+        }
+        val padX = (w * 0.03f)
+        val padY = (h * 0.025f)
+        val left = ((minX - padX) / w).coerceIn(0f, 0.35f)
+        val top = ((minY - padY) / h).coerceIn(0f, 0.35f)
+        val right = ((maxX + padX) / w).coerceIn(0.65f, 1f)
+        val bottom = ((maxY + padY) / h).coerceIn(0.65f, 1f)
+
+        return if ((right - left) < 0.35f || (bottom - top) < 0.35f) {
+            RectF(0f, 0f, 1f, 1f)
+        } else {
+            RectF(left, top, right, bottom)
         }
     }
 

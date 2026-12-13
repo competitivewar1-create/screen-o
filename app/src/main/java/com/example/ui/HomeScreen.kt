@@ -110,6 +110,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -118,6 +119,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.OfflineDocumentSearchEngine
+import com.example.data.OfflineSearchHit
+import com.example.data.local.PanDrawDatabase
 import com.example.model.AppThemeMode
 import com.example.model.CanvasWorkspaceMode
 import com.example.model.DocumentSortOrder
@@ -134,6 +138,7 @@ import com.example.ui.theme.InkSwatchPalette
 import com.example.ui.theme.StudioSage
 import com.example.ui.theme.TerracottaSecondary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
@@ -620,12 +625,40 @@ private fun DashboardContent(
         }
     }
 
+    val context = LocalContext.current
+    val db = remember(context) { PanDrawDatabase.getInstance(context) }
+    val deepSearchHits by produceState<List<OfflineSearchHit>>(
+        initialValue = emptyList(),
+        key1 = searchQuery
+    ) {
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            value = emptyList()
+            return@produceState
+        }
+        delay(180)
+        value = runCatching {
+            OfflineDocumentSearchEngine.searchAll(db, q)
+                .filter { it.sourceType != "Version" }
+                .take(8)
+        }.getOrDefault(emptyList())
+    }
+
     val openDoc: (UnifiedDocumentItem) -> Unit = { item ->
         when (item.kind) {
             DocKind.NOTEBOOK -> onOpenNotebook(item.rawId)
             DocKind.DRAWING, DocKind.WHITEBOARD, DocKind.MARKUP -> onOpenSavedDrawing(item.rawId)
             DocKind.PDF -> onOpenPdf(item.rawId)
             DocKind.HTML -> onOpenHtml(item.rawId)
+        }
+    }
+
+    val openSearchHit: (OfflineSearchHit) -> Unit = { hit ->
+        when (hit.sourceType) {
+            "Notebook" -> onOpenNotebook(hit.primaryId)
+            "Drawing" -> onOpenSavedDrawing(hit.primaryId)
+            "PDF" -> onOpenPdf(hit.primaryId)
+            "HTML" -> onOpenHtml(hit.primaryId)
         }
     }
 
@@ -1114,6 +1147,93 @@ private fun DashboardContent(
                                     color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (searchQuery.trim().length >= 2 && deepSearchHits.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_deep_search_results")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Deep Content Matches (${deepSearchHits.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            deepSearchHits.forEach { hit ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { openSearchHit(hit) }
+                                        .testTag("deep_search_hit_${hit.sourceType.lowercase()}_${hit.primaryId}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                text = hit.sourceType,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = hit.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = hit.snippet.replace('\n', ' '),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Open matched document",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -15,6 +15,7 @@ import com.example.data.local.PanDrawDatabase
 import com.example.data.local.PdfDocumentEntity
 import com.example.data.local.SavedDrawingEntity
 import com.example.data.local.StudySessionEntity
+import com.example.model.AutoBackupFrequency
 import com.example.model.DrawingElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -100,17 +101,27 @@ object OfflineDocumentSearchEngine {
             pdfs.forEach { pdf ->
                 val annotsMap = DrawingSerializer.decodePdfAnnotations(pdf.annotationsMapJson)
                 val annotText = annotsMap.values.flatten()
-                    .filterIsInstance<DrawingElement.TextElement>()
-                    .joinToString(" ") { it.text }
+                    .mapNotNull { el ->
+                        when (el) {
+                            is DrawingElement.TextElement -> el.text.trim()
+                            is DrawingElement.StickyNoteElement -> el.text.trim()
+                            else -> null
+                        }
+                    }
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                val bookmarksText = DrawingSerializer.decodePdfBookmarks(pdf.bookmarksJson)
+                    .joinToString(" • ") { "P.${it.pageIndex + 1} ${it.label}" }
+                val combinedPdfText = listOf(annotText, bookmarksText).filter { it.isNotBlank() }.joinToString(" • ")
                 if (query.isBlank() ||
                     pdf.title.contains(query, ignoreCase = true) ||
-                    annotText.contains(query, ignoreCase = true)
+                    combinedPdfText.contains(query, ignoreCase = true)
                 ) {
                     hits += OfflineSearchHit(
                         sourceType = "PDF",
                         primaryId = pdf.id,
                         title = pdf.title,
-                        snippet = annotText.ifBlank { "${pdf.pageCount} pages • page ${pdf.lastOpenedPage + 1}" },
+                        snippet = combinedPdfText.ifBlank { "${pdf.pageCount} pages • page ${pdf.lastOpenedPage + 1}" },
                         updatedAt = pdf.updatedAt
                     )
                 }
@@ -118,9 +129,12 @@ object OfflineDocumentSearchEngine {
 
             val htmls = db.htmlDocumentDao().observeAll().first()
             htmls.forEach { html ->
+                val combinedHtmlText = listOf(html.notesText, html.bookmarksJson)
+                    .filter { it.isNotBlank() && it != "[]" }
+                    .joinToString(" ")
                 if (query.isBlank() ||
                     html.title.contains(query, ignoreCase = true) ||
-                    html.notesText.contains(query, ignoreCase = true)
+                    combinedHtmlText.contains(query, ignoreCase = true)
                 ) {
                     hits += OfflineSearchHit(
                         sourceType = "HTML",
@@ -314,10 +328,35 @@ object BackupManager {
 
         BackupExportOutcome(
             fileName = fileName,
-            totalRecords = folders.size + notebooks.size + drawings.size + pdfs.size + sessions.size,
+            totalRecords = folders.size + notebooks.size + drawings.size + pdfs.size + htmls.size + sessions.size,
             cacheFile = cacheFile,
             savedToDownloads = savedDownloads
         )
+    }
+
+    suspend fun runScheduledAutoBackupIfDue(
+        context: Context,
+        db: PanDrawDatabase,
+        settingsStore: ScreenInkSettingsStore,
+        forceNow: Boolean = false,
+    ): BackupExportOutcome? {
+        val s = settingsStore.settings.value
+        val freq = s.autoBackupFrequency
+        if (!forceNow) {
+            if (freq == AutoBackupFrequency.OFF) return null
+            val elapsed = System.currentTimeMillis() - s.lastAutoBackupAt
+            if (s.lastAutoBackupAt > 0L && elapsed < freq.intervalMs) return null
+        }
+        val outcome = exportFullBackup(context, db)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val rollingDir = File(context.filesDir, "autobackups").apply { mkdirs() }
+                val latestFile = File(rollingDir, "atelier_autobackup_latest.atelier.json")
+                outcome.cacheFile.copyTo(latestFile, overwrite = true)
+            }
+        }
+        settingsStore.setLastAutoBackupAt(System.currentTimeMillis())
+        return outcome
     }
 
     suspend fun importBackupFromUri(

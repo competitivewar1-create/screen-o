@@ -646,12 +646,12 @@ fun PanDrawScreen(
                 }
             }
 
-            // 5. Corner Minimap (below top bar on right when content exists)
+            // 5. Corner Minimap + Quick Fit / 100% Zoom Chip (below top bar on right)
             AnimatedVisibility(
-                visible = uiState.showMinimap &&
-                    !uiState.isUiHidden &&
+                visible = !uiState.isUiHidden &&
                     activePopover == ActivePopover.NONE &&
-                    (uiState.elements.isNotEmpty() || uiState.overlayPhoto != null),
+                    ((uiState.showMinimap && (uiState.elements.isNotEmpty() || uiState.overlayPhoto != null)) ||
+                        kotlin.math.abs(uiState.zoom - 1f) > 0.04f),
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -659,14 +659,52 @@ fun PanDrawScreen(
                     .statusBarsPadding()
                     .padding(top = 68.dp, end = 12.dp)
             ) {
-                CanvasMinimap(
-                    elements = uiState.elements,
-                    overlayPhoto = uiState.overlayPhoto,
-                    zoom = uiState.zoom,
-                    panOffset = uiState.panOffset,
-                    viewportSize = canvasSize,
-                    onFitContent = viewModel::fitContentToViewport
-                )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (uiState.showMinimap && (uiState.elements.isNotEmpty() || uiState.overlayPhoto != null)) {
+                        CanvasMinimap(
+                            elements = uiState.elements,
+                            overlayPhoto = uiState.overlayPhoto,
+                            zoom = uiState.zoom,
+                            panOffset = uiState.panOffset,
+                            viewportSize = canvasSize,
+                            onFitContent = viewModel::fitContentToViewport
+                        )
+                    }
+                    StudioPillSurface(
+                        modifier = Modifier.testTag("quick_zoom_reset_pill")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${(uiState.zoom * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.resetView() }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                            if (uiState.elements.isNotEmpty() || uiState.overlayPhoto != null) {
+                                Text(
+                                    text = "Fit",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.fitContentToViewport() }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // 6. Fullscreen Mode Restore & Quick Menu Pill + Hint

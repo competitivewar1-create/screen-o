@@ -42,6 +42,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.BackupManager
 import com.example.data.GitHubUpdateChecker
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.OverlayCaptureRepository
@@ -66,6 +67,7 @@ import com.example.ui.PdfEditorScreen
 import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
 import com.example.ui.ScreenAnnotationScreen
+import com.example.ui.SplitWorkspaceHost
 import com.example.ui.components.OverlayPermissionDialog
 import com.example.ui.theme.AtelierTheme
 import com.example.util.ImageUtils
@@ -210,10 +212,27 @@ private fun AtelierApp(
     val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
 
     var availableUpdate by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var isSplitWorkspaceActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.currentDestination) {
+        if (uiState.currentDestination !in setOf(AppDestination.PDF_EDITOR, AppDestination.HTML_STUDIO)) {
+            isSplitWorkspaceActive = false
+        }
+    }
 
     LaunchedEffect(settings) {
         viewModel.applyPersonalizationSettings(settings)
         notebookViewModel.applyPersonalizationSettings(settings)
+    }
+
+    LaunchedEffect(settings.autoBackupFrequency) {
+        runCatching {
+            BackupManager.runScheduledAutoBackupIfDue(
+                context = activityContext.applicationContext,
+                db = PanDrawDatabase.getInstance(activityContext.applicationContext),
+                settingsStore = settingsStore
+            )
+        }
     }
 
     LaunchedEffect(settings.autoCheckUpdates, settings.githubRepoSlug, settings.dismissedReleaseTag) {
@@ -822,20 +841,65 @@ private fun AtelierApp(
                         onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
                     )
 
-                    AppDestination.PDF_EDITOR -> PdfEditorScreen(
-                        viewModel = pdfViewModel,
-                        snackbarHostState = snackbarHostState,
-                        onNavigateBack = {
+                    AppDestination.PDF_EDITOR -> {
+                        val navigateBackFromPdf: () -> Unit = {
+                            isSplitWorkspaceActive = false
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
                             viewModel.selectHomeTab(HomeTab.PDF_STUDIO)
                             viewModel.setDestination(AppDestination.HOME)
-                        },
-                        settings = settings,
-                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
-                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
-                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
-                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
-                    )
+                        }
+                        if (isSplitWorkspaceActive) {
+                            SplitWorkspaceHost(
+                                primaryTitle = pdfEditorState.title,
+                                notebooks = notebooks,
+                                notebookViewModel = notebookViewModel,
+                                onExitSplit = { isSplitWorkspaceActive = false },
+                                primaryPane = {
+                                    PdfEditorScreen(
+                                        viewModel = pdfViewModel,
+                                        snackbarHostState = snackbarHostState,
+                                        onNavigateBack = navigateBackFromPdf,
+                                        settings = settings,
+                                        isSplitViewActive = true,
+                                        onToggleSplitView = { isSplitWorkspaceActive = false },
+                                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
+                                    )
+                                },
+                                companionPane = {
+                                    NotebookEditorScreen(
+                                        viewModel = notebookViewModel,
+                                        snackbarHostState = snackbarHostState,
+                                        onNavigateBack = { isSplitWorkspaceActive = false },
+                                        settings = settings,
+                                        onSavePenPreset = settingsStore::addPenPreset,
+                                        onSavePalette = settingsStore::addColorPalette,
+                                        onDeletePalette = settingsStore::deleteColorPalette,
+                                        onAddCustomSticker = settingsStore::addCustomSticker,
+                                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
+                                    )
+                                }
+                            )
+                        } else {
+                            PdfEditorScreen(
+                                viewModel = pdfViewModel,
+                                snackbarHostState = snackbarHostState,
+                                onNavigateBack = navigateBackFromPdf,
+                                settings = settings,
+                                isSplitViewActive = false,
+                                onToggleSplitView = { isSplitWorkspaceActive = true },
+                                onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                                onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                                onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                                onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
+                            )
+                        }
+                    }
 
                     AppDestination.NOTEBOOK_EDITOR -> NotebookEditorScreen(
                         viewModel = notebookViewModel,
@@ -1036,15 +1100,55 @@ private fun AtelierApp(
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )
 
-                    AppDestination.HTML_STUDIO -> HtmlViewerScreen(
-                        viewModel = htmlViewModel,
-                        snackbarHostState = snackbarHostState,
-                        onNavigateBack = {
+                    AppDestination.HTML_STUDIO -> {
+                        val navigateBackFromHtml: () -> Unit = {
+                            isSplitWorkspaceActive = false
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
                             viewModel.selectHomeTab(HomeTab.HTML_STUDIO)
                             viewModel.setDestination(AppDestination.HOME)
                         }
-                    )
+                        if (isSplitWorkspaceActive) {
+                            SplitWorkspaceHost(
+                                primaryTitle = htmlEditorState.title,
+                                notebooks = notebooks,
+                                notebookViewModel = notebookViewModel,
+                                onExitSplit = { isSplitWorkspaceActive = false },
+                                primaryPane = {
+                                    HtmlViewerScreen(
+                                        viewModel = htmlViewModel,
+                                        snackbarHostState = snackbarHostState,
+                                        isSplitViewActive = true,
+                                        onToggleSplitView = { isSplitWorkspaceActive = false },
+                                        onNavigateBack = navigateBackFromHtml
+                                    )
+                                },
+                                companionPane = {
+                                    NotebookEditorScreen(
+                                        viewModel = notebookViewModel,
+                                        snackbarHostState = snackbarHostState,
+                                        onNavigateBack = { isSplitWorkspaceActive = false },
+                                        settings = settings,
+                                        onSavePenPreset = settingsStore::addPenPreset,
+                                        onSavePalette = settingsStore::addColorPalette,
+                                        onDeletePalette = settingsStore::deleteColorPalette,
+                                        onAddCustomSticker = settingsStore::addCustomSticker,
+                                        onToggleStylusMenuAction = { action -> settingsStore.toggleStylusQuickMenuAction(action) },
+                                        onMoveStylusMenuAction = settingsStore::moveStylusQuickMenuAction,
+                                        onSaveStylusMenuColors = settingsStore::setStylusQuickMenuColors,
+                                        onResetStylusMenu = settingsStore::resetStylusQuickMenuDefaults
+                                    )
+                                }
+                            )
+                        } else {
+                            HtmlViewerScreen(
+                                viewModel = htmlViewModel,
+                                snackbarHostState = snackbarHostState,
+                                isSplitViewActive = false,
+                                onToggleSplitView = { isSplitWorkspaceActive = true },
+                                onNavigateBack = navigateBackFromHtml
+                            )
+                        }
+                    }
                 }
             }
 

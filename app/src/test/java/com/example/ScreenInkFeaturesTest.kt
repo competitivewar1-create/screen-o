@@ -276,4 +276,22 @@ class ScreenInkFeaturesTest {
         assertTrue(rec.hasAudio)
         assertEquals(15_000L, rec.durationMs)
     }
+
+    @Test
+    fun autoTuck_autoBackup_andSpotlight_areConfigured() {
+        val defaults = PersonalizationSettings()
+        assertTrue(defaults.autoTuckEdgeHandle)
+        assertEquals(com.example.model.AutoBackupFrequency.OFF, defaults.autoBackupFrequency)
+        assertEquals(0L, defaults.lastAutoBackupAt)
+        assertEquals(24L * 60L * 60L * 1000L, com.example.model.AutoBackupFrequency.DAILY.intervalMs)
+        assertEquals(7L * 24L * 60L * 60L * 1000L, com.example.model.AutoBackupFrequency.WEEKLY.intervalMs)
+        assertTrue(com.example.overlay.OverlayTool.SPOTLIGHT in com.example.overlay.OverlayTool.entries)
+
+        val vm = PanDrawViewModel()
+        vm.onViewportSized(IntSize(1080, 1920))
+        vm.zoomTo(2.5f)
+        assertEquals(2.5f, vm.uiState.value.zoom, 0.01f)
+        vm.resetView()
+        assertEquals(1.0f, vm.uiState.value.zoom, 0.01f)
+    }
 }

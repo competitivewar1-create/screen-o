@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.content.Context
+import android.graphics.RectF
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -16,6 +17,7 @@ import com.example.data.LocalStudySuiteRepository
 import com.example.data.StudySuiteRepository
 import com.example.data.local.PanDrawDatabase
 import com.example.model.CanvasLayer
+import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.DrawingTool
 import com.example.model.EraserMode
@@ -32,6 +34,7 @@ import com.example.model.TextDraftState
 import com.example.ui.theme.StudioVermilion
 import com.example.util.PdfExportResult
 import com.example.util.PdfUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 data class PdfEditorUiState(
@@ -84,9 +88,11 @@ data class PdfEditorUiState(
     val readingMode: PdfReadingMode = PdfReadingMode.CONTINUOUS,
     val readingTheme: PdfReadingTheme = PdfReadingTheme.DAY,
     val isAnnotateMode: Boolean = false,
+    val isSmartCropEnabled: Boolean = false,
     val bookmarks: List<PdfBookmarkItem> = emptyList(),
     val pageThumbnails: Map<Int, ImageBitmap> = emptyMap(),
     val renderedPagesCache: Map<Int, OverlayPhoto> = emptyMap(),
+    val cropBoundsByPage: Map<Int, RectF> = emptyMap(),
 ) {
     val currentElements: List<DrawingElement>
         get() = annotationsByPage[currentPageIndex].orEmpty()
@@ -231,6 +237,7 @@ class PdfStudioViewModel(
                     isAnnotateMode = false,
                     pageThumbnails = emptyMap(),
                     renderedPagesCache = emptyMap(),
+                    cropBoundsByPage = emptyMap(),
                     pageUndoStacks = emptyMap(),
                     pageRedoStacks = emptyMap(),
                     activeElement = null,
@@ -362,6 +369,33 @@ class PdfStudioViewModel(
         persistCurrentPdf()
     }
 
+    fun renameBookmark(pageIndex: Int, newLabel: String) {
+        val clean = newLabel.trim().ifBlank { return }
+        _uiState.update { state ->
+            val updated = state.bookmarks.map { bm ->
+                if (bm.pageIndex == pageIndex) bm.copy(label = clean) else bm
+            }
+            state.copy(bookmarks = updated)
+        }
+        persistCurrentPdf()
+    }
+
+    fun toggleSmartCrop() {
+        val next = !_uiState.value.isSmartCropEnabled
+        _uiState.update { it.copy(isSmartCropEnabled = next) }
+        if (next) {
+            val cached = _uiState.value.renderedPagesCache
+            viewModelScope.launch {
+                val computed = withContext(Dispatchers.Default) {
+                    cached.mapValues { (_, photo) -> PdfUtils.detectContentCropMargins(photo.bitmap) }
+                }
+                _uiState.update { cur ->
+                    cur.copy(cropBoundsByPage = cur.cropBoundsByPage + computed)
+                }
+            }
+        }
+    }
+
     private val loadingPagesInFlight = mutableSetOf<Int>()
 
     fun loadPageForContinuousView(pageIndex: Int) {
@@ -384,10 +418,14 @@ class PdfStudioViewModel(
                     )
                 }
                 if (photo != null) {
+                    val cropRect = if (_uiState.value.isSmartCropEnabled) {
+                        withContext(Dispatchers.Default) { PdfUtils.detectContentCropMargins(photo.bitmap) }
+                    } else null
                     _uiState.update { current ->
                         if (current.filePath == state.filePath) {
                             current.copy(
                                 renderedPagesCache = current.renderedPagesCache + (pageIndex to photo),
+                                cropBoundsByPage = if (cropRect != null) current.cropBoundsByPage + (pageIndex to cropRect) else current.cropBoundsByPage,
                                 renderedPagePhoto = if (current.currentPageIndex == pageIndex && current.renderedPagePhoto == null) {
                                     photo
                                 } else current.renderedPagePhoto
@@ -957,6 +995,39 @@ class PdfStudioViewModel(
                 onResult(merged.id)
             } else {
                 onResult(null)
+            }
+        }
+    }
+
+    fun insertNotePageAfterCurrent(
+        canvasStyle: CanvasStyle = CanvasStyle.RULED,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val repo = repository ?: return onResult(false)
+        val state = _uiState.value
+        val docId = state.documentId ?: return onResult(false)
+        val afterIdx = state.currentPageIndex
+        _uiState.update { it.copy(isLoadingPage = true) }
+        viewModelScope.launch {
+            repo.savePdfState(
+                id = docId,
+                lastOpenedPage = afterIdx,
+                annotationsByPage = state.annotationsByPage,
+                bookmarks = state.bookmarks,
+                readingMode = state.readingMode,
+                readingTheme = state.readingTheme
+            )
+            val updated = repo.insertPdfNotePage(docId, afterIdx, canvasStyle)
+            if (updated != null) {
+                openPdf(updated.id) { ok ->
+                    if (ok) {
+                        toggleAnnotateMode(true)
+                    }
+                    onResult(ok)
+                }
+            } else {
+                _uiState.update { it.copy(isLoadingPage = false) }
+                onResult(false)
             }
         }
     }
