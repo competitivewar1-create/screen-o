@@ -69,6 +69,7 @@ import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
 import com.example.ui.ScreenAnnotationScreen
 import com.example.ui.SplitWorkspaceHost
+import com.example.ui.components.GitHubUpdatePopupDialog
 import com.example.ui.components.OverlayPermissionDialog
 import com.example.ui.theme.AtelierTheme
 import com.example.util.ImageUtils
@@ -217,6 +218,9 @@ private fun AtelierApp(
     val recordings by captureRepo.recordings.collectAsStateWithLifecycle()
 
     var availableUpdate by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var showUpdatePopup by remember { mutableStateOf(false) }
+    var sessionDismissedPopupTag by remember { mutableStateOf("") }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
     var isSplitWorkspaceActive by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.currentDestination) {
@@ -243,34 +247,53 @@ private fun AtelierApp(
     LaunchedEffect(settings.autoCheckUpdates, settings.githubRepoSlug, settings.dismissedReleaseTag) {
         if (!settings.autoCheckUpdates) {
             availableUpdate = null
+            showUpdatePopup = false
             return@LaunchedEffect
         }
         val slug = GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
-        if (slug.isBlank()) return@LaunchedEffect
-        val checkResult = GitHubUpdateChecker.checkForUpdate(slug)
-        settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
-        availableUpdate = when (checkResult) {
-            is com.example.data.UpdateCheckResult.UpdateAvailable -> {
-                checkResult.release.takeIf { it.tagName != settings.dismissedReleaseTag }
+        if (slug.isBlank() || isCheckingUpdates) return@LaunchedEffect
+        isCheckingUpdates = true
+        try {
+            val checkResult = GitHubUpdateChecker.checkForUpdate(slug)
+            settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+            val resolved = when (checkResult) {
+                is com.example.data.UpdateCheckResult.UpdateAvailable -> {
+                    checkResult.release.takeIf { it.tagName != settings.dismissedReleaseTag }
+                }
+                else -> null
             }
-            else -> null
+            availableUpdate = resolved
+            if (resolved != null && resolved.tagName != sessionDismissedPopupTag) {
+                showUpdatePopup = true
+            }
+        } finally {
+            isCheckingUpdates = false
         }
     }
 
-    DisposableEffect(lifecycleOwner, settings.autoCheckUpdates, settings.githubRepoSlug, settings.dismissedReleaseTag) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START && settings.autoCheckUpdates) {
-                val slug = GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
-                val stale = (System.currentTimeMillis() - settings.lastUpdateCheckAt) > 5 * 60_000L
+            val latestSettings = settingsStore.settings.value
+            if (event == Lifecycle.Event.ON_START && latestSettings.autoCheckUpdates && !isCheckingUpdates) {
+                val slug = GitHubUpdateChecker.resolveRepoSlug(latestSettings.githubRepoSlug)
+                val stale = (System.currentTimeMillis() - latestSettings.lastUpdateCheckAt) > 20_000L
                 if (slug.isNotBlank() && stale) {
                     scope.launch {
-                        val checkResult = GitHubUpdateChecker.checkForUpdate(slug)
-                        settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
-                        if (checkResult is com.example.data.UpdateCheckResult.UpdateAvailable) {
-                            val rel = checkResult.release
-                            if (rel.tagName != settings.dismissedReleaseTag) {
-                                availableUpdate = rel
+                        isCheckingUpdates = true
+                        try {
+                            val checkResult = GitHubUpdateChecker.checkForUpdate(slug)
+                            settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+                            if (checkResult is com.example.data.UpdateCheckResult.UpdateAvailable) {
+                                val rel = checkResult.release
+                                if (rel.tagName != latestSettings.dismissedReleaseTag) {
+                                    availableUpdate = rel
+                                    if (rel.tagName != sessionDismissedPopupTag) {
+                                        showUpdatePopup = true
+                                    }
+                                }
                             }
+                        } finally {
+                            isCheckingUpdates = false
                         }
                     }
                 }
@@ -589,6 +612,7 @@ private fun AtelierApp(
                         onDismissUpdate = {
                             availableUpdate?.let { settingsStore.setDismissedReleaseTag(it.tagName) }
                             availableUpdate = null
+                            showUpdatePopup = false
                         },
                         onInstallUpdate = { release ->
                             val targetUrl = release.apkDownloadUrl.ifBlank { release.htmlUrl }
@@ -961,6 +985,11 @@ private fun AtelierApp(
                             settingsStore.reopenOnboarding()
                             viewModel.setDestination(AppDestination.ONBOARDING)
                         },
+                        onUpdateAvailable = { release ->
+                            availableUpdate = release
+                            sessionDismissedPopupTag = ""
+                            showUpdatePopup = true
+                        },
                         onBack = { viewModel.setDestination(AppDestination.HOME) }
                     )
 
@@ -1191,6 +1220,34 @@ private fun AtelierApp(
                         openAppDetailsSettings()
                     },
                     onDismiss = { showOverlayPermissionDialog = false }
+                )
+            }
+
+            val popupRelease = availableUpdate
+            if (showUpdatePopup && popupRelease != null) {
+                GitHubUpdatePopupDialog(
+                    release = popupRelease,
+                    onInstall = {
+                        sessionDismissedPopupTag = popupRelease.tagName
+                        showUpdatePopup = false
+                        val targetUrl = popupRelease.apkDownloadUrl.ifBlank { popupRelease.htmlUrl }
+                        if (targetUrl.isNotBlank()) {
+                            runCatching {
+                                activityContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                            }.onFailure {
+                                scope.launch { snackbarHostState.showSnackbar("No browser app found to open release") }
+                            }
+                        }
+                    },
+                    onLater = {
+                        sessionDismissedPopupTag = popupRelease.tagName
+                        showUpdatePopup = false
+                    },
+                    onSkipVersion = {
+                        settingsStore.setDismissedReleaseTag(popupRelease.tagName)
+                        availableUpdate = null
+                        showUpdatePopup = false
+                    }
                 )
             }
         }

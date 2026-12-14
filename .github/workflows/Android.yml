@@ -27,20 +27,34 @@ jobs:
         uses: gradle/actions/setup-gradle@v5
 
       - name: Prepare Debug Keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          else
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          python3 - <<'PY'
+          import base64, os, sys
+
+          secret_b64 = os.environ.get("DEBUG_KEYSTORE_BASE64", "").strip()
+          if secret_b64:
+              cleaned = "".join(secret_b64.split())
+              try:
+                  raw = base64.b64decode(cleaned)
+              except Exception as exc:
+                  print(f"::error::DEBUG_KEYSTORE_BASE64 secret is invalid base64: {exc}")
+                  sys.exit(1)
+              with open("debug.keystore", "wb") as f:
+                  f.write(raw)
+              print("Configured debug.keystore from DEBUG_KEYSTORE_BASE64 secret.")
+          elif os.path.exists("debug.keystore.base64"):
+              with open("debug.keystore.base64", "r", encoding="utf-8") as src:
+                  cleaned = "".join(src.read().split())
+              with open("debug.keystore", "wb") as dst:
+                  dst.write(base64.b64decode(cleaned))
+              print("Configured debug.keystore from committed debug.keystore.base64.")
+          else:
+              print("::error::Missing debug.keystore.base64 AND DEBUG_KEYSTORE_BASE64 secret! Generating a random keystore breaks app updates ('App not installed as package conflicts with an existing package'). Push debug.keystore.base64 from your project root OR paste its text into the DEBUG_KEYSTORE_BASE64 repository secret.")
+              sys.exit(1)
+          PY
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
       - name: Configure google-services.json
         env:

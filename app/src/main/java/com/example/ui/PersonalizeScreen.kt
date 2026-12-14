@@ -126,6 +126,10 @@ import com.example.ai.setUseDeviceDebugTokenMode
 import com.example.ai.testAppCheckToken
 import com.example.data.GitHubUpdateChecker
 import com.example.model.GitHubReleaseInfo
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -139,6 +143,7 @@ fun PersonalizeScreen(
     onSelectTheme: (AppThemeMode) -> Unit,
     onRestoreVersionSnapshot: (DocumentVersionEntity) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
+    onUpdateAvailable: (GitHubReleaseInfo) -> Unit = {},
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -256,7 +261,8 @@ fun PersonalizeScreen(
                         item {
                             GitHubAutoUpdateSection(
                                 settings = settings,
-                                settingsStore = settingsStore
+                                settingsStore = settingsStore,
+                                onUpdateAvailable = onUpdateAvailable
                             )
                         }
                         item {
@@ -1356,6 +1362,7 @@ private fun StorageAndAppInfoSection(
 private fun GitHubAutoUpdateSection(
     settings: PersonalizationSettings,
     settingsStore: ScreenInkSettingsStore,
+    onUpdateAvailable: (GitHubReleaseInfo) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1380,11 +1387,18 @@ private fun GitHubAutoUpdateSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        val signingSha1 = remember(context) { getAppSigningSha1(context) }
         StorageBreakdownRow(
             label = "Installed Build",
             value = "v${BuildConfig.VERSION_NAME} (b${BuildConfig.CI_BUILD_NUMBER})",
             highlight = true
         )
+        if (signingSha1.isNotBlank()) {
+            StorageBreakdownRow(
+                label = "Signing SHA-1",
+                value = signingSha1.take(23) + "…"
+            )
+        }
         ToggleSettingRow(
             label = "Auto-check GitHub Releases on launch",
             checked = settings.autoCheckUpdates,
@@ -1426,6 +1440,7 @@ private fun GitHubAutoUpdateSection(
                             is com.example.data.UpdateCheckResult.UpdateAvailable -> {
                                 foundRelease = result.release
                                 checkMessage = "New release found: ${result.release.tagName}"
+                                onUpdateAvailable(result.release)
                             }
                             is com.example.data.UpdateCheckResult.UpToDate -> {
                                 foundRelease = null
@@ -1502,7 +1517,31 @@ private fun GitHubAutoUpdateSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Text(
+            text = "Updates download via Chrome for Android security. If Android reports a package conflict when updating from an older build, export a backup below, uninstall once, and install the GitHub APK.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
+}
+
+private fun getAppSigningSha1(context: Context): String {
+    return runCatching {
+        val pm = context.packageManager
+        val certs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signers = info.signingInfo?.apkContentsSigners
+            signers?.firstOrNull()?.toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            info.signatures?.firstOrNull()?.toByteArray()
+        } ?: return ""
+        val digest = MessageDigest.getInstance("SHA-1").digest(certs)
+        digest.joinToString(":") { "%02X".format(it) }
+    }.getOrDefault("")
 }
 
 @Composable
