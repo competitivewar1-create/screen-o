@@ -110,9 +110,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import com.example.ai.getAppCheckStatus
+import com.example.ai.setCustomDeviceDebugToken
+import com.example.ai.setUseDeviceDebugTokenMode
+import com.example.ai.testAppCheckToken
 import com.example.data.GitHubUpdateChecker
 import com.example.model.GitHubReleaseInfo
 import java.text.DateFormat
@@ -247,6 +258,9 @@ fun PersonalizeScreen(
                                 settings = settings,
                                 settingsStore = settingsStore
                             )
+                        }
+                        item {
+                            GeminiAiAppCheckSection()
                         }
                         item {
                             BackupAndRecoverySection(
@@ -1487,6 +1501,204 @@ private fun GitHubAutoUpdateSection(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun GeminiAiAppCheckSection() {
+    val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf(getAppCheckStatus(context)) }
+    var tokenInput by remember(status.deviceDebugToken) { mutableStateOf(status.deviceDebugToken) }
+    var diagMessage by remember { mutableStateOf<String?>(null) }
+    var isTesting by remember { mutableStateOf(false) }
+
+    SectionCard(title = "Gemini AI App Check") {
+        Text(
+            text = "For sideloaded debug APKs on a personal phone or tablet, switch on Device Debug Token, copy your tablet's UUID below, and register it under Firebase App Check -> Manage debug tokens.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        StorageBreakdownRow(
+            label = "Active Mode",
+            value = status.providerLabel,
+            highlight = true
+        )
+        StorageBreakdownRow(
+            label = "Firebase Config",
+            value = if (status.firebaseInitialized) {
+                if (status.hasRecaptchaKey) "Ready (reCAPTCHA Key OK)" else "Ready (No reCAPTCHA Key)"
+            } else {
+                "Missing google-services.json"
+            }
+        )
+        if (status.projectId.isNotBlank()) {
+            StorageBreakdownRow(
+                label = "Firebase Project",
+                value = status.projectId
+            )
+        }
+        ToggleSettingRow(
+            label = "Use Device Debug Token (Phone/Tablet)",
+            checked = status.useDeviceDebugToken,
+            onCheckedChange = { enabled ->
+                status = setUseDeviceDebugTokenMode(context, enabled)
+                tokenInput = status.deviceDebugToken
+                diagMessage = if (enabled) {
+                    "Device Debug Token enabled. Copy the UUID below, add it in Firebase Console -> App Check -> Manage debug tokens, then restart the app."
+                } else {
+                    "Switched back to automatic reCAPTCHA Enterprise mode. Restart the app to apply cleanly."
+                }
+            }
+        )
+        if (status.useDeviceDebugToken || status.deviceDebugToken.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Tablet Debug Token UUID",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SelectionContainer {
+                        Text(
+                            text = status.deviceDebugToken.ifBlank { "Tap toggle above to generate UUID" },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                label = { Text("Custom / Saved Debug Token UUID") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("app_check_debug_token_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val tok = status.deviceDebugToken.ifBlank { tokenInput.trim() }
+                        if (tok.isNotBlank()) {
+                            clipboardManager.setText(AnnotatedString(tok))
+                            Toast.makeText(context, "Debug token copied", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_copy_debug_token_button")
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy UUID")
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (setCustomDeviceDebugToken(context, tokenInput)) {
+                            status = setUseDeviceDebugTokenMode(context, true)
+                            tokenInput = status.deviceDebugToken
+                            diagMessage = "Custom debug token saved. Restart app to apply cleanly."
+                        } else {
+                            diagMessage = "Enter a valid non-empty UUID token."
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save UUID")
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    isTesting = true
+                    diagMessage = null
+                    scope.launch {
+                        val res = testAppCheckToken(context)
+                        isTesting = false
+                        diagMessage = res.fold(
+                            onSuccess = { tok -> "App Check token obtained (${tok.take(14)}...). Now test Gemini in HTML Studio." },
+                            onFailure = { exc -> "App Check token failed: ${exc.localizedMessage}" }
+                        )
+                    }
+                },
+                enabled = !isTesting,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("test_app_check_button")
+            ) {
+                if (isTesting) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text("Test App Check")
+            }
+            if (status.projectId.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        val url = "https://console.firebase.google.com/project/${status.projectId}/appcheck/apps"
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Firebase Console")
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = {
+                    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                    val comp = launchIntent?.component
+                    if (comp != null) {
+                        context.startActivity(Intent.makeRestartActivityTask(comp))
+                    }
+                }
+            ) {
+                Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Restart App to Apply")
+            }
+        }
+        if (diagMessage != null) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = diagMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
         }
     }
 }

@@ -180,6 +180,25 @@ class SscGeminiCoachService(
         }
     }
 
+    private fun enrichAppCheckError(e: Exception): Exception {
+        val ctx = appContext ?: return e
+        val msg = e.message.orEmpty()
+        val lower = msg.lowercase()
+        if ("app check" !in lower && "403" !in lower && "attestation" !in lower) {
+            return e
+        }
+        val status = getAppCheckStatus(ctx)
+        val hint = when {
+            !status.hasRecaptchaKey && !status.useDeviceDebugToken ->
+                "APK lacks recaptcha_site_key. Open Settings -> Gemini AI App Check, enable Device Debug Token, and register the copied token in Firebase Console (${status.projectId})."
+            status.useDeviceDebugToken ->
+                "Device Debug Token (${status.deviceDebugToken}) must be added in Firebase Console (${status.projectId}) -> App Check -> Apps -> Manage debug tokens."
+            else ->
+                "Mode: ${status.providerLabel}. Sideloaded/debug APK reCAPTCHA can be rejected on some devices — open the AI Sparkle sheet or Settings -> Gemini AI App Check to switch to Device Debug Token and register it in Firebase (${status.projectId})."
+        }
+        return IllegalStateException("$msg\n\n[$hint]", e)
+    }
+
     private val coachSchema = Schema.obj(
         properties = mapOf(
             "readinessLabel" to Schema.string(description = "Short Hindi/Hinglish readiness badge, e.g., मजबूत, मध्यम, या सुधार जरूरी"),
@@ -325,11 +344,19 @@ class SscGeminiCoachService(
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) {
-                throw e
+                throw enrichAppCheckError(e)
             }
             Log.w(TAG, "Primary model hit transient error; falling back to $FALLBACK_MODEL", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        return try {
+            withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        } catch (e: TimeoutCancellationException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw enrichAppCheckError(e)
+        }
     }
 
     suspend fun analyzeAttemptStats(statsJson: String): SscCoachReport {

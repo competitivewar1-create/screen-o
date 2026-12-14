@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,13 +20,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TrendingUp
@@ -47,16 +54,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ai.AiCoachUiState
 import com.example.ai.SscLocalAttemptSummary
+import com.example.ai.getAppCheckStatus
+import com.example.ai.setUseDeviceDebugTokenMode
+import com.example.ai.testAppCheckToken
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -69,9 +85,15 @@ fun HtmlAiCoachSheet(
     onAskQuestion: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     var askInput by remember { mutableStateOf("") }
     var topicSubject by remember { mutableStateOf("अर्थव्यवस्था / पर्यावरण") }
     var topicChapter by remember { mutableStateOf("") }
+    var appCheckStatus by remember { mutableStateOf(getAppCheckStatus(context)) }
+    var appCheckTestMsg by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -437,6 +459,9 @@ fun HtmlAiCoachSheet(
                 }
 
                 is AiCoachUiState.Error -> {
+                    val isAppCheckIssue = aiState.message.contains("app check", ignoreCase = true) ||
+                        aiState.message.contains("403", ignoreCase = true) ||
+                        aiState.message.contains("attestation", ignoreCase = true)
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -460,6 +485,100 @@ fun HtmlAiCoachSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
+                            if (isAppCheckIssue && appCheckStatus.firebaseInitialized) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Device Debug Token Setup (${appCheckStatus.providerLabel})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (!appCheckStatus.useDeviceDebugToken) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    appCheckStatus = setUseDeviceDebugTokenMode(context, true)
+                                                    appCheckTestMsg = "Device Debug Token mode enabled. Register the UUID below in Firebase App Check, then tap Retry."
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("enable_device_debug_token_button")
+                                            ) {
+                                                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Switch to Device Debug Token")
+                                            }
+                                        }
+                                        if (appCheckStatus.deviceDebugToken.isNotBlank()) {
+                                            SelectionContainer {
+                                                Text(
+                                                    text = appCheckStatus.deviceDebugToken,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        clipboardManager.setText(AnnotatedString(appCheckStatus.deviceDebugToken))
+                                                        Toast.makeText(context, "Debug token copied", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.testTag("copy_debug_token_button")
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Copy Token")
+                                                }
+                                                if (appCheckStatus.projectId.isNotBlank()) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            val url = "https://console.firebase.google.com/project/${appCheckStatus.projectId}/appcheck/apps"
+                                                            runCatching {
+                                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Open Firebase App Check")
+                                                    }
+                                                }
+                                                TextButton(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            val res = testAppCheckToken(context)
+                                                            appCheckTestMsg = res.fold(
+                                                                onSuccess = { tok -> "App Check token obtained (${tok.take(12)}...)." },
+                                                                onFailure = { exc -> "App Check check failed: ${exc.localizedMessage}" }
+                                                            )
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text("Test Token")
+                                                }
+                                            }
+                                        }
+                                        if (appCheckTestMsg != null) {
+                                            Text(
+                                                text = appCheckTestMsg.orEmpty(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             TextButton(onClick = onAnalyzeAttempts) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
