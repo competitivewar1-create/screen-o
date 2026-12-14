@@ -145,6 +145,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+            configureAppCheck(this, intent)
+        }
         pendingLaunchAction.value = intent.getStringExtra(EXTRA_ACTION)
     }
 }
@@ -252,6 +255,29 @@ private fun AtelierApp(
             }
             else -> null
         }
+    }
+
+    DisposableEffect(lifecycleOwner, settings.autoCheckUpdates, settings.githubRepoSlug, settings.dismissedReleaseTag) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START && settings.autoCheckUpdates) {
+                val slug = GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
+                val stale = (System.currentTimeMillis() - settings.lastUpdateCheckAt) > 5 * 60_000L
+                if (slug.isNotBlank() && stale) {
+                    scope.launch {
+                        val checkResult = GitHubUpdateChecker.checkForUpdate(slug)
+                        settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+                        if (checkResult is com.example.data.UpdateCheckResult.UpdateAvailable) {
+                            val rel = checkResult.release
+                            if (rel.tagName != settings.dismissedReleaseTag) {
+                                availableUpdate = rel
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val storageStats by produceState(
