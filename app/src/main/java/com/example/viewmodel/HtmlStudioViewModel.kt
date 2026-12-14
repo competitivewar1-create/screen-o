@@ -2,9 +2,12 @@ package com.example.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiCoachUiState
+import com.example.ai.SscGeminiCoachService
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.StudySuiteRepository
 import com.example.data.local.PanDrawDatabase
@@ -13,7 +16,9 @@ import com.example.model.HtmlDocumentSummary
 import com.example.model.HtmlReaderTheme
 import com.example.util.HtmlStarterTemplate
 import com.example.util.HtmlUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +55,11 @@ class HtmlStudioViewModel(
     private val _uiState = MutableStateFlow(HtmlViewerUiState())
     val uiState: StateFlow<HtmlViewerUiState> = _uiState.asStateFlow()
 
+    private val _aiState = MutableStateFlow<AiCoachUiState>(AiCoachUiState.Idle)
+    val aiState: StateFlow<AiCoachUiState> = _aiState.asStateFlow()
+
+    private val aiCoachService by lazy { SscGeminiCoachService() }
+
     val htmlDocuments: StateFlow<List<HtmlDocumentSummary>> =
         repository?.htmlDocuments?.stateIn(
             scope = viewModelScope,
@@ -58,6 +68,7 @@ class HtmlStudioViewModel(
         ) ?: MutableStateFlow(emptyList())
 
     private var debouncedSaveJob: Job? = null
+    private var aiJob: Job? = null
 
     init {
         if (repository != null) {
@@ -316,5 +327,110 @@ class HtmlStudioViewModel(
             interactionCount = state.interactionCount
         )
         _uiState.update { it.copy(lastSavedAt = System.currentTimeMillis()) }
+    }
+
+    fun clearAiState() {
+        aiJob?.cancel()
+        _aiState.value = AiCoachUiState.Idle
+    }
+
+    fun analyzeStudyProgress(
+        statsJson: String,
+        onSuccessJson: (String) -> Unit = {},
+        onErrorMsg: (String) -> Unit = {},
+    ) {
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            _aiState.value = AiCoachUiState.Loading
+            try {
+                val report = aiCoachService.analyzeAttemptStats(statsJson)
+                _aiState.value = AiCoachUiState.CoachReady(report)
+                onSuccessJson(report.rawJson)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("HtmlStudioVM", "Gemini coach analysis timed out", e)
+                val msg = "AI analysis timed out. Please check your connection and try again."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("HtmlStudioVM", "Gemini coach analysis failed", e)
+                val msg = e.localizedMessage ?: "Failed to analyze study progress."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            }
+        }
+    }
+
+    fun generateLineFactsAndQuiz(
+        subjectName: String,
+        chapterName: String,
+        existingFacts: List<String> = emptyList(),
+        weakSampleQuestions: List<String> = emptyList(),
+        onSuccessJson: (String) -> Unit = {},
+        onErrorMsg: (String) -> Unit = {},
+    ) {
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            _aiState.value = AiCoachUiState.Loading
+            try {
+                val pack = aiCoachService.generateChapterLineFactsAndQuiz(
+                    subjectName = subjectName,
+                    chapterName = chapterName,
+                    existingFacts = existingFacts,
+                    weakSampleQuestions = weakSampleQuestions
+                )
+                _aiState.value = AiCoachUiState.LineFactsReady(pack)
+                onSuccessJson(pack.rawJson)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("HtmlStudioVM", "Gemini chapter generation timed out", e)
+                val msg = "AI chapter facts generation timed out. Please try again."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("HtmlStudioVM", "Gemini chapter generation failed", e)
+                val msg = e.localizedMessage ?: "Failed to generate line-by-line facts."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            }
+        }
+    }
+
+    fun askStudyCoach(
+        title: String,
+        userPrompt: String,
+        telemetryContext: String = "",
+        onSuccessText: (String) -> Unit = {},
+        onErrorMsg: (String) -> Unit = {},
+    ) {
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            _aiState.value = AiCoachUiState.Loading
+            try {
+                val answer = aiCoachService.streamStudyHelp(
+                    userPrompt = userPrompt,
+                    telemetryContext = telemetryContext,
+                    onChunk = { partial ->
+                        _aiState.value = AiCoachUiState.Streaming(partial)
+                    }
+                )
+                _aiState.value = AiCoachUiState.TextReady(title = title, answerText = answer)
+                onSuccessText(answer)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("HtmlStudioVM", "Gemini study coach timed out", e)
+                val msg = "AI coach timed out. Please try again."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("HtmlStudioVM", "Gemini study coach failed", e)
+                val msg = e.localizedMessage ?: "AI Coach request failed."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            }
+        }
     }
 }

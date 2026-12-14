@@ -107,7 +107,7 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 .notebox{background:var(--aibg);border:1px solid var(--ai);border-radius:14px;padding:12px 14px;margin:10px 0;font-size:.92rem}
 .subhead{margin:16px 0 6px;padding:6px 10px;background:var(--opt);border-left:3px solid var(--accent);border-radius:8px;color:var(--accent);font-weight:700;font-size:.95rem}
 .pfs body{font-size:18px}
-</style>
+.segbar{display:flex;height:10px;border-radius:999px;background:var(--track,rgba(128,128,128,.22));overflow:hidden;margin:8px 0 6px;gap:1px}.seg-ok{background:#16a34a;height:100%;transition:width .25s}.seg-mid{background:#f59e0b;height:100%;transition:width .25s}.seg-bad{background:#ef4444;height:100%;transition:width .25s}.legend{display:flex;flex-wrap:wrap;gap:8px;font-size:.78rem;color:var(--muted);margin:2px 0 4px}.ai-panel{background:var(--card);border:1.5px solid var(--accent);border-radius:16px;padding:15px;margin:10px 0}.ai-box{background:var(--aibg);border:1px solid var(--accent);border-radius:12px;padding:12px;margin-top:8px;font-size:.9rem;line-height:1.55}.ai-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:.76rem;font-weight:700;background:var(--accent);color:#fff}.ai-inline{margin-top:8px;padding:10px 12px;border-radius:11px;background:var(--aibg);border:1px dashed var(--accent);font-size:.88rem;line-height:1.5}.ai-err{margin-top:8px;padding:10px 12px;border-radius:11px;background:rgba(239,68,68,.12);border:1px solid var(--bad);color:var(--bad);font-size:.88rem}select.inp{appearance:auto}</style>
 </head>
 <body>
 <div class="wrap">
@@ -131,7 +131,7 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
       <button data-tab="plan" onclick="goTab('plan')">📅 7-दिन</button>
       <button data-tab="read" onclick="goTab('read')">📖 पढ़ें</button>
       <button data-tab="quiz" onclick="goTab('quiz')">🎯 क्विज़</button>
-      <button data-tab="search" onclick="goTab('search')">🔎 खोज/⭐</button>
+      <button data-tab="ai" onclick="goTab('ai')">🤖 AI कोच</button><button data-tab="search" onclick="goTab('search')">🔎 खोज/⭐</button>
     </div>
   </div>
   <div id="app"></div>
@@ -281,7 +281,19 @@ function qfBoxHtml(si,gi,openByDefault){
   if(!list||!list.length)return '';
   const g=SUBJ[si].G[gi];
   const ecoWarn=(si===5||si===6)?'<div style="font-size:.82rem;color:var(--muted);margin-top:4px">💡 इस अध्याय में MCQ से छूटे हुए महत्वपूर्ण तथ्यों का सार जोड़ा गया है।</div>':'';
-  return '<details class="qf"'+(openByDefault?' open':'')+'><summary>⚡ Quick Facts — '+esc(g.n)+' ('+list.length+' मुख्य बिंदु) ▾</summary>'+ecoWarn+'<ul>'+list.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>';
+  const aiPack=getSavedAiChapter(si,gi);
+  const aiFacts=aiPack&&Array.isArray(aiPack.facts)?aiPack.facts:[];
+  const aiMcqs=aiPack&&Array.isArray(aiPack.mcqs)?aiPack.mcqs:[];
+  const totalPts=list.length+aiFacts.length;
+  let aiHtml='';
+  if(aiFacts.length){
+    aiHtml+='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--accent)"><span class="ai-badge">✨ Gemini AI Line-by-Line ('+aiFacts.length+')</span><ul>'+aiFacts.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';
+  }
+  const btnRow='<div class="row" style="margin-top:8px">'
+    +'<button class="btn sm" onclick="triggerAiChapter('+si+','+gi+')">✨ AI से Line-by-Line Facts + MCQs बनाएँ</button>'
+    +(aiMcqs.length?'<button class="btn sm ok" onclick="playAiChapterQuiz('+si+','+gi+')">🎯 AI MCQs क्विज़ ('+aiMcqs.length+')</button>':'')
+    +'</div><div id="ai_qf_status_'+si+'_'+gi+'"></div>';
+  return '<details class="qf"'+(openByDefault?' open':'')+'><summary>⚡ Quick Facts — '+esc(g.n)+' ('+totalPts+' मुख्य बिंदु) ▾</summary>'+ecoWarn+'<ul>'+list.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+aiHtml+btnRow+'</details>';
 }
 
 // 7-Day Study Plan Definition
@@ -357,6 +369,7 @@ function goTab(tab){
   else if(tab==='plan')planView();
   else if(tab==='read')readPickSubject();
   else if(tab==='quiz')quizPickSubject();
+  else if(tab==='ai')aiCoachUI();
   else if(tab==='search')searchUI();
 }
 
@@ -381,6 +394,7 @@ function readCardHtml(c,num){
     +(c.q.e?'<div class="exp" style="margin-top:8px">'+B(c,'e')+'</div>':'')
     +(c.q.d?'<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-weight:700">📘 विस्तृत व्याख्या</summary><div class="exp det">'+esc(c.q.d)+'</div></details>':'')
     +(c.q.x?'<div class="exp ai"><b>ℹ️ अतिरिक्त नोट:</b> '+esc(c.q.x)+'</div>':'')
+    +'<div style="margin-top:8px"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 AI से आसान भाषा में समझें</button><div id="ai_card_'+c.id+'"></div></div>'
     +'</div>';
 }
 
@@ -441,20 +455,28 @@ function home(){
     +'<button class="pillbtn" onclick="weakGlobalUI()"><b>🧠 कमज़ोर ('+weakCnt+')</b><small>✅ याद: '+totalMast+'</small></button>'
     +'</div>';
 
-  // Per-subject clean cards with progress bars
+  const an=computeStudyAnalytics();
+  h+='<div class="card ai-panel" style="padding:14px 16px">'
+    +'<div class="meta"><span class="ai-badge">🤖 AI प्रयास विश्लेषण & प्रगति</span>'
+    +'<span style="font-weight:700;color:var(--accent)">सटीकता: '+(an.attempted?an.accuracy+'%':'—')+'</span></div>'
+    +segBar(an.easyCnt,an.midCnt,an.weakCnt,an.total)
+    +'<div class="legend"><span>🟢 आसान/पक्का: <b>'+an.easyCnt+'</b></span><span>🟡 प्रगति पर: <b>'+an.midCnt+'</b></span><span>🔴 कमज़ोर: <b>'+an.weakCnt+'</b></span><span>⚪ शेष: <b>'+an.unseenCnt+'</b></span></div>'
+    +'<div class="row" style="margin-top:8px">'
+    +'<button class="btn sm" onclick="goTab(\'ai\')">✨ Gemini AI कोच खोलें</button>'
+    +(an.weakestChap?'<button class="btn sm ghost" onclick="readChapter('+an.weakestChap.si+','+an.weakestChap.gi+')">🎯 कमज़ोर: '+esc(an.weakestChap.name)+'</button>':'')
+    +'</div></div>';
+
+  // Per-subject clean cards with segmented Easy/Mid/Weak progress bars
   h+='<h3 style="margin:12px 0 6px">📚 सभी विषय ('+ALL.length+' सवाल)</h3>';
-  SUBJ.forEach((s,si)=>{
-    const list=BYS[si];
-    const cov=list.filter(c=>isCovered(c.id,a,m,b,r)).length;
-    const mst=list.filter(c=>isMastered(c.id,m,b)).length;
-    const pct=list.length?Math.round(cov/list.length*100):0;
+  an.subjects.forEach(st=>{
+    const s=SUBJ[st.si];
     h+='<div class="card" style="padding:14px 16px">'
-      +'<div class="meta" style="color:var(--text)"><b style="font-size:1.12rem">'+N(s)+'</b><span class="tag" style="margin:0">'+list.length+' सवाल · '+s.G.length+' अध्याय</span></div>'
-      +bar(pct)
-      +'<div class="meta"><span>पढ़े/हल: '+cov+' ('+pct+'%)</span><span>✅ पक्का याद: '+mst+'</span></div>'
+      +'<div class="meta" style="color:var(--text)"><b style="font-size:1.12rem">'+N(s)+'</b><span class="tag" style="margin:0">'+st.total+' सवाल · सटीकता '+(st.attempted?st.accuracy+'%':'नया')+'</span></div>'
+      +segBar(st.easyCnt,st.midCnt,st.weakCnt,st.total)
+      +'<div class="meta"><span>🟢 याद: '+st.easyCnt+' · 🟡 पढ़े: '+st.midCnt+' · 🔴 कमज़ोर: '+st.weakCnt+'</span><span>'+st.covPct+'%</span></div>'
       +'<div class="row" style="margin-top:8px">'
-      +'<button class="btn sm ghost" onclick="openSubjectRead('+si+')">📖 रीड मोड</button>'
-      +'<button class="btn sm" onclick="openSubjectQuiz('+si+')">🎯 क्विज़ / अध्याय</button>'
+      +'<button class="btn sm ghost" onclick="openSubjectRead('+st.si+')">📖 रीड मोड</button>'
+      +'<button class="btn sm" onclick="openSubjectQuiz('+st.si+')">🎯 क्विज़ / अध्याय</button>'
       +'</div></div>';
   });
 
@@ -864,6 +886,7 @@ function showQuiz(){
   if(q.e)h+='<div class="exp" style="display:'+dsp+'"><b>📖 '+esc(c.ref)+':</b> '+B(c,'e')+'</div>';
   if(q.d)h+='<div class="exp det" style="display:'+dsp+'"><b>📝 विस्तृत व्याख्या:</b> '+esc(q.d)+'</div>';
   if(q.x)h+='<div class="exp ai" style="display:'+dsp+'"><b>🤖 AI नोट:</b> '+esc(q.x)+'</div>';
+  h+='<div class="exp" style="display:'+dsp+'"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 Gemini AI से आसान ट्रिक / व्याख्या लें</button><div id="ai_card_'+c.id+'"></div></div>';
   h+='<div class="navrow">'+(cur>0?'<button class="btn ghost" id="prev">← पिछला</button>':'')
     +'<button class="btn" id="next" style="display:'+(hh?'inline-flex':'none')+'">'+(cur===pool.length-1?'परिणाम देखें 🏁':'अगला प्रश्न →')+'</button></div></div>'
     +'<p class="swipe">👈 स्वाइप: बाएँ = अगला · दाएँ = पिछला · कुंजी 1–4</p>';
@@ -1130,7 +1153,7 @@ function exportPayload(){
   return JSON.stringify({
     v:2,t:Date.now(),
     att:attGet(),mem:memGet(),best:bestGet(),
-    box:bx(),bm:bm(),read:rdGet(),day:getActiveDay()
+    box:bx(),bm:bm(),read:rdGet(),day:getActiveDay(),aiChap:aiChapGet(),aiRep:aiReportGet()
   });
 }
 function applyBackupObject(d){
@@ -1142,6 +1165,8 @@ function applyBackupObject(d){
   if(d.bm)ls.set('r_bm',d.bm);
   if(d.read)ls.set('r_read',d.read);
   if(d.day)ls.set('ssc_plan_day',d.day);
+  if(d.aiChap)ls.set('p1_ai_chap',d.aiChap);
+  if(d.aiRep)ls.set('p1_ai_report',d.aiRep);
 }
 function dataUI(){
   inQuiz=false;RC=null;VIEW_FN=dataUI;setTabUI('search');
@@ -1208,7 +1233,7 @@ function confirmReset(){
     b.textContent='⚠️ पक्का? साफ़ करने के लिए दोबारा टैप करें';
     return;
   }
-  ['p1_sess','p1_best','p1_mem','p1_att','r_box','r_bm','r_read','ssc_plan_day'].forEach(k=>ls.del(k));
+  ['p1_sess','p1_best','p1_mem','p1_att','r_box','r_bm','r_read','ssc_plan_day','p1_ai_chap','p1_ai_report'].forEach(k=>ls.del(k));
   toast('🗑 सारी प्रगति साफ़ हो गई');
   home();
 }
@@ -1241,6 +1266,324 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('fullscreenchange',fsLabel);
 document.addEventListener('webkitfullscreenchange',fsLabel);
+
+
+// ---------------- ATTEMPT ANALYTICS & INBUILT GEMINI AI COACH ----------------
+const aiChapGet=()=>ls.get('p1_ai_chap')||{};
+function getSavedAiChapter(si,gi){return aiChapGet()[si+'_'+gi]||null;}
+function saveAiChapter(si,gi,facts,mcqs){
+  const map=aiChapGet(), key=si+'_'+gi, prev=map[key]||{facts:[],mcqs:[]};
+  const mergedFacts=[...(prev.facts||[])];
+  (facts||[]).forEach(f=>{if(f&&!mergedFacts.includes(f))mergedFacts.push(f)});
+  const mergedMcqs=[...(prev.mcqs||[])];
+  (mcqs||[]).forEach(m=>{
+    if(m&&m.p&&!mergedMcqs.some(x=>x.p===m.p))mergedMcqs.push(m);
+  });
+  map[key]={facts:mergedFacts,mcqs:mergedMcqs,ts:Date.now()};
+  ls.set('p1_ai_chap',map);
+  return map[key];
+}
+const aiReportGet=()=>ls.get('p1_ai_report')||null;
+
+function segBar(easy,mid,bad,total){
+  const t=Math.max(1,total||1);
+  const wE=Math.round(easy/t*100), wM=Math.round(mid/t*100), wB=Math.round(bad/t*100);
+  return '<div class="segbar">'
+    +(wE>0?'<div class="seg-ok" style="width:'+wE+'%"></div>':'')
+    +(wM>0?'<div class="seg-mid" style="width:'+wM+'%"></div>':'')
+    +(wB>0?'<div class="seg-bad" style="width:'+wB+'%"></div>':'')
+    +'</div>';
+}
+
+function computeStudyAnalytics(){
+  const a=attGet(), m=memGet(), b=bx(), r=rdGet();
+  let totalAtt=0, totalCorr=0, easyCnt=0, midCnt=0, weakCnt=0, unseenCnt=0;
+  const subjects=[];
+  let weakestChap=null, easiestChap=null;
+
+  SUBJ.forEach((s,si)=>{
+    const list=BYS[si]||[];
+    let sAtt=0, sCorr=0, sEasy=0, sMid=0, sWeak=0, sCov=0;
+    list.forEach(c=>{
+      const attItem=a[c.id];
+      if(attItem){sAtt+=(attItem.a||0);sCorr+=(attItem.c||0);}
+      const cov=isCovered(c.id,a,m,b,r);
+      if(cov)sCov++;
+      if(isMastered(c.id,m,b))sEasy++;
+      else if(isWeakId(c.id,m,b))sWeak++;
+      else if(cov)sMid++;
+    });
+    totalAtt+=sAtt; totalCorr+=sCorr;
+    easyCnt+=sEasy; midCnt+=sMid; weakCnt+=sWeak;
+    const sUnseen=Math.max(0,list.length-sEasy-sMid-sWeak);
+    unseenCnt+=sUnseen;
+    const sAcc=sAtt?Math.round(sCorr/sAtt*100):0;
+    const sCovPct=list.length?Math.round(sCov/list.length*100):0;
+    subjects.push({si,name:s.n,total:list.length,attempted:sAtt,correct:sCorr,accuracy:sAcc,cov:sCov,covPct:sCovPct,easyCnt:sEasy,midCnt:sMid,weakCnt:sWeak,unseenCnt:sUnseen});
+
+    s.G.forEach((g,gi)=>{
+      const gList=(BYG[si]&&BYG[si][gi])?BYG[si][gi]:[];
+      if(!gList.length)return;
+      let gAtt=0,gCorr=0,gWeak=0,gEasy=0,gCov=0;
+      gList.forEach(c=>{
+        const ai=a[c.id];
+        if(ai){gAtt+=ai.a||0;gCorr+=ai.c||0;}
+        if(isCovered(c.id,a,m,b,r))gCov++;
+        if(isWeakId(c.id,m,b))gWeak++;
+        else if(isMastered(c.id,m,b))gEasy++;
+      });
+      const gAcc=gAtt?Math.round(gCorr/gAtt*100):0;
+      const weakScore=gWeak*3+(gAtt&&gAcc<65?(100-gAcc):0);
+      if(!weakestChap||weakScore>weakestChap.weakScore){
+        weakestChap={si,gi,name:g.n,subj:s.n,weak:gWeak,acc:gAcc,att:gAtt,weakScore,total:gList.length};
+      }
+      const easyScore=(gList.length<=45?20:0)+(gAcc>=70?gAcc:0)+(gEasy*2)-(gWeak*4);
+      if(gCov<gList.length&&(!easiestChap||easyScore>easiestChap.easyScore)){
+        easiestChap={si,gi,name:g.n,subj:s.n,easyScore,acc:gAcc,total:gList.length,cov:gCov};
+      }
+    });
+  });
+
+  const acc=totalAtt?Math.round(totalCorr/totalAtt*100):0;
+  return {total:ALL.length,attempted:totalAtt,correct:totalCorr,accuracy:acc,easyCnt,midCnt,weakCnt,unseenCnt,subjects,weakestChap,easiestChap};
+}
+
+let AI_PENDING=null;
+let AI_COACH_ERR=null;
+let AI_SEL_SUBJ=6;
+let AI_SEL_CHAP=0;
+let AI_CARD_TARGET=null;
+let AI_CHAP_TARGET=null;
+
+function aiCoachUI(){
+  inQuiz=false;RC=null;VIEW_FN=aiCoachUI;setTabUI('ai');
+  const an=computeStudyAnalytics();
+  const rep=aiReportGet();
+  if(!SUBJ[AI_SEL_SUBJ])AI_SEL_SUBJ=0;
+  if(!SUBJ[AI_SEL_SUBJ].G[AI_SEL_CHAP])AI_SEL_CHAP=0;
+  const savedPack=getSavedAiChapter(AI_SEL_SUBJ,AI_SEL_CHAP);
+
+  let h='<button class="homebtn" onclick="home()">← होम</button>';
+  h+='<div class="card hero">'
+    +'<div class="meta"><span class="ai-badge">✨ Gemini AI कोच & प्रयास विश्लेषण</span>'
+    +'<span style="font-weight:700">दिन '+getActiveDay()+'/7</span></div>'
+    +'<p style="margin:6px 0 8px;color:var(--muted);font-size:.9rem">आपके असली प्रयासों (Attempts), गलत/कमज़ोर सवालों, रीडिंग और मास्टरी के आधार पर <b>Weak vs Easy</b> सुझाव व किसी भी अध्याय के लिए <b>Line-by-Line Facts + AI Quiz</b>.</p>'
+    +segBar(an.easyCnt,an.midCnt,an.weakCnt,an.total)
+    +'<div class="legend"><span>🟢 आसान/याद: <b>'+an.easyCnt+'</b></span><span>🟡 प्रगति पर: <b>'+an.midCnt+'</b></span><span>🔴 कमज़ोर: <b>'+an.weakCnt+'</b></span><span>📊 सटीकता: <b>'+(an.attempted?an.accuracy+'%':'—')+'</b></span></div>'
+    +'<div class="row" style="margin-top:10px">'
+    +'<button class="btn" onclick="runGeminiCoach()"'+(AI_PENDING==='coach'?' disabled':'')+'>'+(AI_PENDING==='coach'?'⏳ Gemini AI विश्लेषण कर रहा है...':'✨ Gemini AI से मेरा विश्लेषण कराएँ')+'</button>'
+    +(an.weakCnt?'<button class="btn ok" onclick="weakGlobalUI()">🧠 कमज़ोर सेट खोलें ('+an.weakCnt+')</button>':'')
+    +'</div>';
+  if(AI_COACH_ERR)h+='<div class="ai-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
+  if(rep){
+    h+='<div class="ai-box">'
+      +'<div class="meta"><b style="color:var(--accent)">🤖 Gemini रिपोर्ट: '+esc(rep.readinessLabel||'तैयारी')+'</b><button class="btn sm ghost" onclick="runGeminiCoach()">🔄 ताज़ा करें</button></div>'
+      +'<p style="margin:6px 0">'+esc(rep.coachSummary||'')+'</p>'
+      +(rep.weakFocus?'<p style="margin:4px 0"><b>🔴 कमज़ोर फ़ोकस:</b> '+esc(rep.weakFocus)+'</p>':'')
+      +(rep.easyWins?'<p style="margin:4px 0"><b>🟢 आसान/तेज़ बूस्ट:</b> '+esc(rep.easyWins)+'</p>':'')
+      +(Array.isArray(rep.actionSteps)&&rep.actionSteps.length?'<ul style="margin:6px 0 8px 18px;padding:0">'+rep.actionSteps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>':'')
+      +'<div class="row">'
+      +'<button class="btn sm" onclick="launchAiSuggested('+Number(rep.suggestedSubjectIndex||0)+',\''+esc(rep.suggestedMode||'weak_quiz')+'\')">🚀 '+esc(rep.recommendedAction||'सुझावित अभ्यास शुरू करें')+'</button>'
+      +'</div></div>';
+  }else{
+    h+='<div class="notebox">'
+      +(an.weakestChap?'<div>🔴 <b>कमज़ोर अध्याय:</b> '+esc(an.weakestChap.subj)+' › '+esc(an.weakestChap.name)+' ('+an.weakestChap.weak+' कमज़ोर)</div>':'')
+      +(an.easiestChap?'<div style="margin-top:4px">🟢 <b>आसान/तेज़ जीत:</b> '+esc(an.easiestChap.subj)+' › '+esc(an.easiestChap.name)+' ('+an.easiestChap.total+' सवाल)</div>':'')
+      +'</div>';
+  }
+  h+='</div>';
+
+  // Line-by-Line Quick Facts + Quiz Generator Card
+  h+='<div class="card">'
+    +'<b style="font-size:1.04rem">📖 किसी भी अध्याय के Line-by-Line Facts + AI Quiz बनाएँ</b>'
+    +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.86rem">अगर किसी छोटे अध्याय (जैसे अर्थव्यवस्था, पर्यावरण या कोई कमजोर टॉपिक) में किताब की हर लाइन के अलग तथ्य चाहिए, तो Gemini AI से 8–12 वन-लाइनर + 4–5 नए MCQ अभी बनाएँ (हमेशा के लिए ऑफ़लाइन सेव होंगे)।</p>'
+    +'<div class="row">'
+    +'<select id="aiSubjSel" class="inp" style="flex:1" onchange="AI_SEL_SUBJ=+this.value;AI_SEL_CHAP=0;aiCoachUI()">'
+    +SUBJ.map((s,idx)=>'<option value="'+idx+'"'+(idx===AI_SEL_SUBJ?' selected':'')+'>'+esc(s.n)+'</option>').join('')
+    +'</select>'
+    +'<select id="aiChapSel" class="inp" style="flex:1" onchange="AI_SEL_CHAP=+this.value;aiCoachUI()">'
+    +SUBJ[AI_SEL_SUBJ].G.map((g,idx)=>'<option value="'+idx+'"'+(idx===AI_SEL_CHAP?' selected':'')+'>'+esc(g.n)+'</option>').join('')
+    +'</select></div>'
+    +'<div class="row" style="margin-top:8px">'
+    +'<button class="btn" onclick="triggerAiChapter(AI_SEL_SUBJ,AI_SEL_CHAP)"'+(AI_PENDING==='chap'?' disabled':'')+'>'+(AI_PENDING==='chap'?'⏳ Gemini AI तथ्य लिख रहा है...':'✨ Line-by-Line Facts + MCQs बनाएँ')+'</button>'
+    +(savedPack&&savedPack.mcqs&&savedPack.mcqs.length?'<button class="btn ok" onclick="playAiChapterQuiz(AI_SEL_SUBJ,AI_SEL_CHAP)">🎯 AI MCQs खेलें ('+savedPack.mcqs.length+')</button>':'')
+    +'</div>'
+    +'<div id="ai_qf_status_'+AI_SEL_SUBJ+'_'+AI_SEL_CHAP+'"></div>';
+  if(savedPack&&savedPack.facts&&savedPack.facts.length){
+    h+='<div class="ai-box"><b>✨ सेव किए गए AI Line-by-Line तथ्य ('+savedPack.facts.length+')</b><ul style="margin:6px 0 0 18px;padding:0">'
+      +savedPack.facts.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul></div>';
+  }
+  h+='</div>';
+
+  // Per-subject Progress Bars (Weakest -> Strongest)
+  h+='<div class="card"><b style="font-size:1.04rem">📊 विषय-वार Weak vs Easy प्रगति बार</b>';
+  const sorted=an.subjects.slice().sort((x,y)=>(x.accuracy-y.accuracy)||(x.covPct-y.covPct));
+  sorted.forEach(st=>{
+    h+='<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">'
+      +'<div class="meta" style="color:var(--text)"><b>'+esc(st.name)+'</b><span>सटीकता: '+(st.attempted?st.accuracy+'%':'0%')+' · '+st.covPct+'% कवर</span></div>'
+      +segBar(st.easyCnt,st.midCnt,st.weakCnt,st.total)
+      +'<div class="meta"><span>🟢 आसान/याद: '+st.easyCnt+' · 🔴 कमज़ोर: '+st.weakCnt+'</span>'
+      +'<button class="btn sm ghost" onclick="openSubjectRead('+st.si+')">पढ़ें</button></div>'
+      +'</div>';
+  });
+  h+='</div>';
+
+  $('app').innerHTML=h;toTop();
+}
+
+function runGeminiCoach(){
+  if(typeof AtelierAiBridge==='undefined'||!AtelierAiBridge.requestCoachAnalysis){
+    toast('✨ Gemini AI Android App के HTML Studio में काम करता है');
+    return;
+  }
+  AI_PENDING='coach';AI_COACH_ERR=null;
+  const an=computeStudyAnalytics();
+  const payload=JSON.stringify({
+    activeDay:getActiveDay(),
+    totalQuestions:an.total,
+    attempted:an.attempted,
+    accuracyPercent:an.accuracy,
+    easyMastered:an.easyCnt,
+    moderateInProgress:an.midCnt,
+    weakWrong:an.weakCnt,
+    weakestChapter:an.weakestChap,
+    easiestChapter:an.easiestChap,
+    subjects:an.subjects.map(s=>({si:s.si,name:s.name,total:s.total,attempted:s.attempted,acc:s.accuracy,easy:s.easyCnt,weak:s.weakCnt,covPct:s.covPct}))
+  });
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+  AtelierAiBridge.requestCoachAnalysis(payload);
+}
+
+function launchAiSuggested(si,mode){
+  const safeSi=(si>=0&&si<SUBJ.length)?si:0;
+  if(mode==='weak_quiz'){
+    const m=memGet(),b=bx(),wk=(BYS[safeSi]||[]).filter(c=>isWeakId(c.id,m,b));
+    if(wk.length){begin(wk,SUBJ[safeSi].n+' · AI कमज़ोर अभ्यास',true,null,safeSi);return;}
+  }
+  if(mode==='read_facts'){openSubjectRead(safeSi);return;}
+  if(mode==='recall'){mkRecall(BYS[safeSi]||[],SUBJ[safeSi].n+' · AI रिकॉल',home,'होम');return;}
+  startLeftAll(safeSi);
+}
+
+function triggerAiChapter(si,gi){
+  if(typeof AtelierAiBridge==='undefined'||!AtelierAiBridge.requestChapterLineFacts){
+    toast('✨ Gemini AI Android App के HTML Studio में काम करता है');
+    return;
+  }
+  const s=SUBJ[si], g=s&&s.G[gi];if(!g)return;
+  AI_PENDING='chap';AI_COACH_ERR=null;AI_CHAP_TARGET={si,gi};
+  const statusEl=$('ai_qf_status_'+si+'_'+gi);
+  if(statusEl)statusEl.innerHTML='<div class="ai-box">⏳ Gemini AI इस अध्याय के Line-by-Line Facts + नए MCQs बना रहा है...</div>';
+  const m=memGet(), gList=(BYG[si]&&BYG[si][gi])?BYG[si][gi]:[];
+  const weakSamples=gList.filter(c=>m[c.id]&&m[c.id].b<3).slice(0,5).map(c=>c.q.p);
+  const existing=[...getChapterQF(si,gi),...((getSavedAiChapter(si,gi)||{}).facts||[])].slice(0,10);
+  AtelierAiBridge.requestChapterLineFacts(JSON.stringify({
+    subjectName:s.n,
+    chapterName:g.n,
+    existingFacts:existing,
+    weakSamples:weakSamples
+  }));
+}
+
+function registerAiMcqs(si,gi,mcqs){
+  if(!Array.isArray(mcqs))return [];
+  const chName=SUBJ[si]&&SUBJ[si].G[gi]?SUBJ[si].G[gi].n:'AI';
+  return mcqs.map((q,idx)=>{
+    const item={
+      id:'ai_'+si+'_'+gi+'_'+idx,
+      si,gi,
+      sec:chName+' · Gemini MCQs',
+      ref:'Gemini AI Line Quiz',
+      q:{p:q.p,o:q.o,e:q.e||''}
+    };
+    ID_MAP[item.id]=item;
+    return item;
+  });
+}
+function hydrateAllAiMcqs(){
+  const m=aiChapGet();
+  Object.keys(m).forEach(k=>{
+    const parts=k.split('_');
+    if(parts.length===2&&m[k]&&Array.isArray(m[k].mcqs)){
+      registerAiMcqs(+parts[0],+parts[1],m[k].mcqs);
+    }
+  });
+}
+hydrateAllAiMcqs();
+function playAiChapterQuiz(si,gi){
+  const pack=getSavedAiChapter(si,gi);
+  if(!pack||!pack.mcqs||!pack.mcqs.length){toast('पहले AI MCQs बनाएँ');return;}
+  const list=registerAiMcqs(si,gi,pack.mcqs);
+  begin(list,'🤖 AI Quiz: '+(SUBJ[si]?SUBJ[si].G[gi].n:'अध्याय'),false,null,si);
+}
+
+function askAiExplainCard(id){
+  const c=ID_MAP[id];if(!c)return;
+  const box=$('ai_card_'+id);
+  if(typeof AtelierAiBridge==='undefined'||!AtelierAiBridge.requestQuestionHelp){
+    if(box)box.innerHTML='<div class="ai-err">Gemini AI Android App के HTML Studio में उपलब्ध है।</div>';
+    return;
+  }
+  AI_PENDING='help';AI_CARD_TARGET=id;
+  if(box)box.innerHTML='<div class="ai-inline">⏳ Gemini AI सरल हिंदी ट्रिक लिख रहा है...</div>';
+  const req=JSON.stringify({
+    title:'सवाल की आसान व्याख्या',
+    prompt:'इस SSC सवाल को बहुत आसान भाषा में समझाएं और याद रखने की शॉर्ट ट्रिक बताएं:\nप्रश्न: '+c.q.p+'\nसही उत्तर: '+c.q.o[0]+(c.q.e?'\nविवरण: '+c.q.e:''),
+    context:(SUBJ[c.si]?SUBJ[c.si].n:'')+' › '+(c.sec||'')
+  });
+  AtelierAiBridge.requestQuestionHelp(req);
+}
+
+window.__onGeminiCoachResult=function(jsonStr){
+  AI_PENDING=null;AI_COACH_ERR=null;
+  try{
+    const obj=JSON.parse(jsonStr);
+    ls.set('p1_ai_report',obj);
+    toast('✅ Gemini AI विश्लेषण तैयार है');
+  }catch(e){
+    AI_COACH_ERR='AI डेटा पढ़ने में त्रुटि: '+e.message;
+  }
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+};
+
+window.__onGeminiChapterResult=function(jsonStr){
+  AI_PENDING=null;AI_COACH_ERR=null;
+  try{
+    const obj=JSON.parse(jsonStr);
+    const tgt=AI_CHAP_TARGET||{si:AI_SEL_SUBJ,gi:AI_SEL_CHAP};
+    saveAiChapter(tgt.si,tgt.gi,obj.lineFacts||[],obj.mcqs||[]);
+    toast('✅ '+(obj.lineFacts||[]).length+' Line-by-Line Facts + '+(obj.mcqs||[]).length+' MCQs जुड़ गए');
+    renderCurrent();
+  }catch(e){
+    AI_COACH_ERR='AI चैप्टर डेटा त्रुटि: '+e.message;
+    renderCurrent();
+  }
+};
+
+window.__onGeminiHelpResult=function(answerText){
+  AI_PENDING=null;
+  const box=AI_CARD_TARGET?$('ai_card_'+AI_CARD_TARGET):null;
+  if(box){
+    box.innerHTML='<div class="ai-inline"><b>🤖 Gemini AI:</b><br>'+esc(answerText).replace(/\n/g,'<br>')+'</div>';
+  }
+};
+
+window.__onGeminiAiError=function(errMsg){
+  const kind=AI_PENDING;
+  AI_PENDING=null;
+  AI_COACH_ERR=errMsg||'Gemini AI से कनेक्ट नहीं हो सका';
+  if(kind==='help'&&AI_CARD_TARGET){
+    const box=$('ai_card_'+AI_CARD_TARGET);
+    if(box)box.innerHTML='<div class="ai-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
+  }else if(kind==='chap'&&AI_CHAP_TARGET){
+    const sEl=$('ai_qf_status_'+AI_CHAP_TARGET.si+'_'+AI_CHAP_TARGET.gi);
+    if(sEl)sEl.innerHTML='<div class="ai-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
+  }else if(VIEW_FN===aiCoachUI){
+    aiCoachUI();
+  }else{
+    toast('⚠️ '+AI_COACH_ERR);
+  }
+};
 
 // Boot
 lgL();

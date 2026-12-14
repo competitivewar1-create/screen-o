@@ -48,6 +48,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BorderColor
@@ -131,12 +132,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ai.SscStudyTelemetryParser
 import com.example.model.HtmlDocumentSummary
 import com.example.model.HtmlReaderTheme
 import com.example.model.NotebookFolderSummary
+import com.example.ui.components.HtmlAiCoachSheet
 import com.example.util.HtmlStarterTemplate
 import com.example.viewmodel.HtmlStudioViewModel
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
@@ -598,6 +602,27 @@ private class AtelierHtmlBridge(
     }
 }
 
+private class AtelierAiBridge(
+    private val onAnalyzeProgress: (statsJson: String) -> Unit,
+    private val onGenerateChapterFacts: (reqJson: String) -> Unit,
+    private val onAskQuestion: (reqJson: String) -> Unit,
+) {
+    @JavascriptInterface
+    fun requestCoachAnalysis(statsJson: String) {
+        onAnalyzeProgress(statsJson)
+    }
+
+    @JavascriptInterface
+    fun requestChapterLineFacts(reqJson: String) {
+        onGenerateChapterFacts(reqJson)
+    }
+
+    @JavascriptInterface
+    fun requestQuestionHelp(reqJson: String) {
+        onAskQuestion(reqJson)
+    }
+}
+
 private data class HtmlConsoleEntry(
     val level: String,
     val message: String,
@@ -622,11 +647,13 @@ fun HtmlViewerScreen(
     onToggleSplitView: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val aiState by viewModel.aiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
+    var showAiCoachSheet by remember { mutableStateOf(false) }
     var showCodeSplit by remember { mutableStateOf(false) }
     var showConsoleDrawer by remember { mutableStateOf(false) }
     var editedSource by remember(uiState.documentId, uiState.htmlContent) { mutableStateOf(uiState.htmlContent) }
@@ -654,6 +681,7 @@ fun HtmlViewerScreen(
             }
             isInkOverlayActive -> isInkOverlayActive = false
             showCodeSplit -> showCodeSplit = false
+            showAiCoachSheet -> showAiCoachSheet = false
             showBookmarksSheet -> showBookmarksSheet = false
             showResetDialog -> showResetDialog = false
             else -> {
@@ -688,6 +716,90 @@ fun HtmlViewerScreen(
                 persistImmediately = delta > 0
             )
         }
+    }
+
+    val aiBridge = remember(viewModel) {
+        AtelierAiBridge(
+            onAnalyzeProgress = { statsJson ->
+                viewModel.analyzeStudyProgress(
+                    statsJson = statsJson,
+                    onSuccessJson = { resultJson ->
+                        webViewRef?.post {
+                            webViewRef?.evaluateJavascript(
+                                "window.__onGeminiCoachResult && window.__onGeminiCoachResult(${JSONObject.quote(resultJson)});",
+                                null
+                            )
+                        }
+                    },
+                    onErrorMsg = { err ->
+                        webViewRef?.post {
+                            webViewRef?.evaluateJavascript(
+                                "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
+                                null
+                            )
+                        }
+                    }
+                )
+            },
+            onGenerateChapterFacts = { reqJson ->
+                val obj = runCatching { JSONObject(reqJson) }.getOrNull()
+                val subj = obj?.optString("subjectName", "SSC GS").orEmpty().ifBlank { "SSC GS" }
+                val chap = obj?.optString("chapterName", "General").orEmpty().ifBlank { "General" }
+                val existingArr = obj?.optJSONArray("existingFacts") ?: JSONArray()
+                val existing = (0 until existingArr.length()).mapNotNull { existingArr.optString(it).takeIf { s -> s.isNotBlank() } }
+                val weakArr = obj?.optJSONArray("weakSamples") ?: JSONArray()
+                val weakSamples = (0 until weakArr.length()).mapNotNull { weakArr.optString(it).takeIf { s -> s.isNotBlank() } }
+                viewModel.generateLineFactsAndQuiz(
+                    subjectName = subj,
+                    chapterName = chap,
+                    existingFacts = existing,
+                    weakSampleQuestions = weakSamples,
+                    onSuccessJson = { resultJson ->
+                        webViewRef?.post {
+                            webViewRef?.evaluateJavascript(
+                                "window.__onGeminiChapterResult && window.__onGeminiChapterResult(${JSONObject.quote(resultJson)});",
+                                null
+                            )
+                        }
+                    },
+                    onErrorMsg = { err ->
+                        webViewRef?.post {
+                            webViewRef?.evaluateJavascript(
+                                "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
+                                null
+                            )
+                        }
+                    }
+                )
+            },
+            onAskQuestion = { reqJson ->
+                val obj = runCatching { JSONObject(reqJson) }.getOrNull()
+                val title = obj?.optString("title", "AI Help").orEmpty().ifBlank { "AI Help" }
+                val prompt = obj?.optString("prompt", "").orEmpty().ifBlank { reqJson }
+                val ctx = obj?.optString("context", "").orEmpty()
+                viewModel.askStudyCoach(
+                    title = title,
+                    userPrompt = prompt,
+                    telemetryContext = ctx,
+                    onSuccessText = { ans ->
+                        webViewRef?.post {
+                            webViewRef?.evaluateJavascript(
+                                "window.__onGeminiHelpResult && window.__onGeminiHelpResult(${JSONObject.quote(ans)});",
+                                null
+                            )
+                        }
+                    },
+                    onErrorMsg = { err ->
+                        webViewRef?.post {
+                            webViewRef?.evaluateJavascript(
+                                "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
+                                null
+                            )
+                        }
+                    }
+                )
+            }
+        )
     }
 
     Scaffold(
@@ -744,6 +856,16 @@ fun HtmlViewerScreen(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showAiCoachSheet = true },
+                            modifier = Modifier.testTag("html_ai_coach_button")
+                        ) {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = "Gemini AI Study Coach",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 isInkOverlayActive = !isInkOverlayActive
@@ -940,6 +1062,7 @@ fun HtmlViewerScreen(
                                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                     settings.textZoom = uiState.zoomPercent
                                     addJavascriptInterface(bridge, "AtelierBridge")
+                                    addJavascriptInterface(aiBridge, "AtelierAiBridge")
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                                             if (consoleMessage != null) {
@@ -1395,6 +1518,46 @@ fun HtmlViewerScreen(
                 }
             }
         }
+    }
+
+    if (showAiCoachSheet) {
+        val telemetry = remember(uiState.savedLocalStorageJson) {
+            SscStudyTelemetryParser.summarizeLocalStorage(uiState.savedLocalStorageJson)
+        }
+        HtmlAiCoachSheet(
+            documentTitle = uiState.title,
+            telemetry = telemetry,
+            aiState = aiState,
+            onAnalyzeAttempts = {
+                val statsJson = JSONObject().apply {
+                    put("activeDay", telemetry.activeDay)
+                    put("attemptsCount", telemetry.attemptsCount)
+                    put("correctCount", telemetry.correctCount)
+                    put("wrongCount", telemetry.wrongCount)
+                    put("accuracyPercent", telemetry.accuracyPercent)
+                    put("weakCount", telemetry.weakCount)
+                    put("masteredCount", telemetry.masteredCount)
+                    put("readCount", telemetry.readCount)
+                    put("bookmarkCount", telemetry.bookmarkCount)
+                }.toString()
+                viewModel.analyzeStudyProgress(statsJson)
+            },
+            onGenerateChapterFacts = { subj, chap ->
+                viewModel.generateLineFactsAndQuiz(
+                    subjectName = subj,
+                    chapterName = chap
+                )
+            },
+            onAskQuestion = { q ->
+                val ctx = "Day ${telemetry.activeDay}, Attempts: ${telemetry.attemptsCount}, Accuracy: ${telemetry.accuracyPercent}%, Weak: ${telemetry.weakCount}, Mastered: ${telemetry.masteredCount}, Read: ${telemetry.readCount}"
+                viewModel.askStudyCoach(
+                    title = "Gemini AI Answer",
+                    userPrompt = q,
+                    telemetryContext = ctx
+                )
+            },
+            onDismiss = { showAiCoachSheet = false }
+        )
     }
 
     if (showResetDialog) {
