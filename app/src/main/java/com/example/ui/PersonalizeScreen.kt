@@ -1387,17 +1387,47 @@ private fun GitHubAutoUpdateSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        @Suppress("DEPRECATION")
+        val clipboardManager = LocalClipboardManager.current
         val signingSha1 = remember(context) { getAppSigningSha1(context) }
         StorageBreakdownRow(
             label = "Installed Build",
             value = "v${BuildConfig.VERSION_NAME} (b${BuildConfig.CI_BUILD_NUMBER})",
             highlight = true
         )
-        if (signingSha1.isNotBlank()) {
+        if (BuildConfig.BUILD_COMMIT_SHA.isNotBlank()) {
             StorageBreakdownRow(
-                label = "Signing SHA-1",
-                value = signingSha1.take(23) + "…"
+                label = "Build Commit",
+                value = BuildConfig.BUILD_COMMIT_SHA
             )
+        }
+        if (signingSha1.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        clipboardManager.setText(AnnotatedString(signingSha1))
+                        Toast.makeText(context, "Signing SHA-1 copied", Toast.LENGTH_SHORT).show()
+                    }
+                    .padding(vertical = 4.dp)
+                    .testTag("copy_signing_sha1_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    StorageBreakdownRow(
+                        label = "Signing SHA-1 (tap to copy)",
+                        value = signingSha1.take(20) + "…"
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "Copy Signing SHA-1",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
         ToggleSettingRow(
             label = "Auto-check GitHub Releases on launch",
