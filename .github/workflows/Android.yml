@@ -51,8 +51,21 @@ jobs:
 
           raw = os.environ.get("GOOGLE_SERVICES_JSON", "").strip().lstrip("\ufeff")
           if not raw:
-              print("GOOGLE_SERVICES_JSON secret is empty; using repo file if present.")
-              sys.exit(0)
+              if os.path.exists("app/google-services.json"):
+                  try:
+                      with open("app/google-services.json", "r", encoding="utf-8") as f:
+                          existing = json.load(f)
+                      if existing.get("project_info", {}).get("project_id") == "remixed-project-id":
+                          print("::error::app/google-services.json is still a placeholder (remixed-project-id). Add valid JSON to GOOGLE_SERVICES_JSON secret or update app/google-services.json.")
+                          sys.exit(1)
+                      print("GOOGLE_SERVICES_JSON secret is empty; using committed app/google-services.json.")
+                      sys.exit(0)
+                  except Exception as exc:
+                      print(f"::error::Committed app/google-services.json is unreadable: {exc}")
+                      sys.exit(1)
+              else:
+                  print("::error::Missing app/google-services.json! Push app/google-services.json to GitHub OR add it as the GOOGLE_SERVICES_JSON repository secret so Firebase/Gemini AI works.")
+                  sys.exit(1)
 
           def try_parse(text):
               t = text.strip().replace("\u201c", '"').replace("\u201d", '"')

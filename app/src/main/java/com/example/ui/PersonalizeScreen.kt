@@ -1348,8 +1348,13 @@ private fun GitHubAutoUpdateSection(
     val effectiveDefaultRepo = remember(settings.githubRepoSlug) {
         GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
     }
-    var repoInput by remember(settings.githubRepoSlug) {
+    var repoInput by remember {
         mutableStateOf(settings.githubRepoSlug.ifBlank { BuildConfig.GITHUB_REPO })
+    }
+    LaunchedEffect(settings.githubRepoSlug) {
+        if (repoInput.isBlank() && settings.githubRepoSlug.isNotBlank()) {
+            repoInput = settings.githubRepoSlug
+        }
     }
     var isChecking by remember { mutableStateOf(false) }
     var checkMessage by remember { mutableStateOf<String?>(null) }
@@ -1472,7 +1477,13 @@ private fun GitHubAutoUpdateSection(
             }
         } else if (effectiveDefaultRepo.isNotBlank()) {
             Text(
-                text = "Watching $effectiveDefaultRepo/releases",
+                text = "Watching public releases at $effectiveDefaultRepo/releases",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                text = "AI Studio APK builds start with no linked repo — enter your public owner/repo above or install from GitHub Actions once.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

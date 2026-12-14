@@ -294,4 +294,36 @@ class ScreenInkFeaturesTest {
         vm.resetView()
         assertEquals(1.0f, vm.uiState.value.zoom, 0.01f)
     }
+
+    @Test
+    fun githubUpdateChecker_detectsFirstReleaseOverLocalBuild() {
+        val firstCiRelease = com.example.model.GitHubReleaseInfo(
+            tagName = "v1.2+build1",
+            releaseName = "Atelier v1.2 (Build 1)",
+            body = "",
+            apkDownloadUrl = "https://github.com/user/repo/releases/download/v1.2+build1/app-debug.apk",
+            htmlUrl = "https://github.com/user/repo/releases/tag/v1.2+build1",
+            buildNumber = com.example.data.GitHubUpdateChecker.extractBuildNumber("v1.2+build1"),
+            publishedAt = ""
+        )
+        assertEquals(1, firstCiRelease.buildNumber)
+        assertTrue(
+            com.example.data.GitHubUpdateChecker.isRemoteNewer(
+                remote = firstCiRelease,
+                installedBuildNumber = 0,
+                installedVersionName = "1.2"
+            )
+        )
+        assertFalse(
+            com.example.data.GitHubUpdateChecker.isRemoteNewer(
+                remote = firstCiRelease,
+                installedBuildNumber = 1,
+                installedVersionName = "1.2"
+            )
+        )
+        assertEquals(
+            "octocat/atelier-android",
+            com.example.data.GitHubUpdateChecker.cleanRepoSlug("https://github.com/octocat/atelier-android.git/")
+        )
+    }
 }

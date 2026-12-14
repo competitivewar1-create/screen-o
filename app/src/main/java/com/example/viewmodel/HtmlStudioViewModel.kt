@@ -50,6 +50,7 @@ data class HtmlViewerUiState(
 
 class HtmlStudioViewModel(
     private val repository: StudySuiteRepository? = null,
+    private val appContext: Context? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HtmlViewerUiState())
@@ -58,7 +59,7 @@ class HtmlStudioViewModel(
     private val _aiState = MutableStateFlow<AiCoachUiState>(AiCoachUiState.Idle)
     val aiState: StateFlow<AiCoachUiState> = _aiState.asStateFlow()
 
-    private val aiCoachService by lazy { SscGeminiCoachService() }
+    private val aiCoachService by lazy { SscGeminiCoachService(appContext) }
 
     val htmlDocuments: StateFlow<List<HtmlDocumentSummary>> =
         repository?.htmlDocuments?.stateIn(
@@ -93,7 +94,7 @@ class HtmlStudioViewModel(
                         drawingDao = db.savedDrawingDao(),
                         htmlDao = db.htmlDocumentDao()
                     )
-                    return HtmlStudioViewModel(repo) as T
+                    return HtmlStudioViewModel(repo, appContext) as T
                 }
             }
     }

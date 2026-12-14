@@ -1,7 +1,9 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
@@ -155,7 +157,28 @@ object SscStudyTelemetryParser {
     }
 }
 
-class SscGeminiCoachService {
+class SscGeminiCoachService(
+    private val appContext: Context? = null,
+) {
+
+    private fun ensureFirebaseReady() {
+        val ctx = appContext ?: return
+        if (FirebaseApp.getApps(ctx).isEmpty()) {
+            configureAppCheck(ctx, null)
+        }
+        if (FirebaseApp.getApps(ctx).isEmpty()) {
+            val appIdRes = ctx.resources.getIdentifier("google_app_id", "string", ctx.packageName)
+            val hasGoogleAppId = appIdRes != 0 && runCatching { ctx.getString(appIdRes).isNotBlank() }.getOrDefault(false)
+            if (!hasGoogleAppId) {
+                throw IllegalStateException(
+                    "Firebase config (google-services.json) missing in this APK build. Install the latest AI Studio APK, or add app/google-services.json / GOOGLE_SERVICES_JSON secret in GitHub."
+                )
+            }
+            throw IllegalStateException(
+                "FirebaseApp could not initialize in this process. Please restart or reinstall the app."
+            )
+        }
+    }
 
     private val coachSchema = Schema.obj(
         properties = mapOf(
@@ -310,6 +333,7 @@ class SscGeminiCoachService {
     }
 
     suspend fun analyzeAttemptStats(statsJson: String): SscCoachReport {
+        ensureFirebaseReady()
         val prompt = buildString {
             appendLine("Analyze this student's SSC Quiz & Reading telemetry JSON and give smart Weak vs Easy topic advice.")
             appendLine("Subjects index mapping: 0=Polity, 1=Science, 2=Geography, 3=History, 4=Static GK, 5=Environment, 6=Economy.")
@@ -353,6 +377,7 @@ class SscGeminiCoachService {
         existingFacts: List<String> = emptyList(),
         weakSampleQuestions: List<String> = emptyList(),
     ): ChapterLineFactsPack {
+        ensureFirebaseReady()
         val prompt = buildString {
             appendLine("Generate extra SSC GS Line-by-Line Revision Facts and MCQs for:")
             appendLine("Subject: $subjectName")
@@ -437,6 +462,7 @@ class SscGeminiCoachService {
         telemetryContext: String,
         onChunk: (String) -> Unit,
     ): String {
+        ensureFirebaseReady()
         val fullPrompt = buildString {
             appendLine("Student's current SSC preparation context:")
             appendLine(telemetryContext.take(3000))

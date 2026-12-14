@@ -20,20 +20,27 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val appContext = context.applicationContext ?: context
+        val firebaseApp = if (FirebaseApp.getApps(appContext).isEmpty()) {
+            FirebaseApp.initializeApp(appContext)
+        } else {
+            FirebaseApp.getInstance()
+        }
+        if (firebaseApp == null) {
+            Log.e(TAG, "FirebaseApp.initializeApp returned null; google_app_id resource is missing from this APK build.")
+            return
         }
 
-        val siteKeyResId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
-        val recaptchaSiteKey = if (siteKeyResId != 0) context.getString(siteKeyResId).trim() else ""
+        val siteKeyResId = appContext.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", appContext.packageName)
+        val recaptchaSiteKey = if (siteKeyResId != 0) appContext.getString(siteKeyResId).trim() else ""
 
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-            val metaPrefs = context.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+            val metaPrefs = appContext.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
 
             if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                val prefs = context.getSharedPreferences(
+                val persistenceKey = firebaseApp.persistenceKey
+                val prefs = appContext.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
@@ -55,8 +62,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             } else if (recaptchaSiteKey.isNotBlank()) {
                 // On sideloaded/GitHub debug APKs opened directly on a real phone without a harness token,
                 // prefer RecaptchaAppCheckProviderFactory over generating an unregistered random debug UUID.
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                context.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+                val persistenceKey = firebaseApp.persistenceKey
+                appContext.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
                     .edit()
                     .remove(DEBUG_SECRET_KEY)
                     .commit()

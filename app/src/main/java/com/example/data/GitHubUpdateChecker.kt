@@ -28,6 +28,7 @@ object GitHubUpdateChecker {
         val trimmed = raw.trim()
             .removePrefix("https://github.com/")
             .removePrefix("http://github.com/")
+            .trim('/')
             .removeSuffix(".git")
             .trim('/')
         val parts = trimmed.split('/')
@@ -47,11 +48,33 @@ object GitHubUpdateChecker {
         if (repo.isBlank()) return@withContext UpdateCheckResult.RepoNotConfigured
 
         try {
-            val latestJson = fetchJson("https://api.github.com/repos/$repo/releases/latest")
-                ?: fetchLatestFromList("https://api.github.com/repos/$repo/releases?per_page=1")
-                ?: return@withContext UpdateCheckResult.Error("No GitHub releases found for $repo yet.")
+            val latestRes = fetchJson("https://api.github.com/repos/$repo/releases/latest")
+            val releaseObj = when {
+                latestRes.json != null -> latestRes.json
+                latestRes.statusCode == 404 -> {
+                    val listRes = fetchLatestFromList("https://api.github.com/repos/$repo/releases?per_page=1")
+                    if (listRes.json != null) {
+                        listRes.json
+                    } else {
+                        return@withContext UpdateCheckResult.Error(
+                            when (listRes.statusCode) {
+                                403, 429 -> "GitHub API rate limit reached. Please try again in a few minutes."
+                                404 -> "No public GitHub releases found for $repo yet (ensure the repo is Public and Actions published a Release)."
+                                200 -> "No published GitHub releases found for $repo yet."
+                                else -> "GitHub update check failed (HTTP ${listRes.statusCode})."
+                            }
+                        )
+                    }
+                }
+                latestRes.statusCode == 403 || latestRes.statusCode == 429 -> {
+                    return@withContext UpdateCheckResult.Error("GitHub API rate limit reached. Please try again in a few minutes.")
+                }
+                else -> {
+                    return@withContext UpdateCheckResult.Error("GitHub update check failed (HTTP ${latestRes.statusCode}).")
+                }
+            }
 
-            val info = parseReleaseJson(latestJson, repo)
+            val info = parseReleaseJson(releaseObj, repo)
                 ?: return@withContext UpdateCheckResult.Error("Could not parse latest release metadata.")
 
             if (isRemoteNewer(info, installedBuildNumber, installedVersionName)) {
@@ -137,7 +160,9 @@ object GitHubUpdateChecker {
         return 0
     }
 
-    private fun fetchJson(urlString: String): JSONObject? {
+    private data class HttpJsonResult(val statusCode: Int, val json: JSONObject?)
+
+    private fun fetchJson(urlString: String): HttpJsonResult {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
@@ -146,18 +171,19 @@ object GitHubUpdateChecker {
             setRequestProperty("User-Agent", "Atelier-Android-Updater")
         }
         return try {
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (code in 200..299) {
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
-                JSONObject(text)
+                HttpJsonResult(code, JSONObject(text))
             } else {
-                null
+                HttpJsonResult(code, null)
             }
         } finally {
             conn.disconnect()
         }
     }
 
-    private fun fetchLatestFromList(urlString: String): JSONObject? {
+    private fun fetchLatestFromList(urlString: String): HttpJsonResult {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
@@ -166,12 +192,13 @@ object GitHubUpdateChecker {
             setRequestProperty("User-Agent", "Atelier-Android-Updater")
         }
         return try {
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (code in 200..299) {
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
                 val arr = JSONArray(text)
-                if (arr.length() > 0) arr.optJSONObject(0) else null
+                HttpJsonResult(code, if (arr.length() > 0) arr.optJSONObject(0) else null)
             } else {
-                null
+                HttpJsonResult(code, null)
             }
         } finally {
             conn.disconnect()
