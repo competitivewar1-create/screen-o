@@ -18,6 +18,7 @@ import com.example.model.CanvasLayer
 import com.example.model.CanvasStyle
 import com.example.model.DrawingElement
 import com.example.model.HtmlDocumentSummary
+import com.example.model.HtmlReaderTheme
 import com.example.model.NotebookFolderSummary
 import com.example.model.NotebookPageData
 import com.example.model.NotebookSummary
@@ -119,6 +120,7 @@ interface StudySuiteRepository {
     val htmlDocuments: Flow<List<HtmlDocumentSummary>> get() = flowOf(emptyList())
     suspend fun importHtml(uri: Uri): HtmlDocumentEntity? = null
     suspend fun createHtmlDocument(title: String, htmlContent: String): HtmlDocumentEntity? = null
+    suspend fun syncBundledHtmlWorkspace(): HtmlDocumentEntity? = null
     suspend fun getHtmlDocument(id: Long): HtmlDocumentEntity? = null
     suspend fun saveHtmlProgress(
         id: Long,
@@ -721,6 +723,51 @@ class LocalStudySuiteRepository(
             )
             resolvedHtmlDao.getById(id)
         }
+
+    override suspend fun syncBundledHtmlWorkspace(): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
+        val bundledSourceUri = "asset://ssc_master_workspace.html"
+        val bundledTitle = "SSC मास्टर (6,099 + 7-Day + Read)"
+        val syncResult = HtmlUtils.syncBundledAssetHtml(
+            context = context,
+            assetName = "ssc_master_workspace.html",
+            destFileName = "ssc_master_workspace.html"
+        ) ?: return@withContext null
+
+        val existing = resolvedHtmlDao.getBySourceUri(bundledSourceUri)
+        val now = System.currentTimeMillis()
+        if (existing != null) {
+            if (existing.filePath != syncResult.localPath) {
+                resolvedHtmlDao.upsert(
+                    existing.copy(
+                        filePath = syncResult.localPath,
+                        updatedAt = now
+                    )
+                )
+            } else if (syncResult.changed) {
+                resolvedHtmlDao.touchHtml(existing.id, now)
+            }
+            return@withContext resolvedHtmlDao.getById(existing.id)
+        }
+
+        val prefs = context.getSharedPreferences("atelier_bundled_assets", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("seeded_ssc_master_v2", false)) {
+            return@withContext null
+        }
+
+        val id = resolvedHtmlDao.upsert(
+            HtmlDocumentEntity(
+                title = bundledTitle,
+                filePath = syncResult.localPath,
+                sourceUri = bundledSourceUri,
+                readerTheme = HtmlReaderTheme.DAY.name,
+                isFavorite = true,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        prefs.edit().putBoolean("seeded_ssc_master_v2", true).apply()
+        resolvedHtmlDao.getById(id)
+    }
 
     override suspend fun getHtmlDocument(id: Long): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
         resolvedHtmlDao.getById(id)

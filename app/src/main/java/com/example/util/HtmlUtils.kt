@@ -96,6 +96,36 @@ object HtmlUtils {
         runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
     }
 
+    data class BundledAssetSyncResult(
+        val localPath: String,
+        val changed: Boolean,
+    )
+
+    suspend fun syncBundledAssetHtml(
+        context: Context,
+        assetName: String,
+        destFileName: String,
+    ): BundledAssetSyncResult? = withContext(Dispatchers.IO) {
+        try {
+            val assetBytes = context.assets.open(assetName).use { it.readBytes() }
+            if (assetBytes.isEmpty()) return@withContext null
+            val htmlDir = File(context.filesDir, "html_apps").apply { mkdirs() }
+            val destFile = File(htmlDir, destFileName)
+            val needsWrite = !destFile.exists() ||
+                destFile.length() != assetBytes.size.toLong() ||
+                !destFile.readBytes().contentEquals(assetBytes)
+            if (needsWrite) {
+                destFile.writeBytes(assetBytes)
+            }
+            BundledAssetSyncResult(
+                localPath = destFile.absolutePath,
+                changed = needsWrite
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun writeHtmlContent(filePath: String, content: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val file = File(filePath)

@@ -59,6 +59,14 @@ class HtmlStudioViewModel(
 
     private var debouncedSaveJob: Job? = null
 
+    init {
+        if (repository != null) {
+            viewModelScope.launch {
+                runCatching { repository.syncBundledHtmlWorkspace() }
+            }
+        }
+    }
+
     companion object {
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

@@ -38,6 +38,12 @@ interface HtmlDocumentDao {
     @Query("SELECT * FROM html_documents WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): HtmlDocumentEntity?
 
+    @Query("SELECT * FROM html_documents WHERE sourceUri = :sourceUri LIMIT 1")
+    suspend fun getBySourceUri(sourceUri: String): HtmlDocumentEntity?
+
+    @Query("UPDATE html_documents SET updatedAt = :updatedAt WHERE id = :id")
+    suspend fun touchHtml(id: Long, updatedAt: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: HtmlDocumentEntity): Long
 

@@ -1435,13 +1435,17 @@ private fun injectInitialLocalStorageSeed(rawHtml: String, localStorageJson: Str
         })();
         </script>
     """.trimIndent()
-    return when {
-        rawHtml.contains("<head>", ignoreCase = true) ->
-            rawHtml.replaceFirst(Regex("(?i)<head>"), "<head>\n$seedScript")
-        rawHtml.contains("<body>", ignoreCase = true) ->
-            rawHtml.replaceFirst(Regex("(?i)<body>"), "<body>\n$seedScript")
-        else -> "$seedScript\n$rawHtml"
+    val headIdx = rawHtml.indexOf("<head>", ignoreCase = true)
+    if (headIdx >= 0) {
+        val insertAt = headIdx + "<head>".length
+        return rawHtml.substring(0, insertAt) + "\n" + seedScript + rawHtml.substring(insertAt)
     }
+    val bodyIdx = rawHtml.indexOf("<body>", ignoreCase = true)
+    if (bodyIdx >= 0) {
+        val insertAt = bodyIdx + "<body>".length
+        return rawHtml.substring(0, insertAt) + "\n" + seedScript + rawHtml.substring(insertAt)
+    }
+    return "$seedScript\n$rawHtml"
 }
 
 private fun buildThemeInjectJs(theme: HtmlReaderTheme): String {
