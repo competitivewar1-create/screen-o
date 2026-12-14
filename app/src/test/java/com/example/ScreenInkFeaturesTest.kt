@@ -326,4 +326,85 @@ class ScreenInkFeaturesTest {
             com.example.data.GitHubUpdateChecker.cleanRepoSlug("https://github.com/octocat/atelier-android.git/")
         )
     }
+
+    @Test
+    fun htmlAiEditEngine_compactsHugeDataAndAppliesIdempotentPatches() {
+        val giantDataLine = "const QUIZ_BANK = [" + "{'q':'test'},".repeat(12_000) + "];"
+        val bigHtml = """
+            <!DOCTYPE html>
+            <html>
+            <head><title>Quiz</title><style>body{color:#111;}</style></head>
+            <body>
+            <div id="app"><h1>Welcome</h1></div>
+            <script>
+            $giantDataLine
+            function renderScore() { return 42; }
+            </script>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val contextForAi = com.example.ai.HtmlAiEditEngine.buildHtmlContextForAi(
+            rawHtml = bigHtml,
+            userPrompt = "renderScore ko update karo aur dark timer widget lagao",
+            consoleErrors = listOf("[L9] ReferenceError: timer is not defined"),
+            maxChars = 12_000
+        )
+        assertTrue(contextForAi.contains("LARGE_HTML_PATCH_MODE"))
+        assertTrue(contextForAi.contains("COMPACTED_DATA_LINE"))
+        assertTrue(contextForAi.contains("renderScore"))
+        assertTrue(contextForAi.contains("ReferenceError"))
+        assertTrue(contextForAi.length <= 12_500)
+
+        // Guard rejects full_rewrite on large HTML
+        val blockedRewrite = com.example.ai.HtmlAiEditEngine.applyEditPlan(
+            bigHtml,
+            com.example.ai.HtmlEditPlan(
+                summary = "bad rewrite",
+                mode = "full_rewrite",
+                fullHtml = "<html><body>tiny</body></html>"
+            )
+        )
+        assertEquals(0, blockedRewrite.appliedCount)
+        assertEquals(bigHtml, blockedRewrite.updatedHtml)
+
+        // Patch ops apply cleanly and preserve giant data line
+        val plan = com.example.ai.HtmlAiEditEngine.parseEditPlan(
+            """
+            {
+              "summary": "Added neon timer & updated renderScore",
+              "mode": "patch_ops",
+              "operations": [
+                {"type": "inject_style", "idHint": "timer-css", "target": "", "content": "#timer{color:#0f0;}"},
+                {"type": "append_body", "idHint": "", "target": "", "content": "<div id='timer'>00:00</div>"},
+                {"type": "inject_script", "idHint": "timer-js", "target": "", "content": "console.log('timer v1');"},
+                {"type": "replace_exact", "idHint": "", "target": "function renderScore() { return 42; }", "content": "function renderScore() { return 99; }"}
+              ]
+            }
+            """.trimIndent()
+        )
+        val res1 = com.example.ai.HtmlAiEditEngine.applyEditPlan(bigHtml, plan)
+        assertEquals(4, res1.appliedCount)
+        assertTrue(res1.failedTargets.isEmpty())
+        assertTrue(res1.updatedHtml.contains("QUIZ_BANK"))
+        assertTrue(res1.updatedHtml.contains("return 99;"))
+        assertTrue(res1.updatedHtml.contains("<style id=\"timer-css\">\n#timer{color:#0f0;}\n</style>"))
+
+        // Idempotent follow-up edit replaces style-id in place instead of duplicating
+        val plan2 = com.example.ai.HtmlAiEditEngine.parseEditPlan(
+            """
+            {
+              "summary": "Updated timer color",
+              "mode": "patch_ops",
+              "operations": [
+                {"type": "inject_style", "idHint": "timer-css", "target": "", "content": "#timer{color:#ff0;}"}
+              ]
+            }
+            """.trimIndent()
+        )
+        val res2 = com.example.ai.HtmlAiEditEngine.applyEditPlan(res1.updatedHtml, plan2)
+        assertEquals(1, res2.appliedCount)
+        assertFalse(res2.updatedHtml.contains("#timer{color:#0f0;}"))
+        assertTrue(res2.updatedHtml.contains("#timer{color:#ff0;}"))
+    }
 }

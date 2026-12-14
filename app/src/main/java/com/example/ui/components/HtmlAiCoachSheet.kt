@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,8 +25,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
@@ -34,11 +39,13 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,9 +59,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +89,11 @@ fun HtmlAiCoachSheet(
     documentTitle: String,
     telemetry: SscLocalAttemptSummary,
     aiState: AiCoachUiState,
+    htmlSizeChars: Int = 0,
+    consoleErrors: List<String> = emptyList(),
+    undoEditCount: Int = 0,
+    onEditHtml: (String) -> Unit = {},
+    onUndoHtmlEdit: () -> Unit = {},
     onAnalyzeAttempts: () -> Unit,
     onGenerateChapterFacts: (subjectName: String, chapterName: String) -> Unit,
     onAskQuestion: (String) -> Unit,
@@ -89,6 +103,9 @@ fun HtmlAiCoachSheet(
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    var activeMode by rememberSaveable { mutableIntStateOf(0) } // 0 = Edit HTML Architect, 1 = Study Coach
+    var editInstruction by remember { mutableStateOf("") }
+    var lastRequestedEdit by remember { mutableStateOf("") }
     var askInput by remember { mutableStateOf("") }
     var topicSubject by remember { mutableStateOf("अर्थव्यवस्था / पर्यावरण") }
     var topicChapter by remember { mutableStateOf("") }
@@ -100,7 +117,7 @@ fun HtmlAiCoachSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .heightIn(max = 640.dp)
+                .heightIn(max = 680.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -112,7 +129,8 @@ fun HtmlAiCoachSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
@@ -121,7 +139,7 @@ fun HtmlAiCoachSheet(
                     )
                     Column {
                         Text(
-                            text = "Gemini AI Study Coach",
+                            text = if (activeMode == 0) "Gemini HTML Architect" else "Gemini AI Study Coach",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -132,142 +150,283 @@ fun HtmlAiCoachSheet(
                         )
                     }
                 }
-                AssistChip(
-                    onClick = onAnalyzeAttempts,
-                    label = { Text("Day ${telemetry.activeDay}") }
-                )
-            }
-
-            // Live Progress & Attempt Bars
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Attempt Accuracy",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (telemetry.attemptsCount > 0) {
-                                "${telemetry.accuracyPercent}% (${telemetry.correctCount}/${telemetry.attemptsCount})"
-                            } else {
-                                "No quiz attempts yet"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { (telemetry.accuracyPercent / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(CircleShape)
+                if (undoEditCount > 0) {
+                    AssistChip(
+                        onClick = onUndoHtmlEdit,
+                        leadingIcon = {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Undo ($undoEditCount)") },
+                        modifier = Modifier.testTag("ai_sheet_undo_chip")
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                }
+            }
+
+            // Mode Switcher: Edit Any HTML vs Study Coach
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = activeMode == 0,
+                    onClick = { activeMode = 0 },
+                    leadingIcon = { Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Edit HTML (Any Change)") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("ai_mode_edit_html_tab")
+                )
+                FilterChip(
+                    selected = activeMode == 1,
+                    onClick = { activeMode = 1 },
+                    leadingIcon = { Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Study Coach") },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("ai_mode_study_coach_tab")
+                )
+            }
+
+            if (activeMode == 0) {
+                // HTML Architect Capabilities Card
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        StatBadgeChip("Mastered: ${telemetry.masteredCount}", Color(0xFF158062))
-                        StatBadgeChip("Weak: ${telemetry.weakCount}", Color(0xFFD94E34))
-                        StatBadgeChip("Read: ${telemetry.readCount}", MaterialTheme.colorScheme.primary)
-                        StatBadgeChip("⭐ ${telemetry.bookmarkCount}", Color(0xFFD98A1A))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val sizeText = when {
+                                htmlSizeChars >= 1024 * 1024 -> String.format("%.1f MB • Smart Patch", htmlSizeChars / (1024f * 1024f))
+                                htmlSizeChars >= 1024 -> "${htmlSizeChars / 1024} KB • Full + Patch"
+                                else -> "$htmlSizeChars chars"
+                            }
+                            Text(
+                                text = "CSS • Layout • JS Logic • New Widgets • Bug Fix",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = sizeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (consoleErrors.isNotEmpty()) {
+                            AssistChip(
+                                onClick = {
+                                    val msg = "Fix all WebView JS console errors cleanly without breaking existing features."
+                                    lastRequestedEdit = msg
+                                    onEditHtml(msg)
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.BugReport,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("${consoleErrors.size} JS error(s) detected — Tap to Auto-Fix") },
+                                modifier = Modifier.testTag("ai_fix_console_errors_chip")
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = editInstruction,
+                            onValueChange = { editInstruction = it },
+                            label = { Text("Describe ANY HTML / CSS / JS change") },
+                            placeholder = {
+                                Text("e.g., Pomodoro timer add karo, dark neon theme lagao, font bada karo, ya naye MCQs jodo...")
+                            },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_html_edit_input")
+                        )
+
+                        // Quick Power Presets
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val presets = listOf(
+                                "⏱️ Study Timer" to "Add a sleek floating Pomodoro & study timer widget in a draggable corner pill with start/pause/reset and session counter.",
+                                "🎨 Glass UI" to "Modernize the UI with crisp cards, smoother typography, responsive spacing for tablet/phone, and polished button feedback.",
+                                "🌙 Dark/Light Toggle" to "Add a floating Dark / Light high-contrast theme toggle saved in localStorage that keeps all text readable.",
+                                "🔊 Read Aloud (TTS)" to "Add a floating Read Aloud button using browser speechSynthesis (hi-IN/en-IN fallback) to speak the current visible question or section.",
+                                "➕ 5 Quick Quiz Qs" to "Add an interactive quick-practice drawer button with 5 brand-new high-yield SSC questions and instant answer check."
+                            )
+                            presets.forEach { (chipLabel, promptText) ->
+                                AssistChip(
+                                    onClick = { editInstruction = promptText },
+                                    label = { Text(chipLabel) }
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val req = editInstruction.trim()
+                                if (req.isNotEmpty()) {
+                                    lastRequestedEdit = req
+                                    onEditHtml(req)
+                                    editInstruction = ""
+                                }
+                            },
+                            enabled = editInstruction.isNotBlank() && aiState !is AiCoachUiState.Loading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_html_edit_send_button")
+                        ) {
+                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Apply Change to Live HTML", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-            }
-
-            // Primary AI Actions
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onAnalyzeAttempts,
-                    enabled = aiState !is AiCoachUiState.Loading,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ai_analyze_attempts_button")
+            } else {
+                // Study Coach Telemetry + Actions (existing features preserved)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Weak / Easy Suggest")
-                }
-                OutlinedButton(
-                    onClick = {
-                        val chap = topicChapter.trim().ifBlank { "High-Yield NCERT & PYQ Lines" }
-                        onGenerateChapterFacts(topicSubject.trim().ifBlank { "SSC GS" }, chap)
-                    },
-                    enabled = aiState !is AiCoachUiState.Loading,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ai_generate_line_facts_button")
-                ) {
-                    Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Line-by-Line Facts")
-                }
-            }
-
-            // Custom Chapter Input for Line-by-Line Facts & Extra MCQs
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = topicSubject,
-                    onValueChange = { topicSubject = it },
-                    label = { Text("Subject") },
-                    singleLine = true,
-                    modifier = Modifier.weight(0.42f)
-                )
-                OutlinedTextField(
-                    value = topicChapter,
-                    onValueChange = { topicChapter = it },
-                    label = { Text("Chapter / Line topic") },
-                    placeholder = { Text("e.g., पंचवर्षीय योजना") },
-                    singleLine = true,
-                    modifier = Modifier.weight(0.58f)
-                )
-            }
-
-            // Ask Gemini Question Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = askInput,
-                    onValueChange = { askInput = it },
-                    placeholder = { Text("Koi bhi sawal ya topic Hindi/Hinglish mein poochhein...") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ai_ask_input")
-                )
-                IconButton(
-                    onClick = {
-                        val q = askInput.trim()
-                        if (q.isNotEmpty()) {
-                            onAskQuestion(q)
-                            askInput = ""
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Attempt Accuracy (Day ${telemetry.activeDay})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (telemetry.attemptsCount > 0) {
+                                    "${telemetry.accuracyPercent}% (${telemetry.correctCount}/${telemetry.attemptsCount})"
+                                } else {
+                                    "No quiz attempts yet"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                    },
-                    enabled = askInput.isNotBlank() && aiState !is AiCoachUiState.Loading
+                        LinearProgressIndicator(
+                            progress = { (telemetry.accuracyPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(CircleShape)
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StatBadgeChip("Mastered: ${telemetry.masteredCount}", Color(0xFF158062))
+                            StatBadgeChip("Weak: ${telemetry.weakCount}", Color(0xFFD94E34))
+                            StatBadgeChip("Read: ${telemetry.readCount}", MaterialTheme.colorScheme.primary)
+                            StatBadgeChip("⭐ ${telemetry.bookmarkCount}", Color(0xFFD98A1A))
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send to Gemini")
+                    Button(
+                        onClick = onAnalyzeAttempts,
+                        enabled = aiState !is AiCoachUiState.Loading,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_analyze_attempts_button")
+                    ) {
+                        Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Weak / Easy Suggest")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val chap = topicChapter.trim().ifBlank { "High-Yield NCERT & PYQ Lines" }
+                            onGenerateChapterFacts(topicSubject.trim().ifBlank { "SSC GS" }, chap)
+                        },
+                        enabled = aiState !is AiCoachUiState.Loading,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_generate_line_facts_button")
+                    ) {
+                        Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Line-by-Line Facts")
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = topicSubject,
+                        onValueChange = { topicSubject = it },
+                        label = { Text("Subject") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.42f)
+                    )
+                    OutlinedTextField(
+                        value = topicChapter,
+                        onValueChange = { topicChapter = it },
+                        label = { Text("Chapter / Line topic") },
+                        placeholder = { Text("e.g., पंचवर्षीय योजना") },
+                        singleLine = true,
+                        modifier = Modifier.weight(0.58f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = askInput,
+                        onValueChange = { askInput = it },
+                        placeholder = { Text("Koi bhi sawal ya topic Hindi/Hinglish mein poochhein...") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_ask_input")
+                    )
+                    IconButton(
+                        onClick = {
+                            val q = askInput.trim()
+                            if (q.isNotEmpty()) {
+                                onAskQuestion(q)
+                                askInput = ""
+                            }
+                        },
+                        enabled = askInput.isNotBlank() && aiState !is AiCoachUiState.Loading
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send to Gemini")
+                    }
                 }
             }
 
@@ -277,7 +436,11 @@ fun HtmlAiCoachSheet(
             when (aiState) {
                 is AiCoachUiState.Idle -> {
                     Text(
-                        text = "Tap 'Weak / Easy Suggest' to analyze your attempts, or 'Line-by-Line Facts' to generate extra line-by-line revision facts and MCQs for any chapter using inbuilt Gemini AI.",
+                        text = if (activeMode == 0) {
+                            "Gemini can edit CSS, redesign layouts, add interactive JS tools, fix errors, or customize any HTML file safely with instant 1-tap Undo."
+                        } else {
+                            "Tap 'Weak / Easy Suggest' to analyze your attempts, or 'Line-by-Line Facts' to generate extra line-by-line revision facts and MCQs."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -293,7 +456,11 @@ fun HtmlAiCoachSheet(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                         Text(
-                            text = "Gemini AI is analyzing your progress...",
+                            text = if (activeMode == 0) {
+                                "Gemini HTML Architect is modifying your HTML..."
+                            } else {
+                                "Gemini AI is analyzing your progress..."
+                            },
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -313,6 +480,84 @@ fun HtmlAiCoachSheet(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(text = aiState.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+
+                is AiCoachUiState.HtmlEditApplied -> {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF158062).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFF158062).copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_html_edit_success_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF158062)
+                                )
+                                Column {
+                                    Text(
+                                        text = "HTML Updated & Reloaded Live",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF158062)
+                                    )
+                                    Text(
+                                        text = "${aiState.appliedOpsCount} change block(s) saved",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                text = aiState.summary,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            if (aiState.failedTargets.isNotEmpty()) {
+                                Text(
+                                    text = "Note: ${aiState.failedTargets.size} partial snippet(s) skipped while keeping your HTML valid.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (undoEditCount > 0) {
+                                    OutlinedButton(
+                                        onClick = onUndoHtmlEdit,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("ai_html_undo_button")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Undo")
+                                    }
+                                }
+                                Button(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("ai_html_preview_button")
+                                ) {
+                                    Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Preview Live")
+                                }
+                            }
                         }
                     }
                 }
@@ -579,7 +824,15 @@ fun HtmlAiCoachSheet(
                                     }
                                 }
                             }
-                            TextButton(onClick = onAnalyzeAttempts) {
+                            TextButton(
+                                onClick = {
+                                    if (activeMode == 0 && lastRequestedEdit.isNotBlank()) {
+                                        onEditHtml(lastRequestedEdit)
+                                    } else {
+                                        onAnalyzeAttempts()
+                                    }
+                                }
+                            ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Retry")

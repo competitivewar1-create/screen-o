@@ -163,6 +163,7 @@ fun HtmlLibraryTab(
     onImportHtml: () -> Unit,
     onCreateFromTemplate: (String, HtmlStarterTemplate) -> Unit,
     onCreateFromRawHtml: (String, String) -> Unit,
+    onGenerateWithAi: (String, String) -> Unit = { _, _ -> },
     onOpenHtml: (Long) -> Unit,
     onRenameHtml: (Long, String) -> Unit,
     onMoveHtmlToFolder: (Long, Long?) -> Unit,
@@ -314,8 +315,9 @@ fun HtmlLibraryTab(
     if (showCreateDialog) {
         var titleInput by remember { mutableStateOf("") }
         var selectedTemplate by remember { mutableStateOf(HtmlStarterTemplate.STUDY_TRACKER) }
-        var customMode by remember { mutableStateOf(false) }
+        var createMode by remember { mutableStateOf(0) } // 0=Templates, 1=Paste HTML, 2=AI Build
         var rawHtmlInput by remember { mutableStateOf("<!DOCTYPE html>\n<html>\n<body>\n  <h2>My HTML App</h2>\n</body>\n</html>") }
+        var aiPromptInput by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             title = { Text("New HTML Workspace") },
@@ -328,53 +330,79 @@ fun HtmlLibraryTab(
                         value = titleInput,
                         onValueChange = { titleInput = it },
                         label = { Text("Title") },
-                        placeholder = { Text(selectedTemplate.title) },
+                        placeholder = { Text(if (createMode == 2) "AI Generated HTML App" else selectedTemplate.title) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
-                            selected = !customMode,
-                            onClick = { customMode = false },
+                            selected = createMode == 0,
+                            onClick = { createMode = 0 },
                             label = { Text("Templates") }
                         )
                         FilterChip(
-                            selected = customMode,
-                            onClick = { customMode = true },
+                            selected = createMode == 1,
+                            onClick = { createMode = 1 },
                             label = { Text("Paste HTML") }
                         )
+                        FilterChip(
+                            selected = createMode == 2,
+                            onClick = { createMode = 2 },
+                            leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text("Build with AI") },
+                            modifier = Modifier.testTag("create_html_ai_mode_chip")
+                        )
                     }
-                    if (!customMode) {
-                        HtmlStarterTemplate.entries.forEach { tpl ->
-                            val selected = selectedTemplate == tpl
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { selectedTemplate = tpl }
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(tpl.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(tpl.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when (createMode) {
+                        0 -> {
+                            HtmlStarterTemplate.entries.forEach { tpl ->
+                                val selected = selectedTemplate == tpl
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { selectedTemplate = tpl }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(tpl.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(tpl.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        OutlinedTextField(
-                            value = rawHtmlInput,
-                            onValueChange = { rawHtmlInput = it },
-                            label = { Text("HTML Source") },
-                            minLines = 5,
-                            maxLines = 9,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        1 -> {
+                            OutlinedTextField(
+                                value = rawHtmlInput,
+                                onValueChange = { rawHtmlInput = it },
+                                label = { Text("HTML Source") },
+                                minLines = 5,
+                                maxLines = 9,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        else -> {
+                            OutlinedTextField(
+                                value = aiPromptInput,
+                                onValueChange = { aiPromptInput = it },
+                                label = { Text("Describe the HTML app Gemini should build") },
+                                placeholder = { Text("e.g., Interactive SSC Reasoning timer quiz with dark mode, score chart & explanations") },
+                                minLines = 4,
+                                maxLines = 8,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("create_html_ai_prompt_input")
+                            )
+                        }
                     }
                 }
             },
@@ -383,13 +411,14 @@ fun HtmlLibraryTab(
                     onClick = {
                         showCreateDialog = false
                         val finalTitle = titleInput.trim()
-                        if (customMode) {
-                            onCreateFromRawHtml(finalTitle.ifBlank { "Custom HTML" }, rawHtmlInput)
-                        } else {
-                            onCreateFromTemplate(finalTitle.ifBlank { selectedTemplate.title }, selectedTemplate)
+                        when (createMode) {
+                            1 -> onCreateFromRawHtml(finalTitle.ifBlank { "Custom HTML" }, rawHtmlInput)
+                            2 -> onGenerateWithAi(finalTitle, aiPromptInput.trim())
+                            else -> onCreateFromTemplate(finalTitle.ifBlank { selectedTemplate.title }, selectedTemplate)
                         }
-                    }
-                ) { Text("Create & Open") }
+                    },
+                    enabled = createMode != 2 || aiPromptInput.isNotBlank()
+                ) { Text(if (createMode == 2) "Generate & Open" else "Create & Open") }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
@@ -936,9 +965,29 @@ fun HtmlViewerScreen(
                         ) {
                             Icon(
                                 Icons.Default.AutoAwesome,
-                                contentDescription = "Gemini AI Study Coach",
+                                contentDescription = "Gemini AI HTML Architect & Coach",
                                 tint = MaterialTheme.colorScheme.primary
                             )
+                        }
+                        if (uiState.undoEditCount > 0) {
+                            IconButton(
+                                onClick = {
+                                    viewModel.undoLastHtmlEdit { ok, label ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (ok) "Reverted: ${label.orEmpty()}" else "Could not revert HTML"
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("html_undo_edit_button")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = "Undo Last HTML Edit",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { isFullscreen = !isFullscreen },
@@ -1057,6 +1106,22 @@ fun HtmlViewerScreen(
                                         isFullscreen = !isFullscreen
                                     }
                                 )
+                                if (uiState.undoEditCount > 0) {
+                                    DropdownMenuItem(
+                                        text = { Text("Undo Last HTML Edit (${uiState.undoEditCount})") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.undoLastHtmlEdit { ok, label ->
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar(
+                                                        if (ok) "Reverted: ${label.orEmpty()}" else "Could not revert HTML"
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Reload Page") },
                                     leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
@@ -1686,10 +1751,32 @@ fun HtmlViewerScreen(
         val telemetry = remember(uiState.savedLocalStorageJson) {
             SscStudyTelemetryParser.summarizeLocalStorage(uiState.savedLocalStorageJson)
         }
+        val errLogs = remember(consoleLogs.size) {
+            consoleLogs.filter { it.level == "ERR" }.map { "[L${it.line}] ${it.message}" }
+        }
         HtmlAiCoachSheet(
             documentTitle = uiState.title,
             telemetry = telemetry,
             aiState = aiState,
+            htmlSizeChars = uiState.htmlContent.length,
+            consoleErrors = errLogs,
+            undoEditCount = uiState.undoEditCount,
+            onEditHtml = { instruction ->
+                consoleLogs.clear()
+                viewModel.applyAiHtmlEdit(
+                    instruction = instruction,
+                    consoleErrors = errLogs
+                )
+            },
+            onUndoHtmlEdit = {
+                viewModel.undoLastHtmlEdit { ok, label ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (ok) "Reverted: ${label.orEmpty()}" else "Could not revert HTML"
+                        )
+                    }
+                }
+            },
             onAnalyzeAttempts = {
                 val statsJson = JSONObject().apply {
                     put("activeDay", telemetry.activeDay)

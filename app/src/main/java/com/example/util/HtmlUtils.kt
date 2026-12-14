@@ -109,13 +109,23 @@ object HtmlUtils {
         try {
             val assetBytes = context.assets.open(assetName).use { it.readBytes() }
             if (assetBytes.isEmpty()) return@withContext null
+            val crc = java.util.zip.CRC32().apply { update(assetBytes) }.value
+            val assetSignature = "${assetBytes.size}_$crc"
+            val prefs = context.getSharedPreferences("atelier_bundled_assets", Context.MODE_PRIVATE)
+            val sigKey = "asset_sig_$assetName"
+            val lastSyncedSig = prefs.getString(sigKey, null)
+
             val htmlDir = File(context.filesDir, "html_apps").apply { mkdirs() }
             val destFile = File(htmlDir, destFileName)
             val needsWrite = !destFile.exists() ||
-                destFile.length() != assetBytes.size.toLong() ||
-                !destFile.readBytes().contentEquals(assetBytes)
+                (lastSyncedSig != null && lastSyncedSig != assetSignature) ||
+                (lastSyncedSig == null && destFile.length() != assetBytes.size.toLong())
+
             if (needsWrite) {
                 destFile.writeBytes(assetBytes)
+            }
+            if (lastSyncedSig != assetSignature) {
+                prefs.edit().putString(sigKey, assetSignature).apply()
             }
             BundledAssetSyncResult(
                 localPath = destFile.absolutePath,

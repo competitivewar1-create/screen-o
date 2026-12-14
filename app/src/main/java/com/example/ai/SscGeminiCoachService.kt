@@ -49,6 +49,11 @@ sealed interface AiCoachUiState {
     data class CoachReady(val report: SscCoachReport) : AiCoachUiState
     data class LineFactsReady(val pack: ChapterLineFactsPack) : AiCoachUiState
     data class TextReady(val title: String, val answerText: String) : AiCoachUiState
+    data class HtmlEditApplied(
+        val summary: String,
+        val appliedOpsCount: Int,
+        val failedTargets: List<String> = emptyList(),
+    ) : AiCoachUiState
     data class Error(val message: String) : AiCoachUiState
 }
 
@@ -262,9 +267,122 @@ class SscGeminiCoachService(
         thinkingConfig = thinkingConfig { thinkingLevel = level }
     }
 
+    private val htmlEditSchema = Schema.obj(
+        properties = mapOf(
+            "summary" to Schema.string(
+                description = "Concise Hindi/Hinglish/English summary of the exact changes made to the HTML"
+            ),
+            "mode" to Schema.enumeration(
+                values = listOf("patch_ops", "full_rewrite"),
+                description = "Use patch_ops for surgical edits or large HTML files; full_rewrite only for small HTML (<20KB) needing complete redesign"
+            ),
+            "fullHtml" to Schema.string(
+                description = "Complete <!DOCTYPE html>...</html> source ONLY when mode is full_rewrite; empty string when mode is patch_ops"
+            ),
+            "operations" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "type" to Schema.enumeration(
+                            values = listOf(
+                                "inject_style",
+                                "inject_script",
+                                "prepend_body",
+                                "append_body",
+                                "replace_exact",
+                                "insert_before",
+                                "insert_after",
+                                "delete_exact"
+                            ),
+                            description = "Operation type"
+                        ),
+                        "idHint" to Schema.string(
+                            description = "Stable kebab-case id for inject_style/inject_script (e.g. 'gemini-timer-css', 'gemini-timer-js') so follow-up edits update cleanly"
+                        ),
+                        "target" to Schema.string(
+                            description = "Exact verbatim HTML/CSS/JS snippet from the source for replace_exact/insert_before/insert_after/delete_exact; empty for inject_* / prepend_body / append_body"
+                        ),
+                        "content" to Schema.string(
+                            description = "Raw CSS (no <style> wrapper) for inject_style, raw JS (no <script> wrapper) for inject_script, or HTML/code replacement"
+                        )
+                    )
+                ),
+                description = "Ordered list of patch operations to apply sequentially"
+            )
+        ),
+        optionalProperties = listOf("fullHtml", "operations")
+    )
+
+    private val newHtmlAppSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Short descriptive title for the HTML app"),
+            "html" to Schema.string(description = "Complete self-contained single-file <!DOCTYPE html>...</html> with responsive CSS and vanilla JS")
+        )
+    )
+
+    private val architectInstruction = content {
+        text(
+            "You are an elite Frontend & WebApp Architect embedded inside Atelier Android HTML Studio. " +
+                "You can make ANY change to ANY HTML file: UI/UX redesigns, responsive mobile/tablet CSS, dark/neon themes, " +
+                "new interactive widgets (timers, calculators, filters, progress dashboards, TTS, charts, keyboard/stylus shortcuts), " +
+                "adding new quiz questions/flashcards/content, fixing JS runtime bugs, translations, or full rewrites.\n" +
+                "RULES:\n" +
+                "1. When source starts with LARGE_HTML_PATCH_MODE, NEVER choose mode='full_rewrite'; always use mode='patch_ops'.\n" +
+                "2. Prefer inject_style (raw CSS, NO <style> tags) + inject_script (raw JS, NO <script> tags) + prepend_body/append_body whenever adding new styling, UI widgets, overrides, or features — these never fail target matching!\n" +
+                "3. Give every inject_style / inject_script a clear idHint (e.g. 'gemini-pomodoro-css', 'gemini-pomodoro-js') and clean up/reuse IDs cleanly so follow-up edits replace the block in place.\n" +
+                "4. When modifying existing markup/JS directly, use replace_exact/insert_before/insert_after with exact verbatim target snippets from the provided source (NEVER guess compacted lines).\n" +
+                "5. Keep HTML valid, mobile-friendly, and non-destructive to existing localStorage keys and window.AtelierBridge."
+        )
+    }
+
+    private fun htmlEditConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = htmlEditSchema
+        maxOutputTokens = 8192
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private fun newHtmlAppConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = newHtmlAppSchema
+        maxOutputTokens = 8192
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
     private fun chatConfig(level: ThinkingLevel) = generationConfig {
         maxOutputTokens = 2048
         thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private val primaryHtmlEditModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = htmlEditConfig(ThinkingLevel.LOW),
+            systemInstruction = architectInstruction
+        )
+    }
+
+    private val fallbackHtmlEditModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = htmlEditConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = architectInstruction
+        )
+    }
+
+    private val primaryNewHtmlModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = newHtmlAppConfig(ThinkingLevel.LOW),
+            systemInstruction = architectInstruction
+        )
+    }
+
+    private val fallbackNewHtmlModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = newHtmlAppConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = architectInstruction
+        )
     }
 
     private val primaryCoachModel: GenerativeModel by lazy {
@@ -515,5 +633,120 @@ class SscGeminiCoachService(
             throw IllegalStateException("Gemini returned an empty explanation.")
         }
         return finalText
+    }
+
+    data class HtmlArchitectOutcome(
+        val summary: String,
+        val patchResult: HtmlPatchResult,
+    )
+
+    suspend fun editHtmlWithArchitect(
+        documentTitle: String,
+        currentHtml: String,
+        userInstruction: String,
+        recentTurns: List<HtmlEditTurn> = emptyList(),
+        consoleErrors: List<String> = emptyList(),
+    ): HtmlArchitectOutcome {
+        ensureFirebaseReady()
+        val contextSource = HtmlAiEditEngine.buildHtmlContextForAi(
+            rawHtml = currentHtml,
+            userPrompt = userInstruction,
+            consoleErrors = consoleErrors
+        )
+
+        val basePrompt = buildString {
+            appendLine("Document Title: $documentTitle")
+            if (recentTurns.isNotEmpty()) {
+                appendLine("Previous AI Edit Turns (for multi-turn continuity):")
+                recentTurns.takeLast(4).forEachIndexed { idx, t ->
+                    appendLine("  Turn ${idx + 1} User: ${t.userPrompt}")
+                    appendLine("  Turn ${idx + 1} Applied: ${t.assistantSummary}")
+                }
+                appendLine()
+            }
+            appendLine("User Request (fulfill completely and safely):")
+            appendLine(userInstruction.trim())
+            appendLine()
+            appendLine("HTML Source Context:")
+            appendLine(contextSource)
+        }
+
+        val planJson = runWithFallback(primaryHtmlEditModel, fallbackHtmlEditModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(basePrompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+        if (planJson.isBlank()) {
+            throw IllegalStateException("Gemini returned an empty HTML edit plan.")
+        }
+
+        var plan = HtmlAiEditEngine.parseEditPlan(planJson)
+        var result = HtmlAiEditEngine.applyEditPlan(currentHtml, plan)
+
+        // Self-healing retry if exact target snippets didn't match
+        if (result.appliedCount == 0 && result.failedTargets.isNotEmpty()) {
+            val repairPrompt = buildString {
+                appendLine("Your previous patch operations failed to match exact targets in '$documentTitle':")
+                result.failedTargets.take(4).forEach { appendLine("  UNMATCHED TARGET: $it") }
+                appendLine()
+                appendLine("Original User Request: ${userInstruction.trim()}")
+                appendLine("Fix this using inject_style, inject_script, prepend_body, append_body, or exact verbatim target snippets from the HTML Context below.")
+                appendLine()
+                appendLine(contextSource)
+            }
+            val repairJson = runWithFallback(primaryHtmlEditModel, fallbackHtmlEditModel) { model ->
+                val buf = StringBuilder()
+                model.generateContentStream(repairPrompt).collect { chunk ->
+                    buf.append(chunk.text.orEmpty())
+                }
+                buf.toString()
+            }
+            if (repairJson.isNotBlank()) {
+                plan = HtmlAiEditEngine.parseEditPlan(repairJson)
+                result = HtmlAiEditEngine.applyEditPlan(currentHtml, plan)
+            }
+        }
+
+        if (result.appliedCount == 0) {
+            throw IllegalStateException(
+                "Could not apply HTML patch cleanly (${result.failedTargets.firstOrNull() ?: "no operations returned"}). Try rephrasing slightly."
+            )
+        }
+        return HtmlArchitectOutcome(summary = plan.summary, patchResult = result)
+    }
+
+    suspend fun generateNewHtmlApp(
+        titleHint: String,
+        userPrompt: String,
+    ): Pair<String, String> {
+        ensureFirebaseReady()
+        val prompt = buildString {
+            appendLine("Create a complete, polished, self-contained single-file HTML5 web app.")
+            if (titleHint.isNotBlank()) {
+                appendLine("Suggested Title: ${titleHint.trim()}")
+            }
+            appendLine("Requirements: Responsive mobile/tablet layout, clean CSS, persistent localStorage where appropriate, zero external CDN dependencies that break offline, and smooth interactive UI.")
+            appendLine("App Specification:")
+            appendLine(userPrompt.trim())
+        }
+        val jsonText = runWithFallback(primaryNewHtmlModel, fallbackNewHtmlModel) { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString()
+        }
+        if (jsonText.isBlank()) {
+            throw IllegalStateException("Gemini returned an empty HTML app.")
+        }
+        val obj = JSONObject(jsonText)
+        val outTitle = obj.optString("title", titleHint.ifBlank { "AI HTML App" }).trim().ifBlank { "AI HTML App" }
+        val outHtml = obj.optString("html", "").trim()
+        if (outHtml.length < 30) {
+            throw IllegalStateException("Gemini returned incomplete HTML.")
+        }
+        return outTitle to outHtml
     }
 }

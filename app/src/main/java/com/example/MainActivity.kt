@@ -852,6 +852,24 @@ private fun AtelierApp(
                                         }
                                     }
                                 },
+                                onGenerateWithAi = { titleHint, aiPrompt ->
+                                    htmlViewModel.generateHtmlAppWithAi(
+                                        titleHint = titleHint,
+                                        prompt = aiPrompt,
+                                        onResult = { docId ->
+                                            if (docId != null) {
+                                                prefs.edit()
+                                                    .putLong(KEY_LAST_HTML_ID, docId)
+                                                    .putString(KEY_LAST_DEST, AppDestination.HTML_STUDIO.name)
+                                                    .apply()
+                                                viewModel.setDestination(AppDestination.HTML_STUDIO)
+                                            }
+                                        },
+                                        onErrorMsg = { err ->
+                                            scope.launch { snackbarHostState.showSnackbar(err) }
+                                        }
+                                    )
+                                },
                                 onOpenHtml = { docId ->
                                     htmlViewModel.openHtml(docId) { ok ->
                                         if (ok) {

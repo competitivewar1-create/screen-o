@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiCoachUiState
+import com.example.ai.HtmlEditHistoryEntry
+import com.example.ai.HtmlEditTurn
 import com.example.ai.SscGeminiCoachService
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.StudySuiteRepository
@@ -46,6 +48,8 @@ data class HtmlViewerUiState(
     val isLoading: Boolean = false,
     val isImporting: Boolean = false,
     val lastSavedAt: Long? = null,
+    val undoEditCount: Int = 0,
+    val lastAiEditLabel: String? = null,
 )
 
 class HtmlStudioViewModel(
@@ -70,6 +74,8 @@ class HtmlStudioViewModel(
 
     private var debouncedSaveJob: Job? = null
     private var aiJob: Job? = null
+    private val htmlUndoHistory = mutableMapOf<Long, ArrayDeque<HtmlEditHistoryEntry>>()
+    private val htmlEditTurns = mutableMapOf<Long, MutableList<HtmlEditTurn>>()
 
     init {
         if (repository != null) {
@@ -168,7 +174,9 @@ class HtmlStudioViewModel(
                     interactionCount = entity.interactionCount,
                     reloadGeneration = cur.reloadGeneration + 1,
                     isLoading = false,
-                    lastSavedAt = entity.updatedAt
+                    lastSavedAt = entity.updatedAt,
+                    undoEditCount = htmlUndoHistory[entity.id]?.size ?: 0,
+                    lastAiEditLabel = htmlUndoHistory[entity.id]?.lastOrNull()?.label
                 )
             }
             onLoaded(true)
@@ -253,21 +261,64 @@ class HtmlStudioViewModel(
         persistCurrentHtml()
     }
 
-    fun saveEditedHtmlSource(newSource: String, onResult: (Boolean) -> Unit = {}) {
+    fun saveEditedHtmlSource(
+        newSource: String,
+        editLabel: String = "Manual code edit",
+        onResult: (Boolean) -> Unit = {},
+    ) {
         val repo = repository ?: return onResult(false)
-        val docId = _uiState.value.documentId ?: return onResult(false)
+        val cur = _uiState.value
+        val docId = cur.documentId ?: return onResult(false)
         viewModelScope.launch {
+            if (cur.htmlContent.isNotBlank() && cur.htmlContent != newSource) {
+                pushUndoSnapshot(docId, editLabel, cur.htmlContent)
+            }
             val ok = repo.updateHtmlContent(docId, newSource)
             if (ok) {
                 _uiState.update {
                     it.copy(
                         htmlContent = newSource,
-                        reloadGeneration = it.reloadGeneration + 1
+                        reloadGeneration = it.reloadGeneration + 1,
+                        undoEditCount = htmlUndoHistory[docId]?.size ?: 0,
+                        lastAiEditLabel = htmlUndoHistory[docId]?.lastOrNull()?.label
                     )
                 }
                 persistCurrentHtml()
             }
             onResult(ok)
+        }
+    }
+
+    private fun pushUndoSnapshot(docId: Long, label: String, previousHtml: String) {
+        val stack = htmlUndoHistory.getOrPut(docId) { ArrayDeque() }
+        stack.addLast(HtmlEditHistoryEntry(label = label, previousHtml = previousHtml))
+        while (stack.size > 12) {
+            stack.removeFirst()
+        }
+    }
+
+    fun undoLastHtmlEdit(onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val repo = repository ?: return onResult(false, null)
+        val docId = _uiState.value.documentId ?: return onResult(false, null)
+        val stack = htmlUndoHistory[docId]
+        val entry = stack?.removeLastOrNull() ?: return onResult(false, null)
+        viewModelScope.launch {
+            val ok = repo.updateHtmlContent(docId, entry.previousHtml)
+            if (ok) {
+                htmlEditTurns[docId]?.let { turns ->
+                    if (turns.isNotEmpty()) turns.removeAt(turns.lastIndex)
+                }
+                _uiState.update {
+                    it.copy(
+                        htmlContent = entry.previousHtml,
+                        reloadGeneration = it.reloadGeneration + 1,
+                        undoEditCount = stack.size,
+                        lastAiEditLabel = stack.lastOrNull()?.label
+                    )
+                }
+                persistCurrentHtml()
+            }
+            onResult(ok, entry.label)
         }
     }
 
@@ -431,6 +482,111 @@ class HtmlStudioViewModel(
                 val msg = e.localizedMessage ?: "AI Coach request failed."
                 _aiState.value = AiCoachUiState.Error(msg)
                 onErrorMsg(msg)
+            }
+        }
+    }
+
+    fun applyAiHtmlEdit(
+        instruction: String,
+        consoleErrors: List<String> = emptyList(),
+        onApplied: (String) -> Unit = {},
+        onErrorMsg: (String) -> Unit = {},
+    ) {
+        val repo = repository ?: return
+        val cur = _uiState.value
+        val docId = cur.documentId ?: return
+        val cleanInstruction = instruction.trim()
+        if (cleanInstruction.isEmpty()) return
+
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            _aiState.value = AiCoachUiState.Loading
+            try {
+                val turns = htmlEditTurns[docId]?.toList().orEmpty()
+                val outcome = aiCoachService.editHtmlWithArchitect(
+                    documentTitle = cur.title,
+                    currentHtml = cur.htmlContent,
+                    userInstruction = cleanInstruction,
+                    recentTurns = turns,
+                    consoleErrors = consoleErrors
+                )
+                val updatedHtml = outcome.patchResult.updatedHtml
+                pushUndoSnapshot(docId, cleanInstruction.take(40), cur.htmlContent)
+                val savedOk = repo.updateHtmlContent(docId, updatedHtml)
+                if (!savedOk) {
+                    htmlUndoHistory[docId]?.removeLastOrNull()
+                    throw IllegalStateException("Could not write updated HTML file to storage.")
+                }
+
+                val turnList = htmlEditTurns.getOrPut(docId) { mutableListOf() }
+                turnList.add(HtmlEditTurn(userPrompt = cleanInstruction, assistantSummary = outcome.summary))
+                while (turnList.size > 8) turnList.removeAt(0)
+
+                _uiState.update {
+                    it.copy(
+                        htmlContent = updatedHtml,
+                        reloadGeneration = it.reloadGeneration + 1,
+                        undoEditCount = htmlUndoHistory[docId]?.size ?: 0,
+                        lastAiEditLabel = outcome.summary
+                    )
+                }
+                persistCurrentHtml()
+
+                _aiState.value = AiCoachUiState.HtmlEditApplied(
+                    summary = outcome.summary,
+                    appliedOpsCount = outcome.patchResult.appliedCount,
+                    failedTargets = outcome.patchResult.failedTargets
+                )
+                onApplied(outcome.summary)
+            } catch (e: TimeoutCancellationException) {
+                Log.e("HtmlStudioVM", "Gemini HTML Architect timed out", e)
+                val msg = "HTML edit timed out. Try a shorter prompt or retry."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("HtmlStudioVM", "Gemini HTML Architect failed", e)
+                val msg = e.localizedMessage ?: "Failed to modify HTML."
+                _aiState.value = AiCoachUiState.Error(msg)
+                onErrorMsg(msg)
+            }
+        }
+    }
+
+    fun generateHtmlAppWithAi(
+        titleHint: String,
+        prompt: String,
+        onResult: (Long?) -> Unit,
+        onErrorMsg: (String) -> Unit = {},
+    ) {
+        val repo = repository ?: return onResult(null)
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isEmpty()) return onResult(null)
+        _uiState.update { it.copy(isImporting = true) }
+        viewModelScope.launch {
+            try {
+                val (generatedTitle, htmlSource) = aiCoachService.generateNewHtmlApp(
+                    titleHint = titleHint,
+                    userPrompt = cleanPrompt
+                )
+                val entity = repo.createHtmlDocument(generatedTitle, htmlSource)
+                _uiState.update { it.copy(isImporting = false) }
+                if (entity != null) {
+                    openHtml(entity.id) { ok ->
+                        onResult(if (ok) entity.id else null)
+                    }
+                } else {
+                    onResult(null)
+                }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isImporting = false) }
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isImporting = false) }
+                Log.e("HtmlStudioVM", "Gemini HTML app creation failed", e)
+                onErrorMsg(e.localizedMessage ?: "Failed to generate HTML app.")
+                onResult(null)
             }
         }
     }
