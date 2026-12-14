@@ -1,6 +1,10 @@
 package com.example.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -9,6 +13,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -61,6 +68,8 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.PlayArrow
@@ -587,8 +596,16 @@ private fun HtmlDocumentCard(
     }
 }
 
+private tailrec fun findHostActivity(context: Context): Activity? = when (context) {
+    is Activity -> context
+    is ContextWrapper -> findHostActivity(context.baseContext)
+    else -> null
+}
+
 private class AtelierHtmlBridge(
     private val onStateUpdate: (scrollY: Int, scrollPercent: Float, localStorageJson: String, domStateJson: String, delta: Int) -> Unit,
+    private val onFullscreenChange: (Boolean) -> Unit = {},
+    private val isFullscreenProvider: () -> Boolean = { false },
 ) {
     @JavascriptInterface
     fun postProgress(
@@ -600,6 +617,14 @@ private class AtelierHtmlBridge(
     ) {
         onStateUpdate(scrollY, scrollPercent, localStorageJson, domStateJson, interactionDelta)
     }
+
+    @JavascriptInterface
+    fun setFullscreen(fullscreen: Boolean) {
+        onFullscreenChange(fullscreen)
+    }
+
+    @JavascriptInterface
+    fun isNativeFullscreen(): Boolean = isFullscreenProvider()
 }
 
 private class AtelierAiBridge(
@@ -672,9 +697,39 @@ fun HtmlViewerScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    val hostActivity = remember(context) { findHostActivity(context) }
+
+    LaunchedEffect(isFullscreen, customFullscreenView) {
+        val activeFull = isFullscreen || customFullscreenView != null
+        val window = hostActivity?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (activeFull) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        webViewRef?.evaluateJavascript(
+            "window.__onNativeFullscreenChanged && window.__onNativeFullscreenChanged($isFullscreen);",
+            null
+        )
+    }
 
     BackHandler {
         when {
+            customFullscreenView != null -> {
+                customViewCallback?.onCustomViewHidden()
+                customFullscreenView = null
+                customViewCallback = null
+                isFullscreen = false
+            }
+            isFullscreen -> isFullscreen = false
             showFindBar -> {
                 showFindBar = false
                 webViewRef?.clearMatches()
@@ -693,6 +748,12 @@ fun HtmlViewerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            val window = hostActivity?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+            customViewCallback?.onCustomViewHidden()
             viewModel.persistCurrentHtml()
         }
     }
@@ -706,16 +767,24 @@ fun HtmlViewerScreen(
     }
 
     val bridge = remember(viewModel) {
-        AtelierHtmlBridge { scrollY, scrollPct, lsJson, domJson, delta ->
-            viewModel.updateProgressSnapshot(
-                scrollY = scrollY,
-                scrollPercent = scrollPct,
-                localStorageJson = lsJson,
-                domStateJson = domJson,
-                interactionDelta = delta,
-                persistImmediately = delta > 0
-            )
-        }
+        AtelierHtmlBridge(
+            onStateUpdate = { scrollY, scrollPct, lsJson, domJson, delta ->
+                viewModel.updateProgressSnapshot(
+                    scrollY = scrollY,
+                    scrollPercent = scrollPct,
+                    localStorageJson = lsJson,
+                    domStateJson = domJson,
+                    interactionDelta = delta,
+                    persistImmediately = delta > 0
+                )
+            },
+            onFullscreenChange = { full ->
+                webViewRef?.post { isFullscreen = full } ?: run {
+                    scope.launch { isFullscreen = full }
+                }
+            },
+            isFullscreenProvider = { isFullscreen }
+        )
     }
 
     val aiBridge = remember(viewModel) {
@@ -808,11 +877,16 @@ fun HtmlViewerScreen(
             HtmlReaderTheme.SEPIA -> Color(0xFFF4ECD8)
             HtmlReaderTheme.NIGHT -> Color(0xFF141418)
         },
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = if (isFullscreen || customFullscreenView != null) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            WindowInsets.safeDrawing
+        },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            Column {
-                TopAppBar(
+            if (!isFullscreen && customFullscreenView == null) {
+                Column {
+                    TopAppBar(
                     title = {
                         Column {
                             Text(
@@ -864,6 +938,15 @@ fun HtmlViewerScreen(
                                 Icons.Default.AutoAwesome,
                                 contentDescription = "Gemini AI Study Coach",
                                 tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = { isFullscreen = !isFullscreen },
+                            modifier = Modifier.testTag("html_fullscreen_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                contentDescription = if (isFullscreen) "Exit Full Screen" else "Full Screen"
                             )
                         }
                         IconButton(
@@ -962,6 +1045,19 @@ fun HtmlViewerScreen(
                                     }
                                 )
                                 DropdownMenuItem(
+                                    text = { Text(if (isFullscreen) "Exit Full Screen" else "Full Screen Mode") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        isFullscreen = !isFullscreen
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Reload Page") },
                                     leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                     onClick = {
@@ -1024,6 +1120,7 @@ fun HtmlViewerScreen(
                     }
                 }
             }
+            }
         }
     ) { innerPadding ->
         Box(
@@ -1064,6 +1161,20 @@ fun HtmlViewerScreen(
                                     addJavascriptInterface(bridge, "AtelierBridge")
                                     addJavascriptInterface(aiBridge, "AtelierAiBridge")
                                     webChromeClient = object : WebChromeClient() {
+                                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                            if (view != null) {
+                                                customFullscreenView = view
+                                                customViewCallback = callback
+                                                isFullscreen = true
+                                            }
+                                        }
+
+                                        override fun onHideCustomView() {
+                                            customFullscreenView = null
+                                            customViewCallback = null
+                                            isFullscreen = false
+                                        }
+
                                         override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                                             if (consoleMessage != null) {
                                                 val lvl = when (consoleMessage.messageLevel()) {
@@ -1297,6 +1408,57 @@ fun HtmlViewerScreen(
                                     TextButton(onClick = { isInkOverlayActive = false }) {
                                         Text("Done")
                                     }
+                                }
+                            }
+                        }
+
+                        val activeCustomView = customFullscreenView
+                        if (activeCustomView != null) {
+                            AndroidView(
+                                factory = { activeCustomView },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black)
+                            )
+                        }
+
+                        if (isFullscreen || activeCustomView != null) {
+                            Surface(
+                                onClick = {
+                                    if (activeCustomView != null) {
+                                        customViewCallback?.onCustomViewHidden()
+                                        customFullscreenView = null
+                                        customViewCallback = null
+                                    }
+                                    isFullscreen = false
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                shadowElevation = 6.dp,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 12.dp, end = 12.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("html_exit_fullscreen_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FullscreenExit,
+                                        contentDescription = "Exit Full Screen",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Exit Full",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                         }

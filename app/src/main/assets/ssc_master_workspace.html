@@ -259,8 +259,17 @@ function zoom(d){
   document.documentElement.style.fontSize=(zm*17/100)+'px';
   const zr=$('zr');if(zr)zr.textContent=zm+'%';
 }
+let NATIVE_FS=false;
+window.__onNativeFullscreenChanged=function(on){NATIVE_FS=!!on;document.documentElement.classList.toggle('pfs',NATIVE_FS);fsLabel();};
 const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
 function toggleFS(){
+  if(typeof AtelierBridge!=='undefined'&&AtelierBridge.setFullscreen){
+    NATIVE_FS=!NATIVE_FS;
+    AtelierBridge.setFullscreen(NATIVE_FS);
+    document.documentElement.classList.toggle('pfs',NATIVE_FS);
+    fsLabel();
+    return;
+  }
   const d=document,r=d.documentElement;
   if(!(r.requestFullscreen||r.webkitRequestFullscreen)){r.classList.toggle('pfs');fsLabel();return}
   if(fsEl())(d.exitFullscreen||d.webkitExitFullscreen).call(d);
@@ -268,7 +277,7 @@ function toggleFS(){
 }
 function fsLabel(){
   const b=$('fs');if(!b)return;
-  b.textContent=(fsEl()||document.documentElement.classList.contains('pfs'))?'✕⛶':'⛶';
+  b.textContent=(NATIVE_FS||fsEl()||document.documentElement.classList.contains('pfs'))?'✕⛶':'⛶';
 }
 
 // Quick Facts helper (119 chapters covered)
