@@ -93,7 +93,6 @@ data class SscLocalAttemptSummary(
     val masteredCount: Int = 0,
     val readCount: Int = 0,
     val bookmarkCount: Int = 0,
-    val activeDay: Int = 1,
 )
 
 object SscStudyTelemetryParser {
@@ -108,7 +107,6 @@ object SscStudyTelemetryParser {
             val boxObj = parseInnerObject(root.opt("r_box"))
             val readObj = parseInnerObject(root.opt("r_read"))
             val bmObj = parseInnerObject(root.opt("r_bm"))
-            val activeDay = root.optString("ssc_plan_day", "1").toIntOrNull()?.coerceIn(1, 7) ?: 1
 
             var attempts = 0
             var correct = 0
@@ -149,8 +147,7 @@ object SscStudyTelemetryParser {
                 weakCount = weakIds.size,
                 masteredCount = masteredIds.size,
                 readCount = readCount,
-                bookmarkCount = bmCount,
-                activeDay = activeDay
+                bookmarkCount = bmCount
             )
         }.getOrDefault(SscLocalAttemptSummary())
     }

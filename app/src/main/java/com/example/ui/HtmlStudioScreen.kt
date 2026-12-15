@@ -1779,7 +1779,6 @@ fun HtmlViewerScreen(
             },
             onAnalyzeAttempts = {
                 val statsJson = JSONObject().apply {
-                    put("activeDay", telemetry.activeDay)
                     put("attemptsCount", telemetry.attemptsCount)
                     put("correctCount", telemetry.correctCount)
                     put("wrongCount", telemetry.wrongCount)
@@ -1798,7 +1797,7 @@ fun HtmlViewerScreen(
                 )
             },
             onAskQuestion = { q ->
-                val ctx = "Day ${telemetry.activeDay}, Attempts: ${telemetry.attemptsCount}, Accuracy: ${telemetry.accuracyPercent}%, Weak: ${telemetry.weakCount}, Mastered: ${telemetry.masteredCount}, Read: ${telemetry.readCount}"
+                val ctx = "Attempts: ${telemetry.attemptsCount}, Accuracy: ${telemetry.accuracyPercent}%, Weak: ${telemetry.weakCount}, Mastered: ${telemetry.masteredCount}, Read: ${telemetry.readCount}"
                 viewModel.askStudyCoach(
                     title = "Gemini AI Answer",
                     userPrompt = q,

@@ -315,7 +315,7 @@ fun HtmlAiCoachSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Attempt Accuracy (Day ${telemetry.activeDay})",
+                                text = "Attempt Accuracy (Overall)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
