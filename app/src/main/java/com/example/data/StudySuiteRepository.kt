@@ -726,8 +726,11 @@ class LocalStudySuiteRepository(
 
     override suspend fun syncBundledHtmlWorkspace(): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
         val bundledSourceUri = "asset://ssc_master_workspace.html"
-        val legacyBundledTitle = "SSC मास्टर (6,099 + 7-Day + Read)"
-        val bundledTitle = "SSC मास्टर (6,099 · स्मार्ट क्विज़ + रीड)"
+        val legacyBundledTitles = setOf(
+            "SSC मास्टर (6,099 + 7-Day + Read)",
+            "SSC मास्टर (6,099 · स्मार्ट क्विज़ + रीड)"
+        )
+        val bundledTitle = "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)"
         val syncResult = HtmlUtils.syncBundledAssetHtml(
             context = context,
             assetName = "ssc_master_workspace.html",
@@ -737,7 +740,7 @@ class LocalStudySuiteRepository(
         val existing = resolvedHtmlDao.getBySourceUri(bundledSourceUri)
         val now = System.currentTimeMillis()
         if (existing != null) {
-            val nextTitle = if (existing.title == legacyBundledTitle) bundledTitle else existing.title
+            val nextTitle = if (existing.title in legacyBundledTitles) bundledTitle else existing.title
             if (existing.filePath != syncResult.localPath || nextTitle != existing.title) {
                 resolvedHtmlDao.upsert(
                     existing.copy(
