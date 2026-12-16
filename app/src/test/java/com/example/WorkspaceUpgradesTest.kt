@@ -227,6 +227,54 @@ class WorkspaceUpgradesTest {
         assertEquals("{}", vm.uiState.value.savedLocalStorageJson)
         assertEquals(0, vm.uiState.value.interactionCount)
     }
+
+    @Test
+    fun htmlUtils_exportAndReplaceFromUri_workCorrectly() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals("SSC_Quiz_2026.html", HtmlUtils.sanitizeHtmlFileName("SSC Quiz / 2026?.html"))
+        assertEquals("atelier_page.html", HtmlUtils.sanitizeHtmlFileName("   "))
+
+        val repo = InMemoryUpgradeRepository(context.cacheDir)
+        val vm = HtmlStudioViewModel(repo, context)
+        var createdId: Long? = null
+        vm.createFromRawHtml("Export Test", "<html><body><h1>Initial</h1></body></html>") { id ->
+            createdId = id
+        }
+        val deadline1 = System.currentTimeMillis() + 3_000L
+        while (createdId == null && System.currentTimeMillis() < deadline1) {
+            Thread.sleep(15)
+        }
+        assertNotNull(createdId)
+
+        val outFile = File(context.cacheDir, "exported_test.html").apply { delete() }
+        val outUri = android.net.Uri.fromFile(outFile)
+        var exportOk: Boolean? = null
+        vm.exportCurrentHtmlToUri(context, outUri) { ok -> exportOk = ok }
+        val deadline2 = System.currentTimeMillis() + 3_000L
+        while (exportOk == null && System.currentTimeMillis() < deadline2) {
+            Thread.sleep(15)
+        }
+        assertEquals(true, exportOk)
+        assertTrue(outFile.exists())
+        assertTrue(outFile.readText().contains("<h1>Initial</h1>"))
+
+        val inFile = File(context.cacheDir, "replacement_import.html").apply {
+            writeText("<html><body><h2>Replaced Content</h2></body></html>", Charsets.UTF_8)
+        }
+        val inUri = android.net.Uri.fromFile(inFile)
+        var replaceOk: Boolean? = null
+        vm.replaceCurrentHtmlFromUri(context, inUri) { ok, _ -> replaceOk = ok }
+        val deadline3 = System.currentTimeMillis() + 3_000L
+        while (replaceOk == null && System.currentTimeMillis() < deadline3) {
+            Thread.sleep(15)
+        }
+        assertEquals(true, replaceOk)
+        assertTrue(vm.uiState.value.htmlContent.contains("<h2>Replaced Content</h2>"))
+        assertEquals(1, vm.uiState.value.undoEditCount)
+
+        outFile.delete()
+        inFile.delete()
+    }
 }
 
 private class InMemoryUpgradeRepository(
@@ -299,6 +347,16 @@ private class InMemoryUpgradeRepository(
     }
 
     override suspend fun getHtmlDocument(id: Long): HtmlDocumentEntity? = storedHtml[id]
+
+    override suspend fun updateHtmlContent(id: Long, htmlContent: String): Boolean {
+        val cur = storedHtml[id] ?: return false
+        if (cur.filePath.isNotBlank()) {
+            File(cur.filePath).writeText(htmlContent, Charsets.UTF_8)
+        }
+        storedHtml[id] = cur.copy(updatedAt = cur.updatedAt + 1L)
+        htmlFlow.update { storedHtml.values.toList() }
+        return true
+    }
 
     override suspend fun saveHtmlProgress(
         id: Long,

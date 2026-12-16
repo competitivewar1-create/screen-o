@@ -289,6 +289,125 @@ class HtmlStudioViewModel(
         }
     }
 
+    fun exportCurrentHtmlToUri(
+        context: Context,
+        uri: Uri,
+        contentOverride: String? = null,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val repo = repository
+        val cur = _uiState.value
+        viewModelScope.launch {
+            val content = contentOverride?.takeIf { it.isNotBlank() }
+                ?: cur.htmlContent.takeIf { it.isNotBlank() }
+                ?: cur.documentId?.let { id ->
+                    repo?.getHtmlDocument(id)?.let { HtmlUtils.readHtmlContent(it.filePath) }
+                }
+                ?: ""
+            if (content.isBlank()) {
+                onResult(false)
+                return@launch
+            }
+            val ok = HtmlUtils.exportHtmlToUri(context, uri, content)
+            onResult(ok)
+        }
+    }
+
+    fun exportHtmlByIdToUri(
+        context: Context,
+        docId: Long,
+        uri: Uri,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val repo = repository ?: return onResult(false)
+        viewModelScope.launch {
+            val entity = repo.getHtmlDocument(docId)
+            val content = entity?.let { HtmlUtils.readHtmlContent(it.filePath) }.orEmpty()
+            if (content.isBlank()) {
+                onResult(false)
+                return@launch
+            }
+            val ok = HtmlUtils.exportHtmlToUri(context, uri, content)
+            onResult(ok)
+        }
+    }
+
+    fun prepareShareCurrentHtml(
+        context: Context,
+        contentOverride: String? = null,
+        onReady: (Uri?, String) -> Unit,
+    ) {
+        val cur = _uiState.value
+        val content = contentOverride?.takeIf { it.isNotBlank() } ?: cur.htmlContent
+        if (content.isBlank()) {
+            onReady(null, cur.title)
+            return
+        }
+        viewModelScope.launch {
+            val uri = HtmlUtils.prepareHtmlShareUri(context, cur.title, content)
+            onReady(uri, cur.title)
+        }
+    }
+
+    fun prepareShareHtmlById(
+        context: Context,
+        docId: Long,
+        onReady: (Uri?, String) -> Unit,
+    ) {
+        val repo = repository ?: return onReady(null, "HTML")
+        viewModelScope.launch {
+            val entity = repo.getHtmlDocument(docId)
+            val content = entity?.let { HtmlUtils.readHtmlContent(it.filePath) }.orEmpty()
+            if (entity == null || content.isBlank()) {
+                onReady(null, entity?.title ?: "HTML")
+                return@launch
+            }
+            val uri = HtmlUtils.prepareHtmlShareUri(context, entity.title, content)
+            onReady(uri, entity.title)
+        }
+    }
+
+    fun replaceCurrentHtmlFromUri(
+        context: Context,
+        uri: Uri,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    ) {
+        val repo = repository ?: return onResult(false, null)
+        val cur = _uiState.value
+        val docId = cur.documentId ?: return onResult(false, null)
+        _uiState.update { it.copy(isImporting = true) }
+        viewModelScope.launch {
+            val read = HtmlUtils.readHtmlTextFromUri(context, uri)
+            if (read == null) {
+                _uiState.update { it.copy(isImporting = false) }
+                onResult(false, null)
+                return@launch
+            }
+            val (fileTitle, newHtml) = read
+            if (cur.htmlContent.isNotBlank() && cur.htmlContent != newHtml) {
+                pushUndoSnapshot(docId, "Imported: ${fileTitle.take(28)}", cur.htmlContent)
+            }
+            val ok = repo.updateHtmlContent(docId, newHtml)
+            if (!ok) {
+                htmlUndoHistory[docId]?.removeLastOrNull()
+                _uiState.update { it.copy(isImporting = false) }
+                onResult(false, null)
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    htmlContent = newHtml,
+                    reloadGeneration = it.reloadGeneration + 1,
+                    isImporting = false,
+                    undoEditCount = htmlUndoHistory[docId]?.size ?: 0,
+                    lastAiEditLabel = "Imported $fileTitle"
+                )
+            }
+            persistCurrentHtml()
+            onResult(true, fileTitle)
+        }
+    }
+
     private fun pushUndoSnapshot(docId: Long, label: String, previousHtml: String) {
         val stack = htmlUndoHistory.getOrPut(docId) { ArrayDeque() }
         stack.addLast(HtmlEditHistoryEntry(label = label, previousHtml = previousHtml))

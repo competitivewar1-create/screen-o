@@ -9,4 +9,7 @@
     <cache-path
         name="app_updates"
         path="updates/" />
+    <cache-path
+        name="exported_html"
+        path="html_exports/" />
 </paths>

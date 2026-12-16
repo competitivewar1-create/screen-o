@@ -561,6 +561,24 @@ private fun AtelierApp(
         }
     }
 
+    var pendingExportHtmlDoc by remember { mutableStateOf<com.example.model.HtmlDocumentSummary?>(null) }
+    val htmlLibraryExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        val doc = pendingExportHtmlDoc
+        pendingExportHtmlDoc = null
+        if (uri != null && doc != null) {
+            htmlViewModel.exportHtmlByIdToUri(activityContext, doc.id, uri) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Exported ${com.example.util.HtmlUtils.sanitizeHtmlFileName(doc.title)}"
+                        else "Could not export HTML file"
+                    )
+                }
+            }
+        }
+    }
+
     val darkTheme = when (settings.themeMode) {
         AppThemeMode.DARK -> true
         AppThemeMode.LIGHT -> false
@@ -884,6 +902,30 @@ private fun AtelierApp(
                                     }
                                 },
                                 onRenameHtml = htmlViewModel::renameHtml,
+                                onExportHtml = { doc ->
+                                    pendingExportHtmlDoc = doc
+                                    htmlLibraryExportLauncher.launch(
+                                        com.example.util.HtmlUtils.sanitizeHtmlFileName(doc.title)
+                                    )
+                                },
+                                onShareHtml = { doc ->
+                                    htmlViewModel.prepareShareHtmlById(activityContext, doc.id) { shareUri, docTitle ->
+                                        if (shareUri != null) {
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/html"
+                                                putExtra(Intent.EXTRA_STREAM, shareUri)
+                                                putExtra(
+                                                    Intent.EXTRA_SUBJECT,
+                                                    com.example.util.HtmlUtils.sanitizeHtmlFileName(docTitle)
+                                                )
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            activityContext.startActivity(Intent.createChooser(shareIntent, "Share HTML File"))
+                                        } else {
+                                            scope.launch { snackbarHostState.showSnackbar("Could not prepare HTML file to share") }
+                                        }
+                                    }
+                                },
                                 onMoveHtmlToFolder = htmlViewModel::moveHtmlToFolder,
                                 onToggleFavoriteHtml = htmlViewModel::toggleFavoriteHtml,
                                 onDeleteHtml = htmlViewModel::deleteHtml
@@ -1194,6 +1236,9 @@ private fun AtelierApp(
                                         snackbarHostState = snackbarHostState,
                                         isSplitViewActive = true,
                                         onToggleSplitView = { isSplitWorkspaceActive = false },
+                                        onDocumentOpened = { docId ->
+                                            prefs.edit().putLong(KEY_LAST_HTML_ID, docId).apply()
+                                        },
                                         onNavigateBack = navigateBackFromHtml
                                     )
                                 },
@@ -1220,6 +1265,9 @@ private fun AtelierApp(
                                 snackbarHostState = snackbarHostState,
                                 isSplitViewActive = false,
                                 onToggleSplitView = { isSplitWorkspaceActive = true },
+                                onDocumentOpened = { docId ->
+                                    prefs.edit().putLong(KEY_LAST_HTML_ID, docId).apply()
+                                },
                                 onNavigateBack = navigateBackFromHtml
                             )
                         }

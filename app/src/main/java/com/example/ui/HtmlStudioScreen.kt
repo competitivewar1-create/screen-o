@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -13,6 +14,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -65,8 +68,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -76,6 +81,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Terminal
@@ -147,6 +153,7 @@ import com.example.model.HtmlReaderTheme
 import com.example.model.NotebookFolderSummary
 import com.example.ui.components.HtmlAiCoachSheet
 import com.example.util.HtmlStarterTemplate
+import com.example.util.HtmlUtils
 import com.example.viewmodel.HtmlStudioViewModel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -165,6 +172,8 @@ fun HtmlLibraryTab(
     onCreateFromRawHtml: (String, String) -> Unit,
     onGenerateWithAi: (String, String) -> Unit = { _, _ -> },
     onOpenHtml: (Long) -> Unit,
+    onExportHtml: (HtmlDocumentSummary) -> Unit = {},
+    onShareHtml: (HtmlDocumentSummary) -> Unit = {},
     onRenameHtml: (Long, String) -> Unit,
     onMoveHtmlToFolder: (Long, Long?) -> Unit,
     onToggleFavoriteHtml: (Long) -> Unit,
@@ -302,6 +311,8 @@ fun HtmlLibraryTab(
                             doc = doc,
                             onOpen = { onOpenHtml(doc.id) },
                             onToggleFavorite = { onToggleFavoriteHtml(doc.id) },
+                            onExport = { onExportHtml(doc) },
+                            onShare = { onShareHtml(doc) },
                             onRename = { renamingDoc = doc },
                             onMoveToFolder = { movingDoc = doc },
                             onDelete = { pendingDeleteDoc = doc }
@@ -528,6 +539,8 @@ private fun HtmlDocumentCard(
     doc: HtmlDocumentSummary,
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onExport: () -> Unit,
+    onShare: () -> Unit,
     onRename: () -> Unit,
     onMoveToFolder: () -> Unit,
     onDelete: () -> Unit,
@@ -596,6 +609,17 @@ private fun HtmlDocumentCard(
                         Icon(Icons.Default.MoreVert, contentDescription = "HTML actions")
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Export .html File") },
+                            leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                            onClick = { menuExpanded = false; onExport() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Share .html File") },
+                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                            onClick = { menuExpanded = false; onShare() }
+                        )
+                        HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Rename") },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
@@ -697,6 +721,7 @@ fun HtmlViewerScreen(
     viewModel: HtmlStudioViewModel,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
+    onDocumentOpened: (Long) -> Unit = {},
     isSplitViewActive: Boolean = false,
     onToggleSplitView: (() -> Unit)? = null,
 ) {
@@ -712,6 +737,58 @@ fun HtmlViewerScreen(
     var showConsoleDrawer by remember { mutableStateOf(false) }
     var editedSource by remember(uiState.documentId, uiState.htmlContent) { mutableStateOf(uiState.htmlContent) }
     val consoleLogs = remember(uiState.documentId) { mutableStateListOf<HtmlConsoleEntry>() }
+
+    val exportHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        if (uri != null) {
+            val overrideContent = if (showCodeSplit) editedSource else null
+            viewModel.exportCurrentHtmlToUri(context, uri, contentOverride = overrideContent) { ok ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Exported ${HtmlUtils.sanitizeHtmlFileName(uiState.title)}"
+                        else "Could not export HTML file"
+                    )
+                }
+            }
+        }
+    }
+
+    val importNewHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.importHtml(uri) { docId ->
+                if (docId != null) {
+                    onDocumentOpened(docId)
+                    scope.launch { snackbarHostState.showSnackbar("Imported & opened HTML file") }
+                } else {
+                    scope.launch { snackbarHostState.showSnackbar("Could not open selected HTML file") }
+                }
+            }
+        }
+    }
+
+    val replaceHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.replaceCurrentHtmlFromUri(context, uri) { ok, fileTitle ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) "Loaded ${fileTitle ?: "HTML"} (Undo available)"
+                        else "Could not read selected HTML file"
+                    )
+                }
+            }
+        }
+    }
 
     // Transparent Ink Overlay State
     var isInkOverlayActive by remember { mutableStateOf(false) }
@@ -1052,10 +1129,63 @@ fun HtmlViewerScreen(
                             Icon(Icons.Default.NoteAlt, contentDescription = "Bookmarks & Notes")
                         }
                         Box {
-                            IconButton(onClick = { showMoreMenu = true }) {
+                            IconButton(
+                                onClick = { showMoreMenu = true },
+                                modifier = Modifier.testTag("html_more_menu_button")
+                            ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = "HTML options")
                             }
                             DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Export .html File") },
+                                    leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        exportHtmlLauncher.launch(HtmlUtils.sanitizeHtmlFileName(uiState.title))
+                                    },
+                                    modifier = Modifier.testTag("html_export_menu_item")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share .html File") },
+                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        val overrideContent = if (showCodeSplit) editedSource else null
+                                        viewModel.prepareShareCurrentHtml(context, contentOverride = overrideContent) { shareUri, docTitle ->
+                                            if (shareUri != null) {
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/html"
+                                                    putExtra(Intent.EXTRA_STREAM, shareUri)
+                                                    putExtra(Intent.EXTRA_SUBJECT, HtmlUtils.sanitizeHtmlFileName(docTitle))
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(shareIntent, "Share HTML File"))
+                                            } else {
+                                                scope.launch { snackbarHostState.showSnackbar("Could not prepare HTML file to share") }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("html_share_menu_item")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Import New .html") },
+                                    leadingIcon = { Icon(Icons.Default.UploadFile, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        importNewHtmlLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
+                                    },
+                                    modifier = Modifier.testTag("html_import_new_menu_item")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Replace HTML from File") },
+                                    leadingIcon = { Icon(Icons.Default.FileOpen, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        replaceHtmlLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
+                                    },
+                                    modifier = Modifier.testTag("html_replace_import_menu_item")
+                                )
+                                HorizontalDivider()
                                 HtmlReaderTheme.entries.forEach { theme ->
                                     DropdownMenuItem(
                                         text = {
@@ -1556,7 +1686,27 @@ fun HtmlViewerScreen(
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(
+                                                onClick = {
+                                                    replaceHtmlLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
+                                                },
+                                                modifier = Modifier.testTag("html_editor_import_button")
+                                            ) {
+                                                Icon(Icons.Default.UploadFile, contentDescription = "Import HTML into editor", modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    exportHtmlLauncher.launch(HtmlUtils.sanitizeHtmlFileName(uiState.title))
+                                                },
+                                                modifier = Modifier.testTag("html_editor_export_button")
+                                            ) {
+                                                Icon(Icons.Default.Download, contentDescription = "Export edited HTML", modifier = Modifier.size(18.dp))
+                                            }
                                             FilterChip(
                                                 selected = showConsoleDrawer,
                                                 onClick = { showConsoleDrawer = !showConsoleDrawer },

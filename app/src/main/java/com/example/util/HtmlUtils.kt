@@ -3,6 +3,7 @@ package com.example.util
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import com.example.model.HtmlBookmarkItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,9 +29,22 @@ enum class HtmlStarterTemplate(
 
 object HtmlUtils {
 
-    suspend fun importHtmlToInternalStorage(context: Context, uri: Uri): HtmlImportResult? =
+    fun sanitizeHtmlFileName(title: String): String {
+        val cleaned = title
+            .removeSuffix(".html")
+            .removeSuffix(".HTML")
+            .removeSuffix(".htm")
+            .removeSuffix(".HTM")
+            .trim()
+            .replace(Regex("[^\\p{L}\\p{N}._-]+"), "_")
+            .trim('_', '.')
+            .take(64)
+            .ifBlank { "atelier_page" }
+        return "$cleaned.html"
+    }
+
+    suspend fun readHtmlTextFromUri(context: Context, uri: Uri): Pair<String, String>? =
         withContext(Dispatchers.IO) {
-            var destFile: File? = null
             try {
                 val resolver = context.contentResolver
                 val rawName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -48,16 +62,52 @@ object HtmlUtils {
                     ?.trim()
                     ?.ifBlank { null }
                     ?: "Imported HTML"
+                val content = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: return@withContext null
+                if (content.isBlank()) return@withContext null
+                cleanTitle to content
+            } catch (_: Exception) {
+                null
+            }
+        }
 
+    suspend fun exportHtmlToUri(context: Context, uri: Uri, htmlContent: String): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                    writer.write(htmlContent)
+                } ?: return@withContext false
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    suspend fun prepareHtmlShareUri(context: Context, title: String, htmlContent: String): Uri? =
+        withContext(Dispatchers.IO) {
+            try {
+                val exportDir = File(context.cacheDir, "html_exports").apply { mkdirs() }
+                exportDir.listFiles()?.forEach { old ->
+                    if (System.currentTimeMillis() - old.lastModified() > 24 * 60 * 60 * 1000L) {
+                        runCatching { old.delete() }
+                    }
+                }
+                val fileName = sanitizeHtmlFileName(title)
+                val outFile = File(exportDir, fileName)
+                outFile.writeText(htmlContent, Charsets.UTF_8)
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+    suspend fun importHtmlToInternalStorage(context: Context, uri: Uri): HtmlImportResult? =
+        withContext(Dispatchers.IO) {
+            var destFile: File? = null
+            try {
+                val (cleanTitle, content) = readHtmlTextFromUri(context, uri) ?: return@withContext null
                 val htmlDir = File(context.filesDir, "html_apps").apply { mkdirs() }
                 destFile = File(htmlDir, "html_${System.currentTimeMillis()}.html")
-
-                val content = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: return@withContext null
-                if (content.isBlank()) {
-                    destFile.delete()
-                    return@withContext null
-                }
                 destFile.writeText(content, Charsets.UTF_8)
 
                 HtmlImportResult(
