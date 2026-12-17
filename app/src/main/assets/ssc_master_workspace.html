@@ -151,7 +151,7 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 #imgModal{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:95;display:none;flex-direction:column;align-items:center;justify-content:center;padding:12px;backdrop-filter:blur(4px)}
 #imgModal.open{display:flex}
 #imgModal img{max-width:100%;max-height:78vh;object-fit:contain;border-radius:12px;background:#fff;transition:transform .18s;cursor:pointer}
-</style>
+.navtabs{grid-template-columns:repeat(6,1fr)!important}@media(max-width:520px){.navtabs button{font-size:.74rem;padding:8px 2px}}.shrink-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:7px;padding:7px 10px;border-radius:12px;background:var(--card);border:1px solid var(--border);font-size:.82rem}.shrink-pill{display:inline-flex;align-items:center;gap:6px;font-weight:700}.shrink-mini{flex:1;min-width:80px;max-width:160px;height:7px;background:var(--opt);border-radius:999px;overflow:hidden}.shrink-mini i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--accent));transition:width .25s}.ibtn.know{color:var(--ok);border-color:rgba(31,199,123,.45);background:var(--okbg)}.ibtn.know.on{background:var(--ok);color:#fff;border-color:var(--ok)}.ibtn.hard{color:var(--bad);border-color:rgba(255,92,108,.45);background:var(--badbg)}.ibtn.hard.on{background:var(--bad);color:#fff;border-color:var(--bad)}.ibtn.pen{color:var(--accent);border-color:rgba(124,107,255,.45)}.ibtn.pen.on{background:var(--accent);color:#fff;border-color:var(--accent)}.qf-li{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--border)}.qf-li:last-child{border-bottom:none}.qf-li.done{opacity:.52;text-decoration:line-through}.qf-chk{flex:none;border:1px solid var(--border);background:var(--opt);color:var(--text);border-radius:999px;padding:4px 9px;font-size:.76rem;font-weight:700;cursor:pointer;min-height:32px}.qf-chk.on{background:var(--ok);border-color:var(--ok);color:#fff}.inkbox{margin-top:9px;border:1.5px dashed var(--border);border-radius:14px;background:var(--bg2);overflow:hidden}.inkbox.has-ink{border-color:var(--accent);border-style:solid}.inkhd{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;background:var(--opt);border-bottom:1px solid var(--border);font-size:.78rem;font-weight:700;color:var(--muted);flex-wrap:wrap}.inkhd button{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:8px;padding:4px 8px;font-size:.75rem;font-weight:700;cursor:pointer;min-height:30px}.inkpad{display:block;width:100%;height:125px;cursor:crosshair;touch-action:pan-y;background-image:radial-gradient(rgba(148,163,184,.24) 1px,transparent 1px);background-size:18px 18px}.inkpad.tall{height:240px}.inkpad.touch-draw{touch-action:none}.inkfab{position:fixed;right:14px;bottom:16px;z-index:45;display:flex;align-items:center;gap:6px}.inkfab-btn{border:1.5px solid var(--accent);background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-radius:999px;padding:11px 16px;font-size:.9rem;font-weight:800;box-shadow:0 8px 22px rgba(0,0,0,.42);cursor:pointer;min-height:46px}.inkdock{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;background:var(--card);border:1.5px solid var(--accent);border-radius:20px;padding:8px 12px;box-shadow:0 12px 32px rgba(0,0,0,.55);display:none;align-items:center;gap:6px;flex-wrap:wrap;max-width:96vw}.inkdock.open{display:flex}.inkdock button{border:1px solid var(--border);background:var(--opt);color:var(--text);border-radius:10px;padding:6px 10px;font-size:.8rem;font-weight:700;cursor:pointer;min-height:38px}.inkdock button.on{background:var(--accent);color:#fff;border-color:var(--accent)}.iswatch{width:26px!important;height:26px!important;min-height:26px!important;padding:0!important;border-radius:50%!important;border:2px solid rgba(255,255,255,.55)!important}.iswatch.on{box-shadow:0 0 0 2.5px var(--accent);transform:scale(1.12)}#glassInkWrap{position:fixed;inset:0;z-index:55;display:none;pointer-events:none}#glassInkWrap.open{display:block;pointer-events:auto}#glassInkCanvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}.glass-banner{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:62;background:rgba(15,23,42,.92);color:#fff;border:1.5px solid var(--accent);border-radius:999px;padding:6px 14px;font-size:.82rem;font-weight:700;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.45)}.pg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;margin-top:8px}.pg-chip{border:1px solid var(--border);background:var(--opt);color:var(--text);border-radius:10px;padding:7px 4px;font-size:.82rem;font-weight:700;cursor:pointer;text-align:center;min-height:42px}.pg-chip.cur{border:2px solid var(--accent);background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}.pg-chip.done{background:var(--okbg);border-color:var(--ok);color:var(--ok)}.pg-chip.part{border-color:var(--ai);background:var(--aibg)}.pg-chip small{display:block;font-size:.66rem;font-weight:600;opacity:.85}.topfab{bottom:74px!important}</style>
 </head>
 <body>
 <div class="wrap">
@@ -171,17 +171,9 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
         <button id="fs" onclick="toggleFS()" title="फुल स्क्रीन">⛶</button>
       </div>
     </div>
-    <div class="navtabs" id="navtabs">
-      <button data-tab="home" onclick="goTab('home')">🏠 होम</button>
-      <button data-tab="read" onclick="goTab('read')">📖 पढ़ें</button>
-      <button data-tab="quiz" onclick="goTab('quiz')">🎯 क्विज़</button>
-      <button data-tab="ai" onclick="goTab('ai')">🤖 AI कोच</button>
-      <button data-tab="search" onclick="goTab('search')">🔎 खोज/⭐</button>
-    </div>
-  </div>
-  <div id="app"></div>
+    <div class="navtabs" id="navtabs"><button data-tab="home" onclick="goTab('home')">🏠 होम</button><button data-tab="pages" onclick="goTab('pages')">📕 पेज-वार</button><button data-tab="read" onclick="goTab('read')">📖 पढ़ें</button><button data-tab="quiz" onclick="goTab('quiz')">🎯 क्विज़</button><button data-tab="ai" onclick="goTab('ai')">🤖 AI</button><button data-tab="search" onclick="goTab('search')">🔎 खोज</button></div><div id="shrinkBar" class="shrink-bar"></div></div><div id="app"></div>
 </div>
-<button id="topFab" class="topfab" onclick="toTop()" title="सबसे ऊपर जाएँ">⬆️ ऊपर</button>
+<div id="glassInkWrap"><canvas id="glassInkCanvas"></canvas><div class="glass-banner"><span>✏️ स्क्रीन पेंसिल चालू</span><button class="btn sm ghost" style="color:#fff;border-color:#555;background:#222;min-height:30px;padding:3px 10px" onclick="glassUndo()">↩️ Undo</button><button class="btn sm danger" style="min-height:30px;padding:3px 10px" onclick="glassClear()">🗑️ साफ़</button><button class="btn sm ok" style="min-height:30px;padding:3px 10px" onclick="toggleGlassInk(false)">✓ बंद करें</button></div></div><div id="inkFab" class="inkfab"><button class="inkfab-btn" onclick="toggleInkDock()" title="टैबलेट पेंसिल टूलबार">✏️ पेंसिल</button></div><div id="inkDock" class="inkdock"></div><button id="topFab" class="topfab" onclick="toTop()" title="सबसे ऊपर जाएँ">⬆️ ऊपर</button>
 <div id="custModal" class="modal-bg" onclick="if(event.target===this)closeCustomizer()"></div>
 <div id="imgModal" onclick="if(event.target===this)closeImgModal()"></div>
 <div id="toast" class="toast"></div>
@@ -227,13 +219,58 @@ function qid(q){
 
 // Build flat & grouped indices over all 6,099 questions
 const ALL=[], BYS=SUBJ.map(()=>[]), BYG=SUBJ.map(s=>s.G.map(()=>[])), ID_MAP={};
+const BY_PAGE={}, CHAPS_BY_PAGE={}, CHAP_PG_SPAN={};
+const BOOK_SECS=[
+  {si:2,n:'🌍 भूगोल',p1:1,p2:90},
+  {si:3,n:'🏛️ इतिहास',p1:91,p2:184},
+  {si:0,n:'📜 राजव्यवस्था',p1:185,p2:244},
+  {si:6,n:'💰 अर्थव्यवस्था',p1:245,p2:286},
+  {si:1,n:'🔬 विज्ञान',p1:287,p2:406},
+  {si:5,n:'🌿 पर्यावरण',p1:407,p2:419},
+  {si:4,n:'🧠 स्टैटिक GK',p1:420,p2:505}
+];
+const EXTRA_CHAP_PAGES={'2_17':[417,419],'2_20':[52,76]};
+function parsePageRng(txt){
+  if(!txt)return null;
+  const s=String(txt);
+  let m=s.match(/(?:पेज|p\.?)\s*(\d+)\s*[–\-−to]+\s*(\d+)/i);
+  if(m){const a=+m[1],b=+m[2];return [Math.min(a,b),Math.max(a,b)];}
+  m=s.match(/(?:पेज|p\.?)\s*(\d+)/i);
+  if(m){const a=+m[1];return [a,a];}
+  return null;
+}
 SUBJ.forEach((s,si)=>{
+  const secDef=BOOK_SECS.find(x=>x.si===si);
   s.G.forEach((g,gi)=>{
+    let gMin=9999, gMax=0;
+    const fbSpan=EXTRA_CHAP_PAGES[si+'_'+gi]||null;
+    g.k.forEach(k=>{
+      const kr=parsePageRng(k.n);
+      if(kr){gMin=Math.min(gMin,kr[0]);gMax=Math.max(gMax,kr[1]);}
+      const list=k.s&&k.s.length?k.s.flatMap(x=>x.q||[]):(k.q||[]);
+      list.forEach(q=>{
+        const qr=parsePageRng(q.pg);
+        if(qr){gMin=Math.min(gMin,qr[0]);gMax=Math.max(gMax,qr[1]);}
+      });
+    });
+    if(gMin>gMax){
+      if(fbSpan){gMin=fbSpan[0];gMax=fbSpan[1];}
+      else if(secDef){gMin=secDef.p1;gMax=secDef.p2;}
+      else{gMin=1;gMax=505;}
+    }
+    CHAP_PG_SPAN[si+'_'+gi]=[gMin,gMax];
+    for(let p=Math.max(1,gMin);p<=Math.min(505,gMax);p++){
+      if(!CHAPS_BY_PAGE[p])CHAPS_BY_PAGE[p]=[];
+      if(!CHAPS_BY_PAGE[p].some(x=>x.si===si&&x.gi===gi))CHAPS_BY_PAGE[p].push({si,gi});
+    }
     g.k.forEach((k,ki)=>{
+      const kr=parsePageRng(k.n);
       const add=(q,sub,subIdx)=>{
         const id=qid(q);
+        const pr=parsePageRng(q.pg)||kr||[gMin,gMax];
+        const pMin=Math.max(1,Math.min(505,pr[0])), pMax=Math.max(pMin,Math.min(505,pr[1]));
         const rec={
-          q,si,gi,ki,subIdx:subIdx==null?-1:subIdx,sub,id,
+          q,si,gi,ki,subIdx:subIdx==null?-1:subIdx,sub,id,pMin,pMax,
           ref:g.ref||'पारमार SSC बुक',
           sec:(g.tag||g.n)+' › '+k.n+(sub&&sub!==k.n?' › '+sub:'')
         };
@@ -241,6 +278,10 @@ SUBJ.forEach((s,si)=>{
         BYS[si].push(rec);
         BYG[si][gi].push(rec);
         if(!ID_MAP[id])ID_MAP[id]=rec;
+        for(let p=pMin;p<=pMax;p++){
+          if(!BY_PAGE[p])BY_PAGE[p]=[];
+          BY_PAGE[p].push(rec);
+        }
       };
       if(k.s&&k.s.length){
         k.s.forEach((x,xsi)=>x.q.forEach(q=>add(q,x.n,xsi)));
@@ -251,7 +292,7 @@ SUBJ.forEach((s,si)=>{
   });
 });
 
-// Stores & helpers
+// Stores & helpers (including Tablet Shrink Funnel + Quick Facts + Stylus Ink)
 const DAY_MS=864e5, IV=[0,1,3,7,14,30];
 const attGet=()=>ls.get('p1_att')||{};
 const memGet=()=>ls.get('p1_mem')||{};
@@ -259,23 +300,114 @@ const bestGet=()=>ls.get('p1_best')||{};
 const bx=()=>ls.get('r_box')||{};
 const bm=()=>ls.get('r_bm')||{};
 const rdGet=()=>ls.get('r_read')||{};
+const knowGet=()=>ls.get('p1_know')||{};
+const qfDoneGet=()=>ls.get('p1_qf_done')||{};
+const inkGet=()=>ls.get('p1_ink')||{};
 const autoOn=()=>ls.get('p1_auto')!==false;
+const isShrinkOn=()=>ls.get('p1_shrink')!==false;
+let LAST_KNOWN_UNDO=null;
 
-function isCovered(id,a,m,b,r){
-  return !!(r[id]||a[id]||b[id]||m[id]);
+function isCovered(id,a,m,b,r,k){
+  const km=k||knowGet();
+  return !!(km[id]||r[id]||a[id]||b[id]||m[id]);
 }
-function isMastered(id,m,b){
-  return !!((b[id]&&b[id].b>=3)||(m[id]&&m[id].b>=3));
+function isMastered(id,m,b,k){
+  const km=k||knowGet();
+  return !!(km[id]||(b[id]&&b[id].b>=3)||(m[id]&&m[id].b>=3));
 }
-function isWeakId(id,m,b){
+function isWeakId(id,m,b,k){
+  if((k||knowGet())[id])return false;
   return !!((m[id]&&m[id].b<3)||(b[id]&&b[id].b===0));
+}
+function isRemaining(id,k,m,b){
+  return !isMastered(id,m,b,k);
 }
 function isDue(c,b,now){return !!(b[c.id]&&b[c.id].d<=now)}
 function bar(pct){
   const p=Math.max(0,Math.min(100,Math.round(pct||0)));
   return '<div class="pb"><i style="width:'+p+'%"></i></div>';
 }
-
+function updateShrinkBar(){
+  const el=$('shrinkBar');if(!el)return;
+  const k=knowGet(),m=memGet(),b=bx();
+  let knowCnt=0;
+  ALL.forEach(c=>{if(isMastered(c.id,m,b,k))knowCnt++;});
+  const remCnt=ALL.length-knowCnt;
+  const pct=ALL.length?Math.round(knowCnt/ALL.length*100):0;
+  const shOn=isShrinkOn();
+  el.innerHTML='<div class="shrink-pill"><span>🔥 बचा: <b style="color:var(--accent)">'+remCnt+'</b>/'+ALL.length+'</span>'
+    +'<span style="color:var(--ok)">✅ आता है: <b>'+knowCnt+'</b> ('+pct+'%)</span></div>'
+    +'<div class="shrink-mini"><i style="width:'+pct+'%"></i></div>'
+    +'<div style="display:flex;gap:6px;align-items:center">'
+    +'<button class="ibtn know'+(shOn?' on':'')+'" onclick="toggleShrinkMode()" title="पक्के सवाल छुपाकर सिर्फ़ बचा हुआ दिखाएँ">'+(shOn?'🎯 सिर्फ़ बचा हुआ: ON':'📚 सब दिखाएँ')+'</button>'
+    +'<button class="ibtn pen'+(INK.dockOpen?' on':'')+'" onclick="toggleInkDock()" title="टैबलेट पेंसिल टूलबार">✏️ पेंसिल</button>'
+    +'</div>';
+}
+function toggleShrinkMode(){
+  const next=!isShrinkOn();
+  ls.set('p1_shrink',next);
+  toast(next?'🎯 अब सिर्फ़ अनपढ़ा/बचा हुआ दिखेगा — मटेरियल घटता जाएगा!':'📚 सभी सवाल दिख रहे हैं (पक्के भी)');
+  updateShrinkBar();
+  renderCurrent();
+}
+function markKnown(id,quiet){
+  const km=knowGet(), rd=rdGet();
+  const wasKnown=!!km[id];
+  if(wasKnown){
+    delete km[id];
+    ls.set('p1_know',km);
+    if(!quiet)toast('↩️ वापस "बचा हुआ" में जोड़ा गया');
+  }else{
+    km[id]=Date.now();
+    rd[id]=rd[id]||Date.now();
+    ls.set('p1_know',km);
+    ls.set('r_read',rd);
+    bumpDaily(1);
+    LAST_KNOWN_UNDO=id;
+    if(!quiet)toast('✅ पक्का मार्क! बचा हुआ मटेरियल 1 कम हुआ');
+  }
+  updateShrinkBar();
+  renderCurrent();
+}
+function undoLastKnown(){
+  if(!LAST_KNOWN_UNDO)return;
+  const km=knowGet();
+  delete km[LAST_KNOWN_UNDO];
+  ls.set('p1_know',km);
+  LAST_KNOWN_UNDO=null;
+  toast('↩️ अंतिम सवाल वापस सूची में आ गया');
+  updateShrinkBar();
+  renderCurrent();
+}
+function markHard(id){
+  const km=knowGet(), m=memGet(), e=m[id];
+  if(km[id]){delete km[id];ls.set('p1_know',km);}
+  m[id]={b:0,w:(e?e.w||0:0)+1,c:(e?e.c||0:0),t:Date.now()};
+  ls.set('p1_mem',m);
+  toast('🔴 "नहीं आता / कठिन" सूची में रखा गया');
+  updateShrinkBar();
+  renderCurrent();
+}
+function toggleQfDone(si,gi,idx){
+  const map=qfDoneGet(), key=si+'_'+gi+'_'+idx;
+  if(map[key])delete map[key];else{map[key]=1;bumpDaily(1);}
+  ls.set('p1_qf_done',map);
+  renderCurrent();
+}
+function markBatchKnown(ids){
+  if(!ids||!ids.length)return;
+  const km=knowGet(), rd=rdGet(), now=Date.now();
+  let added=0;
+  ids.forEach(id=>{
+    if(!km[id]){km[id]=now;added++;}
+    if(!rd[id])rd[id]=now;
+  });
+  ls.set('p1_know',km);ls.set('r_read',rd);
+  if(added)bumpDaily(added);
+  toast(added?('✅ '+added+' सवाल "आता है" में गए — मटेरियल घटा!'):'ये सभी पहले से पक्के हैं');
+  updateShrinkBar();
+  renderCurrent();
+}
 // Bilingual support
 let LG=ls.get('r_lg')||'hi';
 function setLG(){LG=LG==='hi'?'both':LG==='both'?'en':'hi';ls.set('r_lg',LG);lgL();renderCurrent()}
@@ -468,7 +600,9 @@ function getChapterQF(si,gi){
 function qfBoxHtml(si,gi,openByDefault){
   const list=getChapterQF(si,gi);
   if(!list||!list.length)return '';
-  const g=SUBJ[si].G[gi];
+  const g=SUBJ[si].G[gi], qfd=qfDoneGet(), sh=isShrinkOn();
+  const remFacts=list.map((txt,idx)=>({txt,idx,done:!!qfd[si+'_'+gi+'_'+idx]})).filter(x=>!sh||!x.done);
+  const doneCnt=list.filter((_,idx)=>!!qfd[si+'_'+gi+'_'+idx]).length;
   const ecoWarn=(si===5||si===6)?'<div style="font-size:.82rem;color:var(--muted);margin-top:4px">💡 इस अध्याय में MCQ से छूटे हुए महत्वपूर्ण तथ्यों का सार जोड़ा गया है।</div>':'';
   const aiPack=getSavedAiChapter(si,gi);
   const aiFacts=aiPack&&Array.isArray(aiPack.facts)?aiPack.facts:[];
@@ -478,13 +612,15 @@ function qfBoxHtml(si,gi,openByDefault){
   if(aiFacts.length){
     aiHtml+='<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--accent)"><span class="ai-badge">✨ Gemini AI Line-by-Line ('+aiFacts.length+')</span><ul>'+aiFacts.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>';
   }
+  const factsBody=remFacts.length
+    ?('<ul style="list-style:none;padding-left:0;margin:8px 0">'+remFacts.map(x=>'<li class="qf-li'+(x.done?' done':'')+'"><span>• '+esc(x.txt)+'</span><button class="qf-chk'+(x.done?' on':'')+'" onclick="toggleQfDone('+si+','+gi+','+x.idx+')" title="याद हो गया — हटाएँ">'+(x.done?'✓ याद':'✓ आता है')+'</button></li>').join('')+'</ul>')
+    :'<p style="color:var(--ok);font-weight:700;margin:8px 0">🎉 इस अध्याय के सभी '+list.length+' Quick Facts पक्के हो चुके हैं!</p>';
   const btnRow='<div class="row" style="margin-top:8px">'
     +'<button class="btn sm" onclick="triggerAiChapter('+si+','+gi+')">✨ AI से Line-by-Line Facts + MCQs बनाएँ</button>'
     +(aiMcqs.length?'<button class="btn sm ok" onclick="playAiChapterQuiz('+si+','+gi+')">🎯 AI MCQs क्विज़ ('+aiMcqs.length+')</button>':'')
     +'</div><div id="ai_qf_status_'+si+'_'+gi+'"></div>';
-  return '<details class="qf"'+(openByDefault?' open':'')+'><summary>⚡ Quick Facts — '+esc(g.n)+' ('+totalPts+' मुख्य बिंदु) ▾</summary>'+ecoWarn+'<ul>'+list.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+aiHtml+btnRow+'</details>';
+  return '<details class="qf"'+(openByDefault?' open':'')+'><summary>⚡ Quick Facts — '+esc(g.n)+' (बचे: '+(list.length-doneCnt)+' / '+totalPts+') ▾</summary>'+ecoWarn+factsBody+aiHtml+btnRow+'</details>';
 }
-
 // Bookmark & Read toggles
 function bmToggle(id,el){
   const map=bm();
@@ -526,28 +662,55 @@ function goTab(tab){
   stopQuizTimers();inQuiz=false;RC=null;
   setTabUI(tab);
   if(tab==='home')home();
+  else if(tab==='pages')pagesUI(Number(ls.get('p1_cur_page')||1));
   else if(tab==='read')readPickSubject();
   else if(tab==='quiz')quizPickSubject();
   else if(tab==='ai')aiCoachUI();
   else if(tab==='search')searchUI();
 }
-
 // Card HTML for Read Mode & Search
 let hideAns=ls.get('r_hide')===true;
 function setHideAns(v){hideAns=v;ls.set('r_hide',v)}
 
+let _OPEN_INKS={};
+function inkBoxHtml(inkId,label,alwaysOpen){
+  const strokes=inkGet()[inkId]||[];
+  const has=strokes.length>0;
+  const show=alwaysOpen||has||!!_OPEN_INKS[inkId];
+  if(!show)return '';
+  const td=INK.touchDraw?' touch-draw':'';
+  return '<div class="inkbox'+(has?' has-ink':'')+'" id="ib_'+inkId+'">'
+    +'<div class="inkhd"><span>✏️ '+(label||'पेंसिल रफ / नोटपैड')+(has?' ('+strokes.length+' स्ट्रोक)':' (पेन से लिखें, उंगली से स्क्रॉल करें)')+'</span>'
+    +'<div style="display:flex;gap:4px">'
+    +'<button onclick="toggleInkHeight(\''+inkId+'\')">⤢ साइज</button>'
+    +'<button onclick="cardInkUndo(\''+inkId+'\')">↩️ Undo</button>'
+    +'<button onclick="cardInkClear(\''+inkId+'\')">🗑️ साफ़</button>'
+    +'</div></div>'
+    +'<canvas class="inkpad'+td+'" data-ink="'+inkId+'"></canvas>'
+    +'</div>';
+}
+function toggleCardInk(inkId){
+  _OPEN_INKS[inkId]=!_OPEN_INKS[inkId];
+  renderCurrent();
+}
 function readCardHtml(c,num){
-  const bmOn=!!bm()[c.id], rdOn=!!rdGet()[c.id];
-  const m=memGet()[c.id];
-  const badge=m&&m.b<3?'<span class="tag" style="color:var(--bad);border-color:var(--bad)">🧠 कमज़ोर</span>':'';
+  const bmOn=!!bm()[c.id], rdOn=!!rdGet()[c.id], kmOn=!!knowGet()[c.id];
+  const mMap=memGet(), m=mMap[c.id], b=bx();
+  const wkOn=isWeakId(c.id,mMap,b);
+  const inkCnt=(inkGet()[c.id]||[]).length;
+  const padOpen=inkCnt>0||!!_OPEN_INKS[c.id];
+  const badge=wkOn?'<span class="tag" style="color:var(--bad);border-color:var(--bad)">🔴 नहीं आता / कमज़ोर</span>':'';
   return '<div class="card rq">'
     +'<div class="meta-acts">'
     +'<div><span class="tag">'+(num!=null?('#'+num+' · '):'')+esc(SUBJ[c.si].n)+' › '+esc(SUBJ[c.si].G[c.gi].n)+'</span>'
-    +((c.q.fm||c.q.pg)?'<span class="tag fm">📕 Fatman 2.0'+(c.q.pg?' · '+esc(c.q.pg):'')+'</span>':'')
+    +((c.q.fm||c.q.pg)?'<span class="tag fm">📕 '+(c.q.pg?esc(c.q.pg):'Fatman 2.0')+'</span>':'<span class="tag fm">📕 p.'+c.pMin+(c.pMax>c.pMin?'–'+c.pMax:'')+'</span>')
     +(c.q.img&&typeof IMG!=='undefined'&&IMG[c.q.img]?'<span class="tag">🖼️ चित्र</span>':'')+'</div>'
     +'<div class="cardbtn-row">'
-    +'<button class="ibtn rd'+(rdOn?' on':'')+'" onclick="readToggle(\''+c.id+'\',this)">'+(rdOn?'✓ पढ़ा हुआ':'○ पढ़ा मार्क करें')+'</button>'
-    +'<button class="ibtn star'+(bmOn?' on':'')+'" onclick="bmToggle(\''+c.id+'\',this)">'+(bmOn?'★ बुकमार्क':'☆ बुकमार्क')+'</button>'
+    +'<button class="ibtn know'+(kmOn?' on':'')+'" onclick="markKnown(\''+c.id+'\')" title="आता है — सूची से हटाएँ">'+(kmOn?'✅ पक्का':'✅ आता है')+'</button>'
+    +'<button class="ibtn hard'+(wkOn?' on':'')+'" onclick="markHard(\''+c.id+'\')" title="नहीं आता — कठिन सूची में रखें">🔴 नहीं आता</button>'
+    +'<button class="ibtn pen'+(padOpen?' on':'')+'" onclick="toggleCardInk(\''+c.id+'\')" title="टैबलेट पेंसिल रफ पैड">✏️'+(inkCnt?' '+inkCnt:'')+'</button>'
+    +'<button class="ibtn rd'+(rdOn?' on':'')+'" onclick="readToggle(\''+c.id+'\',this)">'+(rdOn?'✓ पढ़ा':'○ पढ़ा')+'</button>'
+    +'<button class="ibtn star'+(bmOn?' on':'')+'" onclick="bmToggle(\''+c.id+'\',this)">'+(bmOn?'★':'☆')+'</button>'
     +'</div></div>'
     +badge
     +'<span class="qp">'+B(c,'p')+'</span>'
@@ -556,10 +719,10 @@ function readCardHtml(c,num){
     +(c.q.e?'<div class="exp" style="margin-top:8px">'+B(c,'e')+'</div>':'')
     +(c.q.d?'<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-weight:700">📘 विस्तृत व्याख्या</summary><div class="exp det">'+esc(c.q.d)+'</div></details>':'')
     +(c.q.x?'<div class="exp ai"><b>ℹ️ अतिरिक्त नोट:</b> '+esc(c.q.x)+'</div>':'')
-    +'<div style="margin-top:8px"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 AI से आसान भाषा में समझें</button><div id="ai_card_'+c.id+'"></div></div>'
+    +inkBoxHtml(c.id,'इस सवाल पर पेंसिल नोट लिखें',false)
+    +'<div style="margin-top:8px"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 AI ट्रिक</button><div id="ai_card_'+c.id+'"></div></div>'
     +'</div>';
 }
-
 // ---------------- CUSTOM SESSION BUILDER & PRESETS ----------------
 function getCustomCfg(){
   return Object.assign({subjs:[],chapIdx:-1,mode:'unatt',count:25,shuffle:true},ls.get('p1_custom_cfg')||{});
@@ -629,18 +792,18 @@ function deletePreset(idx){
 // ---------------- HOME SCREEN ----------------
 function home(){
   stopQuizTimers();inQuiz=false;RC=null;VIEW_FN=home;setTabUI('home');
-  const a=attGet(),m=memGet(),b=bx(),r=rdGet(),bmMap=bm(),now=Date.now();
+  const a=attGet(),m=memGet(),b=bx(),r=rdGet(),km=knowGet(),bmMap=bm(),now=Date.now();
   const ss=ls.get('p1_sess'), p=getPrefs();
-  const totalCov=ALL.filter(c=>isCovered(c.id,a,m,b,r)).length;
-  const totalMast=ALL.filter(c=>isMastered(c.id,m,b)).length;
+  const totalMast=ALL.filter(c=>isMastered(c.id,m,b,km)).length;
+  const remTotal=ALL.length-totalMast;
+  const unseenTotal=ALL.filter(c=>!isCovered(c.id,a,m,b,r,km)).length;
   const dueCnt=ALL.filter(c=>isDue(c,b,now)).length;
   const bmCnt=Object.keys(bmMap).length;
-  const weakCnt=ALL.filter(c=>isWeakId(c.id,m,b)).length;
+  const weakCnt=ALL.filter(c=>isWeakId(c.id,m,b)&&!km[c.id]).length;
   const dCount=getDailyCount(), dGoal=p.dailyGoal||0;
   const lastRead=ls.get('p1_last_read');
-
+  const curPage=Number(ls.get('p1_cur_page')||1);
   let h='';
-  // Unfinished quiz / Last read resume
   if(ss&&((ss.poolIds&&ss.poolIds.length)||(ss.pool&&ss.pool.length))){
     const plen=(ss.poolIds||ss.pool).length;
     if(ss.cur<=plen){
@@ -652,21 +815,43 @@ function home(){
     }
   }else if(lastRead&&SUBJ[lastRead.si]&&SUBJ[lastRead.si].G[lastRead.gi]){
     h+='<div class="card" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'
-      +'<div><small style="color:var(--muted);font-weight:700">📍 पिछला पठन जारी रखें</small><div style="font-weight:700">'+esc(SUBJ[lastRead.si].n)+' › '+esc(SUBJ[lastRead.si].G[lastRead.gi].n)+'</div></div>'
-      +'<button class="btn sm ok" onclick="readChapter('+lastRead.si+','+lastRead.gi+')">▶ खोलें</button></div>';
+      +'<div><small style="color:var(--muted);font-weight:700">📍 पिछला पठन · Fatman पेज '+curPage+'</small><div style="font-weight:700">'+esc(SUBJ[lastRead.si].n)+' › '+esc(SUBJ[lastRead.si].G[lastRead.gi].n)+'</div></div>'
+      +'<div style="display:flex;gap:6px"><button class="btn sm ok" onclick="readChapter('+lastRead.si+','+lastRead.gi+')">▶ अध्याय</button><button class="btn sm" onclick="pagesUI('+curPage+')">📕 पेज '+curPage+'</button></div></div>';
   }
 
-  // Flexible Daily Goal & Customization Bar (replaces rigid 7-day plan)
-  h+='<div class="card" style="padding:13px 15px">'
-    +'<div class="meta"><span>🎯 कुल प्रगति: <b style="color:var(--text)">'+totalCov+' / '+ALL.length+'</b> ('+Math.round(totalCov/ALL.length*100)+'%)</span>'
-    +'<button class="btn sm ghost" onclick="openCustomizer()">🎨 कस्टमाइज़</button></div>'
-    +(dGoal>0?(bar(Math.min(100,dCount/dGoal*100))+'<div class="meta"><span>🔥 आज का लक्ष्य: <b>'+dCount+' / '+dGoal+'</b> सवाल</span><span>'+(dCount>=dGoal?'🎉 लक्ष्य पूरा!':'अपनी रफ़्तार से पढ़ें')+'</span></div>'):bar(totalCov/ALL.length*100))
+  // Shrinking Unread Funnel Hero (Core Tablet Workflow)
+  h+='<div class="card hero" style="border-width:1.5px">'
+    +'<div class="meta"><span class="tag" style="margin:0">🎯 स्मार्ट पेंसिल & घटता मटेरियल मोड</span>'
+    +'<span style="font-weight:800;color:var(--ok)">✅ पक्का: '+totalMast+' / '+ALL.length+'</span></div>'
+    +'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0;text-align:center">'
+    +'<div style="background:var(--opt);padding:10px 6px;border-radius:12px"><div style="font-size:1.35rem;font-weight:900;color:var(--accent)">'+remTotal+'</div><small style="color:var(--muted);font-weight:700">🔥 बचा मटेरियल</small></div>'
+    +'<div style="background:var(--badbg);padding:10px 6px;border-radius:12px"><div style="font-size:1.35rem;font-weight:900;color:var(--bad)">'+weakCnt+'</div><small style="color:var(--muted);font-weight:700">🔴 नहीं आता</small></div>'
+    +'<div style="background:var(--okbg);padding:10px 6px;border-radius:12px"><div style="font-size:1.35rem;font-weight:900;color:var(--ok)">'+totalMast+'</div><small style="color:var(--muted);font-weight:700">✅ आता है (हटे)</small></div>'
+    +'</div>'
+    +bar(ALL.length?totalMast/ALL.length*100:0)
+    +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.86rem">जो सवाल आता हो उस पर <b>✅ आता है</b> दबाएँ — वह सूची से हटता जाएगा और सिर्फ़ आपका बचा हुआ मटेरियल ही दिखेगा। टैबलेट पेंसिल से सीधे लिखें!</p>'
+    +'<div class="row">'
+    +'<button class="btn ok" onclick="launchRemainingRead()">📖 बचा हुआ पढ़ें ('+unseenTotal+' नए)</button>'
+    +'<button class="btn" onclick="launchRemainingQuiz(25)">🎯 बचे 25 का क्विज़</button>'
+    +'</div>'
+    +'<div class="row">'
+    +'<button class="btn warn" onclick="pagesUI('+curPage+')">📕 Fatman पेज-वार (1–505)</button>'
+    +(weakCnt?'<button class="btn danger" onclick="weakGlobalUI()">🔴 नहीं आता दोहराएँ ('+weakCnt+')</button>':'<button class="btn ghost" onclick="recallDue()">🔁 आज का रिकॉल ('+dueCnt+')</button>')
+    +'</div>'
+    +(LAST_KNOWN_UNDO?'<div style="margin-top:8px;text-align:right"><button class="btn sm ghost" onclick="undoLastKnown()">↩️ अंतिम हटाया वापस लाएँ</button></div>':'')
     +'</div>';
 
-  // Smart Custom Practice Builder ("अपनी मर्ज़ी का सेट")
+  // Daily Goal bar
+  h+='<div class="card" style="padding:13px 15px">'
+    +'<div class="meta"><span>🔥 आज की प्रगति: <b style="color:var(--text)">'+dCount+(dGoal>0?' / '+dGoal:'')+'</b> सवाल</span>'
+    +'<button class="btn sm ghost" onclick="openCustomizer()">🎨 कस्टमाइज़</button></div>'
+    +(dGoal>0?bar(Math.min(100,dCount/dGoal*100)):'')
+    +'</div>';
+
+  // Smart Custom Practice Builder
   const cfg=getCustomCfg(), matched=getCustomList(cfg);
   const effectiveN=cfg.count>0?Math.min(cfg.count,matched.length):matched.length;
-  h+='<div class="card hero">'
+  h+='<div class="card">'
     +'<div class="meta"><span class="tag" style="margin:0">🎛️ कस्टम क्विज़ & रीड बिल्डर</span>'
     +'<button class="btn sm ghost" onclick="saveCurrentPreset()" title="इस सेटिंग को सेव करें">💾 सेव</button></div>'
     +'<span class="lblsm">1. विषय चुनें (एक या कई)</span><div class="chipstrip">'
@@ -706,10 +891,10 @@ function home(){
 
   // Quick tools
   h+='<div class="grid2 qtools">'
-    +'<button class="pillbtn" onclick="goTab(\'search\')"><b>🔎 खोजें</b><small>'+ALL.length+' सवाल'+(Object.keys(IMG).length?' + '+Object.keys(IMG).length+' चित्र':'')+'</small></button>'
+    +'<button class="pillbtn" onclick="goTab(\'pages\')"><b>📕 पेज-वार (1–505)</b><small>बुक के हर पेज का सार + MCQ</small></button>'
     +'<button class="pillbtn" onclick="bmUI()"><b>⭐ बुकमार्क ('+bmCnt+')</b><small>पसंदीदा सवाल</small></button>'
     +'<button class="pillbtn" onclick="recallDue()"><b>🔁 आज का रिकॉल ('+dueCnt+')</b><small>स्पेस्ड रिवीज़न</small></button>'
-    +'<button class="pillbtn" onclick="weakGlobalUI()"><b>🧠 कमज़ोर ('+weakCnt+')</b><small>✅ याद: '+totalMast+'</small></button>'
+    +'<button class="pillbtn" onclick="goTab(\'search\')"><b>🔎 खोजें ('+ALL.length+')</b><small>तुरंत शब्द/टॉपिक ढूँढें</small></button>'
     +'</div>';
 
   const an=computeStudyAnalytics();
@@ -717,32 +902,46 @@ function home(){
     +'<div class="meta"><span class="ai-badge">🤖 AI प्रयास विश्लेषण & प्रगति</span>'
     +'<span style="font-weight:700;color:var(--accent)">सटीकता: '+(an.attempted?an.accuracy+'%':'—')+'</span></div>'
     +segBar(an.easyCnt,an.midCnt,an.weakCnt,an.total)
-    +'<div class="legend"><span>🟢 आसान/पक्का: <b>'+an.easyCnt+'</b></span><span>🟡 प्रगति पर: <b>'+an.midCnt+'</b></span><span>🔴 कमज़ोर: <b>'+an.weakCnt+'</b></span><span>⚪ शेष: <b>'+an.unseenCnt+'</b></span></div>'
+    +'<div class="legend"><span>🟢 पक्का: <b>'+an.easyCnt+'</b></span><span>🟡 प्रगति पर: <b>'+an.midCnt+'</b></span><span>🔴 नहीं आता: <b>'+an.weakCnt+'</b></span><span>⚪ शेष: <b>'+an.unseenCnt+'</b></span></div>'
     +'<div class="row" style="margin-top:8px">'
     +'<button class="btn sm" onclick="goTab(\'ai\')">✨ Gemini AI कोच खोलें</button>'
     +(an.weakestChap?'<button class="btn sm ghost" onclick="readChapter('+an.weakestChap.si+','+an.weakestChap.gi+')">🎯 कमज़ोर: '+esc(an.weakestChap.name)+'</button>':'')
     +'</div></div>';
 
-  // Per-subject clean cards
-  h+='<h3 style="margin:12px 0 6px">📚 सभी विषय ('+ALL.length+' सवाल)</h3>';
+  // Per-subject clean cards showing Remaining Material prominently
+  h+='<h3 style="margin:12px 0 6px">📚 विषय-वार बचा मटेरियल</h3>';
   an.subjects.forEach(st=>{
     const s=SUBJ[st.si];
+    const sKnow=BYS[st.si].filter(c=>isMastered(c.id,m,b,km)).length;
+    const sRem=BYS[st.si].length-sKnow;
     h+='<div class="card" style="padding:14px 16px">'
-      +'<div class="meta" style="color:var(--text)"><b style="font-size:1.12rem">'+N(s)+'</b><span class="tag" style="margin:0">'+st.total+' सवाल · सटीकता '+(st.attempted?st.accuracy+'%':'नया')+'</span></div>'
-      +segBar(st.easyCnt,st.midCnt,st.weakCnt,st.total)
-      +'<div class="meta"><span>🟢 याद: '+st.easyCnt+' · 🟡 पढ़े: '+st.midCnt+' · 🔴 कमज़ोर: '+st.weakCnt+'</span><span>'+st.covPct+'%</span></div>'
+      +'<div class="meta" style="color:var(--text)"><b style="font-size:1.12rem">'+N(s)+'</b><span class="tag" style="margin:0">🔥 बचे: '+sRem+' / '+st.total+'</span></div>'
+      +segBar(sKnow,st.midCnt,st.weakCnt,st.total)
+      +'<div class="meta"><span>✅ आता है: '+sKnow+' · 🔴 कठिन: '+st.weakCnt+'</span><span>'+Math.round(sKnow/Math.max(1,st.total)*100)+'% पक्का</span></div>'
       +'<div class="row" style="margin-top:8px">'
-      +'<button class="btn sm ghost" onclick="openSubjectRead('+st.si+')">📖 रीड मोड</button>'
-      +'<button class="btn sm" onclick="openSubjectQuiz('+st.si+')">🎯 क्विज़ / अध्याय</button>'
+      +'<button class="btn sm ghost" onclick="openSubjectRead('+st.si+')">📖 बचा पढ़ें</button>'
+      +'<button class="btn sm" onclick="openSubjectQuiz('+st.si+')">🎯 क्विज़</button>'
+      +(BOOK_SECS.find(x=>x.si===st.si)?'<button class="btn sm warn" onclick="pagesUI('+BOOK_SECS.find(x=>x.si===st.si).p1+')">📕 पेज</button>':'')
       +'</div></div>';
   });
-
   h+='<div class="row"><button class="btn ghost" onclick="dashGlobal()">📈 विस्तृत प्रगति रिपोर्ट</button><button class="btn ghost" onclick="dataUI()">💾 बैकअप / रीसेट</button></div>';
-  $('app').innerHTML=h;toTop();
+  $('app').innerHTML=h;updateShrinkBar();toTop();
 }
-
+function launchRemainingRead(){
+  const km=knowGet(),m=memGet(),b=bx();
+  const rem=ALL.filter(c=>isRemaining(c.id,km,m,b));
+  if(!rem.length){toast('🎉 वाह! पूरी किताब के सभी सवाल "आता है" में जा चुके हैं!');return;}
+  READ_CTX={title:'🔥 बचा हुआ मटेरियल (सिर्फ़ अनपढ़ा/बाकी)',backFn:home,backLabel:'होम',list:rem,shown:60,si:null,gi:null,groupBySub:false};
+  setTabUI('read');renderReadScreen();toTop();
+}
+function launchRemainingQuiz(n){
+  const km=knowGet(),m=memGet(),b=bx();
+  const rem=ALL.filter(c=>isRemaining(c.id,km,m,b));
+  if(!rem.length){toast('🎉 कोई बचा हुआ सवाल शेष नहीं!');return;}
+  begin(shuf(rem).slice(0,n||25),'🎯 बचा हुआ स्मार्ट क्विज़',false,null,0);
+}
 // ---------------- READ MODE ----------------
-let READ_CTX=null, READ_ONLY_UNREAD=false;
+let READ_CTX=null, READ_HIDE_DONE_CHAPS=true;
 function readPickSubject(){openSubjectRead(CUR_SUBJ)}
 function filterChapCards(q,cls){
   const t=(q||'').trim().toLowerCase();
@@ -754,40 +953,43 @@ function filterChapCards(q,cls){
 function openSubjectRead(si){
   CUR_SUBJ=si;ls.set('p1_subj',si);
   inQuiz=false;RC=null;VIEW_FN=()=>openSubjectRead(si);setTabUI('read');
-  const a=attGet(),m=memGet(),b=bx(),r=rdGet();
+  const a=attGet(),m=memGet(),b=bx(),r=rdGet(),km=knowGet(),sh=isShrinkOn();
   let h='<div class="daystrip">';
   SUBJ.forEach((s,idx)=>{h+='<button class="daychip'+(idx===si?' on':'')+'" onclick="openSubjectRead('+idx+')">'+s.n+'</button>';});
   h+='</div>';
-  const slist=BYS[si], scov=slist.filter(c=>isCovered(c.id,a,m,b,r)).length;
+  const slist=BYS[si], sknow=slist.filter(c=>isMastered(c.id,m,b,km)).length;
   h+='<div class="card hero"><b>📖 रीड मोड — '+N(SUBJ[si])+'</b>'
-    +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.9rem">सवाल और सही जवाब सीधे सूची में पढ़ें। हर अध्याय के ऊपर ⚡ Quick Facts दिए गए हैं।</p>'
-    +bar(slist.length?scov/slist.length*100:0)
-    +'<div class="meta"><span>पढ़े/हल: '+scov+' / '+slist.length+'</span><button class="btn sm ghost" onclick="readAllFacts('+si+')">⚡ सभी Quick Facts देखें</button></div>'
-    +'<input class="inp" style="margin-top:10px" value="'+esc(READ_CHAP_Q)+'" placeholder="🔍 अध्याय खोजें…" oninput="READ_CHAP_Q=this.value;filterChapCards(this.value,\'rchap\')">'
+    +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.9rem">हर अध्याय के ऊपर ⚡ Quick Facts हैं। "सिर्फ़ बचा हुआ" ON रहने पर पक्के हो चुके सवाल व अध्याय अपने-आप हटते जाएँगे।</p>'
+    +bar(slist.length?sknow/slist.length*100:0)
+    +'<div class="meta"><span>🔥 बचे: '+(slist.length-sknow)+' · ✅ पक्का: '+sknow+' / '+slist.length+'</span><button class="btn sm ghost" onclick="readAllFacts('+si+')">⚡ सभी Quick Facts</button></div>'
+    +'<label class="chk" style="margin:8px 0 4px"><input type="checkbox" '+(READ_HIDE_DONE_CHAPS?'checked':'')+' onchange="READ_HIDE_DONE_CHAPS=this.checked;openSubjectRead('+si+')"> 🎯 100% पक्के हो चुके अध्याय छुपाएँ</label>'
+    +'<input class="inp" style="margin-top:6px" value="'+esc(READ_CHAP_Q)+'" placeholder="🔍 अध्याय खोजें…" oninput="READ_CHAP_Q=this.value;filterChapCards(this.value,\'rchap\')">'
     +'</div>';
-
-  if(si===5||si===6){
-    h+='<div class="notebox"><b>📘 विशेष नोट ('+SUBJ[si].n+'):</b> इस विषय के MCQ कम हैं, इसलिए हर अध्याय में किताब के छूटे हुए तथ्य <b>⚡ Quick Facts</b> में जोड़े गए हैं।</div>';
-  }
-
+  let shownCh=0;
   SUBJ[si].G.forEach((g,gi)=>{
-    const gl=BYG[si][gi], cov=gl.filter(c=>isCovered(c.id,a,m,b,r)).length;
+    const gl=BYG[si][gi], gknow=gl.filter(c=>isMastered(c.id,m,b,km)).length, grem=gl.length-gknow;
+    if(sh&&READ_HIDE_DONE_CHAPS&&grem===0)return;
+    shownCh++;
     const qfCnt=getChapterQF(si,gi).length;
+    const span=CHAP_PG_SPAN[si+'_'+gi]||[1,505];
     h+='<div class="card rchap" data-name="'+esc(g.n+' '+(g.en||''))+'" style="padding:14px">'
-      +'<div class="meta" style="color:var(--text)"><b>'+(gi+1)+'. '+N(g)+'</b><span class="tag" style="margin:0">'+gl.length+' सवाल</span></div>'
-      +bar(gl.length?cov/gl.length*100:0)
-      +'<div class="meta"><span>पढ़े/हल: '+cov+'/'+gl.length+'</span><span>⚡ '+qfCnt+' Quick Facts</span></div>'
+      +'<div class="meta" style="color:var(--text)"><b>'+(gi+1)+'. '+N(g)+'</b><span class="tag" style="margin:0">📕 p.'+span[0]+(span[1]>span[0]?'–'+span[1]:'')+' · बचे '+grem+'/'+gl.length+'</span></div>'
+      +bar(gl.length?gknow/gl.length*100:0)
+      +'<div class="meta"><span>✅ पक्का: '+gknow+'/'+gl.length+'</span><span>⚡ '+qfCnt+' Quick Facts</span></div>'
       +'<div class="row">'
-      +'<button class="btn sm" onclick="readChapter('+si+','+gi+')">📖 अध्याय पढ़ें</button>'
+      +'<button class="btn sm" onclick="readChapter('+si+','+gi+')">📖 '+(grem?'बचे पढ़ें ('+grem+')':'पूरा पढ़ें')+'</button>'
       +'<button class="btn sm ok" onclick="startGroup('+si+','+gi+')">🎯 क्विज़</button>'
-      +'<button class="btn sm ghost" onclick="recallChapter('+si+','+gi+')">🧠 रिकॉल</button>'
+      +'<button class="btn sm warn" onclick="pagesUI('+span[0]+')">📕 पेज '+span[0]+'</button>'
       +'</div></div>';
   });
+  if(!shownCh){
+    h+='<div class="card" style="text-align:center"><b style="color:var(--ok)">🎉 इस विषय के सभी अध्याय 100% पक्के हो चुके हैं!</b>'
+      +'<div class="row"><button class="btn sm ghost" onclick="READ_HIDE_DONE_CHAPS=false;openSubjectRead('+si+')">सभी अध्याय दिखाएँ</button></div></div>';
+  }
   $('app').innerHTML=h;
   if(READ_CHAP_Q)filterChapCards(READ_CHAP_Q,'rchap');
   toTop();
 }
-
 function readAllFacts(si){
   VIEW_FN=()=>readAllFacts(si);setTabUI('read');
   let h='<button class="homebtn" onclick="openSubjectRead('+si+')">← '+esc(SUBJ[si].n)+' अध्याय सूची</button>'
@@ -795,7 +997,6 @@ function readAllFacts(si){
   SUBJ[si].G.forEach((g,gi)=>{h+=qfBoxHtml(si,gi,true);h+=atlasBoxHtml(si,gi,false);});
   $('app').innerHTML=h;toTop();
 }
-
 function readChapter(si,gi){
   CUR_SUBJ=si;ls.set('p1_subj',si);
   ls.set('p1_last_read',{si,gi});
@@ -813,26 +1014,26 @@ function showMoreRead(all){
 function renderReadScreen(){
   if(!READ_CTX)return openSubjectRead(CUR_SUBJ);
   inQuiz=false;RC=null;VIEW_FN=renderReadScreen;setTabUI('read');
-  const c=READ_CTX, r=rdGet();
-  const baseList=READ_ONLY_UNREAD?c.list.filter(x=>!r[x.id]):c.list;
+  const c=READ_CTX, km=knowGet(), m=memGet(), b=bx(), sh=isShrinkOn();
+  const baseList=sh?c.list.filter(x=>isRemaining(x.id,km,m,b)):c.list;
   const shownList=baseList.slice(0,c.shown);
-  const doneCnt=c.list.filter(x=>r[x.id]).length;
+  const doneCnt=c.list.length-c.list.filter(x=>isRemaining(x.id,km,m,b)).length;
   let h='<button class="homebtn" id="rdBack">← '+esc(c.backLabel)+'</button>'
     +'<div class="card hero" style="padding:14px 16px">'
-    +'<div class="meta"><b style="color:var(--text);font-size:1.08rem">'+esc(c.title)+'</b><span>'+c.list.length+' सवाल</span></div>'
+    +'<div class="meta"><b style="color:var(--text);font-size:1.08rem">'+esc(c.title)+'</b><span>बचे: '+baseList.length+' / '+c.list.length+'</span></div>'
     +bar(c.list.length?doneCnt/c.list.length*100:0)
-    +'<div class="meta"><span>पढ़े गए: '+doneCnt+' / '+c.list.length+'</span><span>दिख रहे: '+shownList.length+'</span></div>'
+    +'<div class="meta"><span>✅ पक्का: '+doneCnt+' / '+c.list.length+'</span><span>दिख रहे: '+shownList.length+'</span></div>'
     +'<label class="chk" style="margin:8px 0 4px"><input type="checkbox" '+(hideAns?'checked':'')+' onchange="setHideAns(this.checked);renderReadScreen()"> 🙈 उत्तर छुपाएँ (टैप करके खोलें)</label>'
-    +'<label class="chk" style="margin:4px 0 6px"><input type="checkbox" '+(READ_ONLY_UNREAD?'checked':'')+' onchange="READ_ONLY_UNREAD=this.checked;renderReadScreen()"> 👁️ केवल अनपढ़े सवाल दिखाएँ</label>'
+    +'<label class="chk" style="margin:4px 0 6px"><input type="checkbox" '+(sh?'checked':'')+' onchange="toggleShrinkMode()"> 🎯 केवल बचा हुआ (जो पक्का नहीं हुआ) दिखाएँ</label>'
     +'<div class="row">'
-    +'<button class="btn sm ok" onclick="markVisibleBatchRead()">✅ दिख रहे '+shownList.length+' पढ़ा मार्क करें</button>'
+    +'<button class="btn sm ok" onclick="markBatchKnown(READ_CTX_VISIBLE_IDS())">✅ दिख रहे '+shownList.length+' "आता है" मार्क करें</button>'
     +'<button class="btn sm ghost" onclick="startListQuiz()">🎯 इनका क्विज़ दें</button>'
     +'</div></div>';
-
   if(c.note)h+='<div class="notebox">📌 '+c.note+'</div>';
   if(c.si!==null&&c.gi!==null){h+=qfBoxHtml(c.si,c.gi,true);h+=atlasBoxHtml(c.si,c.gi,false);}
   if(!shownList.length){
-    h+='<div class="card"><b style="color:var(--ok)">🎉 इस सूची के सभी सवाल पढ़े जा चुके हैं!</b></div>';
+    h+='<div class="card" style="text-align:center"><b style="color:var(--ok)">🎉 वाह! इस सूची के सभी सवाल पक्के ("आता है") हो चुके हैं!</b>'
+      +'<p style="color:var(--muted);font-size:.88rem">पुराने सवाल देखने हेतु ऊपर "सिर्फ़ बचा हुआ" बंद करें।</p></div>';
   }
   let lastSub=null;
   shownList.forEach((item,idx)=>{
@@ -842,17 +1043,21 @@ function renderReadScreen(){
     }
     h+=readCardHtml(item,idx+1);
   });
-
   if(c.shown<baseList.length){
     const rem=baseList.length-c.shown;
     h+='<div class="card"><div class="meta"><span>'+c.shown+' / '+baseList.length+' सवाल दिखाए गए</span><span>शेष: '+rem+'</span></div>'
-      +'<div class="row"><button class="btn" onclick="showMoreRead(false)">📄 अगले '+Math.min(80,rem)+' दिखाएँ</button>'
-      +'<button class="btn ghost" onclick="showMoreRead(true)">सभी '+baseList.length+' दिखाएँ</button></div></div>';
+      +'<div class="row"><button class="btn" onclick="showMoreRead(false)">+ अगले '+Math.min(80,rem)+' दिखाएँ</button>'
+      +'<button class="btn ghost" onclick="showMoreRead(true)">सभी '+rem+' दिखाएँ</button></div></div>';
   }
   $('app').innerHTML=h;
-  const bk=$('rdBack');if(bk)bk.onclick=c.backFn;
+  $('rdBack').onclick=c.backFn;
 }
-
+function READ_CTX_VISIBLE_IDS(){
+  if(!READ_CTX)return [];
+  const km=knowGet(),m=memGet(),b=bx(),sh=isShrinkOn();
+  const baseList=sh?READ_CTX.list.filter(x=>isRemaining(x.id,km,m,b)):READ_CTX.list;
+  return baseList.slice(0,READ_CTX.shown).map(x=>x.id);
+}
 function startListQuiz(){
   if(!READ_CTX||!READ_CTX.list.length)return;
   const subSlice=READ_CTX.list.slice(0,100);
@@ -1072,7 +1277,8 @@ function showQuiz(){
   const q=c.q, hh=hist[cur], prefs=getPrefs(), L=(prefs.optStyle==='en'?L_EN:L_HI);
   answered=!!hh;
   curOpts=hh?hh.o:shuf(q.o);
-  const bmOn=!!bm()[c.id], m=memGet()[c.id];
+  const bmOn=!!bm()[c.id], kmOn=!!knowGet()[c.id], m=memGet()[c.id];
+  const inkCnt=(inkGet()[c.id]||[]).length;
   let h=bar(cur/pool.length*100)
     +'<div class="meta"><span>प्रश्न '+(cur+1)+' / '+pool.length+'</span><span>स्कोर: '+score+'</span>'
     +(prefs.showTimer?'<span id="qClock" class="timer-pill">⏱️ '+fmtClock(Date.now()-_qStartMs)+'</span>':'')
@@ -1084,22 +1290,27 @@ function showQuiz(){
   }
   h+='<div class="card" style="margin-top:8px">'
     +'<div class="meta-acts">'
-    +'<div><span class="tag">'+esc(c.sec)+'</span>'+((q.fm||q.pg)?'<span class="tag fm">📕 Fatman 2.0'+(q.pg?' · '+esc(q.pg):'')+'</span>':(q.t?'<span class="tag">'+esc(q.t)+'</span>':''))+(q.img&&typeof IMG!=='undefined'&&IMG[q.img]?'<span class="tag">🖼️ चित्र</span>':'')+(m&&m.b<3?'<span class="tag" style="color:var(--bad)">🧠 कमज़ोर '+m.b+'/3</span>':'')+'</div>'
-    +'<button class="ibtn star'+(bmOn?' on':'')+'" onclick="bmToggle(\''+c.id+'\',this)">'+(bmOn?'★ बुकमार्क':'☆ बुकमार्क')+'</button>'
-    +'</div>'
+    +'<div><span class="tag">'+esc(c.sec)+'</span>'+((q.fm||q.pg)?'<span class="tag fm">📕 '+(q.pg?esc(q.pg):'Fatman 2.0')+'</span>':'<span class="tag fm">📕 p.'+c.pMin+(c.pMax>c.pMin?'–'+c.pMax:'')+'</span>')+(q.img&&typeof IMG!=='undefined'&&IMG[q.img]?'<span class="tag">🖼️ चित्र</span>':'')+(m&&m.b<3?'<span class="tag" style="color:var(--bad)">🔴 कमज़ोर '+m.b+'/3</span>':'')+'</div>'
+    +'<div class="cardbtn-row">'
+    +'<button class="ibtn know'+(kmOn?' on':'')+'" onclick="markKnown(\''+c.id+'\')" title="आता है — बचे मटेरियल से हटाएँ">'+(kmOn?'✅ पक्का':'✅ आता है')+'</button>'
+    +'<button class="ibtn pen on" onclick="toggleCardInk(\''+c.id+'\')" title="रफ नोटपैड">✏️'+(inkCnt?' '+inkCnt:'')+'</button>'
+    +'<button class="ibtn star'+(bmOn?' on':'')+'" onclick="bmToggle(\''+c.id+'\',this)">'+(bmOn?'★':'☆')+'</button>'
+    +'</div></div>'
     +'<p class="q">'+B(c,'p')+'</p>'
     +imgCardHtml(q.img,c.sec,q.pg);
   curOpts.forEach((t,k)=>{
     const cls=hh?(t===q.o[0]?' ok':(k===hh.k?' bad':'')):'';
     h+='<button class="opt'+cls+'" data-k="'+k+'"'+(hh?' disabled':'')+'>'+L[k]+'. '+esc(t)+'</button>';
   });
+  h+=inkBoxHtml(c.id,'✏️ प्रश्न हल करने हेतु पेंसिल रफ पैड (Auto-Saved)',true);
   const dsp=hh?'block':'none';
   if(q.e)h+='<div class="exp" style="display:'+dsp+'"><b>📖 '+esc(c.ref)+':</b> '+B(c,'e')+'</div>';
   if(q.d)h+='<div class="exp det" style="display:'+dsp+'"><b>📝 विस्तृत व्याख्या:</b> '+esc(q.d)+'</div>';
   if(q.x)h+='<div class="exp ai" style="display:'+dsp+'"><b>🤖 AI नोट:</b> '+esc(q.x)+'</div>';
-  h+='<div class="exp" style="display:'+dsp+'"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 Gemini AI से आसान ट्रिक / व्याख्या लें</button><div id="ai_card_'+c.id+'"></div></div>';
+  h+='<div class="exp" style="display:'+dsp+'"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 Gemini AI ट्रिक लें</button><div id="ai_card_'+c.id+'"></div></div>';
   h+='<div class="navrow">'+(cur>0?'<button class="btn ghost" id="prev">← पिछला</button>':'')
-    +'<button class="btn" id="next" style="display:'+(hh?'inline-flex':'none')+'">'+(cur===pool.length-1?'परिणाम देखें 🏁':'अगला प्रश्न →')+'</button></div></div>'
+    +'<button class="btn ok" id="knowNext" style="display:'+(hh?'inline-flex':'none')+'" onclick="markKnownAndNext()">✅ आता है → हटाएँ</button>'
+    +'<button class="btn" id="next" style="display:'+(hh?'inline-flex':'none')+'">'+(cur===pool.length-1?'परिणाम देखें 🏁':'अगला →')+'</button></div></div>'
     +'<p class="swipe">👈 स्वाइप: बाएँ = अगला · दाएँ = पिछला · कुंजी 1–4</p>';
   $('app').innerHTML=h;
   document.querySelectorAll('.opt').forEach(b=>b.onclick=()=>pickOpt(+b.dataset.k));
@@ -1109,6 +1320,15 @@ function showQuiz(){
     _qTimerId=setInterval(()=>{const el=$('qClock');if(el)el.textContent='⏱️ '+fmtClock(Date.now()-_qStartMs);},1000);
   }
   toTop();
+}
+function markKnownAndNext(){
+  const c=pool[cur];if(!c)return;
+  const km=knowGet(), rd=rdGet();
+  km[c.id]=Date.now();rd[c.id]=rd[c.id]||Date.now();
+  ls.set('p1_know',km);ls.set('r_read',rd);
+  updateShrinkBar();
+  toast('✅ पक्का मार्क — मटेरियल से हटा');
+  goNext();
 }
 function pickOpt(k){
   if(answered)return;answered=true;
@@ -1124,7 +1344,9 @@ function pickOpt(k){
   hist[cur]={o:curOpts,k};
   document.querySelectorAll('.exp').forEach(e=>e.style.display='block');
   if($('next'))$('next').style.display='inline-flex';
+  if($('knowNext'))$('knowNext').style.display='inline-flex';
   saveSess(cur+1);
+  updateShrinkBar();
   if(getPrefs().autoNextQ){
     _qAutoId=setTimeout(()=>{if(inQuiz&&answered)goNext();},1200);
   }
@@ -1371,9 +1593,10 @@ function readBookmarksAll(){
 let resetArmed=false;
 function exportPayload(){
   return JSON.stringify({
-    v:3,t:Date.now(),
+    v:4,t:Date.now(),
     att:attGet(),mem:memGet(),best:bestGet(),
     box:bx(),bm:bm(),read:rdGet(),
+    know:knowGet(),qfDone:qfDoneGet(),ink:inkGet(),shrink:isShrinkOn(),
     prefs:getPrefs(),presets:getPresets(),daily:ls.get('p1_daily'),
     aiChap:aiChapGet(),aiRep:aiReportGet()
   });
@@ -1386,6 +1609,10 @@ function applyBackupObject(d){
   if(d.box)ls.set('r_box',d.box);
   if(d.bm)ls.set('r_bm',d.bm);
   if(d.read)ls.set('r_read',d.read);
+  if(d.know)ls.set('p1_know',d.know);
+  if(d.qfDone)ls.set('p1_qf_done',d.qfDone);
+  if(d.ink)ls.set('p1_ink',d.ink);
+  if(typeof d.shrink==='boolean')ls.set('p1_shrink',d.shrink);
   if(d.prefs)ls.set('p1_prefs',d.prefs);
   if(d.presets)ls.set('p1_presets',d.presets);
   if(d.daily)ls.set('p1_daily',d.daily);
@@ -1457,11 +1684,11 @@ function confirmReset(){
     b.textContent='⚠️ पक्का? साफ़ करने के लिए दोबारा टैप करें';
     return;
   }
-  ['p1_sess','p1_best','p1_mem','p1_att','r_box','r_bm','r_read','ssc_plan_day','p1_ai_chap','p1_ai_report','p1_daily','p1_last_read'].forEach(k=>ls.del(k));
-  toast('🗑 सारी प्रगति साफ़ हो गई');
+  ['p1_sess','p1_best','p1_mem','p1_att','r_box','r_bm','r_read','p1_know','p1_qf_done','p1_ink','p1_shrink','p1_cur_page','ssc_plan_day','p1_ai_chap','p1_ai_report','p1_daily','p1_last_read'].forEach(k=>ls.del(k));
+  toast('🗑️ सारी प्रगति साफ़ हो गई');
+  updateShrinkBar();
   home();
 }
-
 // Touch swipe + Keyboard shortcuts
 let tx=0,ty=0,tt=0,multi=false;
 const ap=$('app');
@@ -1811,6 +2038,345 @@ window.__onGeminiAiError=function(errMsg){
   }
 };
 
+
+// ---------------- FATMAN PAGE-BY-PAGE (1-505) BROWSER ----------------
+let CUR_PAGE_NUM=Number(ls.get('p1_cur_page')||1);
+let PAGE_SHOWN=60;
+function getPageStatus(p,km,m,b){
+  const list=BY_PAGE[p]||[];
+  if(!list.length)return {tot:0,rem:0,cls:''};
+  const rem=list.filter(c=>isRemaining(c.id,km,m,b)).length;
+  const cls=rem===0?'done':(rem<list.length?'part':'');
+  return {tot:list.length,rem,cls};
+}
+function jumpNextUnreadPage(fromP){
+  const km=knowGet(),m=memGet(),b=bx();
+  for(let p=(fromP||1)+1;p<=505;p++){
+    if(getPageStatus(p,km,m,b).rem>0){pagesUI(p);return;}
+  }
+  for(let p=1;p<=Math.min(505,fromP||1);p++){
+    if(getPageStatus(p,km,m,b).rem>0){pagesUI(p);return;}
+  }
+  toast('🎉 बधाई! पूरी बुक (1–505) का सारा मटेरियल पक्का हो चुका है!');
+}
+function pagesUI(pNum){
+  stopQuizTimers();inQuiz=false;RC=null;
+  const p=Math.max(1,Math.min(505,Number(pNum)||CUR_PAGE_NUM||1));
+  if(p!==CUR_PAGE_NUM)PAGE_SHOWN=60;
+  CUR_PAGE_NUM=p;ls.set('p1_cur_page',p);
+  VIEW_FN=()=>pagesUI(CUR_PAGE_NUM);setTabUI('pages');
+  const km=knowGet(),m=memGet(),b=bx(),sh=isShrinkOn();
+  const secObj=BOOK_SECS.find(x=>p>=x.p1&&p<=x.p2)||BOOK_SECS[0];
+  let donePages=0;
+  for(let i=1;i<=505;i++){if(getPageStatus(i,km,m,b).rem===0)donePages++;}
+  const pgAll=BY_PAGE[p]||[];
+  const pgShownAll=sh?pgAll.filter(c=>isRemaining(c.id,km,m,b)):pgAll;
+  const pgKnownCnt=pgAll.length-pgAll.filter(c=>isRemaining(c.id,km,m,b)).length;
+  const chaps=CHAPS_BY_PAGE[p]||[];
+
+  let h='<div class="card hero" style="padding:14px 16px">'
+    +'<div class="meta"><b style="font-size:1.08rem;color:var(--text)">📕 Fatman 2.0 — पेज-वार (1–505)</b>'
+    +'<span style="color:var(--ok);font-weight:800">✅ पक्के पेज: '+donePages+' / 505</span></div>'
+    +bar(donePages/505*100)
+    +'<div class="chipstrip" style="margin-top:6px">';
+  BOOK_SECS.forEach(bs=>{
+    const on=(bs.si===secObj.si);
+    h+='<button class="daychip'+(on?' on':'')+'" onclick="pagesUI('+bs.p1+')">'+bs.n+' ('+bs.p1+'–'+bs.p2+')</button>';
+  });
+  h+='</div>'
+    +'<div class="row" style="align-items:center;margin-top:8px">'
+    +'<button class="btn sm ghost" style="flex:0 0 auto;min-width:90px" onclick="pagesUI('+(p>1?p-1:505)+')">◀ पेज '+(p>1?p-1:505)+'</button>'
+    +'<div style="display:flex;gap:6px;flex:1;min-width:160px;align-items:center">'
+    +'<input id="pgJumpInp" type="number" min="1" max="505" value="'+p+'" class="inp" style="padding:8px 10px;text-align:center;font-weight:800" onkeydown="if(event.key===\'Enter\')pagesUI(+this.value)">'
+    +'<button class="btn sm" style="flex:0 0 auto" onclick="pagesUI(+document.getElementById(\'pgJumpInp\').value)">खोलें</button>'
+    +'</div>'
+    +'<button class="btn sm ghost" style="flex:0 0 auto;min-width:90px" onclick="pagesUI('+(p<505?p+1:1)+')">पेज '+(p<505?p+1:1)+' ▶</button>'
+    +'</div>'
+    +'<div class="row">'
+    +'<button class="btn sm ok" onclick="jumpNextUnreadPage('+p+')">⏭️ अगले बचे हुए पेज पर जाएँ</button>'
+    +(pgShownAll.length?'<button class="btn sm warn" onclick="markBatchKnown(BY_PAGE['+p+'].map(x=>x.id))">✅ पूरा पेज '+p+' "आता है" मार्क करें ('+pgShownAll.length+')</button>':'')
+    +'</div>';
+
+  // Compact 14-page window strip around current page
+  const winStart=Math.max(1,p-6), winEnd=Math.min(505,winStart+13);
+  h+='<div class="pg-grid">';
+  for(let k=winStart;k<=winEnd;k++){
+    const st=getPageStatus(k,km,m,b);
+    h+='<button class="pg-chip'+(k===p?' cur':' '+(st.cls||''))+'" onclick="pagesUI('+k+')">p.'+k+'<small>'+(st.rem===0?'✓':(st.rem+' बचे'))+'</small></button>';
+  }
+  h+='</div></div>';
+
+  // Chapter Context + Quick Facts for this page
+  if(chaps.length){
+    h+='<div class="card" style="padding:12px 14px">'
+      +'<div class="meta"><b>📘 पेज '+p+' का अध्याय: '+chaps.map(cp=>esc(SUBJ[cp.si].n+' › '+SUBJ[cp.si].G[cp.gi].n)).join(' | ')+'</b>'
+      +(pgShownAll.length?'<button class="btn sm ok" onclick="begin(BY_PAGE['+p+'].filter(x=>!isShrinkOn()||isRemaining(x.id,knowGet(),memGet(),bx())),\'📕 पेज '+p+' क्विज़\',false,null,'+chaps[0].si+')">🎯 पेज '+p+' क्विज़ ('+pgShownAll.length+')</button>':'')
+      +'</div>';
+    chaps.forEach(cp=>{h+=qfBoxHtml(cp.si,cp.gi,true);});
+    h+='</div>';
+  }
+
+  // Dedicated Page Pencil Scratchpad (saved per page number!)
+  h+='<div class="card" style="padding:12px 14px">'
+    +inkBoxHtml('pg_'+p,'📕 पेज '+p+' का टैबलेट पेंसिल नोटपैड (Auto-Saved)',true)
+    +'</div>';
+
+  // Page Questions List
+  h+='<div class="card" style="padding:12px 14px">'
+    +'<div class="meta"><b style="color:var(--text)">❓ पेज '+p+' के प्रश्न</b>'
+    +'<span>बचे: <b>'+pgShownAll.length+'</b> · पक्के: <b>'+pgKnownCnt+'</b> / '+pgAll.length+'</span></div></div>';
+
+  if(!pgShownAll.length){
+    h+='<div class="card" style="text-align:center"><b style="color:var(--ok)">🎉 पेज '+p+' के सभी '+pgAll.length+' प्रश्न पक्के हो चुके हैं!</b>'
+      +'<div class="row"><button class="btn ok" onclick="jumpNextUnreadPage('+p+')">⏭️ अगला बचा हुआ पेज खोलें</button>'
+      +(sh?'<button class="btn ghost" onclick="toggleShrinkMode()">📚 पक्के भी दिखाएँ</button>':'')+'</div></div>';
+  }else{
+    pgShownAll.slice(0,PAGE_SHOWN).forEach((item,idx)=>{
+      h+=readCardHtml(item,idx+1);
+    });
+    if(PAGE_SHOWN<pgShownAll.length){
+      h+='<div class="card"><button class="btn" style="width:100%" onclick="PAGE_SHOWN+=60;pagesUI('+p+')">+ और '+(pgShownAll.length-PAGE_SHOWN)+' प्रश्न दिखाएँ</button></div>';
+    }
+  }
+  $('app').innerHTML=h;
+  toTop();
+}
+
+// ---------------- TABLET STYLUS / PENCIL ENGINE ----------------
+const INK={
+  dockOpen:false,
+  glassOpen:false,
+  touchDraw:false,
+  tool:'pen', // 'pen' | 'hi' | 'erase'
+  color:'#2563eb',
+  width:3,
+  glassStrokes:[]
+};
+const INK_COLORS=['#2563eb','#ef4444','#16a34a','#f59e0b','#e2e8f0','#111827'];
+
+function renderInkDock(){
+  const d=$('inkDock');if(!d)return;
+  d.classList.toggle('open',!!INK.dockOpen);
+  if(!INK.dockOpen)return;
+  let h='<button class="'+(INK.glassOpen?'on':'')+'" onclick="toggleGlassInk()">🖍️ स्क्रीन पेन</button>'
+    +'<button class="'+(INK.tool==='pen'?'on':'')+'" onclick="setInkTool(\'pen\')">✒️ पेन</button>'
+    +'<button class="'+(INK.tool==='hi'?'on':'')+'" onclick="setInkTool(\'hi\')">🟨 हाइलाइटर</button>'
+    +'<button class="'+(INK.tool==='erase'?'on':'')+'" onclick="setInkTool(\'erase\')">🧽 इरेज़र</button>'
+    +'<button class="'+(INK.touchDraw?'on':'')+'" onclick="toggleTouchDraw()" title="बंद = सिर्फ़ टैबलेट पेंसिल लिखे, उंगली स्क्रॉल करे">'+(INK.touchDraw?'👆 टच=पेन ON':'✒️ ऑटो-पेंसिल')+'</button>';
+  INK_COLORS.forEach(c=>{
+    h+='<button class="iswatch'+(INK.color===c?' on':'')+'" style="background:'+c+'" onclick="setInkColor(\''+c+'\')" title="रंग"></button>';
+  });
+  h+='<button onclick="toggleInkDock()" title="डॉक्स बंद करें">✕</button>';
+  d.innerHTML=h;
+}
+function toggleInkDock(){
+  INK.dockOpen=!INK.dockOpen;
+  renderInkDock();
+  updateShrinkBar();
+}
+function setInkTool(t){INK.tool=t;renderInkDock();}
+function setInkColor(c){INK.color=c;if(INK.tool==='erase')INK.tool='pen';renderInkDock();}
+function toggleTouchDraw(){
+  INK.touchDraw=!INK.touchDraw;
+  document.querySelectorAll('.inkpad').forEach(cv=>cv.classList.toggle('touch-draw',INK.touchDraw));
+  renderInkDock();
+  toast(INK.touchDraw?'👆 अब उंगली व पेंसिल दोनों से लिख सकते हैं':'✒️ ऑटो-पेंसिल: पेंसिल से लिखें, उंगली से स्क्रॉल करें');
+}
+function toggleInkHeight(inkId){
+  const box=$('ib_'+inkId);if(!box)return;
+  const cv=box.querySelector('canvas.inkpad');if(!cv)return;
+  cv.classList.toggle('tall');
+  setupInkCanvas(cv);
+}
+function drawStrokesOnCtx(ctx,strokes,w,h){
+  ctx.clearRect(0,0,w,h);
+  if(!strokes||!strokes.length)return;
+  strokes.forEach(st=>{
+    const pts=st.pts;if(!pts||!pts.length)return;
+    ctx.save();
+    ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.strokeStyle=st.c||'#2563eb';
+    ctx.lineWidth=st.w||3;
+    ctx.globalAlpha=st.a||1;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0],pts[0][1]);
+    if(pts.length===1){
+      ctx.lineTo(pts[0][0]+0.5,pts[0][1]+0.5);
+    }else{
+      for(let i=1;i<pts.length;i++){
+        const xc=(pts[i-1][0]+pts[i][0])/2, yc=(pts[i-1][1]+pts[i][1])/2;
+        ctx.quadraticCurveTo(pts[i-1][0],pts[i-1][1],xc,yc);
+      }
+      const last=pts[pts.length-1];
+      ctx.lineTo(last[0],last[1]);
+    }
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+function setupInkCanvas(cv){
+  const inkId=cv.dataset.ink;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const rect=cv.getBoundingClientRect();
+  const w=Math.max(260,Math.round(rect.width||320));
+  const h=Math.max(100,Math.round(rect.height||125));
+  cv.width=Math.round(w*dpr);
+  cv.height=Math.round(h*dpr);
+  const ctx=cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const saved=(inkGet()[inkId])||[];
+  drawStrokesOnCtx(ctx,saved,w,h);
+
+  if(cv.dataset.bound==='1')return;
+  cv.dataset.bound='1';
+  let drawing=false, curPts=null, curStroke=null;
+
+  const getPos=e=>{
+    const r=cv.getBoundingClientRect();
+    return [Math.round(e.clientX-r.left),Math.round(e.clientY-r.top)];
+  };
+  const eraseNear=(pos)=>{
+    const map=inkGet(), arr=map[inkId]||[];
+    const kept=arr.filter(st=>!(st.pts||[]).some(p=>Math.hypot(p[0]-pos[0],p[1]-pos[1])<18));
+    if(kept.length!==arr.length){
+      if(kept.length)map[inkId]=kept;else delete map[inkId];
+      ls.set('p1_ink',map);
+      const r2=cv.getBoundingClientRect();
+      drawStrokesOnCtx(cv.getContext('2d'),kept,r2.width,r2.height);
+    }
+  };
+
+  cv.addEventListener('pointerdown',e=>{
+    if(!INK.touchDraw&&e.pointerType!=='pen')return;
+    e.preventDefault();
+    try{cv.setPointerCapture(e.pointerId);}catch(_){}
+    const pos=getPos(e);
+    if(INK.tool==='erase'){drawing=true;eraseNear(pos);return;}
+    drawing=true;
+    const isHi=(INK.tool==='hi');
+    const pr=(e.pressure&&e.pressure>0&&e.pointerType==='pen')?(0.75+e.pressure*0.75):1;
+    curPts=[pos];
+    curStroke={c:INK.color,w:isHi?14:Math.max(2,Math.round(INK.width*pr*10)/10),a:isHi?0.34:0.95,pts:curPts};
+    const r2=cv.getBoundingClientRect();
+    drawStrokesOnCtx(cv.getContext('2d'),[...((inkGet()[inkId])||[]),curStroke],r2.width,r2.height);
+  },{passive:false});
+
+  cv.addEventListener('pointermove',e=>{
+    if(!drawing)return;
+    if(!INK.touchDraw&&e.pointerType!=='pen')return;
+    e.preventDefault();
+    const pos=getPos(e);
+    if(INK.tool==='erase'){eraseNear(pos);return;}
+    const last=curPts[curPts.length-1];
+    if(!last||Math.hypot(pos[0]-last[0],pos[1]-last[1])>=2){
+      curPts.push(pos);
+      const r2=cv.getBoundingClientRect();
+      drawStrokesOnCtx(cv.getContext('2d'),[...((inkGet()[inkId])||[]),curStroke],r2.width,r2.height);
+    }
+  },{passive:false});
+
+  const endDraw=()=>{
+    if(!drawing)return;
+    drawing=false;
+    if(curStroke&&curPts&&curPts.length){
+      const map=inkGet();
+      const arr=map[inkId]||[];
+      arr.push(curStroke);
+      map[inkId]=arr;
+      ls.set('p1_ink',map);
+      const box=$('ib_'+inkId);if(box)box.classList.add('has-ink');
+    }
+    curStroke=null;curPts=null;
+  };
+  cv.addEventListener('pointerup',endDraw);
+  cv.addEventListener('pointercancel',endDraw);
+}
+function initAllInkPads(){
+  document.querySelectorAll('canvas.inkpad').forEach(cv=>setupInkCanvas(cv));
+}
+function cardInkUndo(inkId){
+  const map=inkGet(), arr=map[inkId]||[];
+  if(!arr.length)return;
+  arr.pop();
+  if(arr.length)map[inkId]=arr;else delete map[inkId];
+  ls.set('p1_ink',map);
+  document.querySelectorAll('canvas.inkpad[data-ink="'+inkId+'"]').forEach(setupInkCanvas);
+}
+function cardInkClear(inkId){
+  const map=inkGet();
+  delete map[inkId];
+  ls.set('p1_ink',map);
+  document.querySelectorAll('canvas.inkpad[data-ink="'+inkId+'"]').forEach(setupInkCanvas);
+  const box=$('ib_'+inkId);if(box)box.classList.remove('has-ink');
+}
+
+// Full-Screen Glass Ink Overlay
+function toggleGlassInk(force){
+  INK.glassOpen=(typeof force==='boolean')?force:!INK.glassOpen;
+  const wrap=$('glassInkWrap');if(!wrap)return;
+  wrap.classList.toggle('open',INK.glassOpen);
+  renderInkDock();
+  if(INK.glassOpen)initGlassCanvas();
+}
+function initGlassCanvas(){
+  const cv=$('glassInkCanvas');if(!cv)return;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=window.innerWidth, h=window.innerHeight;
+  cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const ctx=cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  drawStrokesOnCtx(ctx,INK.glassStrokes,w,h);
+  if(cv.dataset.bound==='1')return;
+  cv.dataset.bound='1';
+  let dr=false,pts=null,st=null;
+  cv.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    try{cv.setPointerCapture(e.pointerId);}catch(_){}
+    const pos=[Math.round(e.clientX),Math.round(e.clientY)];
+    if(INK.tool==='erase'){
+      dr=true;
+      INK.glassStrokes=INK.glassStrokes.filter(s=>!(s.pts||[]).some(p=>Math.hypot(p[0]-pos[0],p[1]-pos[1])<22));
+      drawStrokesOnCtx(cv.getContext('2d'),INK.glassStrokes,window.innerWidth,window.innerHeight);
+      return;
+    }
+    dr=true;pts=[pos];
+    const isHi=(INK.tool==='hi');
+    st={c:INK.color,w:isHi?16:3.5,a:isHi?0.34:0.95,pts};
+    INK.glassStrokes.push(st);
+    drawStrokesOnCtx(cv.getContext('2d'),INK.glassStrokes,window.innerWidth,window.innerHeight);
+  },{passive:false});
+  cv.addEventListener('pointermove',e=>{
+    if(!dr)return;e.preventDefault();
+    const pos=[Math.round(e.clientX),Math.round(e.clientY)];
+    if(INK.tool==='erase'){
+      INK.glassStrokes=INK.glassStrokes.filter(s=>!(s.pts||[]).some(p=>Math.hypot(p[0]-pos[0],p[1]-pos[1])<22));
+      drawStrokesOnCtx(cv.getContext('2d'),INK.glassStrokes,window.innerWidth,window.innerHeight);
+      return;
+    }
+    pts.push(pos);
+    drawStrokesOnCtx(cv.getContext('2d'),INK.glassStrokes,window.innerWidth,window.innerHeight);
+  },{passive:false});
+  const endG=()=>{dr=false;st=null;pts=null;};
+  cv.addEventListener('pointerup',endG);
+  cv.addEventListener('pointercancel',endG);
+}
+function glassUndo(){
+  INK.glassStrokes.pop();
+  const cv=$('glassInkCanvas');if(cv)drawStrokesOnCtx(cv.getContext('2d'),INK.glassStrokes,window.innerWidth,window.innerHeight);
+}
+function glassClear(){
+  INK.glassStrokes=[];
+  const cv=$('glassInkCanvas');if(cv)drawStrokesOnCtx(cv.getContext('2d'),INK.glassStrokes,window.innerWidth,window.innerHeight);
+}
+
+// Auto-initialize inline stylus pads and live shrink bar whenever #app re-renders
+const _appEl=$('app');
+if(_appEl&&typeof MutationObserver!=='undefined'){
+  new MutationObserver(()=>{
+    requestAnimationFrame(()=>{initAllInkPads();updateShrinkBar();});
+  }).observe(_appEl,{childList:true});
+}
+
 // Boot
 if($('ttl'))$('ttl').textContent='📚 SSC मास्टर ('+ALL.length+')';
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeImgModal();});
@@ -1818,6 +2384,8 @@ lgL();
 applyTheme(ls.get('r_th')||ls.get('p1_theme')||'dark');
 zoom(0,zm);
 fsLabel();
+renderInkDock();
+updateShrinkBar();
 home();
 </script>
 </body>
