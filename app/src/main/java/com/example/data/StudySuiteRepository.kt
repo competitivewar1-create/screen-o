@@ -725,17 +725,38 @@ class LocalStudySuiteRepository(
         }
 
     override suspend fun syncBundledHtmlWorkspace(): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
-        val bundledSourceUri = "asset://ssc_master_workspace.html"
-        val legacyBundledTitles = setOf(
-            "SSC मास्टर (6,099 + 7-Day + Read)",
-            "SSC मास्टर (6,099 · स्मार्ट क्विज़ + रीड)"
+        val sscEntity = syncSingleBundledHtml(
+            assetName = "ssc_master_workspace.html",
+            bundledSourceUri = "asset://ssc_master_workspace.html",
+            bundledTitle = "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)",
+            legacyBundledTitles = setOf(
+                "SSC मास्टर (6,099 + 7-Day + Read)",
+                "SSC मास्टर (6,099 · स्मार्ट क्विज़ + रीड)"
+            ),
+            seedPrefKey = "seeded_ssc_master_v2"
         )
-        val bundledTitle = "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)"
+        syncSingleBundledHtml(
+            assetName = "computer_master_workspace.html",
+            bundledSourceUri = "asset://computer_master_workspace.html",
+            bundledTitle = "💻 Computer SSC (Bilingual + स्मार्ट क्विज़)",
+            legacyBundledTitles = emptySet(),
+            seedPrefKey = "seeded_computer_master_v1"
+        )
+        sscEntity
+    }
+
+    private suspend fun syncSingleBundledHtml(
+        assetName: String,
+        bundledSourceUri: String,
+        bundledTitle: String,
+        legacyBundledTitles: Set<String>,
+        seedPrefKey: String
+    ): HtmlDocumentEntity? {
         val syncResult = HtmlUtils.syncBundledAssetHtml(
             context = context,
-            assetName = "ssc_master_workspace.html",
-            destFileName = "ssc_master_workspace.html"
-        ) ?: return@withContext null
+            assetName = assetName,
+            destFileName = assetName
+        ) ?: return null
 
         val existing = resolvedHtmlDao.getBySourceUri(bundledSourceUri)
         val now = System.currentTimeMillis()
@@ -752,12 +773,12 @@ class LocalStudySuiteRepository(
             } else if (syncResult.changed) {
                 resolvedHtmlDao.touchHtml(existing.id, now)
             }
-            return@withContext resolvedHtmlDao.getById(existing.id)
+            return resolvedHtmlDao.getById(existing.id)
         }
 
         val prefs = context.getSharedPreferences("atelier_bundled_assets", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("seeded_ssc_master_v2", false)) {
-            return@withContext null
+        if (prefs.getBoolean(seedPrefKey, false)) {
+            return null
         }
 
         val id = resolvedHtmlDao.upsert(
@@ -771,8 +792,8 @@ class LocalStudySuiteRepository(
                 updatedAt = now
             )
         )
-        prefs.edit().putBoolean("seeded_ssc_master_v2", true).apply()
-        resolvedHtmlDao.getById(id)
+        prefs.edit().putBoolean(seedPrefKey, true).apply()
+        return resolvedHtmlDao.getById(id)
     }
 
     override suspend fun getHtmlDocument(id: Long): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
