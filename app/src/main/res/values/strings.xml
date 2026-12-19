@@ -139,4 +139,21 @@
     <string name="my_pens_title">Pen Presets</string>
     <string name="input_mode_finger_stylus">Finger &amp; Stylus</string>
     <string name="input_mode_stylus_only">Stylus Only</string>
+    <string name="cloud_sync_title">Firebase Cloud Sync (HTML Progress)</string>
+    <string name="cloud_sync_connected_desc">Cloud sync connected</string>
+    <string name="cloud_sync_disconnected_desc">Cloud sync signed out</string>
+    <string name="cloud_sync_error_desc">Cloud sync error</string>
+    <string name="cloud_sync_signed_out_desc">Sign in with Google to auto-sync your HTML quiz attempts, bookmarks, notes, scroll position, and zoom across devices. Local offline mode always stays available.</string>
+    <string name="cloud_sync_google_sign_in">Sign in with Google</string>
+    <string name="cloud_sync_signing_in">Signing in…</string>
+    <string name="cloud_sync_default_user">Student</string>
+    <string name="cloud_sync_sign_out">Sign Out</string>
+    <string name="cloud_sync_auto_enabled">Auto-sync active • Quiz progress merges safely across devices</string>
+    <string name="cloud_sync_last_synced">Last synced %1$s</string>
+    <string name="cloud_sync_in_progress">Syncing HTML progress with Firebase…</string>
+    <string name="cloud_sync_now">Sync Now</string>
+    <string name="cloud_sync_restore">Restore Cloud</string>
+    <string name="cloud_sync_loading_records">Loading synced workspaces…</string>
+    <string name="cloud_sync_saved_workspaces">Saved in Cloud (%1$d)</string>
+    <string name="cloud_sync_empty_records">No HTML workspaces uploaded yet. Tap Sync Now or open a quiz to start auto-sync.</string>
 </resources>

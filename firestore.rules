@@ -96,6 +96,43 @@ service cloud.firestore {
              data.body.size() <= 16000;
     }
 
+    function isValidHtmlProgressRecord(data, userId, docKey) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.docKey is string &&
+             data.docKey == docKey &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             (!('sourceUri' in data) || (data.sourceUri is string && data.sourceUri.size() <= 240)) &&
+             data.lastScrollY is int &&
+             data.lastScrollY >= 0 &&
+             data.lastScrollY <= 5000000 &&
+             data.scrollPercent is number &&
+             data.scrollPercent >= 0 &&
+             data.scrollPercent <= 100 &&
+             data.localStorageJson is string &&
+             data.localStorageJson.size() <= 700000 &&
+             data.domStateJson is string &&
+             data.domStateJson.size() <= 120000 &&
+             data.bookmarksJson is string &&
+             data.bookmarksJson.size() <= 120000 &&
+             data.notesText is string &&
+             data.notesText.size() <= 60000 &&
+             data.readerTheme is string &&
+             data.readerTheme.size() >= 1 &&
+             data.readerTheme.size() <= 40 &&
+             data.zoomPercent is int &&
+             data.zoomPercent >= 60 &&
+             data.zoomPercent <= 220 &&
+             data.interactionCount is int &&
+             data.interactionCount >= 0 &&
+             data.interactionCount <= 100000000 &&
+             data.clientUpdatedAt is int &&
+             data.clientUpdatedAt >= 0;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -187,6 +224,50 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['mode', 'prompt', 'headline', 'body', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+      }
+
+      match /html_progress/{docKey} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docKey);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(docKey) &&
+                         incoming().keys().hasAll([
+                           'userId', 'docKey', 'title', 'lastScrollY', 'scrollPercent',
+                           'localStorageJson', 'domStateJson', 'bookmarksJson', 'notesText',
+                           'readerTheme', 'zoomPercent', 'interactionCount', 'clientUpdatedAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'docKey', 'title', 'sourceUri', 'lastScrollY', 'scrollPercent',
+                           'localStorageJson', 'domStateJson', 'bookmarksJson', 'notesText',
+                           'readerTheme', 'zoomPercent', 'interactionCount', 'clientUpdatedAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidHtmlProgressRecord(incoming(), userId, docKey);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(docKey) &&
+                         isValidHtmlProgressRecord(incoming(), userId, docKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().docKey == existing().docKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'sourceUri', 'lastScrollY', 'scrollPercent',
+                           'localStorageJson', 'domStateJson', 'bookmarksJson', 'notesText',
+                           'readerTheme', 'zoomPercent', 'interactionCount', 'clientUpdatedAt',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docKey);
       }
     }
   }

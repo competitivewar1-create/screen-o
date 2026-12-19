@@ -103,6 +103,7 @@ import com.example.model.PersonalizationSettings
 import com.example.model.ToolbarDockEdge
 import com.example.model.ToolbarItemId
 import com.example.model.ToolbarSize
+import com.example.ui.components.CloudSyncSettingsSection
 import com.example.ui.components.StylusMenuCustomizerDialog
 import com.example.ui.components.ThemeModeSegmentedRow
 import com.example.ui.theme.InkSwatchPalette
@@ -267,6 +268,9 @@ fun PersonalizeScreen(
                         }
                         item {
                             GeminiAiAppCheckSection()
+                        }
+                        item {
+                            CloudSyncSettingsSection()
                         }
                         item {
                             BackupAndRecoverySection(

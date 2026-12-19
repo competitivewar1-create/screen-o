@@ -10,6 +10,7 @@ import com.example.ai.AiCoachUiState
 import com.example.ai.HtmlEditHistoryEntry
 import com.example.ai.HtmlEditTurn
 import com.example.ai.SscGeminiCoachService
+import com.example.cloud.HtmlCloudSyncManager
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.StudySuiteRepository
 import com.example.data.local.PanDrawDatabase
@@ -498,6 +499,12 @@ class HtmlStudioViewModel(
             interactionCount = state.interactionCount
         )
         _uiState.update { it.copy(lastSavedAt = System.currentTimeMillis()) }
+        appContext?.let { ctx ->
+            val savedEntity = repo.getHtmlDocument(docId)
+            if (savedEntity != null) {
+                HtmlCloudSyncManager.getInstance(ctx).scheduleUpload(savedEntity)
+            }
+        }
     }
 
     fun clearAiState() {

@@ -156,6 +156,96 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "HtmlProgressRecord": {
+      "title": "HtmlProgressRecord",
+      "description": "Cloud-synced HTML workspace progress (scroll, localStorage quiz attempts, DOM state, bookmarks, notes, theme, zoom).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "docKey": {
+          "type": "string",
+          "description": "Deterministic document key matching the Firestore doc ID (derived from sourceUri or sanitized title)."
+        },
+        "title": {
+          "type": "string",
+          "description": "HTML workspace display title."
+        },
+        "sourceUri": {
+          "type": "string",
+          "description": "Optional canonical asset or source URI used for cross-device matching."
+        },
+        "lastScrollY": {
+          "type": "integer",
+          "description": "Last saved vertical scroll offset in pixels."
+        },
+        "scrollPercent": {
+          "type": "number",
+          "description": "Last saved scroll completion percentage (0 to 100)."
+        },
+        "localStorageJson": {
+          "type": "string",
+          "description": "Serialized quiz attempt/progress localStorage JSON (raw or gzip+base64 prefixed with gz:)."
+        },
+        "domStateJson": {
+          "type": "string",
+          "description": "Serialized DOM/form state JSON (raw or gzip+base64 prefixed with gz:)."
+        },
+        "bookmarksJson": {
+          "type": "string",
+          "description": "Serialized list of saved HTML bookmarks."
+        },
+        "notesText": {
+          "type": "string",
+          "description": "User notes attached to this HTML workspace."
+        },
+        "readerTheme": {
+          "type": "string",
+          "description": "Reader theme enum name (DAY, SEPIA, NIGHT, etc.)."
+        },
+        "zoomPercent": {
+          "type": "integer",
+          "description": "Reader zoom percentage (60 to 220)."
+        },
+        "interactionCount": {
+          "type": "integer",
+          "description": "Total saved quiz/read interaction counter."
+        },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Client epoch millis of the last local save for non-destructive merge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "docKey",
+        "title",
+        "lastScrollY",
+        "scrollPercent",
+        "localStorageJson",
+        "domStateJson",
+        "bookmarksJson",
+        "notesText",
+        "readerTheme",
+        "zoomPercent",
+        "interactionCount",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -170,6 +260,10 @@
     "/users/{userId}/ai_study_notes/{noteId}": {
       "schema": { "$ref": "#/entities/AiStudyNote" },
       "description": "Owner-isolated saved Gemini AI study solutions, summaries, and flashcards."
+    },
+    "/users/{userId}/html_progress/{docKey}": {
+      "schema": { "$ref": "#/entities/HtmlProgressRecord" },
+      "description": "Owner-isolated cloud-synced HTML workspace quiz progress, bookmarks, notes, and reader state."
     }
   }
 }

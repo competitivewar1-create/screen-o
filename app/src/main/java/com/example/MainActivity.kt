@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
 import android.content.SharedPreferences
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -43,6 +44,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
+import com.example.cloud.HtmlCloudSyncManager
+import com.example.cloud.attemptAutoSignIn
 import com.example.data.BackupManager
 import com.example.data.GitHubUpdateChecker
 import com.example.data.LocalStudySuiteRepository
@@ -242,6 +245,25 @@ private fun AtelierApp(
                 settingsStore = settingsStore
             )
         }
+    }
+
+    LaunchedEffect(Unit) {
+        val appCtx = activityContext.applicationContext
+        val credManager = CredentialManager.create(activityContext)
+        attemptAutoSignIn(
+            context = activityContext,
+            credentialManager = credManager,
+            scope = scope,
+            onAuthSuccess = {
+                scope.launch {
+                    val dao = PanDrawDatabase.getInstance(appCtx).htmlDocumentDao()
+                    HtmlCloudSyncManager.getInstance(appCtx).syncAllNow(dao, preferCloudOnly = false)
+                }
+            },
+            onUnauthenticated = {
+                // Offline-first app: stay signed out quietly without interrupting local usage
+            }
+        )
     }
 
     LaunchedEffect(settings.autoCheckUpdates, settings.githubRepoSlug, settings.dismissedReleaseTag) {
