@@ -178,6 +178,74 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 .cloud-foot{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.76rem;color:var(--muted)}
 .cloud-link{border:none;background:transparent;color:var(--bad);font-weight:700;font-size:.82rem;cursor:pointer;padding:6px 8px}
 </style>
+<style id="atelierAiProStyle">
+/* === Atelier Gemini Pro Explainer Card === */
+.ai-pro-launch{background:linear-gradient(135deg,rgba(124,107,255,.16),rgba(255,122,182,.14))!important;border:1px solid rgba(124,107,255,.45)!important;color:var(--text)!important;font-weight:700!important;transition:transform .12s,border-color .15s,box-shadow .15s}
+.ai-pro-launch:hover{border-color:var(--accent)!important;box-shadow:0 4px 14px rgba(124,107,255,.22)}
+.ai-pro-launch.saved{background:linear-gradient(135deg,rgba(31,199,123,.14),rgba(124,107,255,.14))!important;border-color:rgba(31,199,123,.48)!important}
+.ai-pro-card{margin-top:10px;border-radius:16px;border:1px solid var(--border);background:linear-gradient(160deg,var(--card),var(--bg2));box-shadow:0 10px 28px rgba(0,0,0,.18);overflow:hidden;position:relative;text-align:left;animation:aiFadeUp .22s ease-out}
+.ai-pro-card::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--accent),var(--accent2),var(--ai))}
+@keyframes aiFadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.ai-pro-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 14px 10px;border-bottom:1px solid var(--border);background:rgba(124,107,255,.06)}
+.ai-pro-brand{display:flex;align-items:center;gap:7px;font-weight:800;font-size:.92rem;color:var(--text)}
+.ai-pro-dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 0 8px var(--accent)}
+.ai-pro-badges{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.ai-pill{display:inline-flex;align-items:center;gap:4px;font-size:.73rem;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--opt);color:var(--muted);line-height:1.2;white-space:nowrap}
+.ai-pill.diff-easy{color:var(--ok);background:var(--okbg);border-color:rgba(31,199,123,.4)}
+.ai-pill.diff-med{color:var(--ai);background:var(--aibg);border-color:rgba(255,179,71,.42)}
+.ai-pill.diff-hard{color:var(--bad);background:var(--badbg);border-color:rgba(255,92,108,.42)}
+.ai-pill.tag{color:var(--accent);border-color:rgba(124,107,255,.35);background:rgba(124,107,255,.10)}
+.ai-pill.saved{color:var(--ok);border-color:rgba(31,199,123,.35);background:var(--okbg)}
+.ai-pill.depth{color:var(--text);border-color:rgba(255,122,182,.35);background:rgba(255,122,182,.10)}
+.ai-pro-body{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.ai-pro-body.collapsed{display:none}
+.ai-pro-sec{border-radius:12px;padding:10px 12px;border:1px solid var(--border);border-left:4px solid var(--accent);background:var(--opt);font-size:.94rem;line-height:1.58;color:var(--text)}
+.ai-pro-sec .ai-lbl{display:flex;align-items:center;gap:6px;font-size:.76rem;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.ai-pro-sec.concept{border-left-color:var(--accent);background:linear-gradient(135deg,rgba(124,107,255,.10),var(--opt))}
+.ai-pro-sec.concept .ai-lbl{color:var(--accent)}
+.ai-pro-sec.why{border-left-color:var(--ok);background:var(--okbg)}
+.ai-pro-sec.why .ai-lbl{color:var(--ok)}
+.ai-pro-sec.trick{border-left-color:var(--ai);background:linear-gradient(135deg,var(--aibg),rgba(255,122,182,.08));border-color:rgba(255,179,71,.38)}
+.ai-pro-sec.trick .ai-lbl{color:var(--ai)}
+.ai-pro-sec.trap{border-left-color:var(--bad);background:var(--badbg);border-color:rgba(255,92,108,.35)}
+.ai-pro-sec.trap .ai-lbl{color:var(--bad)}
+.ai-pro-opts-title{font-size:.76rem;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:var(--muted);margin:2px 0 6px;display:flex;align-items:center;gap:6px}
+.ai-pro-opts{display:grid;grid-template-columns:1fr;gap:6px}
+@media(min-width:600px){.ai-pro-opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ai-opt-row{border:1px solid var(--border);border-left:3px solid var(--muted);border-radius:10px;padding:8px 10px;background:var(--card);font-size:.86rem;line-height:1.45;color:var(--text)}
+.ai-opt-row.ok{border-left-color:var(--ok);background:var(--okbg)}
+.ai-opt-row.bad{border-left-color:var(--bad);opacity:.95}
+.ai-opt-row .ai-opt-name{font-weight:800;display:block;margin-bottom:2px;font-size:.87rem}
+.ai-opt-row.ok .ai-opt-name{color:var(--ok)}
+.ai-opt-row.bad .ai-opt-name{color:var(--bad)}
+.ai-opt-row .ai-opt-note{color:var(--text);opacity:.92}
+.ai-pro-facts{display:flex;flex-direction:column;gap:5px;margin:0;padding:0;list-style:none}
+.ai-pro-facts li{position:relative;padding:7px 10px 7px 26px;border-radius:10px;background:var(--card);border:1px solid var(--border);font-size:.88rem;line-height:1.48;color:var(--text)}
+.ai-pro-facts li::before{content:"✦";position:absolute;left:9px;top:7px;color:var(--accent2);font-weight:800}
+.ai-pro-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px;border-top:1px solid var(--border);background:rgba(128,128,128,.04)}
+.ai-act{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:6px 10px;font-size:.79rem;font-weight:700;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:4px;transition:all .12s}
+.ai-act:hover{border-color:var(--accent);color:var(--accent)}
+.ai-act.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.ai-act.right{margin-left:auto}
+.ai-skel-wrap{padding:14px;display:flex;flex-direction:column;gap:9px}
+.ai-skel-msg{display:flex;align-items:center;gap:8px;font-size:.86rem;font-weight:700;color:var(--accent)}
+.ai-spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(124,107,255,.25);border-top-color:var(--accent);animation:aiSpin .7s linear infinite;flex:none}
+@keyframes aiSpin{to{transform:rotate(360deg)}}
+.ai-skel{height:13px;border-radius:7px;background:linear-gradient(90deg,var(--opt) 25%,rgba(124,107,255,.18) 50%,var(--opt) 75%);background-size:200% 100%;animation:aiShim 1.3s ease-in-out infinite}
+.ai-skel.w85{width:85%}.ai-skel.w65{width:65%}.ai-skel.w45{width:45%}.ai-skel.h44{height:44px;border-radius:11px}
+@keyframes aiShim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.ai-inline{margin-top:8px;border:1px solid rgba(124,107,255,.35);background:linear-gradient(150deg,var(--opt),var(--card));border-radius:14px;padding:12px;font-size:.92rem;line-height:1.55;color:var(--text)}
+.ai-err{margin-top:8px;border:1px solid rgba(255,92,108,.45);background:var(--badbg);border-radius:13px;padding:11px 13px;font-size:.88rem;line-height:1.5;color:var(--text)}
+.ai-box{margin-top:8px;border:1px solid rgba(124,107,255,.35);background:var(--opt);border-radius:12px;padding:10px 12px;font-size:.88rem;color:var(--text)}
+.ai-setup-card{margin-top:10px;border-radius:14px;border:1px dashed var(--accent);background:var(--card);padding:12px;display:flex;flex-direction:column;gap:8px;font-size:.85rem}
+.ai-setup-card input{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:var(--opt);color:var(--text);font-size:.85rem;font-family:monospace}
+.ai-setup-card .ai-setup-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.cloud-ai-details{margin-top:12px;border:1px solid rgba(128,128,128,.28);border-radius:12px;padding:8px 11px;background:rgba(128,128,128,.06);font-size:.8rem}
+.cloud-ai-details summary{cursor:pointer;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.cloud-ai-details summary::-webkit-details-marker{display:none}
+.cloud-ai-details input{width:100%;margin-top:7px;padding:8px 10px;border-radius:9px;border:1px solid rgba(128,128,128,.35);background:var(--card,#14192b);color:var(--text,#f2f4ff);font-size:.8rem;font-family:monospace}
+.cloud-ai-save{margin-top:7px;padding:7px 12px;border-radius:9px;border:none;background:linear-gradient(135deg,#7c6bff,#ff7ab6);color:#fff;font-weight:700;font-size:.79rem;cursor:pointer}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -851,8 +919,8 @@ function readCardHtml(c,num){
     +((roughAlways||inkCnt||_OPEN_INKS[c.id])?inkBoxHtml(c.id,'रफ पेंसिल नोटपैड',true):'')
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
     +'<button class="btn sm ghost" onclick="toggleCardInk(\''+c.id+'\')">✏️ रफ पैड'+(inkCnt?' ('+inkCnt+')':'')+'</button>'
-    +'<button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 AI ट्रिक</button>'
-    +'</div><div id="ai_card_'+c.id+'"></div>'
+    +'<button class="btn sm ai-pro-launch'+(hasSavedAiExp(c.id)?' saved':'')+'" data-ai-btn="'+c.id+'" onclick="askAiExplainCard(\''+c.id+'\')">'+(hasSavedAiExp(c.id)?'✨ Saved AI':'✨ AI Explain')+'</button>'
+    +'</div><div id="ai_card_'+c.id+'">'+renderSavedAiCardHtml(c.id)+'</div>'
     +'</div>';
 }
 // ---------------- CUSTOM SESSION BUILDER & PRESETS ----------------
@@ -1440,7 +1508,7 @@ function showQuiz(){
   if(q.e)h+='<div class="exp" style="display:'+dsp+'"><b>📖 '+esc(c.ref)+':</b> '+B(c,'e')+'</div>';
   if(qDetTxt)h+='<div class="exp det" style="display:'+dsp+'"><b>📝 विस्तृत व्याख्या:</b><br>'+esc(qDetTxt).replace(/\n/g,'<br>')+'</div>';
   if(q.x)h+='<div class="exp ai" style="display:'+dsp+'"><b>🤖 AI नोट:</b> '+esc(q.x)+'</div>';
-  h+='<div class="exp" style="display:'+dsp+'"><button class="btn sm ghost" onclick="askAiExplainCard(\''+c.id+'\')">🤖 Gemini AI ट्रिक लें</button><div id="ai_card_'+c.id+'"></div></div>';
+  h+='<div class="exp" style="display:'+dsp+'"><button class="btn sm ai-pro-launch'+(hasSavedAiExp(c.id)?' saved':'')+'" data-ai-btn="'+c.id+'" onclick="askAiExplainCard(\''+c.id+'\')">'+(hasSavedAiExp(c.id)?'✨ Saved AI':'✨ AI Explain')+'</button><div id="ai_card_'+c.id+'">'+renderSavedAiCardHtml(c.id)+'</div></div>';
   h+='<div class="navrow">'+(cur>0?'<button class="btn ghost" id="prev">← पिछला</button>':'')
     +'<button class="btn ok" id="knowNext" style="display:'+(hh?'inline-flex':'none')+'" onclick="markKnownAndNext()">✅ आता है → हटाएँ</button>'
     +'<button class="btn" id="next" style="display:'+(hh?'inline-flex':'none')+'">'+(cur===pool.length-1?'परिणाम देखें 🏁':'अगला →')+'</button></div></div>'
@@ -2057,14 +2125,257 @@ function aiCoachUI(){
   $('app').innerHTML=h;toTop();
 }
 
+// === Atelier Pro AI Explainer & Web AI Bridge ===
+const AI_EXP_KEY='p1_ai_exp';
+const AI_EXP_MAX=120;
+const AI_CARD_META={};
+const AI_CARD_COLLAPSED={};
+
+function aiEscAttr(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function aiFmtInline(t){
+  let s=esc(String(t==null?'':t));
+  s=s.replace(/\*\*([^*\n]{1,120})\*\*/g,'<b>$1</b>');
+  s=s.replace(/`([^`\n]{1,80})`/g,'<code style="background:var(--card);border:1px solid var(--border);padding:1px 5px;border-radius:6px;font-size:.88em">$1</code>');
+  return s.replace(/\n/g,'<br>');
+}
+function getAiExpMap(){
+  const m=ls.get(AI_EXP_KEY);
+  return (m&&typeof m==='object'&&!Array.isArray(m))?m:{};
+}
+function getSavedAiExp(id,depth){
+  const m=getAiExpMap();
+  const entry=m[id];
+  if(!entry||typeof entry!=='object')return null;
+  if(depth&&entry[depth]&&entry[depth].data)return entry[depth];
+  if(entry.simple&&entry.simple.data)return entry.simple;
+  if(entry.deep&&entry.deep.data)return entry.deep;
+  return null;
+}
+function saveAiExp(id,depth,parsed){
+  if(!id||!parsed)return;
+  const m=getAiExpMap();
+  const cur=(m[id]&&typeof m[id]==='object')?m[id]:{};
+  cur[depth||'simple']={data:parsed,depth:depth||'simple',ts:Date.now()};
+  m[id]=cur;
+  const keys=Object.keys(m);
+  if(keys.length>AI_EXP_MAX){
+    keys.sort((a,b)=>{
+      const ta=Math.max((m[a].simple&&m[a].simple.ts)||0,(m[a].deep&&m[a].deep.ts)||0);
+      const tb=Math.max((m[b].simple&&m[b].simple.ts)||0,(m[b].deep&&m[b].deep.ts)||0);
+      return ta-tb;
+    });
+    for(let i=0;i<keys.length-AI_EXP_MAX;i++)delete m[keys[i]];
+  }
+  ls.set(AI_EXP_KEY,m);
+}
+function hasSavedAiExp(id){return !!getSavedAiExp(id);}
+
+function parseAiExplain(raw){
+  const txt=String(raw==null?'':raw).trim();
+  if(!txt)return null;
+  let cleaned=txt;
+  const fence=cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if(fence&&fence[1])cleaned=fence[1].trim();
+  let obj=null;
+  try{obj=JSON.parse(cleaned);}catch(_){
+    const i=cleaned.indexOf('{'),j=cleaned.lastIndexOf('}');
+    if(i>=0&&j>i){try{obj=JSON.parse(cleaned.slice(i,j+1));}catch(__){}}
+  }
+  if(obj&&typeof obj==='object'&&!Array.isArray(obj)){
+    const diffRaw=String(obj.difficulty||'Medium').trim();
+    const diff=/easy|सरल|आसान/i.test(diffRaw)?'Easy':(/hard|कठिन|टफ|tough/i.test(diffRaw)?'Hard':'Medium');
+    const opts=Array.isArray(obj.optionsBreakdown)?obj.optionsBreakdown.slice(0,6).map(x=>({
+      option:String((x&&(x.option||x.opt||x.label))||'').trim().slice(0,120),
+      status:(x&&/correct|right|सही/i.test(String(x.status||'')))?'correct':'wrong',
+      note:String((x&&(x.note||x.reason||x.explain))||'').trim().slice(0,300)
+    })).filter(x=>x.option||x.note):[];
+    const facts=Array.isArray(obj.bonusFacts)?obj.bonusFacts.map(x=>String(x||'').trim().slice(0,260)).filter(Boolean).slice(0,5):[];
+    const structured={
+      mode:'structured',
+      difficulty:diff,
+      oneLineTag:String(obj.oneLineTag||obj.topicTag||'').trim().slice(0,48),
+      concept:String(obj.concept||obj.summary||'').trim().slice(0,1200),
+      whyCorrect:String(obj.whyCorrect||obj.correctReason||'').trim().slice(0,900),
+      optionsBreakdown:opts,
+      memoryTrick:String(obj.memoryTrick||obj.trick||obj.mnemonic||'').trim().slice(0,700),
+      examTrap:String(obj.examTrap||obj.trap||obj.commonMistake||'').trim().slice(0,600),
+      bonusFacts:facts
+    };
+    if(structured.concept||structured.whyCorrect||structured.memoryTrick||structured.optionsBreakdown.length){
+      return structured;
+    }
+  }
+  return {mode:'text',body:txt.slice(0,4000)};
+}
+
+function aiExplainToPlainText(data,c){
+  if(!data)return '';
+  const parts=[];
+  if(c&&c.q&&c.q.p)parts.push('Q: '+c.q.p);
+  if(c&&c.q&&c.q.o&&c.q.o[0])parts.push('Correct Answer: '+c.q.o[0]);
+  if(data.mode==='text'){parts.push(data.body||'');return parts.join('\n\n');}
+  if(data.concept)parts.push('Concept: '+data.concept);
+  if(data.whyCorrect)parts.push('Why Correct: '+data.whyCorrect);
+  if(data.optionsBreakdown&&data.optionsBreakdown.length){
+    parts.push('Options Breakdown:\n'+data.optionsBreakdown.map(o=>(o.status==='correct'?'✓ ':'✗ ')+(o.option?o.option+': ':'')+o.note).join('\n'));
+  }
+  if(data.memoryTrick)parts.push('Memory Trick: '+data.memoryTrick);
+  if(data.examTrap)parts.push('Exam Trap: '+data.examTrap);
+  if(data.bonusFacts&&data.bonusFacts.length)parts.push('Bonus Facts:\n'+data.bonusFacts.map(f=>'• '+f).join('\n'));
+  return parts.join('\n\n');
+}
+
+function renderAiProCard(id,entry,fromCache){
+  const data=entry&&entry.data;
+  if(!data)return '';
+  const depth=(entry&&entry.depth)==='deep'?'deep':'simple';
+  const collapsed=!!AI_CARD_COLLAPSED[id];
+  const eid=aiEscAttr(id);
+  const diffCls=data.difficulty==='Easy'?'diff-easy':(data.difficulty==='Hard'?'diff-hard':'diff-med');
+  const diffTxt=data.difficulty==='Easy'?'Easy':(data.difficulty==='Hard'?'Hard':'Medium');
+  let h='<div class="ai-pro-card" data-ai-id="'+eid+'">';
+  h+='<div class="ai-pro-hd">';
+  h+='<div class="ai-pro-brand"><span class="ai-pro-dot"></span><span>Gemini Tutor</span></div>';
+  h+='<div class="ai-pro-badges">';
+  if(data.mode==='structured')h+='<span class="ai-pill '+diffCls+'">'+esc(diffTxt)+'</span>';
+  if(data.oneLineTag)h+='<span class="ai-pill tag">'+esc(data.oneLineTag)+'</span>';
+  h+='<span class="ai-pill depth">'+(depth==='deep'?'🔬 Deep':'⚡ Simple')+'</span>';
+  if(fromCache)h+='<span class="ai-pill saved">💾 Saved</span>';
+  h+='</div></div>';
+  h+='<div class="ai-pro-body'+(collapsed?' collapsed':'')+'" id="ai_body_'+eid+'">';
+  if(data.mode==='structured'){
+    if(data.concept){
+      h+='<div class="ai-pro-sec concept"><div class="ai-lbl">🧠 Core Concept</div><div>'+aiFmtInline(data.concept)+'</div></div>';
+    }
+    if(data.whyCorrect){
+      h+='<div class="ai-pro-sec why"><div class="ai-lbl">✅ सही उत्तर क्यों?</div><div>'+aiFmtInline(data.whyCorrect)+'</div></div>';
+    }
+    if(data.optionsBreakdown&&data.optionsBreakdown.length){
+      h+='<div><div class="ai-pro-opts-title">🔎 Options Breakdown</div><div class="ai-pro-opts">';
+      for(const o of data.optionsBreakdown){
+        const isOk=o.status==='correct';
+        h+='<div class="ai-opt-row '+(isOk?'ok':'bad')+'">';
+        if(o.option)h+='<span class="ai-opt-name">'+(isOk?'✓ ':'✗ ')+esc(o.option)+'</span>';
+        if(o.note)h+='<span class="ai-opt-note">'+aiFmtInline(o.note)+'</span>';
+        h+='</div>';
+      }
+      h+='</div></div>';
+    }
+    if(data.memoryTrick){
+      h+='<div class="ai-pro-sec trick"><div class="ai-lbl">💡 Memory Trick / Mnemonic</div><div>'+aiFmtInline(data.memoryTrick)+'</div></div>';
+    }
+    if(data.examTrap){
+      h+='<div class="ai-pro-sec trap"><div class="ai-lbl">⚠️ Exam Trap (ध्यान दें)</div><div>'+aiFmtInline(data.examTrap)+'</div></div>';
+    }
+    if(data.bonusFacts&&data.bonusFacts.length){
+      h+='<div><div class="ai-pro-opts-title">🔥 Bonus High-Yield Facts</div><ul class="ai-pro-facts">';
+      for(const f of data.bonusFacts)h+='<li>'+aiFmtInline(f)+'</li>';
+      h+='</ul></div>';
+    }
+  }else{
+    h+='<div class="ai-pro-sec concept"><div class="ai-lbl">🤖 Gemini Explanation</div><div>'+aiFmtInline(data.body||'')+'</div></div>';
+  }
+  h+='</div>';
+  h+='<div class="ai-pro-foot">';
+  h+='<button class="ai-act'+(depth==='simple'?' on':'')+'" onclick="askAiExplainCard(\''+eid+'\',{depth:\'simple\'})">⚡ Simple</button>';
+  h+='<button class="ai-act'+(depth==='deep'?' on':'')+'" onclick="askAiExplainCard(\''+eid+'\',{depth:\'deep\'})">🔬 Deep</button>';
+  h+='<button class="ai-act" onclick="aiCopyCard(\''+eid+'\')">📋 Copy</button>';
+  h+='<button class="ai-act" onclick="askAiExplainCard(\''+eid+'\',{depth:\''+depth+'\',force:true})">🔄 Fresh</button>';
+  h+='<button class="ai-act right" onclick="aiToggleCollapse(\''+eid+'\')">'+(collapsed?'▼ Show':'▲ Hide')+'</button>';
+  h+='</div></div>';
+  return h;
+}
+
+function renderSavedAiCardHtml(id){
+  const entry=getSavedAiExp(id);
+  return entry?renderAiProCard(id,entry,true):'';
+}
+
+function aiToggleCollapse(id){
+  AI_CARD_COLLAPSED[id]=!AI_CARD_COLLAPSED[id];
+  const box=$('ai_card_'+id);
+  const entry=getSavedAiExp(id);
+  if(box&&entry)box.innerHTML=renderAiProCard(id,entry,true);
+}
+
+function aiCopyCard(id){
+  const entry=getSavedAiExp(id);
+  if(!entry||!entry.data){toast('Copy karne ke liye pehle AI Explain kholein');return;}
+  const txt=aiExplainToPlainText(entry.data,ID_MAP[id]);
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(()=>toast('📋 Explanation copy ho gaya')).catch(()=>toast('Copy fail ho gaya'));
+  }else{
+    const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');toast('📋 Explanation copy ho gaya');}catch(_){toast('Copy fail ho gaya');}
+    document.body.removeChild(ta);
+  }
+}
+
+function aiRenderSkeleton(box,depth){
+  if(!box)return;
+  box.innerHTML='<div class="ai-pro-card"><div class="ai-skel-wrap">'
+    +'<div class="ai-skel-msg"><span class="ai-spin"></span><span>Gemini AI '+(depth==='deep'?'Deep':'Simple')+' tutor card bana raha hai...</span></div>'
+    +'<div class="ai-skel w45"></div>'
+    +'<div class="ai-skel h44"></div>'
+    +'<div class="ai-skel w85"></div>'
+    +'<div class="ai-skel w65"></div>'
+    +'</div></div>';
+}
+
+function aiRenderErrorWithSetup(box,errMsg,retryId,depth){
+  if(!box)return;
+  const s=String(errMsg||'Gemini AI se connect nahi ho saka');
+  const needsSetup=/app.?id|app.?check|recaptcha|403|permission|forbidden|api.?not.?enabled|attest|no-app-id/i.test(s);
+  let html='<div class="ai-err"><b>⚠️ Gemini Error:</b> '+esc(s)+'</div>';
+  if(needsSetup&&typeof window.AtelierWebAi!=='undefined'&&typeof AtelierAiBridge==='undefined'){
+    const savedAppId=(function(){try{return localStorage.getItem('atelier_web_ai_appid')||'';}catch(_){return '';}})();
+    html+='<div class="ai-setup-card">'
+      +'<div><b>🔧 One-time Website AI Setup:</b> Firebase Console → Project Settings → Your apps → Web App (<code>&lt;/&gt;</code>) add karke uska <b>appId</b> yahan paste karein. (App Check on ho to apna domain allowlist karein.)</div>'
+      +'<input id="ai_setup_appid" type="text" placeholder="1:760664480742:web:xxxxxxxxxxxx" value="'+aiEscAttr(savedAppId)+'">'
+      +'<div class="ai-setup-row">'
+      +'<button class="ai-act on" onclick="aiSaveAppIdAndRetry(\''+aiEscAttr(retryId||'')+'\',\''+aiEscAttr(depth||'simple')+'\')">💾 Save &amp; Retry</button>'
+      +'<button class="ai-act" onclick="if(typeof openCloudModal===\'function\')openCloudModal()">☁️ Cloud Settings</button>'
+      +'</div></div>';
+  }
+  box.innerHTML=html;
+}
+
+function aiSaveAppIdAndRetry(id,depth){
+  const inp=$('ai_setup_appid');
+  const val=inp?inp.value.trim():'';
+  try{
+    if(val)localStorage.setItem('atelier_web_ai_appid',val);
+    else localStorage.removeItem('atelier_web_ai_appid');
+  }catch(_){}
+  if(window.AtelierWebAi&&window.AtelierWebAi.resetClient)window.AtelierWebAi.resetClient();
+  toast(val?'✅ Web App ID save ho gaya':'Cleared Web App ID');
+  if(id)askAiExplainCard(id,{depth:depth||'simple',force:true});
+}
+
+function aiCanUseAnyBridge(method){
+  if(typeof AtelierAiBridge!=='undefined'&&AtelierAiBridge[method])return 'android';
+  if(typeof window.AtelierWebAi!=='undefined'&&window.AtelierWebAi[method])return 'web';
+  return null;
+}
+
+function aiUpdateLaunchBtn(id){
+  const saved=hasSavedAiExp(id);
+  document.querySelectorAll('button[data-ai-btn="'+id+'"]').forEach(b=>{
+    b.classList.toggle('saved',saved);
+    b.textContent=saved?'✨ Saved AI':'✨ AI Explain';
+  });
+}
+
 function runGeminiCoach(){
-  if(typeof AtelierAiBridge==='undefined'||!AtelierAiBridge.requestCoachAnalysis){
-    toast('✨ Gemini AI Android App के HTML Studio में काम करता है');
+  const via=aiCanUseAnyBridge('requestCoachAnalysis');
+  if(!via){
+    toast('✨ Gemini AI website (http/https) ya Android App mein chalta hai');
     return;
   }
   AI_PENDING='coach';AI_COACH_ERR=null;
   const an=computeStudyAnalytics();
   const payload=JSON.stringify({
+    exam:'SSC',
     dailyDone:getDailyCount(),
     dailyGoal:getPrefs().dailyGoal,
     totalQuestions:an.total,
@@ -2078,7 +2389,8 @@ function runGeminiCoach(){
     subjects:an.subjects.map(s=>({si:s.si,name:s.name,total:s.total,attempted:s.attempted,acc:s.accuracy,easy:s.easyCnt,weak:s.weakCnt,covPct:s.covPct}))
   });
   if(VIEW_FN===aiCoachUI)aiCoachUI();
-  AtelierAiBridge.requestCoachAnalysis(payload);
+  if(via==='android')AtelierAiBridge.requestCoachAnalysis(payload);
+  else window.AtelierWebAi.requestCoachAnalysis(payload);
 }
 
 function launchAiSuggested(si,mode){
@@ -2093,8 +2405,9 @@ function launchAiSuggested(si,mode){
 }
 
 function triggerAiChapter(si,gi){
-  if(typeof AtelierAiBridge==='undefined'||!AtelierAiBridge.requestChapterLineFacts){
-    toast('✨ Gemini AI Android App के HTML Studio में काम करता है');
+  const via=aiCanUseAnyBridge('requestChapterLineFacts');
+  if(!via){
+    toast('✨ Gemini AI website (http/https) ya Android App mein chalta hai');
     return;
   }
   const s=SUBJ[si], g=s&&s.G[gi];if(!g)return;
@@ -2104,12 +2417,15 @@ function triggerAiChapter(si,gi){
   const m=memGet(), gList=(BYG[si]&&BYG[si][gi])?BYG[si][gi]:[];
   const weakSamples=gList.filter(c=>m[c.id]&&m[c.id].b<3).slice(0,5).map(c=>c.q.p);
   const existing=[...getChapterQF(si,gi),...((getSavedAiChapter(si,gi)||{}).facts||[])].slice(0,10);
-  AtelierAiBridge.requestChapterLineFacts(JSON.stringify({
+  const payload=JSON.stringify({
+    exam:'SSC',
     subjectName:s.n,
     chapterName:g.n,
     existingFacts:existing,
     weakSamples:weakSamples
-  }));
+  });
+  if(via==='android')AtelierAiBridge.requestChapterLineFacts(payload);
+  else window.AtelierWebAi.requestChapterLineFacts(payload);
 }
 
 function registerAiMcqs(si,gi,mcqs){
@@ -2128,7 +2444,7 @@ function registerAiMcqs(si,gi,mcqs){
   });
 }
 function hydrateAllAiMcqs(){
-  const m=aiChapGet();
+  const m=getAiChapMap();
   Object.keys(m).forEach(k=>{
     const parts=k.split('_');
     if(parts.length===2&&m[k]&&Array.isArray(m[k].mcqs)){
@@ -2144,21 +2460,62 @@ function playAiChapterQuiz(si,gi){
   begin(list,'🤖 AI Quiz: '+(SUBJ[si]?SUBJ[si].G[gi].n:'अध्याय'),false,null,si);
 }
 
-function askAiExplainCard(id){
+function askAiExplainCard(id,opts){
   const c=ID_MAP[id];if(!c)return;
+  const o=opts||{};
+  const depth=o.depth==='deep'?'deep':'simple';
+  const force=!!o.force;
   const box=$('ai_card_'+id);
-  if(typeof AtelierAiBridge==='undefined'||!AtelierAiBridge.requestQuestionHelp){
-    if(box)box.innerHTML='<div class="ai-err">Gemini AI Android App के HTML Studio में उपलब्ध है।</div>';
+  AI_CARD_COLLAPSED[id]=false;
+  if(!force){
+    const cached=getSavedAiExp(id,depth);
+    if(cached&&cached.depth===depth){
+      if(box)box.innerHTML=renderAiProCard(id,cached,true);
+      aiUpdateLaunchBtn(id);
+      return;
+    }
+  }
+  const via=aiCanUseAnyBridge('requestQuestionHelp');
+  if(!via){
+    if(box)box.innerHTML='<div class="ai-err">Gemini AI chalane ke liye is page ko website (http/https) ya Android App mein kholein.</div>';
     return;
   }
   AI_PENDING='help';AI_CARD_TARGET=id;
-  if(box)box.innerHTML='<div class="ai-inline">⏳ Gemini AI सरल हिंदी ट्रिक लिख रहा है...</div>';
+  AI_CARD_META[id]={depth:depth};
+  aiRenderSkeleton(box,depth);
+  const allOpts=Array.isArray(c.q.o)?c.q.o:[];
+  const optLines=allOpts.map((opt,idx)=>(idx===0?'[CORRECT] ':'[WRONG] ')+opt).join('\n');
+  const depthGuide=depth==='deep'
+    ?'Give thorough exam-revision depth: detailed concept, comparisons, articles/years/shortcuts/ports where relevant, 3 sharp bonusFacts.'
+    :'Keep it crisp, super easy to understand for quick revision: short punchy sentences, simple Hinglish/Hindi, 2-3 crisp bonusFacts.';
+  const prompt=[
+    'You are an expert Indian SSC exam tutor.',
+    'Explain the MCQ below and return ONLY valid JSON (no markdown fences, no extra text) matching this exact schema:',
+    '{',
+    '  "difficulty": "Easy" | "Medium" | "Hard",',
+    '  "oneLineTag": "Short 2-4 word topic tag",',
+    '  "concept": "Core concept in simple Hindi/Hinglish (2-3 sentences)",',
+    '  "whyCorrect": "Exact reason why the correct answer is right (1-2 sentences)",',
+    '  "optionsBreakdown": [ {"option":"exact option text","status":"correct"|"wrong","note":"short 1-line explanation"} ],',
+    '  "memoryTrick": "Memorable short mnemonic / acronym / Hindi hook",',
+    '  "examTrap": "Common mistake or confusing twin fact examiners ask",',
+    '  "bonusFacts": ["High-yield fact 1", "High-yield fact 2", "High-yield fact 3"]',
+    '}',
+    'Depth instruction: '+depthGuide,
+    '',
+    'Question: '+c.q.p,
+    'Options:',
+    optLines,
+    c.q.e?('Existing note: '+c.q.e):''
+  ].filter(Boolean).join('\n');
   const req=JSON.stringify({
-    title:'सवाल की आसान व्याख्या',
-    prompt:'इस SSC सवाल को बहुत आसान भाषा में समझाएं और याद रखने की शॉर्ट ट्रिक बताएं:\nप्रश्न: '+c.q.p+'\nसही उत्तर: '+c.q.o[0]+(c.q.e?'\nविवरण: '+c.q.e:''),
-    context:(SUBJ[c.si]?SUBJ[c.si].n:'')+' › '+(c.sec||'')
+    title:'AI Tutor Explanation ('+depth+')',
+    prompt:prompt,
+    context:(SUBJ[c.si]?SUBJ[c.si].n:'')+' › '+(c.sec||''),
+    depth:depth
   });
-  AtelierAiBridge.requestQuestionHelp(req);
+  if(via==='android')AtelierAiBridge.requestQuestionHelp(req);
+  else window.AtelierWebAi.requestQuestionHelp(req);
 }
 
 window.__onGeminiCoachResult=function(jsonStr){
@@ -2189,9 +2546,16 @@ window.__onGeminiChapterResult=function(jsonStr){
 
 window.__onGeminiHelpResult=function(answerText){
   AI_PENDING=null;
-  const box=AI_CARD_TARGET?$('ai_card_'+AI_CARD_TARGET):null;
-  if(box){
-    box.innerHTML='<div class="ai-inline"><b>🤖 Gemini AI:</b><br>'+esc(answerText).replace(/\n/g,'<br>')+'</div>';
+  const id=AI_CARD_TARGET;
+  const box=id?$('ai_card_'+id):null;
+  const depth=(id&&AI_CARD_META[id]&&AI_CARD_META[id].depth)||'simple';
+  const parsed=parseAiExplain(answerText);
+  if(parsed&&id){
+    saveAiExp(id,depth,parsed);
+    aiUpdateLaunchBtn(id);
+    if(box)box.innerHTML=renderAiProCard(id,{data:parsed,depth:depth,ts:Date.now()},false);
+  }else if(box){
+    box.innerHTML='<div class="ai-inline"><b>🤖 Gemini AI:</b><br>'+aiFmtInline(answerText)+'</div>';
   }
 };
 
@@ -2201,10 +2565,11 @@ window.__onGeminiAiError=function(errMsg){
   AI_COACH_ERR=errMsg||'Gemini AI से कनेक्ट नहीं हो सका';
   if(kind==='help'&&AI_CARD_TARGET){
     const box=$('ai_card_'+AI_CARD_TARGET);
-    if(box)box.innerHTML='<div class="ai-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
+    const depth=(AI_CARD_META[AI_CARD_TARGET]&&AI_CARD_META[AI_CARD_TARGET].depth)||'simple';
+    aiRenderErrorWithSetup(box,AI_COACH_ERR,AI_CARD_TARGET,depth);
   }else if(kind==='chap'&&AI_CHAP_TARGET){
     const sEl=$('ai_qf_status_'+AI_CHAP_TARGET.si+'_'+AI_CHAP_TARGET.gi);
-    if(sEl)sEl.innerHTML='<div class="ai-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
+    if(sEl)aiRenderErrorWithSetup(sEl,AI_COACH_ERR,'','');
   }else if(VIEW_FN===aiCoachUI){
     aiCoachUI();
   }else{
@@ -2853,7 +3218,8 @@ home();
     docKey: "asset_ssc_master_workspace_html",
     sourceUri: "asset://ssc_master_workspace.html",
     title: "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)",
-    allowedPrefixes: ["p1_", "r_"]
+    allowedPrefixes: ["p1_", "r_"],
+    recaptchaSiteKey: "6LcsEUQuAAAAAI2M06mN8wQY_SDTNWjyxefx0PmR"
   };
 
   var ALL_QUIZ_PREFIXES = ["p1_", "r_", "comp_"];
@@ -3178,9 +3544,9 @@ home();
     }
     if (initPromise) return initPromise;
     initPromise = (async function() {
-      var appMod = await withTimeout(import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js"), 15000, "Firebase App SDK");
-      var authMod = await withTimeout(import("https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js"), 15000, "Firebase Auth SDK");
-      var fsMod = await withTimeout(import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js"), 15000, "Firestore SDK");
+      var appMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js"), 15000, "Firebase App SDK");
+      var authMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js"), 15000, "Firebase Auth SDK");
+      var fsMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js"), 15000, "Firestore SDK");
       sdk = { appMod: appMod, authMod: authMod, fsMod: fsMod };
       var app = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp({
         apiKey: CFG.apiKey,
@@ -3463,7 +3829,275 @@ home();
     foot.appendChild(clearOutBtn);
     foot.appendChild(outBtn);
     body.appendChild(foot);
+
+    var aiDet = document.createElement("details");
+    aiDet.className = "cloud-ai-details";
+    var aiSum = document.createElement("summary");
+    var hasAppId = !!getSavedWebAppId();
+    aiSum.textContent = hasAppId ? "✨ Gemini Web AI: Configured ▾" : "✨ Gemini Web AI Setup (Optional) ▾";
+    aiDet.appendChild(aiSum);
+    var aiHint = document.createElement("div");
+    aiHint.style.opacity = "0.82";
+    aiHint.style.marginTop = "5px";
+    aiHint.textContent = "Website par Gemini AI bina API key ke Firebase AI Logic se chalta hai. Agar Firebase Web App ID maange to yahan paste karein.";
+    aiDet.appendChild(aiHint);
+    var aiInp = document.createElement("input");
+    aiInp.type = "text";
+    aiInp.placeholder = "1:760664480742:web:xxxxxxxxxxxx";
+    aiInp.value = getSavedWebAppId();
+    aiDet.appendChild(aiInp);
+    var aiSaveBtn = document.createElement("button");
+    aiSaveBtn.className = "cloud-ai-save";
+    aiSaveBtn.type = "button";
+    aiSaveBtn.textContent = "Save Web App ID";
+    aiSaveBtn.onclick = function() {
+      saveWebAppId(aiInp.value);
+      aiSum.textContent = getSavedWebAppId() ? "✨ Gemini Web AI: Configured ▾" : "✨ Gemini Web AI Setup (Optional) ▾";
+      if (typeof toast === "function") toast(getSavedWebAppId() ? "✅ Gemini Web App ID saved" : "Cleared Web App ID");
+    };
+    aiDet.appendChild(aiSaveBtn);
+    body.appendChild(aiDet);
   }
+
+  var AI_APP_ID_KEY = "atelier_web_ai_appid";
+  var aiMod = null;
+  var appCheckMod = null;
+  var aiInstance = null;
+  var aiInitPromise = null;
+  var AI_MODELS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
+
+  function getSavedWebAppId() {
+    try { return (localStorage.getItem(AI_APP_ID_KEY) || "").trim(); } catch (e) { return ""; }
+  }
+  function saveWebAppId(val) {
+    try {
+      var clean = String(val || "").trim();
+      if (clean) localStorage.setItem(AI_APP_ID_KEY, clean);
+      else localStorage.removeItem(AI_APP_ID_KEY);
+    } catch (e) {}
+    resetAiClient();
+  }
+  function resetAiClient() {
+    aiInstance = null;
+    aiInitPromise = null;
+  }
+
+  function extractJsonText(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    var m = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (m && m[1]) s = m[1].trim();
+    var i = s.indexOf("{"), j = s.lastIndexOf("}");
+    if (i >= 0 && j > i) return s.slice(i, j + 1);
+    return s;
+  }
+
+  function friendlyAiErr(e) {
+    var msg = (e && e.message) ? String(e.message) : String(e || "Gemini AI error");
+    if (/no-app-id|app.?id/i.test(msg)) {
+      return "Firebase Web App ID missing. Project Settings → Add Web App karke appId neeche paste karein.";
+    }
+    if (/app.?check|recaptcha|attest|403|forbidden/i.test(msg)) {
+      return "App Check / Domain blocked (" + location.hostname + "). Firebase Console → App Check / reCAPTCHA me apna domain allow karein ya Web App ID check karein. (" + msg.slice(0, 140) + ")";
+    }
+    if (/quota|429|resource.?exhausted/i.test(msg)) {
+      return "Gemini rate limit / quota reached. Thodi der baad dubara try karein.";
+    }
+    if (/offline|network|failed to fetch|timeout/i.test(msg)) {
+      return "Network slow ya offline hai. Internet check karke retry karein.";
+    }
+    return msg.slice(0, 260);
+  }
+
+  async function ensureAiReady() {
+    if (!IS_HTTP) {
+      throw new Error("Website AI ke liye is file ko https/http (GitHub Pages / localhost) par kholein.");
+    }
+    if (aiInstance) return aiInstance;
+    if (aiInitPromise) return aiInitPromise;
+    aiInitPromise = (async function() {
+      await ensureSdk();
+      if (!aiMod) {
+        aiMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js"), 15000, "Firebase AI SDK");
+      }
+      var webAppId = getSavedWebAppId();
+      var aiApp = null;
+      if (webAppId) {
+        var existing = sdk.appMod.getApps().find(function(a) { return a.name === "atelier_ai"; });
+        if (existing && existing.options && existing.options.appId === webAppId) {
+          aiApp = existing;
+        } else {
+          var appName = existing ? ("atelier_ai_" + Date.now()) : "atelier_ai";
+          aiApp = sdk.appMod.initializeApp({
+            apiKey: CFG.apiKey,
+            authDomain: CFG.authDomain,
+            projectId: CFG.projectId,
+            storageBucket: CFG.storageBucket,
+            messagingSenderId: CFG.messagingSenderId,
+            appId: webAppId
+          }, appName);
+        }
+      } else {
+        aiApp = sdk.appMod.getApps()[0];
+      }
+      if (CFG.recaptchaSiteKey) {
+        try {
+          if (!appCheckMod) {
+            appCheckMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js"), 10000, "App Check SDK");
+          }
+          appCheckMod.initializeAppCheck(aiApp, {
+            provider: new appCheckMod.ReCaptchaEnterpriseProvider(CFG.recaptchaSiteKey),
+            isTokenAutoRefreshEnabled: true
+          });
+        } catch (acErr) {
+          // Keep going gracefully if App Check is already initialized or domain isn't allowlisted yet.
+          console.warn("[AtelierWebAi] AppCheck init skipped:", acErr && acErr.message);
+        }
+      }
+      aiInstance = aiMod.getAI(aiApp, { backend: new aiMod.GoogleAIBackend() });
+      return aiInstance;
+    })();
+    try {
+      return await aiInitPromise;
+    } catch (e) {
+      aiInitPromise = null;
+      throw e;
+    }
+  }
+
+  async function callGeminiWithFallback(promptText, systemText, genConfig) {
+    var ai = await ensureAiReady();
+    var lastErr = null;
+    for (var i = 0; i < AI_MODELS.length; i++) {
+      var modelName = AI_MODELS[i];
+      var timeoutMs = i === 0 ? 22000 : 28000;
+      try {
+        var opts = {
+          model: modelName,
+          generationConfig: genConfig || { maxOutputTokens: 2048 }
+        };
+        if (systemText) opts.systemInstruction = systemText;
+        var model = aiMod.getGenerativeModel(ai, opts);
+        var res = await withTimeout(model.generateContent(promptText), timeoutMs, "Gemini (" + modelName + ")");
+        var out = res && res.response ? res.response.text() : "";
+        if (out && String(out).trim()) return String(out);
+        throw new Error("Empty response from " + modelName);
+      } catch (err) {
+        lastErr = err;
+        var m = String((err && err.message) || err || "");
+        // Immediately surface hard config/auth/app-check errors without wasting retries.
+        if (/no-app-id|app.?check|recaptcha|403|forbidden|api.?key|permission/i.test(m)) {
+          throw err;
+        }
+        console.warn("[AtelierWebAi] Fallback from " + modelName + ":", m);
+      }
+    }
+    throw lastErr || new Error("Gemini AI response failed.");
+  }
+
+  var STUDY_SYS = "You are an expert Indian competitive exam coach (SSC CGL/CHSL/MTS/GD/GS & Computer Awareness). Write crisp, accurate, motivating Hindi/Hinglish answers tailored to Indian aspirants. Verify dates, constitutional articles, amendments, shortcuts, and static GK facts carefully.";
+
+  window.AtelierWebAi = {
+    resetClient: resetAiClient,
+    saveWebAppId: saveWebAppId,
+    requestCoachAnalysis: function(payloadJson) {
+      (async function() {
+        try {
+          var parsedIn = {};
+          try { parsedIn = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var subjList = Array.isArray(parsedIn.subjects)
+            ? parsedIn.subjects.map(function(s) { return s.si + "=" + s.name; }).join(", ")
+            : "";
+          var prompt = [
+            "Analyze this student's quiz & reading telemetry JSON and give smart Weak vs Easy topic advice.",
+            "Return ONLY valid JSON (no markdown fences) with these exact keys:",
+            "{",
+            '  "readinessLabel": "Short Hindi/Hinglish badge e.g. मजबूत, मध्यम, सुधार जरूरी",',
+            '  "coachSummary": "2-3 sentence Hindi/Hinglish analysis of attempts, accuracy, easy vs weak pattern",',
+            '  "weakFocus": "Specific weak subjects/chapters and why to prioritize them now",',
+            '  "easyWins": "Easy or high-accuracy subjects/chapters to revise fast for confidence & bonus marks",',
+            '  "recommendedAction": "Clear 1-line next action label",',
+            '  "suggestedSubjectIndex": integer (' + (subjList || "valid subject index") + "),",
+            '  "suggestedMode": "weak_quiz" | "read_facts" | "recall" | "easy_boost",',
+            '  "actionSteps": ["3 to 4 crisp actionable steps in Hindi/Hinglish"]',
+            "}",
+            "Telemetry JSON:",
+            String(payloadJson || "{}")
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 3072
+          });
+          var jsonStr = extractJsonText(raw);
+          JSON.parse(jsonStr); // validate
+          if (typeof window.__onGeminiCoachResult === "function") window.__onGeminiCoachResult(jsonStr);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestChapterLineFacts: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var prompt = [
+            "Create high-yield exam Line-by-Line Facts and NEW MCQs for this chapter.",
+            "Subject: " + (inp.subjectName || ""),
+            "Chapter: " + (inp.chapterName || ""),
+            inp.existingFacts && inp.existingFacts.length ? ("Avoid duplicating: " + inp.existingFacts.join(" | ")) : "",
+            inp.weakSamples && inp.weakSamples.length ? ("Student struggled with: " + inp.weakSamples.join(" | ")) : "",
+            "Return ONLY valid JSON matching:",
+            "{",
+            '  "lineFacts": ["8 to 12 crisp textbook one-liner facts in simple Hindi"],',
+            '  "mcqs": [{"prompt":"question in Hindi","options":["correct answer at index 0","wrong 1","wrong 2","wrong 3"],"explanation":"1-2 line Hindi explanation"}]',
+            "}",
+            "Include 4 to 5 brand-new MCQs with exactly 4 options where index 0 MUST be the correct answer."
+          ].filter(Boolean).join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 4096
+          });
+          var obj = JSON.parse(extractJsonText(raw));
+          var facts = Array.isArray(obj.lineFacts) ? obj.lineFacts.map(function(x) { return String(x || "").trim(); }).filter(Boolean) : [];
+          var rawMcqs = Array.isArray(obj.mcqs) ? obj.mcqs : [];
+          var normMcqs = rawMcqs.map(function(m) {
+            var p = String((m && (m.prompt || m.p)) || "").trim();
+            var o = (m && (Array.isArray(m.options) ? m.options : (Array.isArray(m.o) ? m.o : []))) || [];
+            o = o.map(function(v) { return String(v || "").trim(); }).filter(Boolean).slice(0, 4);
+            while (o.length < 4) o.push("None of these");
+            var e = String((m && (m.explanation || m.e)) || "").trim();
+            return p ? { p: p, o: o, e: e } : null;
+          }).filter(Boolean);
+          var normalized = JSON.stringify({
+            subjectName: inp.subjectName || "",
+            chapterName: inp.chapterName || "",
+            lineFacts: facts,
+            mcqs: normMcqs
+          });
+          if (typeof window.__onGeminiChapterResult === "function") window.__onGeminiChapterResult(normalized);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestQuestionHelp: function(reqJson) {
+      (async function() {
+        try {
+          var req = {};
+          try { req = JSON.parse(reqJson || "{}"); } catch (_) {}
+          var prompt = String(req.prompt || reqJson || "");
+          if (req.context) prompt = "Topic: " + req.context + "\n\n" + prompt;
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 2048
+          });
+          if (typeof window.__onGeminiHelpResult === "function") window.__onGeminiHelpResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    }
+  };
 
   window.openCloudModal = function() {
     var m = document.getElementById("cloudModal");
