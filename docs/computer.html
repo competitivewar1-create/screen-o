@@ -2822,6 +2822,28 @@ home();
   var initPromise = null;
   var reloadScheduled = false;
 
+  function withTimeout(promise, ms, label) {
+    return new Promise(function(resolve, reject) {
+      var settled = false;
+      var t = setTimeout(function() {
+        if (settled) return;
+        settled = true;
+        reject(new Error((label || "Firebase request") + " timed out (" + Math.round(ms / 1000) + "s). Check internet/ad-blocker and tap Retry."));
+      }, ms);
+      Promise.resolve(promise).then(function(val) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        resolve(val);
+      }, function(err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        reject(err);
+      });
+    });
+  }
+
   function setBtnVisual(state, label) {
     if (!btn) return;
     btn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
@@ -2841,6 +2863,11 @@ home();
       btn.textContent = "☁️ Sync";
     }
     if (label) btn.title = label;
+  }
+
+  function setStage(msg) {
+    syncMsg = msg;
+    renderModal();
   }
 
   function fmtTime(ms) {
@@ -2948,8 +2975,10 @@ home();
         var nextVal = (typeof obj[k] === "string") ? obj[k] : JSON.stringify(obj[k]);
         var curVal = localStorage.getItem(k);
         if (curVal !== nextVal) {
-          localStorage.setItem(k, nextVal);
-          changed = true;
+          try {
+            localStorage.setItem(k, nextVal);
+            changed = true;
+          } catch (e) {}
         }
       });
     } finally {
@@ -2974,16 +3003,15 @@ home();
     return bytes;
   }
 
+  // Use pipeThrough on a Blob stream to avoid TransformStream write/read deadlocks on >16KB payloads.
   async function encodeForCloud(raw, maxChars) {
     var safe = (raw && raw.length) ? raw : "{}";
     if (safe.length <= 16000 && safe.length <= maxChars) return safe;
-    if (typeof CompressionStream === "function") {
+    if (typeof CompressionStream === "function" && typeof Blob === "function") {
       try {
-        var cs = new CompressionStream("gzip");
-        var writer = cs.writable.getWriter();
-        await writer.write(new TextEncoder().encode(safe));
-        await writer.close();
-        var buf = await new Response(cs.readable).arrayBuffer();
+        var rawBytes = new TextEncoder().encode(safe);
+        var gzStream = new Blob([rawBytes]).stream().pipeThrough(new CompressionStream("gzip"));
+        var buf = await withTimeout(new Response(gzStream).arrayBuffer(), 8000, "Compress");
         var gz = GZ_PREFIX + uint8ToBase64(new Uint8Array(buf));
         if (gz.length < safe.length && gz.length <= maxChars) return gz;
       } catch (e) {}
@@ -2994,18 +3022,17 @@ home();
   async function decodeFromCloud(encoded) {
     if (!encoded || typeof encoded !== "string") return "{}";
     if (encoded.indexOf(GZ_PREFIX) !== 0) return encoded;
-    if (typeof DecompressionStream !== "function") return "{}";
-    try {
-      var bytes = base64ToUint8(encoded.slice(GZ_PREFIX.length));
-      var ds = new DecompressionStream("gzip");
-      var writer = ds.writable.getWriter();
-      await writer.write(bytes);
-      await writer.close();
-      var txt = await new Response(ds.readable).text();
-      return txt || "{}";
-    } catch (e) {
-      return "{}";
+    if (typeof DecompressionStream === "function" && typeof Blob === "function") {
+      try {
+        var bytes = base64ToUint8(encoded.slice(GZ_PREFIX.length));
+        var plainStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+        var txt = await withTimeout(new Response(plainStream).text(), 8000, "Decompress");
+        return txt || "{}";
+      } catch (e) {
+        return "{}";
+      }
     }
+    return "{}";
   }
 
   function currentThemeName() {
@@ -3031,7 +3058,7 @@ home();
   function friendlyAuthErr(e) {
     var code = (e && e.code) ? String(e.code) : "";
     if (code === "auth/unauthorized-domain") {
-      return "Yeh website domain abhi Firebase Authorized Domains mein added nahi hai. Firebase Console -> Authentication -> Settings -> Authorized domains mein is domain ko add karein (localhost default allowed hai).";
+      return "Yeh website domain abhi Firebase Authorized Domains mein added nahi hai. Firebase Console -> Authentication -> Settings -> Authorized domains mein is domain ko add karein.";
     }
     if (code === "auth/popup-blocked") {
       return "Browser ne Google Sign-In popup block kar diya. Popup allow karke dubara try karein.";
@@ -3040,20 +3067,20 @@ home();
       return "";
     }
     if (code === "auth/operation-not-supported-in-this-environment") {
-      return "Google Sign-In ke liye is HTML file ko http://localhost ya kisi hosted website (GitHub Pages / Firebase Hosting) par kholein.";
+      return "Google Sign-In ke liye is HTML file ko http://localhost ya kisi hosted website par kholein.";
     }
     return (e && e.message) ? String(e.message) : "Sign-in fail ho gaya.";
   }
 
   async function ensureSdk() {
     if (!IS_HTTP) {
-      throw new Error("Google Sign-In browser mein file:// par nahi chalta. Is HTML ko localhost ya website (GitHub Pages / Firebase Hosting) par kholein.");
+      throw new Error("Google Sign-In browser mein file:// par nahi chalta. Is HTML ko hosted website (GitHub Pages / Netlify) ya localhost par kholein.");
     }
     if (initPromise) return initPromise;
     initPromise = (async function() {
-      var appMod = await import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js");
-      var authMod = await import("https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js");
-      var fsMod = await import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js");
+      var appMod = await withTimeout(import("https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js"), 15000, "Firebase App SDK");
+      var authMod = await withTimeout(import("https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js"), 15000, "Firebase Auth SDK");
+      var fsMod = await withTimeout(import("https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js"), 15000, "Firestore SDK");
       sdk = { appMod: appMod, authMod: authMod, fsMod: fsMod };
       var app = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp({
         apiKey: CFG.apiKey,
@@ -3063,7 +3090,12 @@ home();
         messagingSenderId: CFG.messagingSenderId
       });
       auth = authMod.getAuth(app);
-      db = fsMod.getFirestore(app, CFG.databaseId);
+      // Force long polling so Firestore works reliably behind proxies/mobile networks/strict browsers.
+      try {
+        db = fsMod.initializeFirestore(app, { experimentalForceLongPolling: true }, CFG.databaseId);
+      } catch (e) {
+        db = fsMod.getFirestore(app, CFG.databaseId);
+      }
       authMod.onAuthStateChanged(auth, function(u) {
         currentUser = u || null;
         if (currentUser) {
@@ -3090,7 +3122,7 @@ home();
   async function updateUserProfile(uid, summaryText) {
     try {
       var ref = sdk.fsMod.doc(db, "users", uid);
-      var snap = await sdk.fsMod.getDoc(ref);
+      var snap = await withTimeout(sdk.fsMod.getDoc(ref), 10000, "Profile read");
       var rawName = (currentUser && (currentUser.displayName || (currentUser.email || "").split("@")[0])) || "Student";
       var displayName = String(rawName).trim().slice(0, 80) || "Student";
       var email = (currentUser && currentUser.email) ? String(currentUser.email).trim().slice(0, 160) : "";
@@ -3099,11 +3131,11 @@ home();
         var upd = {
           displayName: displayName,
           lastSyncSummary: summary,
-          totalBackedUpItems: Math.max(1, Number(snap.data().totalBackedUpItems || 1)),
+          totalBackedUpItems: Math.max(1, Math.floor(Number(snap.data().totalBackedUpItems || 1))),
           updatedAt: sdk.fsMod.serverTimestamp()
         };
         if (email) upd.email = email;
-        await sdk.fsMod.updateDoc(ref, upd);
+        await withTimeout(sdk.fsMod.updateDoc(ref, upd), 10000, "Profile update");
       } else {
         var create = {
           userId: uid,
@@ -3114,7 +3146,7 @@ home();
           updatedAt: sdk.fsMod.serverTimestamp()
         };
         if (email) create.email = email;
-        await sdk.fsMod.setDoc(ref, create);
+        await withTimeout(sdk.fsMod.setDoc(ref, create), 10000, "Profile create");
       }
     } catch (e) {
       // Optional summary update; ignore offline/transient errors
@@ -3125,13 +3157,12 @@ home();
     if (!currentUser || !sdk || !db) return;
     if (syncStatus === "syncing") return;
     syncStatus = "syncing";
-    syncMsg = "Syncing with Firebase...";
     setBtnVisual("syncing", "Syncing...");
-    renderModal();
+    setStage("Reading cloud progress...");
     try {
       var uid = currentUser.uid;
       var ref = sdk.fsMod.doc(db, "users", uid, "html_progress", CFG.docKey);
-      var snap = await sdk.fsMod.getDoc(ref);
+      var snap = await withTimeout(sdk.fsMod.getDoc(ref), 18000, "Cloud read");
       var localRaw = captureLocalStorageMap();
       var localUpdated = getLocalUpdatedAt();
       var nowMs = Math.floor(Date.now());
@@ -3140,6 +3171,7 @@ home();
       var mergedChanged = false;
 
       if (snap.exists()) {
+        setStage("Merging quiz progress...");
         var existing = snap.data() || {};
         var cloudRaw = await decodeFromCloud(existing.localStorageJson || "{}");
         var cloudUpdated = Math.floor(Number(existing.clientUpdatedAt || 0));
@@ -3150,8 +3182,9 @@ home();
           try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
         }
         if (!preferCloudOnly && (mergedRaw !== cloudRaw || localUpdated > cloudUpdated)) {
+          setStage("Uploading merged progress...");
           var enc = await encodeForCloud(mergedRaw, MAX_LS_CHARS);
-          await sdk.fsMod.updateDoc(ref, {
+          await withTimeout(sdk.fsMod.updateDoc(ref, {
             title: CFG.title,
             sourceUri: CFG.sourceUri,
             lastScrollY: scr.y,
@@ -3165,7 +3198,7 @@ home();
             interactionCount: Math.max(interactions, Math.floor(Number(existing.interactionCount || 0))),
             clientUpdatedAt: Math.max(nowMs, cloudUpdated),
             updatedAt: sdk.fsMod.serverTimestamp()
-          });
+          }), 18000, "Cloud upload");
           await updateUserProfile(uid, "Web synced " + CFG.docKey);
         }
         lastSyncAt = Date.now();
@@ -3178,8 +3211,9 @@ home();
           setTimeout(function() { location.reload(); }, 650);
         }
       } else if (!preferCloudOnly) {
+        setStage("Uploading progress to Firebase...");
         var encCreate = await encodeForCloud(localRaw, MAX_LS_CHARS);
-        await sdk.fsMod.setDoc(ref, {
+        await withTimeout(sdk.fsMod.setDoc(ref, {
           userId: uid,
           docKey: CFG.docKey,
           title: CFG.title,
@@ -3196,7 +3230,7 @@ home();
           clientUpdatedAt: nowMs,
           createdAt: sdk.fsMod.serverTimestamp(),
           updatedAt: sdk.fsMod.serverTimestamp()
-        });
+        }), 18000, "Cloud upload");
         await updateUserProfile(uid, "Uploaded from Web: " + CFG.docKey);
         lastSyncAt = Date.now();
         syncStatus = "ok";
@@ -3210,7 +3244,8 @@ home();
       }
     } catch (e) {
       syncStatus = "err";
-      syncMsg = (e && e.message) ? String(e.message) : "Cloud sync failed.";
+      var code = (e && e.code) ? ("[" + e.code + "] ") : "";
+      syncMsg = code + ((e && e.message) ? String(e.message) : "Cloud sync failed.");
       setBtnVisual("err", syncMsg);
     }
     renderModal();
@@ -3256,21 +3291,19 @@ home();
 
     if (!IS_HTTP) {
       body.appendChild(el("div", "cloud-box err",
-        "Google Sign-In browser mein file:// par kaam nahi karta. Is HTML file ko localhost (e.g. VS Code Live Server / python -m http.server) ya kisi website (GitHub Pages / Firebase Hosting) par kholein. Offline quiz yahan bhi normal chalta rahega."));
+        "Google Sign-In browser mein file:// par kaam nahi karta. Is HTML file ko hosted website (GitHub Pages / Netlify) ya localhost par kholein."));
       return;
     }
 
     if (!currentUser) {
       body.appendChild(el("p", "cloud-desc",
-        "Google se sign in karke apne quiz attempts, bookmarks aur settings ko Android app ke saath auto-sync karein. Purane attempted questions overwrite nahi honge — dono device ka progress safely merge hota hai."));
+        "Google se sign in karke apne quiz attempts, bookmarks aur settings ko Android app ke saath auto-sync karein. Purane attempted questions overwrite nahi honge."));
       if (authErr) {
         body.appendChild(el("div", "cloud-box err", authErr));
       }
       var signBtn = el("button", "cloud-btn-main", "🔐 Sign in with Google");
       signBtn.onclick = doGoogleSignIn;
       body.appendChild(signBtn);
-      body.appendChild(el("p", "cloud-desc",
-        "Tip: Agar custom website domain par sign-in block ho, to Firebase Console -> Authentication -> Settings -> Authorized domains mein apna domain add karein."));
       return;
     }
 
