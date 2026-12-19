@@ -2292,6 +2292,7 @@ function aiRenderErrorWithSetup(box,errMsg,retryId,depth){
     html+='<div class="ai-setup-card">'
       +'<div><b>🔧 One-time Website AI Setup:</b> Firebase Console → Project Settings → Your apps → Web App (<code>&lt;/&gt;</code>) add karke uska <b>appId</b> yahan paste karein. (App Check on ho to apna domain allowlist karein.)</div>'
       +'<input id="ai_setup_appid" type="text" placeholder="1:760664480742:web:xxxxxxxxxxxx" value="'+aiEscAttr(savedAppId)+'">'
+      +'<input id="ai_setup_recap" type="text" placeholder="Optional Web reCAPTCHA Enterprise Site Key (or leave blank)" value="'+aiEscAttr((function(){try{return localStorage.getItem('atelier_web_ai_recaptcha')||'';}catch(_){return '';}})())+'">'
       +'<div class="ai-setup-row">'
       +'<button class="ai-act on" onclick="aiSaveAppIdAndRetry(\''+aiEscAttr(retryId||'')+'\',\''+aiEscAttr(depth||'simple')+'\')">💾 Save &amp; Retry</button>'
       +'<button class="ai-act" onclick="if(typeof openCloudModal===\'function\')openCloudModal()">☁️ Cloud Settings</button>'
@@ -2302,13 +2303,17 @@ function aiRenderErrorWithSetup(box,errMsg,retryId,depth){
 
 function aiSaveAppIdAndRetry(id,depth){
   const inp=$('ai_setup_appid');
+  const rInp=$('ai_setup_recap');
   const val=inp?inp.value.trim():'';
+  const rVal=rInp?rInp.value.trim():'';
   try{
     if(val)localStorage.setItem('atelier_web_ai_appid',val);
     else localStorage.removeItem('atelier_web_ai_appid');
+    if(rVal)localStorage.setItem('atelier_web_ai_recaptcha',rVal);
+    else localStorage.removeItem('atelier_web_ai_recaptcha');
   }catch(_){}
   if(window.AtelierWebAi&&window.AtelierWebAi.resetClient)window.AtelierWebAi.resetClient();
-  toast(val?'✅ Web App ID save ho gaya':'Cleared Web App ID');
+  toast((val||rVal)?'✅ Website AI settings save ho gayi':'Cleared Website AI settings');
   if(id)askAiExplainCard(id,{depth:depth||'simple',force:true});
 }
 
@@ -3808,6 +3813,7 @@ home();
   }
 
   var AI_APP_ID_KEY = "atelier_web_ai_appid";
+  var AI_RECAP_KEY = "atelier_web_ai_recaptcha";
   var aiMod = null;
   var appCheckMod = null;
   var aiInstance = null;
@@ -3816,6 +3822,17 @@ home();
 
   function getSavedWebAppId() {
     try { return (localStorage.getItem(AI_APP_ID_KEY) || "").trim(); } catch (e) { return ""; }
+  }
+  function getSavedRecaptchaKey() {
+    try { return (localStorage.getItem(AI_RECAP_KEY) || "").trim(); } catch (e) { return ""; }
+  }
+  function saveRecaptchaKey(val) {
+    try {
+      var clean = String(val || "").trim();
+      if (clean) localStorage.setItem(AI_RECAP_KEY, clean);
+      else localStorage.removeItem(AI_RECAP_KEY);
+    } catch (e) {}
+    resetAiClient();
   }
   function saveWebAppId(val) {
     try {
@@ -3845,7 +3862,8 @@ home();
       return "Firebase Web App ID missing. Project Settings → Add Web App karke appId neeche paste karein.";
     }
     if (/app.?check|recaptcha|attest|403|forbidden/i.test(msg)) {
-      return "App Check / Domain blocked (" + location.hostname + "). Firebase Console → App Check / reCAPTCHA me apna domain allow karein ya Web App ID check karein. (" + msg.slice(0, 140) + ")";
+      var tail = msg.length > 420 ? ("..." + msg.slice(-400)) : msg;
+      return "App Check / Domain blocked (" + location.hostname + "). Firebase Console → App Check me apna Web App register karke domain allow karein. Detail: " + tail;
     }
     if (/quota|429|resource.?exhausted/i.test(msg)) {
       return "Gemini rate limit / quota reached. Thodi der baad dubara try karein.";
@@ -3887,13 +3905,14 @@ home();
       } else {
         aiApp = sdk.appMod.getApps()[0];
       }
-      if (CFG.recaptchaSiteKey) {
+      var activeRecapKey = getSavedRecaptchaKey() || CFG.recaptchaSiteKey;
+      if (activeRecapKey && activeRecapKey.toLowerCase() !== "none") {
         try {
           if (!appCheckMod) {
             appCheckMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js"), 10000, "App Check SDK");
           }
           appCheckMod.initializeAppCheck(aiApp, {
-            provider: new appCheckMod.ReCaptchaEnterpriseProvider(CFG.recaptchaSiteKey),
+            provider: new appCheckMod.ReCaptchaEnterpriseProvider(activeRecapKey),
             isTokenAutoRefreshEnabled: true
           });
         } catch (acErr) {
