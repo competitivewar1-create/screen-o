@@ -2800,13 +2800,16 @@ home();
     databaseId: "ai-studio-android-pandraw-7adb4d92-71e4-4fa9-8fba-ff029c984a73",
     docKey: "asset_computer_master_workspace_html",
     sourceUri: "asset://computer_master_workspace.html",
-    title: "💻 Computer SSC (Bilingual + स्मार्ट क्विज़)"
+    title: "💻 Computer SSC (Bilingual + स्मार्ट क्विज़)",
+    allowedPrefixes: ["comp_"]
   };
 
+  var ALL_QUIZ_PREFIXES = ["p1_", "r_", "comp_"];
   var GZ_PREFIX = "gz:";
   var MAX_LS_CHARS = 700000;
-  var META_INTERACT = "atelier_cloud_interactions";
-  var META_UPDATED = "atelier_cloud_updated_at";
+  var META_INTERACT = "atelier_cloud_interactions_" + CFG.docKey;
+  var META_UPDATED = "atelier_cloud_updated_at_" + CFG.docKey;
+  var META_OWNER_UID = "atelier_cloud_owner_uid";
   var IS_HTTP = (location.protocol === "http:" || location.protocol === "https:");
 
   var sdk = null;
@@ -2875,6 +2878,54 @@ home();
     try { return new Date(ms).toLocaleString(); } catch (e) { return ""; }
   }
 
+  function isAnyQuizKey(k) {
+    if (!k) return false;
+    for (var i = 0; i < ALL_QUIZ_PREFIXES.length; i++) {
+      if (k.indexOf(ALL_QUIZ_PREFIXES[i]) === 0) return true;
+    }
+    return false;
+  }
+
+  // Strict per-workspace isolation: SSC only syncs p1_/r_, Computer only syncs comp_.
+  function isOwnQuizKey(k) {
+    if (!k) return false;
+    for (var i = 0; i < CFG.allowedPrefixes.length; i++) {
+      if (k.indexOf(CFG.allowedPrefixes[i]) === 0) return true;
+    }
+    return false;
+  }
+
+  function getOwnerUid() {
+    try { return localStorage.getItem(META_OWNER_UID) || ""; } catch (e) { return ""; }
+  }
+
+  function setOwnerUid(uid) {
+    try {
+      if (uid) localStorage.setItem(META_OWNER_UID, uid);
+      else localStorage.removeItem(META_OWNER_UID);
+    } catch (e) {}
+  }
+
+  function clearAllLocalQuizData(clearOwner) {
+    suppressNotify = true;
+    try {
+      var toRemove = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k) continue;
+        if (isAnyQuizKey(k) || k.indexOf("atelier_cloud_interactions") === 0 || k.indexOf("atelier_cloud_updated_at") === 0) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach(function(k) {
+        try { localStorage.removeItem(k); } catch (e) {}
+      });
+      if (clearOwner) setOwnerUid("");
+    } finally {
+      suppressNotify = false;
+    }
+  }
+
   function getInteractions() {
     try {
       var n = parseInt(localStorage.getItem(META_INTERACT) || "0", 10);
@@ -2897,17 +2948,12 @@ home();
     } catch (e) { return 0; }
   }
 
-  function shouldSkipKey(k) {
-    if (!k) return true;
-    return k.indexOf("firebase:") === 0 || k.indexOf("atelier_cloud_") === 0;
-  }
-
   function captureLocalStorageMap() {
     var obj = {};
     try {
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
-        if (!shouldSkipKey(k)) {
+        if (isOwnQuizKey(k)) {
           obj[k] = localStorage.getItem(k);
         }
       }
@@ -2950,8 +2996,11 @@ home();
     var lObj = {}, cObj = {};
     try { lObj = JSON.parse(localJson || "{}") || {}; } catch (e) {}
     try { cObj = JSON.parse(cloudJson || "{}") || {}; } catch (e) {}
-    var base = Object.assign({}, preferCloudScalars ? lObj : cObj);
-    var winner = preferCloudScalars ? cObj : lObj;
+    var cleanLocal = {}, cleanCloud = {};
+    Object.keys(lObj).forEach(function(k) { if (isOwnQuizKey(k)) cleanLocal[k] = lObj[k]; });
+    Object.keys(cObj).forEach(function(k) { if (isOwnQuizKey(k)) cleanCloud[k] = cObj[k]; });
+    var base = Object.assign({}, preferCloudScalars ? cleanLocal : cleanCloud);
+    var winner = preferCloudScalars ? cleanCloud : cleanLocal;
     Object.keys(winner).forEach(function(k) {
       var wv = winner[k];
       var bv = base[k];
@@ -2971,7 +3020,7 @@ home();
     suppressNotify = true;
     try {
       Object.keys(obj).forEach(function(k) {
-        if (shouldSkipKey(k)) return;
+        if (!isOwnQuizKey(k)) return;
         var nextVal = (typeof obj[k] === "string") ? obj[k] : JSON.stringify(obj[k]);
         var curVal = localStorage.getItem(k);
         if (curVal !== nextVal) {
@@ -3003,7 +3052,6 @@ home();
     return bytes;
   }
 
-  // Use pipeThrough on a Blob stream to avoid TransformStream write/read deadlocks on >16KB payloads.
   async function encodeForCloud(raw, maxChars) {
     var safe = (raw && raw.length) ? raw : "{}";
     if (safe.length <= 16000 && safe.length <= maxChars) return safe;
@@ -3090,7 +3138,6 @@ home();
         messagingSenderId: CFG.messagingSenderId
       });
       auth = authMod.getAuth(app);
-      // Force long polling so Firestore works reliably behind proxies/mobile networks/strict browsers.
       try {
         db = fsMod.initializeFirestore(app, { experimentalForceLongPolling: true }, CFG.databaseId);
       } catch (e) {
@@ -3100,9 +3147,23 @@ home();
         currentUser = u || null;
         if (currentUser) {
           authErr = "";
-          setBtnVisual("ok", "Signed in: " + (currentUser.email || currentUser.displayName || "Google"));
-          syncNow(false, true);
+          var prevOwner = getOwnerUid();
+          var switchedAccount = (prevOwner && prevOwner !== currentUser.uid);
+          if (switchedAccount) {
+            // Protect multi-user privacy: wipe previous user's local quiz cache before loading new user.
+            clearTimeout(uploadTimer);
+            clearAllLocalQuizData(false);
+            setOwnerUid(currentUser.uid);
+            setBtnVisual("syncing", "Loading your account progress...");
+            if (typeof toast === "function") toast("🔒 Switched account — loading your own progress");
+            syncNow(true, true, true);
+          } else {
+            setOwnerUid(currentUser.uid);
+            setBtnVisual("ok", "Signed in: " + (currentUser.email || currentUser.displayName || "Google"));
+            syncNow(false, true, false);
+          }
         } else {
+          clearTimeout(uploadTimer);
           syncStatus = "idle";
           syncMsg = "Auto-sync ready";
           setBtnVisual("idle", "Google Sign-In & Firebase Cloud Sync");
@@ -3148,12 +3209,10 @@ home();
         if (email) create.email = email;
         await withTimeout(sdk.fsMod.setDoc(ref, create), 10000, "Profile create");
       }
-    } catch (e) {
-      // Optional summary update; ignore offline/transient errors
-    }
+    } catch (e) {}
   }
 
-  async function syncNow(preferCloudOnly, allowReload) {
+  async function syncNow(preferCloudOnly, allowReload, forceReloadAfterSwitch) {
     if (!currentUser || !sdk || !db) return;
     if (syncStatus === "syncing") return;
     syncStatus = "syncing";
@@ -3205,9 +3264,9 @@ home();
         syncStatus = "ok";
         syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
         setBtnVisual("ok", syncMsg);
-        if (mergedChanged && allowReload && !reloadScheduled) {
+        if ((mergedChanged || forceReloadAfterSwitch) && allowReload && !reloadScheduled) {
           reloadScheduled = true;
-          if (typeof toast === "function") toast("☁️ Cloud progress merged! Refreshing...");
+          if (typeof toast === "function") toast("☁️ Synced! Refreshing...");
           setTimeout(function() { location.reload(); }, 650);
         }
       } else if (!preferCloudOnly) {
@@ -3239,8 +3298,12 @@ home();
       } else {
         lastSyncAt = Date.now();
         syncStatus = "ok";
-        syncMsg = "No cloud backup found yet for this quiz.";
+        syncMsg = "Fresh account — no cloud backup yet for this quiz.";
         setBtnVisual("ok", syncMsg);
+        if (forceReloadAfterSwitch && allowReload && !reloadScheduled) {
+          reloadScheduled = true;
+          setTimeout(function() { location.reload(); }, 650);
+        }
       }
     } catch (e) {
       syncStatus = "err";
@@ -3257,6 +3320,7 @@ home();
     try {
       var s = await ensureSdk();
       var provider = new s.authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
       await s.authMod.signInWithPopup(auth, provider);
     } catch (e) {
       var msg = friendlyAuthErr(e);
@@ -3265,15 +3329,22 @@ home();
     }
   }
 
-  async function doSignOut() {
+  async function doSignOut(clearLocal) {
     clearTimeout(uploadTimer);
+    if (clearLocal) {
+      clearAllLocalQuizData(true);
+    }
     if (auth && sdk) {
       try { await sdk.authMod.signOut(auth); } catch (e) {}
     }
     currentUser = null;
     syncStatus = "idle";
-    syncMsg = "Signed out";
+    syncMsg = clearLocal ? "Signed out & local data cleared" : "Signed out";
     setBtnVisual("idle", "Google Sign-In & Firebase Cloud Sync");
+    if (clearLocal && !reloadScheduled) {
+      reloadScheduled = true;
+      setTimeout(function() { location.reload(); }, 400);
+    }
     renderModal();
   }
 
@@ -3297,7 +3368,7 @@ home();
 
     if (!currentUser) {
       body.appendChild(el("p", "cloud-desc",
-        "Google se sign in karke apne quiz attempts, bookmarks aur settings ko Android app ke saath auto-sync karein. Purane attempted questions overwrite nahi honge."));
+        "Google se sign in karke apne quiz attempts, bookmarks aur settings ko Android app ke saath safely sync karein. SSC aur Computer alag-alag save hote hain, aur har user ka account private rehta hai."));
       if (authErr) {
         body.appendChild(el("div", "cloud-box err", authErr));
       }
@@ -3323,18 +3394,21 @@ home();
     var acts = el("div", "cloud-acts");
     var syncBtn = el("button", "cloud-btn-sec", "🔄 Sync Now");
     syncBtn.disabled = (syncStatus === "syncing");
-    syncBtn.onclick = function() { syncNow(false, true); };
+    syncBtn.onclick = function() { syncNow(false, true, false); };
     var resBtn = el("button", "cloud-btn-sec", "⬇️ Restore Cloud");
     resBtn.disabled = (syncStatus === "syncing");
-    resBtn.onclick = function() { syncNow(true, true); };
+    resBtn.onclick = function() { syncNow(true, true, false); };
     acts.appendChild(syncBtn);
     acts.appendChild(resBtn);
     body.appendChild(acts);
 
     var foot = el("div", "cloud-foot");
-    foot.appendChild(el("span", "", "Same Firebase DB as Android app"));
+    var clearOutBtn = el("button", "cloud-link", "🧹 Clear & Sign Out");
+    clearOutBtn.title = "Shared PC/browser ke liye: local quiz data saaf karke sign out karein";
+    clearOutBtn.onclick = function() { doSignOut(true); };
     var outBtn = el("button", "cloud-link", "Sign Out");
-    outBtn.onclick = doSignOut;
+    outBtn.onclick = function() { doSignOut(false); };
+    foot.appendChild(clearOutBtn);
     foot.appendChild(outBtn);
     body.appendChild(foot);
   }
@@ -3356,11 +3430,12 @@ home();
     if (m) m.classList.remove("open");
   };
   window.__atelierCloudNotify = function(key) {
-    if (suppressNotify || shouldSkipKey(key)) return;
+    if (suppressNotify || !isOwnQuizKey(key)) return;
     bumpInteractions();
     if (!currentUser || !IS_HTTP) return;
+    if (getOwnerUid() && getOwnerUid() !== currentUser.uid) return;
     clearTimeout(uploadTimer);
-    uploadTimer = setTimeout(function() { syncNow(false, false); }, 2500);
+    uploadTimer = setTimeout(function() { syncNow(false, false, false); }, 2500);
   };
 
   document.addEventListener("keydown", function(e) {

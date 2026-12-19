@@ -105,6 +105,29 @@ object HtmlCloudCodec {
         return "${prefix}_$hash".take(120)
     }
 
+    /**
+     * Strict key scoping for bundled quizzes so SSC and Computer progress never mix on shared origins.
+     */
+    fun allowedPrefixesFor(sourceUri: String?): List<String>? = when (sourceUri?.trim()) {
+        "asset://ssc_master_workspace.html" -> listOf("p1_", "r_")
+        "asset://computer_master_workspace.html" -> listOf("comp_")
+        else -> null
+    }
+
+    fun filterLocalStorageJson(rawJson: String, sourceUri: String?): String {
+        val prefixes = allowedPrefixesFor(sourceUri) ?: return rawJson.ifBlank { "{}" }
+        val obj = runCatching { JSONObject(rawJson.ifBlank { "{}" }) }.getOrNull() ?: return "{}"
+        val out = JSONObject()
+        val iter = obj.keys()
+        while (iter.hasNext()) {
+            val k = iter.next()
+            if (prefixes.any { k.startsWith(it) }) {
+                out.put(k, obj.opt(k))
+            }
+        }
+        return out.toString()
+    }
+
     private fun sha256Short(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return digest.take(12).joinToString("") { "%02x".format(it) }
@@ -269,7 +292,7 @@ class HtmlCloudSyncRepository(
                 "lastScrollY" to entity.lastScrollY.coerceIn(0, 5_000_000).toLong(),
                 "scrollPercent" to entity.scrollPercent.coerceIn(0f, 100f).toDouble(),
                 "localStorageJson" to HtmlCloudCodec.encodeForCloud(
-                    entity.savedLocalStorageJson,
+                    HtmlCloudCodec.filterLocalStorageJson(entity.savedLocalStorageJson, entity.sourceUri),
                     HtmlCloudCodec.MAX_LOCAL_STORAGE_CHARS
                 ),
                 "domStateJson" to HtmlCloudCodec.encodeForCloud(
@@ -330,11 +353,15 @@ class HtmlCloudSyncRepository(
                 val key = HtmlCloudCodec.buildDocKey(local.sourceUri, local.title)
                 val cloud = cloudByKey[key]
                 if (cloud != null) {
-                    val decodedCloudLs = HtmlCloudCodec.decodeFromCloud(cloud.localStorageJson)
+                    val scopedLocalLs = HtmlCloudCodec.filterLocalStorageJson(local.savedLocalStorageJson, local.sourceUri)
+                    val decodedCloudLs = HtmlCloudCodec.filterLocalStorageJson(
+                        HtmlCloudCodec.decodeFromCloud(cloud.localStorageJson),
+                        local.sourceUri
+                    )
                     val decodedCloudDom = HtmlCloudCodec.decodeFromCloud(cloud.domStateJson)
                     val cloudIsNewer = preferCloudOnly || cloud.clientUpdatedAt > local.updatedAt
                     val mergedLs = HtmlCloudCodec.mergeLocalStorageJson(
-                        localJson = local.savedLocalStorageJson,
+                        localJson = scopedLocalLs,
                         cloudJson = decodedCloudLs,
                         preferCloudScalars = cloudIsNewer
                     )
@@ -449,7 +476,17 @@ class HtmlCloudSyncManager private constructor(
     private val _lastCloudSyncAt = MutableStateFlow(0L)
     val lastCloudSyncAt: StateFlow<Long> = _lastCloudSyncAt.asStateFlow()
 
+    private val metaPrefs by lazy {
+        appContext.getSharedPreferences("atelier_cloud_sync_meta", Context.MODE_PRIVATE)
+    }
+
     private val repository by lazy { HtmlCloudSyncRepository(appContext) }
+
+    private fun getOwnerUid(): String = metaPrefs.getString("owner_uid", "") ?: ""
+
+    private fun setOwnerUid(uid: String) {
+        metaPrefs.edit().putString("owner_uid", uid).apply()
+    }
 
     fun cancelPendingJobs() {
         uploadJobs.values.forEach { it.cancel() }
@@ -458,14 +495,22 @@ class HtmlCloudSyncManager private constructor(
     }
 
     fun scheduleUpload(entity: HtmlDocumentEntity) {
-        if (Firebase.auth.currentUser?.uid.isNullOrBlank()) return
+        val currentUid = Firebase.auth.currentUser?.uid ?: return
+        if (currentUid.isBlank()) return
+        val ownerUid = getOwnerUid()
+        if (ownerUid.isNotBlank() && ownerUid != currentUid) {
+            Log.w("HtmlCloudSync", "Skipped auto-upload because local data belongs to a different account")
+            return
+        }
         uploadJobs[entity.id]?.cancel()
         uploadJobs[entity.id] = scope.launch {
             delay(2_500L)
-            if (Firebase.auth.currentUser?.uid.isNullOrBlank()) return@launch
+            val activeUid = Firebase.auth.currentUser?.uid ?: return@launch
+            if (activeUid != currentUid) return@launch
             _syncState.value = CloudSyncUiState.Syncing
             repository.uploadHtmlProgress(entity)
                 .onSuccess {
+                    setOwnerUid(activeUid)
                     val ts = System.currentTimeMillis()
                     _lastCloudSyncAt.value = ts
                     _syncState.value = CloudSyncUiState.Success("Auto-synced \"${entity.title}\"", ts)
@@ -477,12 +522,20 @@ class HtmlCloudSyncManager private constructor(
     }
 
     suspend fun syncAllNow(htmlDao: HtmlDocumentDao, preferCloudOnly: Boolean = false): Result<CloudSyncSummary> {
-        if (Firebase.auth.currentUser?.uid.isNullOrBlank()) {
+        val currentUid = Firebase.auth.currentUser?.uid.orEmpty()
+        if (currentUid.isBlank()) {
             return Result.failure(IllegalStateException("Sign in with Google to sync progress."))
+        }
+        val ownerUid = getOwnerUid()
+        if (ownerUid.isNotBlank() && ownerUid != currentUid && !preferCloudOnly) {
+            val msg = "This device has saved progress from another Google account. Tap Restore Cloud to load this account, or sign back in to the previous account."
+            _syncState.value = CloudSyncUiState.Error(msg)
+            return Result.failure(IllegalStateException(msg))
         }
         _syncState.value = CloudSyncUiState.Syncing
         return repository.syncAllHtmlProgress(htmlDao, preferCloudOnly)
             .onSuccess { summary ->
+                setOwnerUid(currentUid)
                 _lastCloudSyncAt.value = summary.syncedAtMillis
                 _syncState.value = CloudSyncUiState.Success(
                     message = "Synced: ${summary.uploadedCount} uploaded • ${summary.restoredCount} restored/merged",
