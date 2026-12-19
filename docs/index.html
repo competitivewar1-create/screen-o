@@ -3225,7 +3225,7 @@ home();
     sourceUri: "asset://ssc_master_workspace.html",
     title: "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)",
     allowedPrefixes: ["p1_", "r_"],
-    recaptchaSiteKey: "6LcsEUQuAAAAAI2M06mN8wQY_SDTNWjyxefx0PmR"
+    recaptchaSiteKey: "6LeD-ksuAAAAANqojay2WA-NiF__zWz-_nci3cNx"
   };
 
   var ALL_QUIZ_PREFIXES = ["p1_", "r_", "comp_"];
@@ -3958,7 +3958,9 @@ home();
       } else {
         aiApp = sdk.appMod.getApps()[0];
       }
-      var activeRecapKey = getSavedRecaptchaKey() || CFG.recaptchaSiteKey;
+      var savedRecap = getSavedRecaptchaKey();
+      if (savedRecap === "6LcsEUQuAAAAAI2M06mN8wQY_SDTNWjyxefx0PmR") { try { localStorage.removeItem(AI_RECAP_KEY); } catch(_){} savedRecap = ""; }
+      var activeRecapKey = savedRecap || CFG.recaptchaSiteKey;
       if (activeRecapKey && activeRecapKey.toLowerCase() !== "none") {
         try {
           if (!appCheckMod) {
