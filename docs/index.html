@@ -246,6 +246,60 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 .cloud-ai-details input{width:100%;margin-top:7px;padding:8px 10px;border-radius:9px;border:1px solid rgba(128,128,128,.35);background:var(--card,#14192b);color:var(--text,#f2f4ff);font-size:.8rem;font-family:monospace}
 .cloud-ai-save{margin-top:7px;padding:7px 12px;border-radius:9px;border:none;background:linear-gradient(135deg,#7c6bff,#ff7ab6);color:#fff;font-weight:700;font-size:.79rem;cursor:pointer}
 </style>
+<style id="atelierAiTutorStyle">
+/* === Complete AI GK Tutor Dashboard === */
+.home-tutor-btn{background:linear-gradient(135deg,var(--accent),var(--accent2))!important;color:#fff!important;border:none!important;box-shadow:0 4px 14px rgba(124,107,255,.32)!important;font-weight:800!important}
+.tut-hero{position:relative;overflow:hidden;border-color:var(--accent)!important;background:linear-gradient(150deg,var(--card),var(--bg2))!important}
+.tut-hero::after{content:"";position:absolute;top:-40px;right:-40px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle,rgba(124,107,255,.22),transparent 70%);pointer-events:none}
+.tut-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+@media(max-width:480px){.tut-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tut-kpi{background:var(--opt);border:1px solid var(--border);border-radius:12px;padding:8px 10px;text-align:center}
+.tut-kpi b{display:block;font-size:1.12rem;color:var(--text)}
+.tut-kpi small{font-size:.73rem;color:var(--muted);font-weight:700}
+.tut-kpi.ok b{color:var(--ok)}.tut-kpi.bad b{color:var(--bad)}.tut-kpi.acc b{color:var(--accent)}
+.tut-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:5px;margin-bottom:12px;box-shadow:var(--sh)}
+.tut-tabs button{border:none;background:transparent;color:var(--muted);border-radius:10px;padding:9px 4px;font-size:.82rem;font-weight:800;cursor:pointer;min-height:44px;transition:all .14s;white-space:nowrap}
+.tut-tabs button.on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;box-shadow:0 3px 10px rgba(124,107,255,.32)}
+.tut-grid2{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:640px){.tut-grid2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tut-list-card{background:var(--opt);border:1px solid var(--border);border-radius:13px;padding:10px 12px}
+.tut-list-card h4{margin:0 0 8px;font-size:.88rem;display:flex;align-items:center;gap:6px}
+.tut-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--border);font-size:.84rem}
+.tut-item:first-of-type{border-top:none;padding-top:2px}
+.tut-item .ti-main{min-width:0;flex:1}
+.tut-item .ti-main b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tut-item .ti-main small{color:var(--muted);font-size:.76rem}
+.tut-plan{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.tut-step{display:flex;align-items:flex-start;gap:10px;background:var(--card);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px}
+.tut-step.weak{border-left-color:var(--bad)}.tut-step.easy{border-left-color:var(--ok)}.tut-step.read{border-left-color:var(--ai)}
+.tut-step .ts-min{flex:none;background:var(--opt);border:1px solid var(--border);border-radius:9px;padding:4px 8px;font-size:.76rem;font-weight:800;color:var(--accent);white-space:nowrap}
+.tut-step .ts-body{flex:1;min-width:0;font-size:.86rem}
+.tut-step .ts-body b{display:block;margin-bottom:2px}
+.tut-step .ts-body small{color:var(--muted)}
+.tut-score{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:linear-gradient(135deg,rgba(124,107,255,.18),rgba(31,199,123,.18));border:1px solid var(--accent);font-weight:800;font-size:.82rem;color:var(--text)}
+.tut-diff-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0}
+@media(max-width:460px){.tut-diff-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tut-chip-btn{border:1.5px solid var(--border);background:var(--opt);color:var(--text);border-radius:11px;padding:8px 8px;font-size:.82rem;font-weight:700;cursor:pointer;min-height:42px;transition:all .12s;text-align:center}
+.tut-chip-btn.on{border-color:var(--accent);background:rgba(124,107,255,.16);color:var(--accent);box-shadow:0 0 0 2px rgba(124,107,255,.14)}
+.tut-saved-test{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--opt);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-top:8px}
+.tut-saved-test .tst-info{min-width:0;flex:1}
+.tut-saved-test .tst-info b{display:block;font-size:.92rem}
+.tut-saved-test .tst-info small{color:var(--muted);font-size:.76rem}
+.tut-chat-box{max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:10px;border-radius:14px;background:var(--opt);border:1px solid var(--border);margin:8px 0}
+.tut-msg{max-width:90%;padding:9px 12px;border-radius:14px;font-size:.9rem;line-height:1.52;word-break:break-word}
+.tut-msg.user{align-self:flex-end;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-bottom-right-radius:4px}
+.tut-msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--border);color:var(--text);border-bottom-left-radius:4px}
+.tut-quick-chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.tut-qchip{border:1px solid rgba(124,107,255,.38);background:rgba(124,107,255,.09);color:var(--text);border-radius:999px;padding:6px 11px;font-size:.77rem;font-weight:700;cursor:pointer;min-height:36px}
+.tut-qchip:hover{border-color:var(--accent);background:rgba(124,107,255,.18)}
+.tut-chat-input{display:flex;gap:7px;align-items:flex-end;margin-top:8px}
+.tut-chat-input textarea{flex:1;min-height:46px;max-height:120px;resize:vertical;padding:10px 12px;border-radius:12px;border:1.5px solid var(--border);background:var(--card);color:var(--text);font-size:.92rem;font-family:inherit}
+.tut-chat-input textarea:focus{outline:none;border-color:var(--accent)}
+.tut-lbl-sm{display:block;font-size:.78rem;font-weight:800;color:var(--muted);margin:8px 0 4px}
+.tut-inp{width:100%;padding:10px 12px;border-radius:12px;border:1.5px solid var(--border);background:var(--opt);color:var(--text);font-size:.92rem;font-family:inherit}
+.tut-inp:focus{outline:none;border-color:var(--accent)}
+.tut-err{margin-top:8px;border:1px solid rgba(255,92,108,.45);background:var(--badbg);border-radius:12px;padding:10px 12px;font-size:.86rem}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -1065,7 +1119,7 @@ function home(){
   // 5. Minimal Quick Shortcuts Strip
   h+='<div class="row" style="margin-top:8px">'
     +'<button class="btn sm ghost" onclick="libraryUI(\'saved\')">⭐ बुकमार्क ('+Object.keys(bmMap).length+') & रिपोर्ट</button>'
-    +'<button class="btn sm ghost" onclick="libraryUI(\'ai\')">🤖 Gemini AI कोच</button>'
+    +'<button class="btn sm home-tutor-btn" onclick="libraryUI(\'ai\')">🤖 AI GK Tutor</button>'
     +'<button class="btn sm ghost" onclick="libraryUI(\'data\')">💾 बैकअप</button>'
     +'</div>';
 
@@ -1733,7 +1787,7 @@ function libSubTabsHtml(active){
   return '<div class="segbar-tabs">'
     +'<button class="'+(active==='search'?'on':'')+'" onclick="libraryUI(\'search\')">🔎 खोजें</button>'
     +'<button class="'+(active==='saved'?'on':'')+'" onclick="libraryUI(\'saved\')">⭐ संग्रह</button>'
-    +'<button class="'+(active==='ai'?'on':'')+'" onclick="libraryUI(\'ai\')">🤖 AI कोच</button>'
+    +'<button class="'+(active==='ai'?'on':'')+'" onclick="libraryUI(\'ai\')">🤖 AI Tutor</button>'
     +'<button class="'+(active==='data'?'on':'')+'" onclick="libraryUI(\'data\')">💾 बैकअप</button>'
     +'</div>';
 }
@@ -2050,80 +2104,619 @@ let AI_SEL_CHAP=0;
 let AI_CARD_TARGET=null;
 let AI_CHAP_TARGET=null;
 
+// === COMPLETE AI GK TUTOR SUITE ===
+const TUT_TESTS_KEY='p1_ai_tests';
+const TUT_CHAT_KEY='p1_ai_chat';
+const TUT_PLAN_KEY='p1_ai_plan';
+const TUT_EXAM_LABEL='SSC GK';
+let TUT_TAB='diag';
+let TUT_TEST_SUBJ=-1; // -1 = Auto Weakest
+let TUT_TEST_DIFF='mixed';
+let TUT_TEST_CNT=10;
+let TUT_TEST_MODE='ai'; // 'ai' | 'bank' | 'hybrid'
+let TUT_TEST_TOPIC='';
+let TUT_CHAT_DRAFT='';
+let TUT_ERR=null;
+
+function tutTestsGet(){
+  const arr=ls.get(TUT_TESTS_KEY);
+  return Array.isArray(arr)?arr:[];
+}
+function tutTestsSet(arr){
+  ls.set(TUT_TESTS_KEY,(Array.isArray(arr)?arr:[]).slice(0,15));
+}
+function tutChatGet(){
+  const arr=ls.get(TUT_CHAT_KEY);
+  return Array.isArray(arr)?arr:[];
+}
+function tutChatSet(arr){
+  ls.set(TUT_CHAT_KEY,(Array.isArray(arr)?arr:[]).slice(-24));
+}
+function tutPlanGet(){
+  const p=ls.get(TUT_PLAN_KEY);
+  return (p&&typeof p==='object')?p:null;
+}
+function tutPlanSet(p){
+  if(p)ls.set(TUT_PLAN_KEY,p);
+}
+
+function computeTutorInsights(an){
+  const a=attGet(),m=memGet(),b=bx(),r=rdGet();
+  const chaps=[];
+  SUBJ.forEach((s,si)=>{
+    s.G.forEach((g,gi)=>{
+      const gList=(BYG[si]&&BYG[si][gi])?BYG[si][gi]:[];
+      if(!gList.length)return;
+      let gAtt=0,gCorr=0,gWeak=0,gEasy=0,gCov=0;
+      gList.forEach(c=>{
+        const ai=a[c.id];
+        if(ai){gAtt+=(ai.a||0);gCorr+=(ai.c||0);}
+        if(isCovered(c.id,a,m,b,r))gCov++;
+        if(isWeakId(c.id,m,b))gWeak++;
+        else if(isMastered(c.id,m,b))gEasy++;
+      });
+      const acc=gAtt?Math.round(gCorr/gAtt*100):0;
+      const covPct=Math.round(gCov/gList.length*100);
+      const weakScore=gWeak*4+(gAtt&&acc<70?(100-acc):0);
+      const easyScore=(gList.length<=45?22:0)+(acc>=70?acc:0)+(gEasy*2)-(gWeak*4)+(covPct>0&&covPct<100?15:0);
+      chaps.push({si,gi,subj:s.n,name:g.n,total:gList.length,att:gAtt,acc,weak:gWeak,easy:gEasy,cov:gCov,covPct,weakScore,easyScore});
+    });
+  });
+  const weakChaps=chaps.slice().filter(x=>x.weak>0||(x.att>0&&x.acc<75)).sort((x,y)=>y.weakScore-x.weakScore).slice(0,4);
+  const easyChaps=chaps.slice().filter(x=>x.cov<x.total).sort((x,y)=>y.easyScore-x.easyScore).slice(0,4);
+  const unseenChaps=chaps.slice().filter(x=>x.cov===0).sort((x,y)=>x.total-y.total).slice(0,4);
+  const hardWrongIds=ALL.filter(c=>{
+    const ai=a[c.id];
+    const wrong=ai?((ai.a||0)-(ai.c||0)):0;
+    return wrong>=1&&isWeakId(c.id,m,b);
+  }).slice(0,40).map(c=>c.id);
+  const readiness=an.attempted?Math.max(10,Math.min(99,Math.round(an.accuracy*0.65+Math.min(100,(an.easyCnt/Math.max(1,an.total))*160)*0.35))):Math.min(35,Math.round((an.easyCnt/Math.max(1,an.total))*100));
+  return {weakChaps,easyChaps,unseenChaps,hardWrongIds,readiness};
+}
+
+function tutCompactTelemetry(){
+  const an=computeStudyAnalytics();
+  const ins=computeTutorInsights(an);
+  return {
+    exam:TUT_EXAM_LABEL,
+    dailyDone:getDailyCount(),
+    dailyGoal:getPrefs().dailyGoal,
+    totalQuestions:an.total,
+    attempted:an.attempted,
+    accuracyPercent:an.accuracy,
+    readinessScore:ins.readiness,
+    easyMastered:an.easyCnt,
+    moderateInProgress:an.midCnt,
+    weakWrong:an.weakCnt,
+    topWeakChapters:ins.weakChaps.slice(0,3).map(c=>({si:c.si,gi:c.gi,subj:c.subj,name:c.name,weak:c.weak,acc:c.acc,total:c.total})),
+    topEasyWins:ins.easyChaps.slice(0,3).map(c=>({si:c.si,gi:c.gi,subj:c.subj,name:c.name,acc:c.acc,covPct:c.covPct,total:c.total})),
+    subjects:an.subjects.map(s=>({si:s.si,name:s.name,total:s.total,attempted:s.attempted,acc:s.accuracy,easy:s.easyCnt,weak:s.weakCnt,covPct:s.covPct}))
+  };
+}
+
+function tutShuffle(arr){
+  const out=arr.slice();
+  for(let i=out.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=out[i];out[i]=out[j];out[j]=t;}
+  return out;
+}
+
+function tutPickBankQuestions(subjIdx,diffMode,count){
+  const a=attGet(),m=memGet(),b=bx();
+  let pool=subjIdx>=0&&BYS[subjIdx]?BYS[subjIdx].slice():ALL.slice();
+  if(!pool.length)pool=ALL.slice();
+  let filtered=[];
+  if(diffMode==='easy'){
+    filtered=pool.filter(c=>isMastered(c.id,m,b)||(!a[c.id]&&c.q&&c.q.p&&c.q.p.length<95));
+  }else if(diffMode==='hard'){
+    filtered=pool.filter(c=>isWeakId(c.id,m,b)||(a[c.id]&&((a[c.id].a||0)-(a[c.id].c||0))>=1));
+    if(filtered.length<count){
+      const extra=pool.filter(c=>!filtered.includes(c)&&c.q&&c.q.p&&c.q.p.length>85);
+      filtered=filtered.concat(tutShuffle(extra));
+    }
+  }else if(diffMode==='medium'){
+    filtered=pool.filter(c=>!isMastered(c.id,m,b));
+  }else{
+    const weak=tutShuffle(pool.filter(c=>isWeakId(c.id,m,b)));
+    const unatt=tutShuffle(pool.filter(c=>!a[c.id]));
+    const rev=tutShuffle(pool.filter(c=>isMastered(c.id,m,b)));
+    filtered=[...weak.slice(0,Math.ceil(count*0.45)),...unatt.slice(0,Math.ceil(count*0.4)),...rev.slice(0,Math.ceil(count*0.3))];
+  }
+  if(filtered.length<count){
+    const used=new Set(filtered.map(c=>c.id));
+    filtered=filtered.concat(tutShuffle(pool.filter(c=>!used.has(c.id))));
+  }
+  return tutShuffle(filtered.slice(0,count));
+}
+
+function tutRegisterTestMcqs(testObj){
+  if(!testObj||!Array.isArray(testObj.mcqs))return [];
+  const tid=testObj.id||('t'+Date.now());
+  return testObj.mcqs.map((q,idx)=>{
+    if(q.bankId&&ID_MAP[q.bankId])return ID_MAP[q.bankId];
+    const cid='ait_'+tid+'_'+idx;
+    const item={
+      id:cid,
+      si:(typeof testObj.si==='number'&&testObj.si>=0&&testObj.si<SUBJ.length)?testObj.si:0,
+      gi:0,
+      sec:(testObj.title||'AI Test')+(q.diff?' · '+q.diff:''),
+      ref:'Gemini Tutor Test',
+      q:{p:q.p,o:q.o,e:q.e||''}
+    };
+    ID_MAP[cid]=item;
+    return item;
+  });
+}
+
+function tutLaunchSavedTest(testId){
+  const t=tutTestsGet().find(x=>x.id===testId);
+  if(!t){toast('Test nahi mila');return;}
+  const list=tutRegisterTestMcqs(t);
+  if(!list.length){toast('Is test me sawaal nahi hain');return;}
+  begin(list,'🎯 '+t.title,true,null,(typeof t.si==='number'&&t.si>=0)?t.si:0);
+}
+
+function tutDeleteSavedTest(testId){
+  tutTestsSet(tutTestsGet().filter(x=>x.id!==testId));
+  toast('🗑️ Test hata diya');
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+}
+
+function tutLaunchChapterDrill(si,gi,mode){
+  const gList=(BYG[si]&&BYG[si][gi])?BYG[si][gi]:[];
+  if(!gList.length){openSubjectRead(si);return;}
+  const m=memGet(),b=bx();
+  if(mode==='weak'){
+    const wk=gList.filter(c=>isWeakId(c.id,m,b));
+    begin(wk.length?wk:gList.slice(0,20),(SUBJ[si]?SUBJ[si].G[gi].n:'Drill')+' · Weak Focus',true,null,si);
+  }else if(mode==='read'){
+    openSubjectRead(si);
+  }else{
+    begin(gList.slice(0,25),(SUBJ[si]?SUBJ[si].G[gi].n:'Quick Win')+' · Easy Boost',false,null,si);
+  }
+}
+
+function tutLaunchPlanBlock(idx){
+  const p=tutPlanGet();
+  if(!p||!Array.isArray(p.blocks)||!p.blocks[idx])return;
+  const bl=p.blocks[idx];
+  const si=(typeof bl.subjectIndex==='number'&&bl.subjectIndex>=0&&bl.subjectIndex<SUBJ.length)?bl.subjectIndex:0;
+  if(bl.mode==='read_facts')openSubjectRead(si);
+  else if(bl.mode==='ai_test'){TUT_TAB='test';TUT_TEST_SUBJ=si;TUT_TEST_TOPIC=bl.chapterHint||'';aiCoachUI();}
+  else launchAiSuggested(si,bl.mode||'weak_quiz');
+}
+
+function tutInvokeAi(pendingKind,webMethod,payloadObj,fallbackTitle){
+  TUT_ERR=null;AI_COACH_ERR=null;
+  const webOk=(typeof window.AtelierWebAi!=='undefined'&&typeof window.AtelierWebAi[webMethod]==='function');
+  const androidOk=(typeof AtelierAiBridge!=='undefined'&&AtelierAiBridge.requestQuestionHelp);
+  if(!webOk&&!androidOk){
+    TUT_ERR='Gemini AI website (https/http) ya Android App me chalta hai.';
+    if(VIEW_FN===aiCoachUI)aiCoachUI();
+    else toast(TUT_ERR);
+    return;
+  }
+  AI_PENDING=pendingKind;
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+  const payloadStr=JSON.stringify(payloadObj);
+  if(typeof AtelierAiBridge!=='undefined'&&androidOk){
+    // Route smoothly through existing native Android bridge with structured JSON instruction
+    AtelierAiBridge.requestQuestionHelp(JSON.stringify({
+      title:fallbackTitle||'AI GK Tutor',
+      prompt:payloadObj.androidPrompt||payloadStr,
+      context:TUT_EXAM_LABEL
+    }));
+  }else if(webOk){
+    window.AtelierWebAi[webMethod](payloadStr);
+  }
+}
+
+function tutGenerateAutoPlan(){
+  const tel=tutCompactTelemetry();
+  const subjList=tel.subjects.map(s=>s.si+'='+s.name).join(', ');
+  const androidPrompt=[
+    'Create a smart TODAY study mission for this '+TUT_EXAM_LABEL+' student based strictly on their telemetry.',
+    'Return ONLY valid JSON matching:',
+    '{ "greeting":"Short motivating 1-line Hinglish greeting","focusReason":"Why this plan targets their exact weak & easy spots","totalMinutes":45,"blocks":[{"label":"Step title","minutes":15,"mode":"weak_quiz|easy_boost|read_facts|ai_test","subjectIndex":0,"chapterHint":"topic name","goal":"1 crisp line"}] }',
+    'Valid subjectIndex values: '+subjList,
+    'Telemetry: '+JSON.stringify(tel)
+  ].join('\n');
+  tutInvokeAi('plan','requestTutorPlan',{telemetry:tel,androidPrompt:androidPrompt},'Daily AI Study Plan');
+}
+
+function tutGenerateCustomTest(){
+  const topicInp=$('tutTopicInp');
+  if(topicInp)TUT_TEST_TOPIC=topicInp.value.trim();
+  const tel=tutCompactTelemetry();
+  const subjName=TUT_TEST_SUBJ>=0&&SUBJ[TUT_TEST_SUBJ]?SUBJ[TUT_TEST_SUBJ].n:((tel.topWeakChapters[0]&&tel.topWeakChapters[0].subj)||'Mixed Weak Topics');
+  const effSi=TUT_TEST_SUBJ>=0?TUT_TEST_SUBJ:((tel.topWeakChapters[0]&&tel.topWeakChapters[0].si)||0);
+  const diff=TUT_TEST_DIFF;
+  const cnt=TUT_TEST_CNT;
+  const topic=TUT_TEST_TOPIC||((TUT_TEST_SUBJ<0&&tel.topWeakChapters[0])?tel.topWeakChapters[0].name:subjName);
+
+  // Instant Bank-only test (works offline, 0 wait!)
+  if(TUT_TEST_MODE==='bank'){
+    const bank=tutPickBankQuestions(TUT_TEST_SUBJ,diff,cnt);
+    if(!bank.length){toast('Question bank khali hai');return;}
+    const tObj={
+      id:'bank_'+Date.now(),
+      title:(subjName+' · '+diff.toUpperCase()+' ('+bank.length+' Q)'),
+      difficulty:diff,
+      topic:topic,
+      si:effSi,
+      source:'Bank Smart Pick',
+      ts:Date.now(),
+      mcqs:bank.map(c=>({bankId:c.id,p:c.q.p,o:c.q.o,e:c.q.e||'',diff:diff}))
+    };
+    const arr=tutTestsGet();arr.unshift(tObj);tutTestsSet(arr);
+    toast('✅ Smart Bank Test taiyaar!');
+    tutLaunchSavedTest(tObj.id);
+    return;
+  }
+
+  const aiCnt=(TUT_TEST_MODE==='hybrid')?Math.max(3,Math.ceil(cnt/2)):cnt;
+  const diffGuide=diff==='easy'?'Make questions foundational, high-scoring Easy level.':(diff==='hard'?'Make questions tricky, multi-statement / elimination / Hard SSC exam level.':(diff==='medium'?'Make questions standard SSC CGL/CHSL Medium level.':'Mix Easy (30%), Medium (45%), and Hard (25%) questions.'));
+  const androidPrompt=[
+    'Build a custom '+TUT_EXAM_LABEL+' mock quiz.',
+    'Subject: '+subjName,
+    'Specific Topic: '+topic,
+    'Difficulty: '+diff+' — '+diffGuide,
+    'Question count: '+aiCnt,
+    'Return ONLY valid JSON matching:',
+    '{ "title":"Short catchy Hindi/English test title","difficulty":"'+diff+'","topic":"'+topic+'","summary":"1-line focus summary","mcqs":[{"p":"Question text in Hindi (with English technical terms where helpful)","o":["CORRECT option at index 0","Wrong option 1","Wrong option 2","Wrong option 3"],"e":"Crisp 1-2 line Hindi explanation","diff":"Easy|Medium|Hard"}] }',
+    'Index 0 of "o" MUST ALWAYS be the exact correct answer.'
+  ].join('\n');
+  tutInvokeAi('test','requestCustomTest',{
+    exam:TUT_EXAM_LABEL,
+    subjectName:subjName,
+    subjectIndex:effSi,
+    topic:topic,
+    difficulty:diff,
+    count:aiCnt,
+    mode:TUT_TEST_MODE,
+    hybridTotal:cnt,
+    telemetry:tel,
+    androidPrompt:androidPrompt
+  },'AI Custom Test');
+}
+
+function tutSendChat(prefill){
+  const inp=$('tutChatInp');
+  const txt=String(prefill!=null?prefill:(inp?inp.value:'')).trim();
+  if(!txt)return;
+  TUT_CHAT_DRAFT='';
+  if(inp)inp.value='';
+  const hist=tutChatGet();
+  hist.push({role:'user',text:txt,ts:Date.now()});
+  tutChatSet(hist);
+  const tel=tutCompactTelemetry();
+  const recent=hist.slice(-8).map(m=>(m.role==='user'?'Student: ':'Tutor: ')+m.text).join('\n');
+  const androidPrompt=[
+    'You are a friendly, sharp personal '+TUT_EXAM_LABEL+' GK Tutor chatting with a student.',
+    'Use their live progress telemetry to give personalized weak/easy advice, mnemonics, mini quizzes, or study plans.',
+    'Student telemetry: '+JSON.stringify(tel),
+    'Conversation:',
+    recent,
+    'Return ONLY valid JSON: { "reply":"Helpful formatted Hindi/Hinglish answer (use **bold** and bullet lines cleanly)","followUps":["3 short follow-up prompt chips"] }'
+  ].join('\n');
+  tutInvokeAi('chat','requestTutorChat',{
+    exam:TUT_EXAM_LABEL,
+    message:txt,
+    history:hist.slice(-8),
+    telemetry:tel,
+    androidPrompt:androidPrompt
+  },'Ask AI GK Tutor');
+}
+
+function tutClearChat(){
+  tutChatSet([]);
+  toast('Chat clear ho gayi');
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+}
+
+function tutExtractJson(raw){
+  const s=String(raw==null?'':raw).trim();
+  const m=s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body=(m&&m[1])?m[1].trim():s;
+  const i=body.indexOf('{'),j=body.lastIndexOf('}');
+  if(i>=0&&j>i)return body.slice(i,j+1);
+  return body;
+}
+
+window.__onGeminiTestResult=function(rawText){
+  AI_PENDING=null;TUT_ERR=null;
+  try{
+    const obj=JSON.parse(tutExtractJson(rawText));
+    const rawMcqs=Array.isArray(obj.mcqs)?obj.mcqs:[];
+    const normMcqs=rawMcqs.map(m=>{
+      const p=String((m&&(m.p||m.prompt||m.question))||'').trim();
+      let o=(m&&(Array.isArray(m.o)?m.o:(Array.isArray(m.options)?m.options:[])))||[];
+      o=o.map(v=>String(v||'').trim()).filter(Boolean).slice(0,4);
+      while(o.length<4)o.push('None of these');
+      const e=String((m&&(m.e||m.explanation))||'').trim();
+      const diff=String((m&&m.diff)||TUT_TEST_DIFF||'Medium').trim();
+      return p?{p,o,e,diff}:null;
+    }).filter(Boolean);
+    if(!normMcqs.length)throw new Error('AI ne koi MCQ return nahi kiya.');
+    if(TUT_TEST_MODE==='hybrid'&&TUT_TEST_CNT>normMcqs.length){
+      const extras=tutPickBankQuestions(TUT_TEST_SUBJ,TUT_TEST_DIFF,TUT_TEST_CNT-normMcqs.length);
+      extras.forEach(c=>normMcqs.push({bankId:c.id,p:c.q.p,o:c.q.o,e:c.q.e||'',diff:'Bank'}));
+    }
+    const tel=tutCompactTelemetry();
+    const effSi=TUT_TEST_SUBJ>=0?TUT_TEST_SUBJ:((tel.topWeakChapters[0]&&tel.topWeakChapters[0].si)||0);
+    const tObj={
+      id:'ai_'+Date.now(),
+      title:String(obj.title||(TUT_TEST_TOPIC||'AI Custom Test')).trim().slice(0,68),
+      difficulty:String(obj.difficulty||TUT_TEST_DIFF).trim(),
+      topic:String(obj.topic||TUT_TEST_TOPIC||'Mixed').trim().slice(0,60),
+      summary:String(obj.summary||'').trim().slice(0,180),
+      si:effSi,
+      source:TUT_TEST_MODE==='hybrid'?'Hybrid (AI + Bank)':'Gemini Fresh AI',
+      ts:Date.now(),
+      mcqs:normMcqs
+    };
+    const arr=tutTestsGet();arr.unshift(tObj);tutTestsSet(arr);
+    toast('✅ '+normMcqs.length+' Qs AI Test taiyaar!');
+  }catch(e){
+    TUT_ERR='Test parse error: '+(e.message||'invalid response');
+  }
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+};
+
+window.__onGeminiPlanResult=function(rawText){
+  AI_PENDING=null;TUT_ERR=null;
+  try{
+    const obj=JSON.parse(tutExtractJson(rawText));
+    const blocks=Array.isArray(obj.blocks)?obj.blocks.slice(0,6).map(b=>({
+      label:String((b&&b.label)||'Study Block').trim().slice(0,80),
+      minutes:Math.max(5,Math.min(120,Number((b&&b.minutes)||15))),
+      mode:String((b&&b.mode)||'weak_quiz').trim(),
+      subjectIndex:Number((b&&b.subjectIndex)||0),
+      chapterHint:String((b&&b.chapterHint)||'').trim().slice(0,60),
+      goal:String((b&&b.goal)||'').trim().slice(0,160)
+    })):[];
+    if(!blocks.length)throw new Error('Plan blocks khali aaye.');
+    tutPlanSet({
+      greeting:String(obj.greeting||'Aaj ka Smart Study Plan ready hai!').trim().slice(0,220),
+      focusReason:String(obj.focusReason||'').trim().slice(0,300),
+      totalMinutes:Math.max(10,Number(obj.totalMinutes||blocks.reduce((s,b)=>s+b.minutes,0))),
+      blocks:blocks,
+      ts:Date.now()
+    });
+    toast('✅ Aaj ka AI Study Plan ready!');
+  }catch(e){
+    TUT_ERR='Plan parse error: '+(e.message||'invalid response');
+  }
+  if(VIEW_FN===aiCoachUI)aiCoachUI();
+};
+
+window.__onGeminiChatResult=function(rawText){
+  AI_PENDING=null;TUT_ERR=null;
+  let reply=String(rawText||'').trim();
+  let followUps=[];
+  try{
+    const obj=JSON.parse(tutExtractJson(rawText));
+    if(obj&&obj.reply){
+      reply=String(obj.reply).trim();
+      if(Array.isArray(obj.followUps))followUps=obj.followUps.map(x=>String(x||'').trim().slice(0,60)).filter(Boolean).slice(0,3);
+    }
+  }catch(_){}
+  const hist=tutChatGet();
+  hist.push({role:'ai',text:reply.slice(0,3500),followUps:followUps,ts:Date.now()});
+  tutChatSet(hist);
+  if(VIEW_FN===aiCoachUI){
+    aiCoachUI();
+    const cb=$('tutChatBox');
+    if(cb)cb.scrollTop=cb.scrollHeight;
+  }
+};
+
 function aiCoachUI(){
   inQuiz=false;RC=null;LIB_TAB='ai';VIEW_FN=aiCoachUI;setTabUI('library');
   const an=computeStudyAnalytics();
+  const ins=computeTutorInsights(an);
   const rep=aiReportGet();
+  const plan=tutPlanGet();
   if(!SUBJ[AI_SEL_SUBJ])AI_SEL_SUBJ=0;
   if(!SUBJ[AI_SEL_SUBJ].G[AI_SEL_CHAP])AI_SEL_CHAP=0;
   const savedPack=getSavedAiChapter(AI_SEL_SUBJ,AI_SEL_CHAP);
 
   let h=libSubTabsHtml('ai');
-  h+='<div class="card hero">'
-    +'<div class="meta"><span class="ai-badge">✨ Gemini AI कोच & प्रयास विश्लेषण</span>'
-    +'<span style="font-weight:700">आज: '+getDailyCount()+' सवाल</span></div>'
-    +'<p style="margin:6px 0 8px;color:var(--muted);font-size:.9rem">आपके असली प्रयासों (Attempts), गलत/कमज़ोर सवालों, रीडिंग और मास्टरी के आधार पर <b>Weak vs Easy</b> सुझाव व किसी भी अध्याय के लिए <b>Line-by-Line Facts + AI Quiz</b>.</p>'
+  // Hero Header
+  h+='<div class="card hero tut-hero">'
+    +'<div class="meta"><span class="ai-badge">🤖 Complete AI GK Tutor</span>'
+    +'<span class="tut-score">🎯 Readiness: '+ins.readiness+'/100</span></div>'
+    +'<div class="tut-kpis">'
+    +'<div class="tut-kpi ok"><b>'+an.easyCnt+'</b><small>🟢 Easy/Mastered</small></div>'
+    +'<div class="tut-kpi bad"><b>'+an.weakCnt+'</b><small>🔴 Weak/Wrong</small></div>'
+    +'<div class="tut-kpi acc"><b>'+(an.attempted?an.accuracy+'%':'—')+'</b><small>📊 Accuracy</small></div>'
+    +'<div class="tut-kpi"><b>'+getDailyCount()+'</b><small>🔥 Aaj Done</small></div>'
+    +'</div>'
     +segBar(an.easyCnt,an.midCnt,an.weakCnt,an.total)
-    +'<div class="legend"><span>🟢 आसान/याद: <b>'+an.easyCnt+'</b></span><span>🟡 प्रगति पर: <b>'+an.midCnt+'</b></span><span>🔴 कमज़ोर: <b>'+an.weakCnt+'</b></span><span>📊 सटीकता: <b>'+(an.attempted?an.accuracy+'%':'—')+'</b></span></div>'
-    +'<div class="row" style="margin-top:10px">'
-    +'<button class="btn" onclick="runGeminiCoach()"'+(AI_PENDING==='coach'?' disabled':'')+'>'+(AI_PENDING==='coach'?'⏳ Gemini AI विश्लेषण कर रहा है...':'✨ Gemini AI से मेरा विश्लेषण कराएँ')+'</button>'
-    +(an.weakCnt?'<button class="btn ok" onclick="weakGlobalUI()">🧠 कमज़ोर सेट खोलें ('+an.weakCnt+')</button>':'')
+    +'<div class="row" style="margin-top:8px">'
+    +'<button class="btn" onclick="TUT_TAB=\'diag\';runGeminiCoach()"'+(AI_PENDING==='coach'?' disabled':'')+'>'+(AI_PENDING==='coach'?'⏳ Analyze ho raha hai...':'✨ Auto Analyze Weak &amp; Easy')+'</button>'
+    +'<button class="btn ok" onclick="TUT_TAB=\'diag\';tutGenerateAutoPlan()"'+(AI_PENDING==='plan'?' disabled':'')+'>'+(AI_PENDING==='plan'?'⏳ Plan ban raha hai...':'🗺️ Aaj ka AI Plan Banao')+'</button>'
+    +'</div></div>';
+
+  // 4 Sub-tabs inside AI GK Tutor
+  h+='<div class="tut-tabs">'
+    +'<button class="'+(TUT_TAB==='diag'?'on':'')+'" onclick="TUT_TAB=\'diag\';aiCoachUI()">🧠 Diagnosis</button>'
+    +'<button class="'+(TUT_TAB==='test'?'on':'')+'" onclick="TUT_TAB=\'test\';aiCoachUI()">🎯 Test Maker</button>'
+    +'<button class="'+(TUT_TAB==='chat'?'on':'')+'" onclick="TUT_TAB=\'chat\';aiCoachUI()">💬 Ask Tutor</button>'
+    +'<button class="'+(TUT_TAB==='chap'?'on':'')+'" onclick="TUT_TAB=\'chap\';aiCoachUI()">📖 Chapter Lab</button>'
     +'</div>';
-  if(AI_COACH_ERR)h+='<div class="ai-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
-  if(rep){
-    h+='<div class="ai-box">'
-      +'<div class="meta"><b style="color:var(--accent)">🤖 Gemini रिपोर्ट: '+esc(rep.readinessLabel||'तैयारी')+'</b><button class="btn sm ghost" onclick="runGeminiCoach()">🔄 ताज़ा करें</button></div>'
-      +'<p style="margin:6px 0">'+esc(rep.coachSummary||'')+'</p>'
-      +(rep.weakFocus?'<p style="margin:4px 0"><b>🔴 कमज़ोर फ़ोकस:</b> '+esc(rep.weakFocus)+'</p>':'')
-      +(rep.easyWins?'<p style="margin:4px 0"><b>🟢 आसान/तेज़ बूस्ट:</b> '+esc(rep.easyWins)+'</p>':'')
-      +(Array.isArray(rep.actionSteps)&&rep.actionSteps.length?'<ul style="margin:6px 0 8px 18px;padding:0">'+rep.actionSteps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>':'')
-      +'<div class="row">'
-      +'<button class="btn sm" onclick="launchAiSuggested('+Number(rep.suggestedSubjectIndex||0)+',\''+esc(rep.suggestedMode||'weak_quiz')+'\')">🚀 '+esc(rep.recommendedAction||'सुझावित अभ्यास शुरू करें')+'</button>'
+
+  if(TUT_ERR)h+='<div class="tut-err">⚠️ '+esc(TUT_ERR)+'</div>';
+  if(AI_COACH_ERR&&TUT_TAB==='diag')h+='<div class="tut-err">⚠️ '+esc(AI_COACH_ERR)+'</div>';
+
+  if(TUT_TAB==='diag'){
+    // AI Report Card
+    if(rep){
+      h+='<div class="card">'
+        +'<div class="meta"><b style="color:var(--accent)">🤖 AI Report: '+esc(rep.readinessLabel||'Ready')+'</b><button class="btn sm ghost" onclick="runGeminiCoach()">🔄 Fresh</button></div>'
+        +'<p style="margin:6px 0">'+aiFmtInline(rep.coachSummary||'')+'</p>'
+        +(rep.weakFocus?'<div class="ai-pro-sec trap" style="margin-top:8px"><div class="ai-lbl">🔴 Weak Focus</div>'+aiFmtInline(rep.weakFocus)+'</div>':'')
+        +(rep.easyWins?'<div class="ai-pro-sec why" style="margin-top:8px"><div class="ai-lbl">🟢 Easy Quick Wins</div>'+aiFmtInline(rep.easyWins)+'</div>':'')
+        +(Array.isArray(rep.actionSteps)&&rep.actionSteps.length?'<ul class="ai-pro-facts" style="margin-top:8px">'+rep.actionSteps.map(s=>'<li>'+aiFmtInline(s)+'</li>').join('')+'</ul>':'')
+        +'<div class="row" style="margin-top:10px">'
+        +'<button class="btn sm" onclick="launchAiSuggested('+Number(rep.suggestedSubjectIndex||0)+',\''+aiEscAttr(rep.suggestedMode||'weak_quiz')+'\')">🚀 '+esc(rep.recommendedAction||'Recommended Drill Shuru Karein')+'</button>'
+        +'<button class="btn sm ghost" onclick="TUT_TAB=\'test\';TUT_TEST_SUBJ='+Number(rep.suggestedSubjectIndex||0)+';TUT_TEST_DIFF=\'hard\';aiCoachUI()">🔥 Is par Hard Test Banao</button>'
+        +'</div></div>';
+    }
+    // Today Auto Study Plan
+    if(plan&&Array.isArray(plan.blocks)&&plan.blocks.length){
+      h+='<div class="card">'
+        +'<div class="meta"><b style="color:var(--ok)">🗺️ Aaj ka Auto Study Plan (~'+plan.totalMinutes+' min)</b><button class="btn sm ghost" onclick="tutGenerateAutoPlan()">🔄 New Plan</button></div>'
+        +'<p style="margin:4px 0 6px;font-size:.88rem">'+aiFmtInline(plan.greeting||'')+(plan.focusReason?'<br><span style="color:var(--muted)">'+aiFmtInline(plan.focusReason)+'</span>':'')+'</p>'
+        +'<div class="tut-plan">'
+        +plan.blocks.map((bl,idx)=>{
+          const cls=bl.mode==='easy_boost'?'easy':(bl.mode==='read_facts'?'read':'weak');
+          return '<div class="tut-step '+cls+'">'
+            +'<span class="ts-min">'+bl.minutes+'m</span>'
+            +'<div class="ts-body"><b>'+esc(bl.label)+'</b><small>'+esc(bl.goal||bl.chapterHint||'')+'</small></div>'
+            +'<button class="btn sm" onclick="tutLaunchPlanBlock('+idx+')">Start</button>'
+            +'</div>';
+        }).join('')
+        +'</div></div>';
+    }
+    // Live Auto-Detected Weak vs Easy Cards
+    h+='<div class="tut-grid2">';
+    h+='<div class="tut-list-card"><h4>🔴 Auto-Found Weak Topics</h4>';
+    if(ins.weakChaps.length){
+      ins.weakChaps.forEach(c=>{
+        h+='<div class="tut-item"><div class="ti-main"><b>'+esc(c.name)+'</b><small>'+esc(c.subj)+' · '+c.weak+' weak · '+c.acc+'% acc</small></div>'
+          +'<button class="btn sm danger" style="min-height:36px;padding:4px 10px" onclick="tutLaunchChapterDrill('+c.si+','+c.gi+',\'weak\')">Fix</button></div>';
+      });
+    }else{
+      h+='<small style="color:var(--muted)">Abhi weak topic nahi mila — pehle 1 quiz khelein ya Test Maker try karein!</small>';
+    }
+    h+='</div>';
+    h+='<div class="tut-list-card"><h4>🟢 Easy Quick-Win Topics</h4>';
+    if(ins.easyChaps.length){
+      ins.easyChaps.forEach(c=>{
+        h+='<div class="tut-item"><div class="ti-main"><b>'+esc(c.name)+'</b><small>'+esc(c.subj)+' · '+c.total+' Qs · '+c.covPct+'% done</small></div>'
+          +'<button class="btn sm ok" style="min-height:36px;padding:4px 10px" onclick="tutLaunchChapterDrill('+c.si+','+c.gi+',\'easy\')">Boost</button></div>';
+      });
+    }else{
+      h+='<small style="color:var(--muted)">Sab chapters cover ho chuke hain — 🔥 Hard Test khelein!</small>';
+    }
+    h+='</div></div>';
+    // Unseen blindspots
+    if(ins.unseenChaps.length){
+      h+='<div class="card" style="margin-top:10px"><b>👁️ Untouched Blindspot Chapters (abhi start nahi hue)</b>'
+        +ins.unseenChaps.map(c=>'<div class="tut-item"><div class="ti-main"><b>'+esc(c.name)+'</b><small>'+esc(c.subj)+' · '+c.total+' Qs</small></div><button class="btn sm ghost" style="min-height:36px;padding:4px 10px" onclick="TUT_TAB=\'test\';TUT_TEST_SUBJ='+c.si+';TUT_TEST_TOPIC=\''+aiEscAttr(c.name)+'\';aiCoachUI()">AI Test</button></div>').join('')
+        +'</div>';
+    }
+    // Subject progress bars
+    h+='<div class="card" style="margin-top:10px"><b style="font-size:1.02rem">📊 Subject-wise Weak vs Easy Bars</b>';
+    an.subjects.slice().sort((x,y)=>(x.accuracy-y.accuracy)||(x.covPct-y.covPct)).forEach(st=>{
+      h+='<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">'
+        +'<div class="meta" style="color:var(--text)"><b>'+esc(st.name)+'</b><span>Acc: '+(st.attempted?st.accuracy+'%':'0%')+' · '+st.covPct+'%</span></div>'
+        +segBar(st.easyCnt,st.midCnt,st.weakCnt,st.total)
+        +'<div class="meta"><span>🟢 '+st.easyCnt+' · 🔴 '+st.weakCnt+'</span>'
+        +'<div style="display:flex;gap:6px"><button class="btn sm ghost" style="min-height:34px;padding:3px 9px" onclick="TUT_TAB=\'test\';TUT_TEST_SUBJ='+st.si+';aiCoachUI()">🎯 Test</button>'
+        +'<button class="btn sm ghost" style="min-height:34px;padding:3px 9px" onclick="openSubjectRead('+st.si+')">पढ़ें</button></div></div></div>';
+    });
+    h+='</div>';
+  }else if(TUT_TAB==='test'){
+    const savedTests=tutTestsGet();
+    h+='<div class="card">'
+      +'<b style="font-size:1.04rem">🎯 AI Custom Test Maker (Easy / Medium / Hard)</b>'
+      +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.86rem">AI tumhare weak topic ya kisi bhi custom topic par brand-new mock test bana dega — ya real question bank se smart pick karega.</p>'
+      +'<label class="tut-lbl-sm">Subject</label>'
+      +'<select class="tut-inp" onchange="TUT_TEST_SUBJ=+this.value">'
+      +'<option value="-1"'+(TUT_TEST_SUBJ===-1?' selected':'')+'>🤖 Auto: Mere Weakest Topic par</option>'
+      +SUBJ.map((s,idx)=>'<option value="'+idx+'"'+(idx===TUT_TEST_SUBJ?' selected':'')+'>'+esc(s.n)+'</option>').join('')
+      +'</select>'
+      +'<label class="tut-lbl-sm">Specific Topic (Optional)</label>'
+      +'<input id="tutTopicInp" class="tut-inp" type="text" placeholder="Optional: jaise Fundamental Rights, Mughal Empire, Vitamins..." value="'+aiEscAttr(TUT_TEST_TOPIC)+'" oninput="TUT_TEST_TOPIC=this.value">'
+      +'<label class="tut-lbl-sm">Difficulty Level</label>'
+      +'<div class="tut-diff-row">'
+      +'<button class="tut-chip-btn'+(TUT_TEST_DIFF==='easy'?' on':'')+'" onclick="TUT_TEST_DIFF=\'easy\';aiCoachUI()">⚡ Easy</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_DIFF==='medium'?' on':'')+'" onclick="TUT_TEST_DIFF=\'medium\';aiCoachUI()">⚖️ Medium</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_DIFF==='hard'?' on':'')+'" onclick="TUT_TEST_DIFF=\'hard\';aiCoachUI()">🔥 Hard</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_DIFF==='mixed'?' on':'')+'" onclick="TUT_TEST_DIFF=\'mixed\';aiCoachUI()">🎲 Mixed</button>'
+      +'</div>'
+      +'<label class="tut-lbl-sm">Questions &amp; Source</label>'
+      +'<div class="tut-diff-row">'
+      +'<button class="tut-chip-btn'+(TUT_TEST_CNT===5?' on':'')+'" onclick="TUT_TEST_CNT=5;aiCoachUI()">5 Qs</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_CNT===10?' on':'')+'" onclick="TUT_TEST_CNT=10;aiCoachUI()">10 Qs</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_CNT===15?' on':'')+'" onclick="TUT_TEST_CNT=15;aiCoachUI()">15 Qs</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_CNT===25?' on':'')+'" onclick="TUT_TEST_CNT=25;aiCoachUI()">25 Qs</button>'
+      +'</div>'
+      +'<div class="tut-diff-row" style="grid-template-columns:repeat(3,minmax(0,1fr))">'
+      +'<button class="tut-chip-btn'+(TUT_TEST_MODE==='ai'?' on':'')+'" onclick="TUT_TEST_MODE=\'ai\';aiCoachUI()">🆕 Fresh AI</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_MODE==='hybrid'?' on':'')+'" onclick="TUT_TEST_MODE=\'hybrid\';aiCoachUI()">🔄 Hybrid</button>'
+      +'<button class="tut-chip-btn'+(TUT_TEST_MODE==='bank'?' on':'')+'" onclick="TUT_TEST_MODE=\'bank\';aiCoachUI()">⚡ Fast Bank</button>'
+      +'</div>'
+      +'<div class="row" style="margin-top:10px">'
+      +'<button class="btn" onclick="tutGenerateCustomTest()"'+(AI_PENDING==='test'?' disabled':'')+'>'+(AI_PENDING==='test'?'⏳ Gemini Test bana raha hai...':'🚀 Test Banao &amp; Khele')+'</button>'
+      +'</div></div>';
+    if(savedTests.length){
+      h+='<div class="card"><b style="font-size:1rem">🗂️ Saved Tests ('+savedTests.length+') — Offline Ready</b>';
+      savedTests.forEach(t=>{
+        h+='<div class="tut-saved-test">'
+          +'<div class="tst-info"><b>'+esc(t.title)+'</b><small>'+esc(t.source||'AI')+' · '+esc(t.difficulty||'mixed').toUpperCase()+' · '+(t.mcqs?t.mcqs.length:0)+' Qs</small></div>'
+          +'<div style="display:flex;gap:6px">'
+          +'<button class="btn sm ok" style="min-height:38px" onclick="tutLaunchSavedTest(\''+aiEscAttr(t.id)+'\')">▶️ Play</button>'
+          +'<button class="btn sm ghost" style="min-height:38px" onclick="tutDeleteSavedTest(\''+aiEscAttr(t.id)+'\')">🗑️</button>'
+          +'</div></div>';
+      });
+      h+='</div>';
+    }
+  }else if(TUT_TAB==='chat'){
+    const hist=tutChatGet();
+    const lastAi=hist.slice().reverse().find(m=>m.role==='ai'&&Array.isArray(m.followUps)&&m.followUps.length);
+    const chips=lastAi?lastAi.followUps:['Meri sabse badi kamzori kya hai?', 'Aaj ka 30-min GK plan banao', 'Top 10 SSC exam traps batao', '5 rapid-fire hard GK sawaal pucho', 'Easy scoring GK topics batao'];
+    h+='<div class="card">'
+      +'<div class="meta"><b style="color:var(--accent)">💬 Personal AI GK Tutor Chat</b>'
+      +(hist.length?'<button class="btn sm ghost" style="min-height:34px;padding:3px 9px" onclick="tutClearChat()">🧹 Clear</button>':'')+'</div>'
+      +'<p style="margin:3px 0 6px;color:var(--muted);font-size:.82rem">Ye tumhara asli score, weak aur easy topics dekh kar jawab deta hai.</p>'
+      +'<div class="tut-chat-box" id="tutChatBox">';
+    if(!hist.length){
+      h+='<div class="tut-msg ai">Namaste! 👋 Main tumhara <b>'+esc(TUT_EXAM_LABEL)+' AI Tutor</b> hoon.<br>Mujhse kuch bhi pucho — apni kamzori, aaj ka study plan, memory tricks, ya rapid-fire questions!</div>';
+    }else{
+      hist.forEach(m=>{
+        h+='<div class="tut-msg '+(m.role==='user'?'user':'ai')+'">'+aiFmtInline(m.text||'')+'</div>';
+      });
+    }
+    if(AI_PENDING==='chat'){
+      h+='<div class="tut-msg ai"><span class="ai-spin" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>Tutor soch raha hai...</div>';
+    }
+    h+='</div>'
+      +'<div class="tut-quick-chips">'
+      +chips.map(ch=>'<button class="tut-qchip" onclick="tutSendChat(\''+aiEscAttr(ch)+'\')">'+esc(ch)+'</button>').join('')
+      +'</div>'
+      +'<div class="tut-chat-input">'
+      +'<textarea id="tutChatInp" placeholder="Apna sawaal ya command likho..." oninput="TUT_CHAT_DRAFT=this.value" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey){event.preventDefault();tutSendChat();}">'+esc(TUT_CHAT_DRAFT)+'</textarea>'
+      +'<button class="btn" style="min-height:46px;padding:0 16px" onclick="tutSendChat()"'+(AI_PENDING==='chat'?' disabled':'')+'>Send</button>'
       +'</div></div>';
   }else{
-    h+='<div class="notebox">'
-      +(an.weakestChap?'<div>🔴 <b>कमज़ोर अध्याय:</b> '+esc(an.weakestChap.subj)+' › '+esc(an.weakestChap.name)+' ('+an.weakestChap.weak+' कमज़ोर)</div>':'')
-      +(an.easiestChap?'<div style="margin-top:4px">🟢 <b>आसान/तेज़ जीत:</b> '+esc(an.easiestChap.subj)+' › '+esc(an.easiestChap.name)+' ('+an.easiestChap.total+' सवाल)</div>':'')
-      +'</div>';
+    // Chapter Lab (upgraded Line-by-Line Facts + MCQs)
+    h+='<div class="card">'
+      +'<b style="font-size:1.04rem">📖 Chapter Lab: Line-by-Line Facts + AI Quiz</b>'
+      +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.86rem">Kisi bhi chapter ke 8–12 textbook one-liners + 4–5 brand-new MCQs Gemini se abhi banao (offline saved &amp; auto-synced).</p>'
+      +'<div class="row">'
+      +'<select id="aiSubjSel" class="inp" style="flex:1" onchange="AI_SEL_SUBJ=+this.value;AI_SEL_CHAP=0;aiCoachUI()">'
+      +SUBJ.map((s,idx)=>'<option value="'+idx+'"'+(idx===AI_SEL_SUBJ?' selected':'')+'>'+esc(s.n)+'</option>').join('')
+      +'</select>'
+      +'<select id="aiChapSel" class="inp" style="flex:1" onchange="AI_SEL_CHAP=+this.value;aiCoachUI()">'
+      +SUBJ[AI_SEL_SUBJ].G.map((g,idx)=>'<option value="'+idx+'"'+(idx===AI_SEL_CHAP?' selected':'')+'>'+esc(g.n)+'</option>').join('')
+      +'</select></div>'
+      +'<div class="row" style="margin-top:8px">'
+      +'<button class="btn" onclick="triggerAiChapter(AI_SEL_SUBJ,AI_SEL_CHAP)"'+(AI_PENDING==='chap'?' disabled':'')+'>'+(AI_PENDING==='chap'?'⏳ Gemini AI तथ्य लिख रहा है...':'✨ Line-by-Line Facts + MCQs बनाएँ')+'</button>'
+      +(savedPack&&savedPack.mcqs&&savedPack.mcqs.length?'<button class="btn ok" onclick="playAiChapterQuiz(AI_SEL_SUBJ,AI_SEL_CHAP)">🎯 AI MCQs खेलें ('+savedPack.mcqs.length+')</button>':'')
+      +'</div>'
+      +'<div id="ai_qf_status_'+AI_SEL_SUBJ+'_'+AI_SEL_CHAP+'"></div>';
+    if(savedPack&&savedPack.facts&&savedPack.facts.length){
+      h+='<div class="ai-box" style="margin-top:10px"><b>✨ Saved AI Line-by-Line Facts ('+savedPack.facts.length+')</b><ul class="ai-pro-facts" style="margin-top:8px">'
+        +savedPack.facts.map(f=>'<li>'+aiFmtInline(f)+'</li>').join('')+'</ul></div>';
+    }
+    h+='</div>';
   }
-  h+='</div>';
 
-  // Line-by-Line Quick Facts + Quiz Generator Card
-  h+='<div class="card">'
-    +'<b style="font-size:1.04rem">📖 किसी भी अध्याय के Line-by-Line Facts + AI Quiz बनाएँ</b>'
-    +'<p style="margin:4px 0 8px;color:var(--muted);font-size:.86rem">अगर किसी छोटे अध्याय (जैसे अर्थव्यवस्था, पर्यावरण या कोई कमजोर टॉपिक) में किताब की हर लाइन के अलग तथ्य चाहिए, तो Gemini AI से 8–12 वन-लाइनर + 4–5 नए MCQ अभी बनाएँ (हमेशा के लिए ऑफ़लाइन सेव होंगे)।</p>'
-    +'<div class="row">'
-    +'<select id="aiSubjSel" class="inp" style="flex:1" onchange="AI_SEL_SUBJ=+this.value;AI_SEL_CHAP=0;aiCoachUI()">'
-    +SUBJ.map((s,idx)=>'<option value="'+idx+'"'+(idx===AI_SEL_SUBJ?' selected':'')+'>'+esc(s.n)+'</option>').join('')
-    +'</select>'
-    +'<select id="aiChapSel" class="inp" style="flex:1" onchange="AI_SEL_CHAP=+this.value;aiCoachUI()">'
-    +SUBJ[AI_SEL_SUBJ].G.map((g,idx)=>'<option value="'+idx+'"'+(idx===AI_SEL_CHAP?' selected':'')+'>'+esc(g.n)+'</option>').join('')
-    +'</select></div>'
-    +'<div class="row" style="margin-top:8px">'
-    +'<button class="btn" onclick="triggerAiChapter(AI_SEL_SUBJ,AI_SEL_CHAP)"'+(AI_PENDING==='chap'?' disabled':'')+'>'+(AI_PENDING==='chap'?'⏳ Gemini AI तथ्य लिख रहा है...':'✨ Line-by-Line Facts + MCQs बनाएँ')+'</button>'
-    +(savedPack&&savedPack.mcqs&&savedPack.mcqs.length?'<button class="btn ok" onclick="playAiChapterQuiz(AI_SEL_SUBJ,AI_SEL_CHAP)">🎯 AI MCQs खेलें ('+savedPack.mcqs.length+')</button>':'')
-    +'</div>'
-    +'<div id="ai_qf_status_'+AI_SEL_SUBJ+'_'+AI_SEL_CHAP+'"></div>';
-  if(savedPack&&savedPack.facts&&savedPack.facts.length){
-    h+='<div class="ai-box"><b>✨ सेव किए गए AI Line-by-Line तथ्य ('+savedPack.facts.length+')</b><ul style="margin:6px 0 0 18px;padding:0">'
-      +savedPack.facts.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul></div>';
-  }
-  h+='</div>';
-
-  // Per-subject Progress Bars (Weakest -> Strongest)
-  h+='<div class="card"><b style="font-size:1.04rem">📊 विषय-वार Weak vs Easy प्रगति बार</b>';
-  const sorted=an.subjects.slice().sort((x,y)=>(x.accuracy-y.accuracy)||(x.covPct-y.covPct));
-  sorted.forEach(st=>{
-    h+='<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">'
-      +'<div class="meta" style="color:var(--text)"><b>'+esc(st.name)+'</b><span>सटीकता: '+(st.attempted?st.accuracy+'%':'0%')+' · '+st.covPct+'% कवर</span></div>'
-      +segBar(st.easyCnt,st.midCnt,st.weakCnt,st.total)
-      +'<div class="meta"><span>🟢 आसान/याद: '+st.easyCnt+' · 🔴 कमज़ोर: '+st.weakCnt+'</span>'
-      +'<button class="btn sm ghost" onclick="openSubjectRead('+st.si+')">पढ़ें</button></div>'
-      +'</div>';
-  });
-  h+='</div>';
-
-  $('app').innerHTML=h;toTop();
+  $('app').innerHTML=h;
+  if(TUT_TAB==='chat'){const cb=$('tutChatBox');if(cb)cb.scrollTop=cb.scrollHeight;}
+  toTop();
 }
 
 // === Atelier Pro AI Explainer & Web AI Bridge ===
@@ -2551,6 +3144,9 @@ window.__onGeminiChapterResult=function(jsonStr){
 };
 
 window.__onGeminiHelpResult=function(answerText){
+  if(AI_PENDING==='test'&&typeof window.__onGeminiTestResult==='function'){window.__onGeminiTestResult(answerText);return;}
+  if(AI_PENDING==='plan'&&typeof window.__onGeminiPlanResult==='function'){window.__onGeminiPlanResult(answerText);return;}
+  if(AI_PENDING==='chat'&&typeof window.__onGeminiChatResult==='function'){window.__onGeminiChatResult(answerText);return;}
   AI_PENDING=null;
   const id=AI_CARD_TARGET;
   const box=id?$('ai_card_'+id):null;
@@ -2569,6 +3165,12 @@ window.__onGeminiAiError=function(errMsg){
   const kind=AI_PENDING;
   AI_PENDING=null;
   AI_COACH_ERR=errMsg||'Gemini AI से कनेक्ट नहीं हो सका';
+  if(kind==='test'||kind==='plan'||kind==='chat'){
+    TUT_ERR=AI_COACH_ERR;
+    if(VIEW_FN===aiCoachUI)aiCoachUI();
+    else toast('⚠️ '+AI_COACH_ERR);
+    return;
+  }
   if(kind==='help'&&AI_CARD_TARGET){
     const box=$('ai_card_'+AI_CARD_TARGET);
     const depth=(AI_CARD_META[AI_CARD_TARGET]&&AI_CARD_META[AI_CARD_TARGET].depth)||'simple';
@@ -4114,6 +4716,106 @@ home();
             maxOutputTokens: 2048
           });
           if (typeof window.__onGeminiHelpResult === "function") window.__onGeminiHelpResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestCustomTest: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var diff = String(inp.difficulty || "mixed");
+          var cnt = Math.max(3, Math.min(25, Number(inp.count || 10)));
+          var diffGuide = diff === "easy"
+            ? "Easy foundational high-scoring exam questions."
+            : (diff === "hard"
+              ? "Hard tricky exam questions (elimination, comparisons, exact years/articles/shortcuts)."
+              : (diff === "medium"
+                ? "Standard SSC CGL/CHSL Medium difficulty."
+                : "Mix Easy (30%), Medium (45%), Hard (25%)."));
+          var prompt = [
+            "Build a custom " + (inp.exam || "SSC") + " mock test.",
+            "Subject: " + (inp.subjectName || "General"),
+            "Topic: " + (inp.topic || "Mixed"),
+            "Difficulty: " + diff + " — " + diffGuide,
+            "Exact question count: " + cnt,
+            "Return ONLY valid JSON (no markdown fences):",
+            "{",
+            '  "title": "Short catchy title",',
+            '  "difficulty": "' + diff + '",',
+            '  "topic": "' + (inp.topic || "Mixed") + '",',
+            '  "summary": "1-line focus summary",',
+            '  "mcqs": [{"p":"Question in Hindi (with English terms where helpful)","o":["CORRECT answer at index 0","Wrong 1","Wrong 2","Wrong 3"],"e":"Crisp 1-2 line explanation","diff":"Easy|Medium|Hard"}]',
+            "}",
+            "CRITICAL: index 0 of 'o' MUST ALWAYS be the exact correct answer."
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 6144
+          });
+          if (typeof window.__onGeminiTestResult === "function") window.__onGeminiTestResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestTutorPlan: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var tel = inp.telemetry || {};
+          var subjList = Array.isArray(tel.subjects)
+            ? tel.subjects.map(function(s) { return s.si + "=" + s.name; }).join(", ")
+            : "";
+          var prompt = [
+            "Create a practical TODAY study plan (~35-60 mins) for this " + (tel.exam || "SSC") + " student using their real telemetry.",
+            "Return ONLY valid JSON:",
+            "{",
+            '  "greeting": "Short motivating 1-line Hinglish greeting",',
+            '  "focusReason": "Why these weak & easy topics were chosen",',
+            '  "totalMinutes": 45,',
+            '  "blocks": [{"label":"Block title","minutes":15,"mode":"weak_quiz"|"easy_boost"|"read_facts"|"ai_test","subjectIndex":0,"chapterHint":"short topic","goal":"1 crisp line"}]',
+            "}",
+            "Use 3 to 4 blocks. Valid subjectIndex: " + (subjList || "0"),
+            "Telemetry: " + JSON.stringify(tel)
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 2048
+          });
+          if (typeof window.__onGeminiPlanResult === "function") window.__onGeminiPlanResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestTutorChat: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var tel = inp.telemetry || {};
+          var hist = Array.isArray(inp.history) ? inp.history : [];
+          var convo = hist.map(function(m) {
+            return (m.role === "user" ? "Student: " : "Tutor: ") + String(m.text || "");
+          }).join("\n");
+          var prompt = [
+            "You are a friendly, sharp personal " + (inp.exam || "SSC") + " GK Tutor.",
+            "Personalize every answer using the student's real telemetry (weak topics, easy topics, accuracy). Give mnemonics, exam traps, study tips, or mini quizzes clearly.",
+            "Telemetry: " + JSON.stringify(tel),
+            "Conversation:",
+            convo,
+            "Return ONLY valid JSON:",
+            '{"reply":"Clear formatted Hindi/Hinglish answer (use **bold** and bullet lines cleanly)","followUps":["3 short follow-up prompt chips"]}'
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 2048
+          });
+          if (typeof window.__onGeminiChatResult === "function") window.__onGeminiChatResult(raw);
         } catch (e) {
           if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
         }
