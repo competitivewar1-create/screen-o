@@ -765,6 +765,7 @@ function atlasBoxHtml(si,gi,openByDefault){
 
 // Quick Facts helper
 function getChapterQF(si,gi){
+  if(typeof QF==='undefined'||!QF)return [];
   const sq=QF[String(si)]||QF[si]||{};
   return sq[String(gi)]||sq[gi]||[];
 }
@@ -2444,7 +2445,7 @@ function registerAiMcqs(si,gi,mcqs){
   });
 }
 function hydrateAllAiMcqs(){
-  const m=getAiChapMap();
+  const m=aiChapGet();
   Object.keys(m).forEach(k=>{
     const parts=k.split('_');
     if(parts.length===2&&m[k]&&Array.isArray(m[k].mcqs)){
