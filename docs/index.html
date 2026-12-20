@@ -354,6 +354,26 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 .d100-hbar span{position:absolute;top:-17px;font-size:.68rem;font-weight:800;color:var(--text)}
 </style>
 <style id="atelierNoPencilStyle">#inkBtn,#inkDock,#glassInkWrap,.inkbox,.ibtn.pen{display:none!important}</style>
+<style id="atelierDiagFixesStyle">
+/* === Dedicated Latest Test Fixes / Ready-to-Fix Report Card === */
+.fix-home-card{border-color:var(--ai)!important;background:linear-gradient(145deg,var(--card),var(--aibg))!important;padding:12px 14px!important}
+.fix-home-card.done{border-color:var(--ok)!important;background:linear-gradient(145deg,var(--card),var(--okbg))!important}
+.fix-btn{background:linear-gradient(135deg,#10b981,#06b6d4)!important;color:#fff!important;border:none!important;font-weight:800!important;box-shadow:0 4px 12px rgba(16,185,129,.28)!important}
+.fix-hero{border-color:var(--ok)!important;background:linear-gradient(150deg,var(--card),var(--bg2))!important}
+.fix-status-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:.75rem;font-weight:800;border:1px solid var(--border)}
+.fix-status-pill.pend{background:var(--badbg);color:var(--bad);border-color:rgba(255,92,108,.45)}
+.fix-status-pill.skip{background:var(--aibg);color:var(--ai);border-color:rgba(255,179,71,.45)}
+.fix-status-pill.done{background:var(--okbg);color:var(--ok);border-color:rgba(31,199,123,.45)}
+.fix-chap-card{background:var(--opt);border:1px solid var(--border);border-left:4px solid var(--bad);border-radius:13px;padding:10px 12px;margin-top:8px}
+.fix-chap-card.done{border-left-color:var(--ok);background:var(--okbg)}
+.fix-task-row{display:flex;align-items:flex-start;gap:10px;background:var(--card);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px;margin-top:8px}
+.fix-task-row.done{border-left-color:var(--ok);opacity:.78}
+.fix-chk{flex:none;min-width:42px;min-height:42px;border-radius:11px;border:1.5px solid var(--border);background:var(--opt);color:var(--text);font-size:1rem;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.fix-chk.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.fix-q-card{background:var(--opt);border:1px solid var(--border);border-left:4px solid var(--bad);border-radius:13px;padding:10px 12px;margin-top:8px;font-size:.9rem}
+.fix-q-card.skip{border-left-color:var(--ai)}
+.fix-q-card.done{border-left-color:var(--ok);opacity:.82}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -1128,6 +1148,20 @@ function home(){
       +'<button class="btn sm ok" onclick="syncOldCleanAttempts()">✅ इन्हें "आता है" में गिनें</button></div></div>';
   }
 
+  // 2.5 Latest 100-Marks Test Fixes Card (Ready to Fix!)
+  const latestFix=(typeof d100FixesGet==='function')?d100FixesGet():null;
+  if(latestFix){
+    const fst=d100FixesStats(latestFix);
+    h+='<div class="card fix-home-card'+(fst.pend===0?' done':'')+'">'
+      +'<div class="meta" style="color:var(--text)"><b>🛠️ Latest Test Fixes ('+latestFix.score+'/100)</b>'
+      +'<span class="fix-status-pill '+(fst.pend===0?'done':'pend')+'">'+(fst.pend===0?'✓ All Fixed':(fst.pend+' Ready to Fix'))+'</span></div>'
+      +bar(fst.pct)
+      +'<div class="row" style="margin-top:7px">'
+      +'<button class="btn sm '+(fst.pend===0?'ok':'fix-btn')+'" onclick="diag100FixesUI()">🛠️ Open Fix Card ('+fst.fixed+'/'+fst.tot+')</button>'
+      +(fst.pend>0?'<button class="btn sm" onclick="d100LaunchFixQuiz(\'all\')">▶️ Fix Now</button>':'<button class="btn sm ghost" onclick="diag100SetupUI()">🏆 New Test</button>')
+      +'</div></div>';
+  }
+
   // 3. Single Calm Focus Hero Card
   h+='<div class="card hero">'
     +'<div class="meta"><b style="font-size:1.08rem;color:var(--text)">🎯 आज का स्मार्ट अभ्यास</b>'
@@ -1576,7 +1610,7 @@ function autoNext(){
 }
 function attUpdate(c,ok){
   const a=attGet(), e=a[c.id]||{a:0,c:0,w:0,l:0,t:0};
-  e.a++;if(ok){e.c++;e.l=1}else{e.w++;e.l=0}e.t=Date.now();a[c.id]=e;ls.set('p1_att',a);
+  e.a++;if(ok){e.c++;e.l=1;if(typeof d100AutoClearFix==='function')d100AutoClearFix(c.id);}else{e.w++;e.l=0}e.t=Date.now();a[c.id]=e;ls.set('p1_att',a);
 }
 function memUpdate(c,ok){
   attUpdate(c,ok);bumpDaily(1);
@@ -2327,7 +2361,7 @@ function diag100SetupUI(){
     +'</div>'
     +'<div class="row" style="margin-top:12px">'
     +'<button class="btn home-d100-btn" onclick="diag100Start()">🚀 Start 100-Marks Test Now</button>'
-    +(hist.length?'<button class="btn ghost" onclick="diag100ReportUI(\''+aiEscAttr(hist[0].id)+'\')">📊 Last Report ('+hist[0].score+'/100)</button>':'')
+    +(hist.length?'<button class="btn fix-btn" onclick="diag100FixesUI()">🛠️ Latest Fixes</button><button class="btn ghost" onclick="diag100ReportUI(\''+aiEscAttr(hist[0].id)+'\')">📊 Last Report ('+hist[0].score+'/100)</button>':'')
     +'</div></div>';
 
   if(hist.length){
@@ -2571,6 +2605,7 @@ function diag100Submit(autoSubmit){
   const hist=d100HistGet();
   hist.unshift(rec);
   d100HistSet(hist);
+  d100BuildFixesFromReport(rec);
   D100_RUN=null;
   D100_VIEW_ID=rec.id;
   D100_REV_FILTER=wrong>0?'bad':'all';
@@ -2678,7 +2713,7 @@ window.__onGeminiDiag100Result=function(rawText){
     };
     const hist=d100HistGet();
     const rec=hist.find(x=>x.id===tid);
-    if(rec){rec.aiRx=rx;d100HistSet(hist);}
+    if(rec){rec.aiRx=rx;d100HistSet(hist);d100FixesSyncAiTasks(rec);}
     toast('✅ Gemini ne bata diya kya padhna hai!');
   }catch(e){
     D100_AI_ERR='AI prescription parse error: '+(e.message||'invalid');
@@ -2709,6 +2744,7 @@ function diag100ReportUI(testId){
 
   let h='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
     +'<button class="homebtn" style="margin:0" onclick="diag100SetupUI()">← 100-Marks Menu</button>'
+    +'<button class="btn sm fix-btn" onclick="diag100FixesUI()">🛠️ Open Fix Card</button>'
     +'<button class="btn sm home-d100-btn" onclick="diag100Start()">🔁 Retake Test</button>'
     +'</div>';
 
@@ -2818,6 +2854,307 @@ function diag100ReportUI(testId){
       +'<div id="ai_card_'+c.id+'">'+renderSavedAiCardHtml(c.id)+'</div>'
       +'</div>';
   });
+  h+='</div>';
+
+  $('app').innerHTML=h;toTop();
+}
+
+
+
+// === DEDICATED LATEST TEST FIXES / READY-TO-FIX REPORT CARD ===
+const DIAG_FIX_KEY='p1_diag_fixes';
+let DFIX_FILTER='pending'; // 'pending' | 'bad' | 'skip' | 'fixed' | 'all'
+
+function d100BuildFixesFromReport(rec){
+  if(!rec)return null;
+  const items=(rec.review||[]).filter(r=>r.status==='bad'||r.status==='skip').map(r=>({
+    id:r.id,
+    si:r.si,
+    gi:r.gi,
+    isComp:!!r.isComp,
+    origStatus:r.status, // 'bad' | 'skip'
+    selOrigIdx:(typeof r.selOrigIdx==='number')?r.selOrigIdx:-1,
+    fixed:false,
+    fixedAt:0
+  }));
+  const tasks=(rec.aiRx&&Array.isArray(rec.aiRx.mustStudyNow))?rec.aiRx.mustStudyNow.map((x,i)=>({
+    tid:'tk_'+i,
+    topic:x.topic||'',
+    subject:x.subject||'',
+    subjectIndex:Number(x.subjectIndex||0),
+    priority:x.priority||'High',
+    why:x.why||'',
+    how:x.how||'',
+    done:false
+  })):[];
+  const pack={
+    testId:rec.id,
+    testTs:rec.ts||Date.now(),
+    score:rec.score,
+    count:rec.count,
+    scope:rec.scope,
+    gk:rec.gk||null,
+    comp:rec.comp||null,
+    items:items,
+    tasks:tasks,
+    updatedAt:Date.now()
+  };
+  ls.set(DIAG_FIX_KEY,pack);
+  return pack;
+}
+
+function d100FixesGet(){
+  let pack=ls.get(DIAG_FIX_KEY);
+  const hist=d100HistGet();
+  if(!pack||!pack.testId){
+    if(hist.length)return d100BuildFixesFromReport(hist[0]);
+    return null;
+  }
+  // Ensure pack stays synced to latest test if a newer test exists
+  if(hist.length&&hist[0].id!==pack.testId&&(hist[0].ts||0)>=(pack.testTs||0)){
+    return d100BuildFixesFromReport(hist[0]);
+  }
+  return pack;
+}
+
+function d100FixesSyncAiTasks(rec){
+  if(!rec||!rec.aiRx||!Array.isArray(rec.aiRx.mustStudyNow))return;
+  const pack=d100FixesGet();
+  if(!pack||pack.testId!==rec.id)return;
+  const prevDone={};
+  (pack.tasks||[]).forEach(t=>{if(t.done)prevDone[t.topic]=true;});
+  pack.tasks=rec.aiRx.mustStudyNow.map((x,i)=>({
+    tid:'tk_'+i,
+    topic:x.topic||'',
+    subject:x.subject||'',
+    subjectIndex:Number(x.subjectIndex||0),
+    priority:x.priority||'High',
+    why:x.why||'',
+    how:x.how||'',
+    done:!!prevDone[x.topic||'']
+  }));
+  pack.updatedAt=Date.now();
+  ls.set(DIAG_FIX_KEY,pack);
+}
+
+function d100FixesStats(pack){
+  if(!pack)return {tot:0,fixed:0,pend:0,badPend:0,skipPend:0,gkPend:0,compPend:0,pct:100,taskTot:0,taskDone:0};
+  const items=Array.isArray(pack.items)?pack.items:[];
+  const tasks=Array.isArray(pack.tasks)?pack.tasks:[];
+  let fixed=0,pend=0,badPend=0,skipPend=0,gkPend=0,compPend=0;
+  items.forEach(it=>{
+    if(it.fixed)fixed++;
+    else{
+      pend++;
+      if(it.origStatus==='skip')skipPend++;else badPend++;
+      if(it.isComp)compPend++;else gkPend++;
+    }
+  });
+  const taskDone=tasks.filter(t=>t.done).length;
+  const totAll=items.length+tasks.length;
+  const doneAll=fixed+taskDone;
+  const pct=totAll?Math.round(doneAll/totAll*100):100;
+  return {tot:items.length,fixed,pend,badPend,skipPend,gkPend,compPend,pct,taskTot:tasks.length,taskDone};
+}
+
+function d100AutoClearFix(qid){
+  try{
+    const pack=ls.get(DIAG_FIX_KEY);
+    if(!pack||!Array.isArray(pack.items))return;
+    let changed=false;
+    pack.items.forEach(it=>{
+      if(it.id===qid&&!it.fixed){it.fixed=true;it.fixedAt=Date.now();changed=true;}
+    });
+    if(changed){
+      pack.updatedAt=Date.now();
+      ls.set(DIAG_FIX_KEY,pack);
+    }
+  }catch(_){}
+}
+
+function d100ToggleFixItem(qid){
+  const pack=d100FixesGet();if(!pack)return;
+  const it=(pack.items||[]).find(x=>x.id===qid);
+  if(!it)return;
+  it.fixed=!it.fixed;
+  it.fixedAt=it.fixed?Date.now():0;
+  pack.updatedAt=Date.now();
+  ls.set(DIAG_FIX_KEY,pack);
+  toast(it.fixed?'✅ Marked Fixed!':'↩ Reopened for practice');
+  if(VIEW_FN===diag100FixesUI)diag100FixesUI();
+}
+
+function d100ToggleFixTask(tid){
+  const pack=d100FixesGet();if(!pack)return;
+  const tk=(pack.tasks||[]).find(x=>x.tid===tid);
+  if(!tk)return;
+  tk.done=!tk.done;
+  pack.updatedAt=Date.now();
+  ls.set(DIAG_FIX_KEY,pack);
+  toast(tk.done?'✅ Study task done!':'↩ Task reopened');
+  if(VIEW_FN===diag100FixesUI)diag100FixesUI();
+}
+
+function d100LaunchFixQuiz(mode,chapKey){
+  const pack=d100FixesGet();
+  if(!pack){toast('Pehle ek 100-Marks Test dein!');return;}
+  let items=(pack.items||[]).filter(x=>!x.fixed);
+  if(mode==='bad')items=items.filter(x=>x.origStatus==='bad');
+  else if(mode==='skip')items=items.filter(x=>x.origStatus==='skip');
+  else if(mode==='gk')items=items.filter(x=>!x.isComp);
+  else if(mode==='comp')items=items.filter(x=>x.isComp);
+  else if(mode==='chap'&&chapKey)items=items.filter(x=>(x.si+'_'+x.gi)===chapKey);
+  const pool=items.map(x=>ID_MAP[x.id]).filter(Boolean);
+  if(!pool.length){
+    toast('🎉 Is category ke saare fixes clear ho chuke hain!');
+    return;
+  }
+  const label=mode==='bad'?'❌ Wrong Fixes':(mode==='skip'?'⏭ Skipped Fixes':(mode==='comp'?'💻 Computer Fixes':(mode==='gk'?'📚 GK Fixes':(mode==='chap'?'📖 Chapter Fixes':'🛠️ Ready-to-Fix Quiz'))));
+  begin(pool,label+' ('+pool.length+' Q)',true,null,pool[0].si);
+}
+
+function diag100FixesUI(){
+  d100StopTimer();D100_VIEW_ID=null;inQuiz=false;RC=null;VIEW_FN=diag100FixesUI;setTabUI('practice');
+  const pack=d100FixesGet();
+  if(!pack){
+    let eh='<button class="homebtn" onclick="home()">← होम</button>'
+      +'<div class="card hero"><b>🛠️ Latest Test Fix Report Card</b>'
+      +'<p style="color:var(--muted);margin:6px 0 12px">Abhi koi 100-Marks test nahi diya gaya hai. Pehle 1 test do — yahan tumhara alag se <b>Ready-to-Fix Report Card</b> ban jayega!</p>'
+      +'<button class="btn home-d100-btn" onclick="diag100SetupUI()">🏆 Take 100-Marks Test</button></div>';
+    $('app').innerHTML=eh;toTop();return;
+  }
+
+  const st=d100FixesStats(pack);
+  const dtStr=new Date(pack.testTs||Date.now()).toLocaleDateString('hi-IN',{day:'numeric',month:'short'});
+  const allDone=(st.pend===0&&(st.taskTot===0||st.taskDone===st.taskTot));
+
+  // Build chapter-wise fix groups
+  const chapMap={};
+  (pack.items||[]).forEach(it=>{
+    const key=it.si+'_'+it.gi;
+    if(!chapMap[key]){
+      chapMap[key]={
+        key:key,si:it.si,gi:it.gi,isComp:it.isComp,
+        subj:SUBJ[it.si]?SUBJ[it.si].n:'Other',
+        chap:(SUBJ[it.si]&&SUBJ[it.si].G[it.gi])?SUBJ[it.si].G[it.gi].n:'Chapter',
+        tot:0,fixed:0,pend:0,bad:0,skip:0
+      };
+    }
+    const g=chapMap[key];
+    g.tot++;
+    if(it.fixed)g.fixed++;
+    else{g.pend++;if(it.origStatus==='skip')g.skip++;else g.bad++;}
+  });
+  const chaps=Object.values(chapMap).sort((a,b)=>b.pend-a.pend||b.bad-a.bad);
+
+  let h='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
+    +'<button class="homebtn" style="margin:0" onclick="home()">← होम</button>'
+    +'<button class="btn sm ghost" onclick="diag100ReportUI(\''+aiEscAttr(pack.testId)+'\')">📊 Full Report</button>'
+    +'<button class="btn sm home-d100-btn" onclick="diag100SetupUI()">🏆 New Test</button>'
+    +'</div>';
+
+  // Hero Readiness Card
+  h+='<div class="card hero fix-hero">'
+    +'<div class="meta"><span class="ai-badge">🛠️ Latest Test Fix Report Card</span>'
+    +'<span class="fix-status-pill '+(allDone?'done':'pend')+'">'+(allDone?'🎉 All Fixed!':(st.pend+' Ready to Fix'))+'</span></div>'
+    +'<div style="font-size:.84rem;color:var(--muted);margin:4px 0 8px">Latest Test: <b style="color:var(--text)">'+pack.score+' / 100</b> · '+pack.count+' Qs · '+dtStr+'</div>'
+    +'<div class="tut-kpis">'
+    +'<div class="tut-kpi ok"><b>'+st.fixed+'</b><small>✅ Fixed Qs</small></div>'
+    +'<div class="tut-kpi bad"><b>'+st.pend+'</b><small>🛠️ Pending Qs</small></div>'
+    +'<div class="tut-kpi acc"><b>'+st.pct+'%</b><small>📈 Cleared</small></div>'
+    +'<div class="tut-kpi"><b>'+st.taskDone+'/'+st.taskTot+'</b><small>📋 AI Tasks</small></div>'
+    +'</div>'
+    +bar(st.pct);
+
+  if(st.pend>0){
+    h+='<div class="row" style="margin-top:10px">'
+      +'<button class="btn fix-btn" onclick="d100LaunchFixQuiz(\'all\')">🚀 Fix All Pending ('+st.pend+' Q)</button>'
+      +'</div>'
+      +'<div class="tut-diff-row" style="margin-top:6px">'
+      +(st.badPend?'<button class="tut-chip-btn" onclick="d100LaunchFixQuiz(\'bad\')">❌ Wrong ('+st.badPend+')</button>':'')
+      +(st.skipPend?'<button class="tut-chip-btn" onclick="d100LaunchFixQuiz(\'skip\')">⏭ Skip ('+st.skipPend+')</button>':'')
+      +(st.gkPend?'<button class="tut-chip-btn" onclick="d100LaunchFixQuiz(\'gk\')">📚 GK ('+st.gkPend+')</button>':'')
+      +(st.compPend?'<button class="tut-chip-btn" onclick="d100LaunchFixQuiz(\'comp\')">💻 Comp ('+st.compPend+')</button>':'')
+      +'</div>';
+  }else{
+    h+='<div class="ai-pro-sec why" style="margin-top:10px"><div class="ai-lbl">🎉 Zabardast!</div>Is latest test ke saare wrong &amp; skipped sawal clear ho gaye! Ab naya <b>100-Marks Test</b> de kar score upgrade karo.</div>';
+  }
+  h+='</div>';
+
+  // AI Prescription Study Checklist
+  if(pack.tasks&&pack.tasks.length){
+    h+='<div class="card"><div class="meta"><b style="color:var(--accent)">🤖 Gemini AI Action Checklist</b><small>'+st.taskDone+'/'+st.taskTot+' Done</small></div>';
+    pack.tasks.forEach(tk=>{
+      h+='<div class="fix-task-row'+(tk.done?' done':'')+'">'
+        +'<button class="fix-chk'+(tk.done?' on':'')+'" onclick="d100ToggleFixTask(\''+aiEscAttr(tk.tid)+'\')" title="Toggle Done">'+(tk.done?'✓':'')+'</button>'
+        +'<div style="flex:1;min-width:0">'
+        +'<div style="font-weight:800;font-size:.92rem">'+(tk.done?'<s>'+esc(tk.topic)+'</s>':esc(tk.topic))+' <span class="tag" style="margin:0 0 0 4px">'+esc(tk.subject||tk.priority)+'</span></div>'
+        +(tk.why?'<div style="font-size:.82rem;color:var(--muted);margin-top:2px">'+esc(tk.why)+'</div>':'')
+        +(tk.how?'<div style="font-size:.83rem;margin-top:2px"><b>Tip:</b> '+esc(tk.how)+'</div>':'')
+        +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
+        +'<button class="btn sm" style="min-height:34px;padding:3px 10px" onclick="diag100FixSubject('+Number(tk.subjectIndex||0)+')">Fix Quiz</button>'
+        +'<button class="btn sm ghost" style="min-height:34px;padding:3px 10px" onclick="TUT_TAB=\'test\';TUT_TEST_SUBJ='+Number(tk.subjectIndex||0)+';TUT_TEST_TOPIC=\''+aiEscAttr(tk.topic)+'\';TUT_TEST_DIFF=\'hard\';aiCoachUI()">🎯 AI Test</button>'
+        +'</div></div></div>';
+    });
+    h+='</div>';
+  }
+
+  // Chapter-wise Ready-to-Fix Board
+  if(chaps.length){
+    h+='<div class="card"><b style="font-size:1rem">📂 Chapter-Wise Fix Board ('+chaps.filter(x=>x.pend>0).length+' active)</b>';
+    chaps.forEach(ch=>{
+      const pct=ch.tot?Math.round(ch.fixed/ch.tot*100):100;
+      h+='<div class="fix-chap-card'+(ch.pend===0?' done':'')+'">'
+        +'<div class="meta" style="color:var(--text)"><b>'+esc(ch.chap)+'</b>'
+        +'<span class="fix-status-pill '+(ch.pend===0?'done':'pend')+'">'+(ch.pend===0?'✓ Fixed':(ch.pend+' left'))+'</span></div>'
+        +'<small style="color:var(--muted)">'+(ch.isComp?'💻 ':'📚 ')+esc(ch.subj)+' · '+ch.fixed+'/'+ch.tot+' cleared'+(ch.bad?' · ❌ '+ch.bad:'')+(ch.skip?' · ⏭ '+ch.skip:'')+'</small>'
+        +bar(pct)
+        +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
+        +(ch.pend>0?'<button class="btn sm fix-btn" style="min-height:34px;padding:3px 10px" onclick="d100LaunchFixQuiz(\'chap\',\''+aiEscAttr(ch.key)+'\')">▶️ Fix ('+ch.pend+')</button>':'')
+        +'<button class="btn sm ghost" style="min-height:34px;padding:3px 10px" onclick="readChapter('+ch.si+','+ch.gi+')">📖 Read</button>'
+        +'</div></div>';
+    });
+    h+='</div>';
+  }
+
+  // Question-by-Question Ready-to-Fix List
+  const items=(pack.items||[]).filter(it=>{
+    if(DFIX_FILTER==='pending')return !it.fixed;
+    if(DFIX_FILTER==='fixed')return !!it.fixed;
+    if(DFIX_FILTER==='bad')return it.origStatus==='bad';
+    if(DFIX_FILTER==='skip')return it.origStatus==='skip';
+    return true;
+  });
+  h+='<div class="card"><b style="font-size:1rem">📝 Ready-to-Fix Questions ('+items.length+')</b>'
+    +'<div class="tut-diff-row" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:8px">'
+    +'<button class="tut-chip-btn'+(DFIX_FILTER==='pending'?' on':'')+'" onclick="DFIX_FILTER=\'pending\';diag100FixesUI()">Pending ('+st.pend+')</button>'
+    +'<button class="tut-chip-btn'+(DFIX_FILTER==='fixed'?' on':'')+'" onclick="DFIX_FILTER=\'fixed\';diag100FixesUI()">Fixed ('+st.fixed+')</button>'
+    +'<button class="tut-chip-btn'+(DFIX_FILTER==='bad'?' on':'')+'" onclick="DFIX_FILTER=\'bad\';diag100FixesUI()">Wrong</button>'
+    +'<button class="tut-chip-btn'+(DFIX_FILTER==='skip'?' on':'')+'" onclick="DFIX_FILTER=\'skip\';diag100FixesUI()">Skip</button>'
+    +'<button class="tut-chip-btn'+(DFIX_FILTER==='all'?' on':'')+'" onclick="DFIX_FILTER=\'all\';diag100FixesUI()">All</button>'
+    +'</div>';
+  if(!items.length){
+    h+='<div style="padding:12px;color:var(--muted);text-align:center;font-size:.88rem">Is filter me koi sawaal nahi hai.</div>';
+  }else{
+    items.slice(0,60).forEach(it=>{
+      const c=ID_MAP[it.id];if(!c)return;
+      const saved=hasSavedAiExp(c.id);
+      const yourAns=it.selOrigIdx>=0?(c.q.o[it.selOrigIdx]||''):'Skipped';
+      const cls='fix-q-card'+(it.fixed?' done':(it.origStatus==='skip'?' skip':''));
+      h+='<div class="'+cls+'">'
+        +'<div class="meta" style="margin-bottom:4px">'
+        +'<span class="tag" style="margin:0">'+(it.isComp?'💻 ':'📚 ')+esc(SUBJ[it.si]?SUBJ[it.si].n:'')+'</span>'
+        +'<span class="fix-status-pill '+(it.fixed?'done':(it.origStatus==='skip'?'skip':'pend'))+'">'+(it.fixed?'✓ Fixed':(it.origStatus==='skip'?'⏭ Skipped':'❌ Wrong'))+'</span></div>'
+        +'<div style="font-weight:700;margin-bottom:4px">'+esc(c.q.p)+'</div>'
+        +'<div style="font-size:.84rem"><span style="color:var(--ok);font-weight:700">✅ '+esc(c.q.o[0])+'</span>'
+        +(it.origStatus==='bad'?' · <span style="color:var(--bad)">Your: '+esc(yourAns)+'</span>':'')+'</div>'
+        +(c.q.e?'<div style="font-size:.82rem;color:var(--muted);margin-top:3px">'+esc(c.q.e)+'</div>':'')
+        +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">'
+        +'<button class="btn sm '+(it.fixed?'ghost':'ok')+'" style="min-height:34px;padding:3px 10px" onclick="d100ToggleFixItem(\''+aiEscAttr(c.id)+'\')">'+(it.fixed?'↩ Reopen':'✅ Mark Fixed')+'</button>'
+        +'<button class="btn sm ai-pro-launch'+(saved?' saved':'')+'" data-ai-btn="'+c.id+'" style="min-height:34px;padding:3px 10px" onclick="askAiExplainCard(\''+c.id+'\')">'+(saved?'✨ Saved AI':'✨ AI Explain')+'</button>'
+        +'</div><div id="ai_card_'+c.id+'">'+renderSavedAiCardHtml(c.id)+'</div></div>';
+    });
+  }
   h+='</div>';
 
   $('app').innerHTML=h;toTop();
@@ -3255,6 +3592,7 @@ function aiCoachUI(){
     +'<div class="row" style="margin-top:8px">'
     +'<button class="btn" onclick="TUT_TAB=\'diag\';runGeminiCoach()"'+(AI_PENDING==='coach'?' disabled':'')+'>'+(AI_PENDING==='coach'?'⏳ Analyze ho raha hai...':'✨ Auto Analyze Weak &amp; Easy')+'</button>'
     +'<button class="btn home-d100-btn" onclick="diag100SetupUI()">🏆 100-Marks Test</button>'
+    +'<button class="btn fix-btn" onclick="diag100FixesUI()">🛠️ Latest Fixes</button>'
     +'<button class="btn ok" onclick="TUT_TAB=\'diag\';tutGenerateAutoPlan()"'+(AI_PENDING==='plan'?' disabled':'')+'>'+(AI_PENDING==='plan'?'⏳ Plan ban raha hai...':'🗺️ Aaj ka AI Plan Banao')+'</button>'
     +'</div></div>';
 
