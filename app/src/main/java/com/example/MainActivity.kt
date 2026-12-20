@@ -74,12 +74,14 @@ import com.example.ui.ScreenAnnotationScreen
 import com.example.ui.SplitWorkspaceHost
 import com.example.ui.components.GitHubUpdatePopupDialog
 import com.example.ui.components.OverlayPermissionDialog
+import com.example.ui.ssc.SscTutorHostScreen
 import com.example.ui.theme.AtelierTheme
 import com.example.util.ImageUtils
 import com.example.viewmodel.HtmlStudioViewModel
 import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
 import com.example.viewmodel.PdfStudioViewModel
+import com.example.viewmodel.SscTutorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,6 +204,7 @@ private fun AtelierApp(
             HtmlStudioViewModel.factory(activityContext.applicationContext)
         }
     )
+    val sscTutorViewModel: SscTutorViewModel = viewModel()
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val onboardingCompleted by settingsStore.onboardingCompleted.collectAsStateWithLifecycle()
@@ -689,6 +692,11 @@ private fun AtelierApp(
                         onOpenHtmlStudio = {
                             viewModel.selectHomeTab(HomeTab.HTML_STUDIO)
                             prefs.edit().putString(KEY_LAST_TAB, HomeTab.HTML_STUDIO.name).apply()
+                        },
+                        onOpenSscTutor = {
+                            sscTutorViewModel.refreshProgressFromStore()
+                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.SSC_TUTOR.name).apply()
+                            viewModel.setDestination(AppDestination.SSC_TUTOR)
                         },
                         onImportHtmlFromHome = {
                             htmlPickerLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
@@ -1294,6 +1302,14 @@ private fun AtelierApp(
                             )
                         }
                     }
+
+                    AppDestination.SSC_TUTOR -> SscTutorHostScreen(
+                        viewModel = sscTutorViewModel,
+                        onExitToHome = {
+                            prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
+                            viewModel.setDestination(AppDestination.HOME)
+                        }
+                    )
                 }
             }
 

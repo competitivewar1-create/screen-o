@@ -1,0 +1,526 @@
+package com.example.ai
+
+import android.content.Context
+import android.util.Log
+import com.example.data.ssc.AiChatMessage
+import com.example.data.ssc.AiChapterPack
+import com.example.data.ssc.AiCustomTest
+import com.example.data.ssc.AiExplainCard
+import com.example.data.ssc.AiGeneratedMcq
+import com.example.data.ssc.AiOptionBreakdown
+import com.example.data.ssc.AiPlanBlock
+import com.example.data.ssc.AiTutorPlan
+import com.example.data.ssc.Diag100PriorityItem
+import com.example.data.ssc.Diag100Report
+import com.example.data.ssc.Diag100Rx
+import com.example.data.ssc.Diag100WeekDay
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private const val TAG = "SscNativeTutorAi"
+private const val PRIMARY_MODEL = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+/**
+ * Pure Native Kotlin Firebase AI Logic service powering the SSC + Computer Study Hub
+ * without any WebView or HTML dependency.
+ */
+class SscNativeTutorAiService(
+    private val appContext: Context,
+) {
+
+    private val studySystemInstruction = content {
+        text(
+            "You are an expert SSC (CGL/CHSL/MTS/GD) GK + Computer Awareness personal tutor in India. " +
+                "Reply in crisp, accurate, motivating simple Hindi/Hinglish tailored for competitive exam aspirants. " +
+                "Double-check dates, articles, amendments, scientific facts, shortcuts, protocols, ports, and OSI/memory layers."
+        )
+    }
+
+    private fun jsonConfig(schema: Schema, maxTokens: Int, level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = schema
+        maxOutputTokens = maxTokens
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private val explainSchema = Schema.obj(
+        properties = mapOf(
+            "conceptTitle" to Schema.string(description = "Short 3-6 word concept title"),
+            "topicTag" to Schema.string(description = "Sub-topic tag"),
+            "difficulty" to Schema.enumeration(listOf("Easy", "Medium", "Hard"), description = "SSC exam difficulty"),
+            "oneLiner" to Schema.string(description = "Crisp 1-line summary answer"),
+            "correctReason" to Schema.string(description = "Why the correct option is right (2-4 crisp sentences)"),
+            "optionsBreakdown" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "option" to Schema.string(),
+                        "status" to Schema.enumeration(listOf("correct", "wrong")),
+                        "why" to Schema.string()
+                    )
+                ),
+                description = "Brief 1-line reason for every option"
+            ),
+            "memoryTrick" to Schema.string(description = "Memorable Hindi/Hinglish mnemonic or shortcut trick"),
+            "examTrap" to Schema.string(description = "Common SSC trap or confusion warning"),
+            "bonusFacts" to Schema.array(items = Schema.string(), description = "2 to 4 related high-yield exam facts")
+        )
+    )
+
+    private val diagRxSchema = Schema.obj(
+        properties = mapOf(
+            "headline" to Schema.string(description = "Short motivating verdict headline in Hindi/Hinglish"),
+            "marksToTarget" to Schema.string(description = "Exact marks gap to reach 80/100"),
+            "verdict" to Schema.string(description = "2-3 sentences analyzing GK vs Computer score balance"),
+            "mustStudyNow" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "topic" to Schema.string(),
+                        "subject" to Schema.string(),
+                        "subjectIndex" to Schema.integer(),
+                        "priority" to Schema.enumeration(listOf("High", "Medium")),
+                        "why" to Schema.string(),
+                        "howToStudy" to Schema.string()
+                    )
+                ),
+                description = "3 to 5 highest-impact topics to study right now"
+            ),
+            "easyBoosters" to Schema.array(items = Schema.string(), description = "2 to 3 quick topics for +8 to +12 marks"),
+            "computerAdvice" to Schema.string(description = "Specific 1-2 line Computer Awareness strategy"),
+            "weekPlan" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "day" to Schema.string(),
+                        "focus" to Schema.string()
+                    )
+                ),
+                description = "7-day focused study roadmap"
+            )
+        )
+    )
+
+    private val customTestSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(),
+            "summary" to Schema.string(),
+            "mcqs" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "p" to Schema.string(description = "SSC-style MCQ prompt"),
+                        "o" to Schema.array(items = Schema.string(), description = "Exactly 4 options where index 0 MUST be correct"),
+                        "e" to Schema.string(description = "Crisp 1-2 line explanation"),
+                        "diff" to Schema.enumeration(listOf("Easy", "Medium", "Hard"))
+                    )
+                )
+            )
+        )
+    )
+
+    private val dailyPlanSchema = Schema.obj(
+        properties = mapOf(
+            "greeting" to Schema.string(),
+            "focusReason" to Schema.string(),
+            "totalMinutes" to Schema.integer(),
+            "blocks" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "label" to Schema.string(),
+                        "minutes" to Schema.integer(),
+                        "mode" to Schema.enumeration(listOf("weak_quiz", "fixes", "diag_100", "read_facts", "easy_boost")),
+                        "subjectIndex" to Schema.integer(),
+                        "chapterHint" to Schema.string(),
+                        "goal" to Schema.string()
+                    )
+                )
+            )
+        )
+    )
+
+    private val chatSchema = Schema.obj(
+        properties = mapOf(
+            "reply" to Schema.string(description = "Clear, concise, formatted Hindi/Hinglish tutor reply"),
+            "followUps" to Schema.array(items = Schema.string(), description = "3 short follow-up prompt chips")
+        )
+    )
+
+    private val chapLabSchema = Schema.obj(
+        properties = mapOf(
+            "facts" to Schema.array(items = Schema.string(), description = "8 to 10 high-yield one-liner facts"),
+            "mcqs" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "p" to Schema.string(),
+                        "o" to Schema.array(items = Schema.string(), description = "Exactly 4 options; index 0 MUST be correct"),
+                        "e" to Schema.string()
+                    )
+                ),
+                description = "4 to 5 fresh MCQs"
+            )
+        )
+    )
+
+    private fun makeModels(schema: Schema, maxTokens: Int): Pair<GenerativeModel, GenerativeModel> {
+        val primary = Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = jsonConfig(schema, maxTokens, ThinkingLevel.LOW),
+            systemInstruction = studySystemInstruction
+        )
+        val fallback = Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = jsonConfig(schema, maxTokens, ThinkingLevel.MINIMAL),
+            systemInstruction = studySystemInstruction
+        )
+        return primary to fallback
+    }
+
+    private val explainModels by lazy { makeModels(explainSchema, 4096) }
+    private val diagRxModels by lazy { makeModels(diagRxSchema, 4096) }
+    private val testModels by lazy { makeModels(customTestSchema, 8192) }
+    private val planModels by lazy { makeModels(dailyPlanSchema, 3072) }
+    private val chatModels by lazy { makeModels(chatSchema, 3072) }
+    private val chapModels by lazy { makeModels(chapLabSchema, 4096) }
+
+    private fun ensureFirebaseReady() {
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            configureAppCheck(appContext, null)
+        }
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            throw IllegalStateException("Firebase initialize nahi ho paya. App restart karke try karein.")
+        }
+    }
+
+    private fun enrichError(e: Exception): Exception {
+        val msg = e.message.orEmpty()
+        val lower = msg.lowercase()
+        if ("app check" !in lower && "403" !in lower && "401" !in lower && "attestation" !in lower) return e
+        val status = getAppCheckStatus(appContext)
+        val hint = if (status.useDeviceDebugToken) {
+            "Device Debug Token (${status.deviceDebugToken}) Firebase Console (${status.projectId}) → App Check me add karein."
+        } else {
+            "Mode: ${status.providerLabel}. Agar APK sideloaded hai to Settings → Gemini AI App Check me Device Debug Token on karke Firebase Console (${status.projectId}) me register karein."
+        }
+        return IllegalStateException("$msg\n\n[$hint]", e)
+    }
+
+    private fun isTransient(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val m = e.message.orEmpty().lowercase()
+            if ("app check" in m || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(m)) return false
+            return TRANSIENT_HTTP_REGEX.containsMatchIn(m) || TRANSIENT_PHRASES.any { it in m }
+        }
+        return false
+    }
+
+    private suspend fun streamJson(pair: Pair<GenerativeModel, GenerativeModel>, prompt: String): JSONObject {
+        ensureFirebaseReady()
+        val raw = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) { collectStream(pair.first, prompt) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out; using fallback $FALLBACK_MODEL")
+            try {
+                withTimeout(FALLBACK_TIMEOUT_MS) { collectStream(pair.second, prompt) }
+            } catch (fe: CancellationException) {
+                throw fe
+            } catch (fe: Exception) {
+                throw enrichError(fe)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransient(e)) throw enrichError(e)
+            Log.w(TAG, "Primary model transient failure; falling back to $FALLBACK_MODEL", e)
+            try {
+                withTimeout(FALLBACK_TIMEOUT_MS) { collectStream(pair.second, prompt) }
+            } catch (fe: CancellationException) {
+                throw fe
+            } catch (fe: Exception) {
+                throw enrichError(fe)
+            }
+        }
+        if (raw.isBlank()) throw IllegalStateException("Gemini returned an empty response.")
+        return JSONObject(raw)
+    }
+
+    private suspend fun collectStream(model: GenerativeModel, prompt: String): String {
+        val sb = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            sb.append(chunk.text.orEmpty())
+        }
+        return sb.toString()
+    }
+
+    suspend fun explainQuestion(
+        promptText: String,
+        options: List<String>,
+        correctAnswer: String,
+        existingNote: String,
+        sectionLabel: String,
+        depth: String, // "simple" | "deep"
+        lang: String, // "hi" | "en"
+    ): AiExplainCard {
+        val depthNote = if (depth == "deep") {
+            "Give a DEEP thorough exam breakdown with 3-4 high-yield bonus facts and exact option comparisons."
+        } else {
+            "Give a crisp, fast-to-read SIMPLE explanation ideal for quick revision between quiz questions."
+        }
+        val langNote = if (lang == "en") "Write primarily in clear simple English." else "Write in clear simple Hindi/Hinglish."
+        val req = buildString {
+            appendLine(depthNote)
+            appendLine(langNote)
+            appendLine("Section: $sectionLabel")
+            appendLine("Question: $promptText")
+            appendLine("Options (first is correct): ${options.joinToString(" | ")}")
+            appendLine("Correct Answer: $correctAnswer")
+            if (existingNote.isNotBlank()) appendLine("Reference Note: ${existingNote.take(600)}")
+        }
+        val obj = streamJson(explainModels, req)
+        val optArr = obj.optJSONArray("optionsBreakdown") ?: JSONArray()
+        val breakdown = (0 until optArr.length()).mapNotNull { i ->
+            val o = optArr.optJSONObject(i) ?: return@mapNotNull null
+            val text = o.optString("option").trim()
+            if (text.isEmpty()) return@mapNotNull null
+            AiOptionBreakdown(
+                option = text,
+                isCorrect = o.optString("status").contains("correct", ignoreCase = true),
+                why = o.optString("why").trim(),
+            )
+        }
+        val bonusArr = obj.optJSONArray("bonusFacts") ?: JSONArray()
+        val bonus = (0 until bonusArr.length()).mapNotNull { bonusArr.optString(it).trim().takeIf(String::isNotEmpty) }
+        return AiExplainCard(
+            conceptTitle = obj.optString("conceptTitle").trim(),
+            topicTag = obj.optString("topicTag").trim(),
+            difficulty = obj.optString("difficulty", "Medium").trim(),
+            oneLiner = obj.optString("oneLiner").trim(),
+            correctReason = obj.optString("correctReason").trim(),
+            optionsBreakdown = breakdown,
+            memoryTrick = obj.optString("memoryTrick").trim(),
+            examTrap = obj.optString("examTrap").trim(),
+            bonusFacts = bonus,
+            depth = if (depth == "deep") "deep" else "simple",
+            timestamp = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun analyzeDiag100(report: Diag100Report): Diag100Rx {
+        val summary = JSONObject().apply {
+            put("score", "${report.score}/100")
+            put("scope", report.scope)
+            put("count", report.count)
+            put("correct", report.correct)
+            put("wrong", report.wrong)
+            put("skipped", report.skipped)
+            put("accuracy", "${report.accuracy}%")
+            put("gk", "${report.gk.score}/${report.gk.maxMarks} (${report.gk.accuracy}%)")
+            put("comp", "${report.comp.score}/${report.comp.maxMarks} (${report.comp.accuracy}%)")
+            put("weakChaps", JSONArray().apply {
+                report.weakChaps.take(8).forEach { w ->
+                    put("${w.subject} - ${w.chapter} (wrong=${w.wrong}, skip=${w.skipped}, comp=${w.isComp})")
+                }
+            })
+            put("subjects", JSONArray().apply {
+                report.subjects.forEach { s ->
+                    put("${s.si}:${s.name} ${s.score}/${s.maxMarks} (${s.accuracy}%)")
+                }
+            })
+        }
+        val req = "Analyze this SSC GK + Computer 100-marks test result and prescribe EXACTLY what the student should study next in simple Hindi/Hinglish. Include 3-5 mustStudyNow items and 7 day items in weekPlan.\nTest JSON: $summary"
+        val obj = streamJson(diagRxModels, req)
+        val msArr = obj.optJSONArray("mustStudyNow") ?: JSONArray()
+        val ms = (0 until msArr.length()).mapNotNull { i ->
+            val x = msArr.optJSONObject(i) ?: return@mapNotNull null
+            Diag100PriorityItem(
+                topic = x.optString("topic").trim(),
+                subject = x.optString("subject").trim(),
+                subjectIndex = x.optInt("subjectIndex", 0).coerceIn(0, 17),
+                priority = x.optString("priority", "High").trim(),
+                why = x.optString("why").trim(),
+                howToStudy = x.optString("howToStudy").trim(),
+            ).takeIf { it.topic.isNotBlank() }
+        }
+        val ebArr = obj.optJSONArray("easyBoosters") ?: JSONArray()
+        val eb = (0 until ebArr.length()).mapNotNull { ebArr.optString(it).trim().takeIf(String::isNotEmpty) }
+        val wpArr = obj.optJSONArray("weekPlan") ?: JSONArray()
+        val wp = (0 until wpArr.length()).mapNotNull { i ->
+            val d = wpArr.optJSONObject(i) ?: return@mapNotNull null
+            Diag100WeekDay(d.optString("day", "Day ${i + 1}").trim(), d.optString("focus").trim())
+        }
+        return Diag100Rx(
+            headline = obj.optString("headline").trim(),
+            marksToTarget = obj.optString("marksToTarget").trim(),
+            verdict = obj.optString("verdict").trim(),
+            mustStudyNow = ms,
+            easyBoosters = eb,
+            computerAdvice = obj.optString("computerAdvice").trim(),
+            weekPlan = wp,
+        )
+    }
+
+    suspend fun generateCustomTest(
+        subjectName: String,
+        subjectIndex: Int,
+        topic: String,
+        difficulty: String,
+        count: Int,
+        telemetryContext: String,
+    ): AiCustomTest {
+        val safeCount = count.coerceIn(5, 20)
+        val req = buildString {
+            appendLine("Create a $safeCount-question SSC MCQ test.")
+            appendLine("Subject: $subjectName")
+            if (topic.isNotBlank()) appendLine("Topic focus: $topic")
+            appendLine("Difficulty: $difficulty")
+            appendLine("Student telemetry: ${telemetryContext.take(1500)}")
+            appendLine("CRITICAL: For every MCQ, options array length MUST be 4 and options[0] MUST be the exact correct answer (app shuffles automatically).")
+            appendLine("Write clear Hindi/Hinglish prompts with concise explanations.")
+        }
+        val obj = streamJson(testModels, req)
+        val mArr = obj.optJSONArray("mcqs") ?: JSONArray()
+        val mcqs = (0 until mArr.length()).mapNotNull { i ->
+            val m = mArr.optJSONObject(i) ?: return@mapNotNull null
+            val oArr = m.optJSONArray("o") ?: return@mapNotNull null
+            val opts = (0 until oArr.length()).mapNotNull { oArr.optString(it).trim().takeIf(String::isNotEmpty) }.distinct()
+            val p = m.optString("p").trim()
+            if (p.isBlank() || opts.size < 2) return@mapNotNull null
+            AiGeneratedMcq(
+                prompt = p,
+                options = if (opts.size >= 4) opts.take(4) else opts,
+                explanation = m.optString("e").trim(),
+                diff = m.optString("diff", difficulty).trim(),
+            )
+        }
+        if (mcqs.isEmpty()) throw IllegalStateException("AI could not generate valid MCQs. Try again.")
+        return AiCustomTest(
+            id = "ait_${UUID.randomUUID().toString().take(8)}",
+            title = obj.optString("title", "$subjectName · $difficulty").trim(),
+            difficulty = difficulty,
+            topic = topic.ifBlank { subjectName },
+            summary = obj.optString("summary").trim(),
+            si = subjectIndex,
+            source = "ai_native",
+            ts = System.currentTimeMillis(),
+            mcqs = mcqs,
+        )
+    }
+
+    suspend fun generateDailyPlan(telemetryContext: String): AiTutorPlan {
+        val req = buildString {
+            appendLine("Create a practical 45-60 minute daily SSC GK + Computer study plan personalized from this student's real stats.")
+            appendLine("Allowed block modes: weak_quiz, fixes, diag_100, read_facts, easy_boost.")
+            appendLine("Telemetry: ${telemetryContext.take(2500)}")
+        }
+        val obj = streamJson(planModels, req)
+        val bArr = obj.optJSONArray("blocks") ?: JSONArray()
+        val blocks = (0 until bArr.length()).mapNotNull { i ->
+            val b = bArr.optJSONObject(i) ?: return@mapNotNull null
+            AiPlanBlock(
+                label = b.optString("label", "Study").trim(),
+                minutes = b.optInt("minutes", 15).coerceIn(5, 60),
+                mode = b.optString("mode", "weak_quiz").trim(),
+                subjectIndex = b.optInt("subjectIndex", 0).coerceIn(0, 17),
+                chapterHint = b.optString("chapterHint").trim(),
+                goal = b.optString("goal").trim(),
+            )
+        }
+        return AiTutorPlan(
+            greeting = obj.optString("greeting", "Aaj ka smart plan ready hai!").trim(),
+            focusReason = obj.optString("focusReason").trim(),
+            totalMinutes = obj.optInt("totalMinutes", blocks.sumOf { it.minutes }.coerceAtLeast(30)),
+            blocks = blocks,
+            ts = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun chatWithTutor(telemetryContext: String, history: List<AiChatMessage>): AiChatMessage {
+        val convo = history.takeLast(12).joinToString("\n") { m ->
+            (if (m.role == "user") "Student: " else "Tutor: ") + m.text
+        }
+        val req = buildString {
+            appendLine("Personalize your reply using the student's live SSC GK + Computer stats.")
+            appendLine("Give mnemonics, exam traps, short quizzes, or exact study tips clearly in Hindi/Hinglish.")
+            appendLine("Stats: ${telemetryContext.take(2000)}")
+            appendLine("Conversation:\n$convo")
+        }
+        val obj = streamJson(chatModels, req)
+        val fusArr = obj.optJSONArray("followUps") ?: JSONArray()
+        val fus = (0 until fusArr.length()).mapNotNull { fusArr.optString(it).trim().takeIf(String::isNotEmpty) }.take(3)
+        val reply = obj.optString("reply").trim().ifBlank { "Dobara poochhein, main ready hoon!" }
+        return AiChatMessage(
+            role = "assistant",
+            text = reply,
+            followUps = fus,
+            ts = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun generateChapterPack(
+        key: String,
+        subjectName: String,
+        chapterName: String,
+        sampleWeakPrompts: List<String>,
+    ): AiChapterPack {
+        val req = buildString {
+            appendLine("Generate 8-10 high-yield one-liner revision facts and 4-5 SSC MCQs for:")
+            appendLine("Subject: $subjectName")
+            appendLine("Chapter: $chapterName")
+            if (sampleWeakPrompts.isNotEmpty()) {
+                appendLine("Focus around these tricky questions:")
+                sampleWeakPrompts.take(5).forEach { appendLine("- $it") }
+            }
+            appendLine("CRITICAL: Every MCQ options array must have 4 options with index 0 being the correct answer.")
+        }
+        val obj = streamJson(chapModels, req)
+        val fArr = obj.optJSONArray("facts") ?: JSONArray()
+        val facts = (0 until fArr.length()).mapNotNull { fArr.optString(it).trim().takeIf(String::isNotEmpty) }
+        val mArr = obj.optJSONArray("mcqs") ?: JSONArray()
+        val mcqs = (0 until mArr.length()).mapNotNull { i ->
+            val m = mArr.optJSONObject(i) ?: return@mapNotNull null
+            val oArr = m.optJSONArray("o") ?: return@mapNotNull null
+            val opts = (0 until oArr.length()).mapNotNull { oArr.optString(it).trim().takeIf(String::isNotEmpty) }.distinct()
+            val p = m.optString("p").trim()
+            if (p.isBlank() || opts.size < 2) return@mapNotNull null
+            AiGeneratedMcq(
+                prompt = p,
+                options = if (opts.size >= 4) opts.take(4) else opts,
+                explanation = m.optString("e").trim(),
+            )
+        }
+        return AiChapterPack(key = key, facts = facts, mcqs = mcqs, ts = System.currentTimeMillis())
+    }
+}

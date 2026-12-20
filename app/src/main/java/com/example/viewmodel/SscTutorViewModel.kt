@@ -1,0 +1,1068 @@
+package com.example.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.ai.SscNativeTutorAiService
+import com.example.cloud.CloudSyncUiState
+import com.example.data.ssc.ActiveDiag100Exam
+import com.example.data.ssc.ActiveQuizSession
+import com.example.data.ssc.AiChatMessage
+import com.example.data.ssc.AiCustomTest
+import com.example.data.ssc.AiExplainCard
+import com.example.data.ssc.Diag100Report
+import com.example.data.ssc.Diag100ReviewItem
+import com.example.data.ssc.Diag100SectionSplit
+import com.example.data.ssc.Diag100SetupConfig
+import com.example.data.ssc.Diag100SubjectStat
+import com.example.data.ssc.Diag100WeakChapter
+import com.example.data.ssc.OverallProgressStats
+import com.example.data.ssc.QuizSessionItem
+import com.example.data.ssc.SscProgressSnapshot
+import com.example.data.ssc.SscQuestion
+import com.example.data.ssc.SscQuestionBank
+import com.example.data.ssc.SscQuestionBankRepository
+import com.example.data.ssc.SscSubScreen
+import com.example.data.ssc.SscSyncedProgressStore
+import com.example.data.ssc.SubjectProgressStats
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+data class SscTutorUiState(
+    val isLoadingBank: Boolean = true,
+    val bankError: String? = null,
+    val bank: SscQuestionBank? = null,
+    val progress: SscProgressSnapshot = SscProgressSnapshot(),
+    val overallStats: OverallProgressStats = OverallProgressStats(),
+    val subjectStats: Map<Int, SubjectProgressStats> = emptyMap(),
+    val currentScreen: SscSubScreen = SscSubScreen.DASHBOARD,
+    val screenStack: List<SscSubScreen> = emptyList(),
+    val selectedSubjectIndex: Int = 0,
+    val selectedChapterIndex: Int = 0,
+    val lang: String = "hi", // "hi" | "en"
+    val activeQuiz: ActiveQuizSession? = null,
+    val diagSetup: Diag100SetupConfig = Diag100SetupConfig(),
+    val activeDiagExam: ActiveDiag100Exam? = null,
+    val viewedReportId: String? = null,
+    val aiTutorTab: Int = 0, // 0=Diagnosis, 1=Test Maker, 2=Ask Tutor, 3=Chapter Lab
+    val aiExplainLoadingIds: Set<String> = emptySet(),
+    val aiExplainErrors: Map<String, String> = emptyMap(),
+    val aiExplainActiveDepth: Map<String, String> = emptyMap(), // qid -> "simple" | "deep"
+    val isAnalyzingDiagId: String? = null,
+    val diagAiError: String? = null,
+    val isGeneratingPlan: Boolean = false,
+    val isGeneratingTest: Boolean = false,
+    val isChatting: Boolean = false,
+    val isGeneratingChapKey: String? = null,
+    val aiGlobalError: String? = null,
+    val statusBanner: String? = null,
+    val isSyncingNow: Boolean = false,
+)
+
+class SscTutorViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val progressStore = SscSyncedProgressStore(application)
+    private val aiService = SscNativeTutorAiService(application)
+
+    private val _uiState = MutableStateFlow(SscTutorUiState())
+    val uiState: StateFlow<SscTutorUiState> = _uiState.asStateFlow()
+
+    val syncState: StateFlow<CloudSyncUiState> = progressStore.syncState
+    val lastCloudSyncAt: StateFlow<Long> = progressStore.lastCloudSyncAt
+
+    private var timerJob: Job? = null
+
+    init {
+        loadInitialData()
+    }
+
+    private fun loadInitialData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingBank = true, bankError = null) }
+            val bankRes = SscQuestionBankRepository.loadBank(getApplication())
+            bankRes.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingBank = false,
+                        bankError = err.localizedMessage ?: "Question bank load nahi ho paya."
+                    )
+                }
+                return@launch
+            }
+            val bank = bankRes.getOrThrow()
+            val snap = progressStore.loadSnapshot()
+            applyBankAndSnapshot(bank, snap)
+        }
+    }
+
+    fun retryLoad() = loadInitialData()
+
+    fun refreshProgressFromStore() {
+        val bank = _uiState.value.bank ?: return
+        viewModelScope.launch {
+            val snap = progressStore.loadSnapshot()
+            applyBankAndSnapshot(bank, snap)
+        }
+    }
+
+    private fun applyBankAndSnapshot(bank: SscQuestionBank, snap: SscProgressSnapshot) {
+        val subjStats = computeSubjectStats(bank, snap)
+        val overall = computeOverallStats(bank, snap)
+        _uiState.update {
+            it.copy(
+                isLoadingBank = false,
+                bank = bank,
+                progress = snap,
+                subjectStats = subjStats,
+                overallStats = overall,
+            )
+        }
+    }
+
+    private fun updateSnapshot(snap: SscProgressSnapshot) {
+        val bank = _uiState.value.bank ?: return
+        _uiState.update {
+            it.copy(
+                progress = snap,
+                subjectStats = computeSubjectStats(bank, snap),
+                overallStats = computeOverallStats(bank, snap),
+            )
+        }
+    }
+
+    private fun computeSubjectStats(
+        bank: SscQuestionBank,
+        snap: SscProgressSnapshot,
+    ): Map<Int, SubjectProgressStats> {
+        val map = HashMap<Int, SubjectProgressStats>(bank.subjects.size)
+        bank.subjects.forEach { subj ->
+            val list = bank.bySubject.getOrNull(subj.index).orEmpty()
+            var attempted = 0
+            var correct = 0
+            var wrong = 0
+            var mastered = 0
+            var weak = 0
+            var read = 0
+            var bm = 0
+            list.forEach { q ->
+                val a = snap.attempts[q.id]
+                if (a != null && a.attempts > 0) {
+                    attempted += a.attempts
+                    correct += a.correct
+                    wrong += a.wrong
+                }
+                val m = snap.memory[q.id]
+                if (m != null) {
+                    if (m.box >= 3) mastered++ else if (m.wrong > 0 || m.box == 0) weak++
+                }
+                if (q.id in snap.reads) read++
+                if (q.id in snap.bookmarks) bm++
+            }
+            map[subj.index] = SubjectProgressStats(
+                subjectIndex = subj.index,
+                total = list.size,
+                attempted = attempted,
+                correct = correct,
+                wrong = wrong,
+                mastered = mastered,
+                weak = weak,
+                read = read,
+                bookmarked = bm,
+            )
+        }
+        return map
+    }
+
+    private fun computeOverallStats(
+        bank: SscQuestionBank,
+        snap: SscProgressSnapshot,
+    ): OverallProgressStats {
+        var attemptedQs = 0
+        var totalAtt = 0
+        var totalOk = 0
+        var totalBad = 0
+        snap.attempts.forEach { (qid, a) ->
+            if (bank.byId.containsKey(qid) && a.attempts > 0) {
+                attemptedQs++
+                totalAtt += a.attempts
+                totalOk += a.correct
+                totalBad += a.wrong
+            }
+        }
+        var mastered = 0
+        var weak = 0
+        snap.memory.forEach { (qid, m) ->
+            if (bank.byId.containsKey(qid)) {
+                if (m.box >= 3) mastered++ else if (m.wrong > 0 || m.box == 0) weak++
+            }
+        }
+        val acc = if (totalAtt > 0) ((totalOk * 100f) / totalAtt).roundToInt().coerceIn(0, 100) else 0
+        val coverage = if (bank.allQuestions.isNotEmpty()) {
+            ((attemptedQs + snap.reads.size).toFloat() / bank.allQuestions.size * 100f).coerceIn(0f, 100f)
+        } else 0f
+        val readiness = (acc * 0.65f + coverage * 0.35f).roundToInt().coerceIn(0, 100)
+        val today = snap.dailyCounts[SscSyncedProgressStore.todayDateKey()] ?: 0
+        return OverallProgressStats(
+            totalQuestions = bank.allQuestions.size,
+            attemptedQuestions = attemptedQs,
+            totalAttempts = totalAtt,
+            totalCorrect = totalOk,
+            totalWrong = totalBad,
+            masteredCount = mastered,
+            weakCount = weak,
+            readCount = snap.reads.count { bank.byId.containsKey(it) },
+            bookmarkCount = snap.bookmarks.count { bank.byId.containsKey(it) },
+            todayCount = today,
+            accuracy = acc,
+            readiness = readiness,
+        )
+    }
+
+    // ---- Navigation ----
+
+    fun navigateTo(screen: SscSubScreen, clearStack: Boolean = false) {
+        _uiState.update { st ->
+            if (st.currentScreen == screen) return@update st
+            val nextStack = if (clearStack) emptyList() else st.screenStack + st.currentScreen
+            st.copy(currentScreen = screen, screenStack = nextStack, aiGlobalError = null)
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        val st = _uiState.value
+        if (st.currentScreen == SscSubScreen.DASHBOARD) return false
+        if (st.currentScreen == SscSubScreen.DIAG_EXAM) {
+            stopDiagTimer()
+            _uiState.update { it.copy(activeDiagExam = null) }
+        }
+        val stack = st.screenStack
+        if (stack.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    currentScreen = stack.last(),
+                    screenStack = stack.dropLast(1),
+                    aiGlobalError = null
+                )
+            }
+        } else {
+            _uiState.update { it.copy(currentScreen = SscSubScreen.DASHBOARD, screenStack = emptyList()) }
+        }
+        return true
+    }
+
+    fun openSubject(subjectIndex: Int) {
+        _uiState.update { it.copy(selectedSubjectIndex = subjectIndex) }
+        navigateTo(SscSubScreen.SUBJECT_CHAPTERS)
+    }
+
+    fun openChapterReader(subjectIndex: Int, chapterIndex: Int) {
+        _uiState.update {
+            it.copy(selectedSubjectIndex = subjectIndex, selectedChapterIndex = chapterIndex)
+        }
+        navigateTo(SscSubScreen.READ_CHAPTER)
+    }
+
+    fun selectChapterForLab(subjectIndex: Int, chapterIndex: Int) {
+        _uiState.update {
+            it.copy(selectedSubjectIndex = subjectIndex, selectedChapterIndex = chapterIndex)
+        }
+    }
+
+    fun setAiTutorTab(tab: Int) {
+        _uiState.update { it.copy(aiTutorTab = tab.coerceIn(0, 3), aiGlobalError = null) }
+    }
+
+    fun toggleLanguage() {
+        _uiState.update { it.copy(lang = if (it.lang == "hi") "en" else "hi") }
+    }
+
+    fun dismissBanner() {
+        _uiState.update { it.copy(statusBanner = null, aiGlobalError = null) }
+    }
+
+    // ---- Cloud Sync ----
+
+    fun syncNow(preferCloudOnly: Boolean = false) {
+        if (_uiState.value.isSyncingNow) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingNow = true) }
+            val res = progressStore.syncNow(preferCloudOnly)
+            res.onSuccess { summary ->
+                val bank = _uiState.value.bank
+                val snap = progressStore.loadSnapshot()
+                if (bank != null) applyBankAndSnapshot(bank, snap)
+                _uiState.update {
+                    it.copy(
+                        isSyncingNow = false,
+                        statusBanner = "Sync complete: ${summary.uploadedCount} ↑ • ${summary.restoredCount} ↓"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSyncingNow = false,
+                        statusBanner = err.localizedMessage ?: "Sync failed. Google Sign-In check karein."
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Reading Helpers ----
+
+    fun toggleBookmark(qid: String) {
+        viewModelScope.launch { updateSnapshot(progressStore.toggleBookmark(qid)) }
+    }
+
+    fun markRead(qid: String, isRead: Boolean = true) {
+        viewModelScope.launch { updateSnapshot(progressStore.markRead(qid, isRead)) }
+    }
+
+    fun toggleKnown(qid: String) {
+        viewModelScope.launch { updateSnapshot(progressStore.toggleKnown(qid)) }
+    }
+
+    fun getDisplayQuestion(q: SscQuestion): SscQuestion {
+        val st = _uiState.value
+        if (st.lang != "en") return q
+        val en = st.bank?.englishMap?.get(q.id) ?: return q
+        val nextOpts = if (en.options.size == q.options.size) en.options else q.options
+        return q.copy(
+            prompt = en.prompt.ifBlank { q.prompt },
+            options = nextOpts,
+            explanation = en.explanation.ifBlank { q.explanation },
+            detail = en.detail.ifBlank { q.detail },
+            extra = en.extra.ifBlank { q.extra },
+            topicTag = en.topicTag.ifBlank { q.topicTag },
+        )
+    }
+
+    // ---- Quiz Builders & Runner ----
+
+    private fun toQuizItem(rawQ: SscQuestion): QuizSessionItem {
+        val q = getDisplayQuestion(rawQ)
+        val order = q.options.indices.shuffled(Random(System.nanoTime() xor q.id.hashCode().toLong()))
+        return QuizSessionItem(
+            id = q.id,
+            si = q.subjectIndex,
+            gi = q.chapterIndex,
+            isComp = q.isComp,
+            sectionLabel = q.sectionLabel,
+            prompt = q.prompt,
+            options = q.options,
+            shuffledOrder = order,
+            explanation = q.explanation,
+            detail = q.detail,
+            extra = q.extra,
+            pageLabel = q.pageLabel,
+            refLabel = q.refLabel,
+        )
+    }
+
+    fun startSubjectQuiz(subjectIndex: Int, limit: Int = 20, mode: String = "smart") {
+        val bank = _uiState.value.bank ?: return
+        val snap = _uiState.value.progress
+        val pool = bank.bySubject.getOrNull(subjectIndex).orEmpty()
+        if (pool.isEmpty()) return
+        val subjName = bank.subjects.getOrNull(subjectIndex)?.name ?: "Subject"
+        val picked = pickSmartPool(pool, snap, mode, limit)
+        launchQuizSession(
+            title = "$subjName · ${mode.replace('_', ' ').uppercase()}",
+            items = picked.map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
+    fun startChapterQuiz(subjectIndex: Int, chapterIndex: Int, limit: Int = 25) {
+        val bank = _uiState.value.bank ?: return
+        val chap = bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
+        if (chap.isEmpty()) return
+        val chapName = bank.subjects.getOrNull(subjectIndex)?.chapters?.getOrNull(chapterIndex)?.name ?: "Chapter"
+        launchQuizSession(
+            title = chapName,
+            items = chap.shuffled().take(limit).map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
+    fun startSmartMixedQuiz(mode: String = "weak", limit: Int = 20) {
+        val bank = _uiState.value.bank ?: return
+        val snap = _uiState.value.progress
+        val picked = pickSmartPool(bank.allQuestions, snap, mode, limit)
+        val label = when (mode) {
+            "weak" -> "Weak Questions Rescue"
+            "bookmarked" -> "Bookmarked Revision"
+            "easy_boost" -> "Easy Boost Quick Quiz"
+            "comp" -> "Computer Awareness Mix"
+            else -> "Smart GK + Computer Mix"
+        }
+        launchQuizSession(
+            title = label,
+            items = picked.map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
+    private fun pickSmartPool(
+        source: List<SscQuestion>,
+        snap: SscProgressSnapshot,
+        mode: String,
+        limit: Int,
+    ): List<SscQuestion> {
+        val filtered = when (mode) {
+            "weak", "weak_quiz" -> source.filter { q ->
+                val m = snap.memory[q.id]
+                val a = snap.attempts[q.id]
+                (m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)
+            }.ifEmpty { source }
+            "bookmarked" -> source.filter { it.id in snap.bookmarks }.ifEmpty { source }
+            "easy_boost" -> source.filter { q ->
+                val m = snap.memory[q.id]
+                m != null && m.box >= 1 && m.box < 3
+            }.ifEmpty { source }
+            "comp" -> source.filter { it.isComp }.ifEmpty { source }
+            else -> source
+        }
+        return filtered.shuffled().take(limit.coerceIn(1, filtered.size))
+    }
+
+    fun launchFixQuiz(filter: String = "all") {
+        val bank = _uiState.value.bank ?: return
+        val pack = _uiState.value.progress.fixPack ?: return
+        val targets = pack.items.filter { it ->
+            if (it.fixed) return@filter false
+            when (filter) {
+                "wrong" -> it.origStatus == "bad"
+                "skip" -> it.origStatus == "skip"
+                "gk" -> !it.isComp
+                "comp" -> it.isComp
+                else -> true
+            }
+        }
+        val items = targets.mapNotNull { bank.byId[it.id] }.map(::toQuizItem)
+        if (items.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Iss filter me sab fixes complete ho gaye! 🎉") }
+            return
+        }
+        launchQuizSession(
+            title = "Fix Quiz · ${filter.uppercase()} (${items.size})",
+            items = items,
+            isFixQuiz = true,
+            returnScreen = SscSubScreen.FIXES,
+        )
+    }
+
+    fun launchCustomAiTest(test: AiCustomTest) {
+        val items = test.mcqs.mapIndexed { idx, m ->
+            val order = m.options.indices.shuffled(Random(System.nanoTime() + idx))
+            QuizSessionItem(
+                id = m.bankId ?: "${test.id}_q$idx",
+                si = test.si.coerceAtLeast(0),
+                gi = 0,
+                isComp = false,
+                sectionLabel = "AI Test · ${m.diff}",
+                prompt = m.prompt,
+                options = m.options,
+                shuffledOrder = order,
+                explanation = m.explanation,
+                detail = "",
+                extra = "",
+                pageLabel = "",
+                refLabel = test.title,
+            )
+        }
+        if (items.isEmpty()) return
+        launchQuizSession(
+            title = test.title,
+            items = items,
+            isCustomAiQuiz = true,
+            returnScreen = SscSubScreen.AI_TUTOR,
+        )
+    }
+
+    private fun launchQuizSession(
+        title: String,
+        items: List<QuizSessionItem>,
+        isFixQuiz: Boolean = false,
+        isCustomAiQuiz: Boolean = false,
+        returnScreen: SscSubScreen = SscSubScreen.DASHBOARD,
+    ) {
+        if (items.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                activeQuiz = ActiveQuizSession(
+                    title = title,
+                    items = items,
+                    returnScreen = returnScreen,
+                    isFixQuiz = isFixQuiz,
+                    isCustomAiQuiz = isCustomAiQuiz,
+                )
+            )
+        }
+        navigateTo(SscSubScreen.QUIZ)
+    }
+
+    fun answerQuizOption(origOptIdx: Int) {
+        val qState = _uiState.value.activeQuiz ?: return
+        if (qState.answered || qState.isFinished) return
+        val item = qState.items.getOrNull(qState.currentIndex) ?: return
+        val isOk = origOptIdx == 0
+        _uiState.update {
+            it.copy(
+                activeQuiz = qState.copy(
+                    selectedOrigIdx = origOptIdx,
+                    answered = true,
+                    correctCount = qState.correctCount + if (isOk) 1 else 0,
+                    wrongCount = qState.wrongCount + if (!isOk) 1 else 0,
+                )
+            )
+        }
+        if (!qState.isCustomAiQuiz || _uiState.value.bank?.byId?.containsKey(item.id) == true) {
+            viewModelScope.launch {
+                val (snap, newMast) = progressStore.recordAttempt(item.id, isOk)
+                updateSnapshot(snap)
+                if (newMast) {
+                    _uiState.update { st ->
+                        st.copy(
+                            activeQuiz = st.activeQuiz?.let { aq ->
+                                aq.copy(newlyMasteredCount = aq.newlyMasteredCount + 1)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun nextQuizQuestion() {
+        val qState = _uiState.value.activeQuiz ?: return
+        if (qState.currentIndex + 1 >= qState.items.size) {
+            _uiState.update { it.copy(activeQuiz = qState.copy(isFinished = true)) }
+        } else {
+            _uiState.update {
+                it.copy(
+                    activeQuiz = qState.copy(
+                        currentIndex = qState.currentIndex + 1,
+                        selectedOrigIdx = null,
+                        answered = false,
+                    )
+                )
+            }
+        }
+    }
+
+    fun exitQuiz() {
+        val target = _uiState.value.activeQuiz?.returnScreen ?: SscSubScreen.DASHBOARD
+        _uiState.update { it.copy(activeQuiz = null) }
+        navigateTo(target, clearStack = target == SscSubScreen.DASHBOARD)
+    }
+
+    // ---- 100-Marks Diagnostic Mock Test ----
+
+    fun updateDiagSetup(cfg: Diag100SetupConfig) {
+        _uiState.update { it.copy(diagSetup = cfg) }
+    }
+
+    fun startDiag100Test() {
+        val bank = _uiState.value.bank ?: return
+        val cfg = _uiState.value.diagSetup
+        val gkPool = bank.allQuestions.filter { !it.isComp }.shuffled()
+        val compPool = bank.allQuestions.filter { it.isComp }.shuffled()
+
+        val chosenRaw = when (cfg.scope) {
+            "gk" -> gkPool.take(cfg.count)
+            "comp" -> compPool.take(cfg.count)
+            else -> {
+                val compCount = if (cfg.count == 50) 10 else 20
+                val gkCount = cfg.count - compCount
+                (gkPool.take(gkCount) + compPool.take(compCount)).shuffled()
+            }
+        }
+        if (chosenRaw.isEmpty()) return
+        val perQ = if (cfg.count == 50) 2.0 else 1.0
+        val negPen = if (cfg.hasNeg) perQ * 0.25 else 0.0
+        val totalSec = if (cfg.count == 50) 45 * 60 else 60 * 60
+
+        _uiState.update {
+            it.copy(
+                activeDiagExam = ActiveDiag100Exam(
+                    count = chosenRaw.size,
+                    scope = cfg.scope,
+                    perQ = perQ,
+                    negPen = negPen,
+                    hasNeg = cfg.hasNeg,
+                    hasTimer = cfg.hasTimer,
+                    totalSeconds = totalSec,
+                    remainingSeconds = totalSec,
+                    items = chosenRaw.map(::toQuizItem),
+                )
+            )
+        }
+        startDiagTimer()
+        navigateTo(SscSubScreen.DIAG_EXAM)
+    }
+
+    private fun startDiagTimer() {
+        stopDiagTimer()
+        timerJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                val exam = _uiState.value.activeDiagExam ?: break
+                if (!exam.hasTimer) continue
+                if (exam.remainingSeconds <= 1) {
+                    submitDiag100Exam()
+                    break
+                }
+                _uiState.update {
+                    it.copy(activeDiagExam = exam.copy(remainingSeconds = exam.remainingSeconds - 1))
+                }
+            }
+        }
+    }
+
+    private fun stopDiagTimer() {
+        timerJob?.cancel()
+        timerJob = null
+    }
+
+    fun selectDiagAnswer(index: Int, origOptIdx: Int) {
+        _uiState.update { st ->
+            val exam = st.activeDiagExam ?: return@update st
+            st.copy(activeDiagExam = exam.copy(answers = exam.answers + (index to origOptIdx)))
+        }
+    }
+
+    fun clearDiagAnswer(index: Int) {
+        _uiState.update { st ->
+            val exam = st.activeDiagExam ?: return@update st
+            st.copy(activeDiagExam = exam.copy(answers = exam.answers - index))
+        }
+    }
+
+    fun toggleDiagReviewMark(index: Int) {
+        _uiState.update { st ->
+            val exam = st.activeDiagExam ?: return@update st
+            val next = if (index in exam.markedReview) exam.markedReview - index else exam.markedReview + index
+            st.copy(activeDiagExam = exam.copy(markedReview = next))
+        }
+    }
+
+    fun jumpToDiagQuestion(index: Int) {
+        _uiState.update { st ->
+            val exam = st.activeDiagExam ?: return@update st
+            st.copy(activeDiagExam = exam.copy(currentIndex = index.coerceIn(0, exam.items.lastIndex)))
+        }
+    }
+
+    fun submitDiag100Exam() {
+        val exam = _uiState.value.activeDiagExam ?: return
+        val bank = _uiState.value.bank ?: return
+        stopDiagTimer()
+
+        var ok = 0
+        var bad = 0
+        var skip = 0
+        var gkTot = 0; var gkOk = 0; var gkBad = 0; var gkSkip = 0
+        var coTot = 0; var coOk = 0; var coBad = 0; var coSkip = 0
+
+        data class SubAcc(var tot: Int = 0, var ok: Int = 0, var bad: Int = 0, var skip: Int = 0)
+        val bySub = HashMap<Int, SubAcc>()
+        val byChap = HashMap<String, Diag100WeakChapter>()
+        val review = ArrayList<Diag100ReviewItem>(exam.items.size)
+
+        exam.items.forEachIndexed { idx, item ->
+            val sel = exam.answers[idx]
+            val status = when {
+                sel == null -> "skip"
+                sel == 0 -> "ok"
+                else -> "bad"
+            }
+            when (status) {
+                "ok" -> ok++
+                "bad" -> bad++
+                else -> skip++
+            }
+            if (item.isComp) {
+                coTot++
+                if (status == "ok") coOk++ else if (status == "bad") coBad++ else coSkip++
+            } else {
+                gkTot++
+                if (status == "ok") gkOk++ else if (status == "bad") gkBad++ else gkSkip++
+            }
+            val sa = bySub.getOrPut(item.si) { SubAcc() }
+            sa.tot++
+            if (status == "ok") sa.ok++ else if (status == "bad") sa.bad++ else sa.skip++
+
+            if (status != "ok") {
+                val cKey = "${item.si}_${item.gi}"
+                val prev = byChap[cKey]
+                val sName = bank.subjects.getOrNull(item.si)?.name ?: "Subject"
+                val cName = bank.subjects.getOrNull(item.si)?.chapters?.getOrNull(item.gi)?.name ?: "Chapter"
+                byChap[cKey] = Diag100WeakChapter(
+                    si = item.si,
+                    gi = item.gi,
+                    subject = sName,
+                    chapter = cName,
+                    isComp = item.isComp,
+                    wrong = (prev?.wrong ?: 0) + if (status == "bad") 1 else 0,
+                    skipped = (prev?.skipped ?: 0) + if (status == "skip") 1 else 0,
+                    total = (prev?.total ?: 0) + 1,
+                )
+            }
+            review.add(
+                Diag100ReviewItem(
+                    id = item.id,
+                    si = item.si,
+                    gi = item.gi,
+                    isComp = item.isComp,
+                    status = status,
+                    selOrigIdx = sel ?: -1,
+                )
+            )
+        }
+
+        fun split(tot: Int, c: Int, w: Int, sk: Int): Diag100SectionSplit {
+            val raw = c * exam.perQ
+            val neg = w * exam.negPen
+            val score = ((raw - neg) * 100.0).roundToInt() / 100.0
+            val att = c + w
+            return Diag100SectionSplit(
+                total = tot,
+                correct = c,
+                wrong = w,
+                skipped = sk,
+                rawMarks = raw,
+                negMarks = neg,
+                score = score,
+                maxMarks = tot * exam.perQ,
+                accuracy = if (att > 0) ((c * 100f) / att).roundToInt() else 0,
+            )
+        }
+
+        val rawMarks = ok * exam.perQ
+        val negMarks = bad * exam.negPen
+        val finalScore = ((rawMarks - negMarks) * 100.0).roundToInt() / 100.0
+        val att = ok + bad
+        val accuracy = if (att > 0) ((ok * 100f) / att).roundToInt() else 0
+        val timeUsed = ((System.currentTimeMillis() - exam.startedAt) / 1000L).toInt().coerceAtLeast(1)
+
+        val subjStats = bySub.entries.map { (si, s) ->
+            val sObj = bank.subjects.getOrNull(si)
+            val sAtt = s.ok + s.bad
+            Diag100SubjectStat(
+                si = si,
+                name = sObj?.name ?: "Subject $si",
+                isComp = sObj?.isComp == true,
+                total = s.tot,
+                correct = s.ok,
+                wrong = s.bad,
+                skipped = s.skip,
+                score = ((s.ok * exam.perQ - s.bad * exam.negPen) * 100.0).roundToInt() / 100.0,
+                maxMarks = s.tot * exam.perQ,
+                accuracy = if (sAtt > 0) ((s.ok * 100f) / sAtt).roundToInt() else 0,
+            )
+        }.sortedBy { it.accuracy }
+
+        val weakChaps = byChap.values
+            .sortedByDescending { it.wrong * 2 + it.skipped }
+            .take(10)
+
+        val report = Diag100Report(
+            id = "d100_${System.currentTimeMillis()}",
+            ts = System.currentTimeMillis(),
+            count = exam.count,
+            scope = exam.scope,
+            perQ = exam.perQ,
+            negPen = exam.negPen,
+            hasNeg = exam.hasNeg,
+            timeSec = timeUsed,
+            correct = ok,
+            wrong = bad,
+            skipped = skip,
+            rawMarks = rawMarks,
+            negMarks = negMarks,
+            score = finalScore,
+            accuracy = accuracy,
+            gk = split(gkTot, gkOk, gkBad, gkSkip),
+            comp = split(coTot, coOk, coBad, coSkip),
+            subjects = subjStats,
+            weakChaps = weakChaps,
+            review = review,
+        )
+
+        _uiState.update {
+            it.copy(
+                activeDiagExam = null,
+                viewedReportId = report.id,
+                currentScreen = SscSubScreen.DIAG_REPORT,
+                screenStack = listOf(SscSubScreen.DASHBOARD, SscSubScreen.DIAG_SETUP),
+            )
+        }
+
+        viewModelScope.launch {
+            // Update individual question attempt stats in synced store
+            review.forEach { r ->
+                if (r.status != "skip") {
+                    progressStore.recordAttempt(r.id, r.status == "ok", bumpDaily = true)
+                }
+            }
+            val snap = progressStore.saveDiag100Report(report)
+            updateSnapshot(snap)
+            // Automatically run Gemini AI prescription right after finishing the 100-marks test!
+            generateDiag100AiRx(report)
+        }
+    }
+
+    fun openDiagReport(reportId: String) {
+        _uiState.update { it.copy(viewedReportId = reportId, diagAiError = null) }
+        navigateTo(SscSubScreen.DIAG_REPORT)
+    }
+
+    fun generateDiag100AiRx(report: Diag100Report) {
+        if (_uiState.value.isAnalyzingDiagId == report.id) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAnalyzingDiagId = report.id, diagAiError = null) }
+            try {
+                val rx = aiService.analyzeDiag100(report)
+                val snap = progressStore.updateDiag100AiRx(report.id, rx)
+                updateSnapshot(snap)
+                _uiState.update { it.copy(isAnalyzingDiagId = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isAnalyzingDiagId = null,
+                        diagAiError = e.localizedMessage ?: "AI analysis failed."
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Fixes Screen ----
+
+    fun toggleFixItem(qid: String) {
+        viewModelScope.launch { updateSnapshot(progressStore.toggleFixItem(qid)) }
+    }
+
+    fun toggleFixTask(tid: String) {
+        viewModelScope.launch { updateSnapshot(progressStore.toggleFixTask(tid)) }
+    }
+
+    fun rebuildFixesFromLatest() {
+        val latest = _uiState.value.progress.diagReports.firstOrNull() ?: return
+        viewModelScope.launch {
+            updateSnapshot(progressStore.rebuildFixesFromReport(latest))
+            _uiState.update { it.copy(statusBanner = "Latest test se Fix Report Card refreshed!") }
+        }
+    }
+
+    // ---- AI Explain Card (Per Question) ----
+
+    fun setExplainDepth(qid: String, depth: String) {
+        _uiState.update {
+            it.copy(aiExplainActiveDepth = it.aiExplainActiveDepth + (qid to depth))
+        }
+    }
+
+    fun requestAiExplain(q: QuizSessionItem, depth: String = "simple", forceRefresh: Boolean = false) {
+        val dKey = if (depth == "deep") "deep" else "simple"
+        setExplainDepth(q.id, dKey)
+        if (!forceRefresh && _uiState.value.progress.aiExplainCache[q.id]?.containsKey(dKey) == true) {
+            return
+        }
+        val loadingKey = "${q.id}:$dKey"
+        if (loadingKey in _uiState.value.aiExplainLoadingIds) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    aiExplainLoadingIds = it.aiExplainLoadingIds + loadingKey,
+                    aiExplainErrors = it.aiExplainErrors - q.id,
+                )
+            }
+            try {
+                val card = aiService.explainQuestion(
+                    promptText = q.prompt,
+                    options = q.options,
+                    correctAnswer = q.options.firstOrNull().orEmpty(),
+                    existingNote = listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString(" "),
+                    sectionLabel = q.sectionLabel,
+                    depth = dKey,
+                    lang = _uiState.value.lang,
+                )
+                val snap = progressStore.saveAiExplainCard(q.id, card)
+                updateSnapshot(snap)
+                _uiState.update { it.copy(aiExplainLoadingIds = it.aiExplainLoadingIds - loadingKey) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        aiExplainLoadingIds = it.aiExplainLoadingIds - loadingKey,
+                        aiExplainErrors = it.aiExplainErrors + (q.id to (e.localizedMessage ?: "AI Explain error"))
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestAiExplainForBankQuestion(rawQ: SscQuestion, depth: String = "simple", forceRefresh: Boolean = false) {
+        requestAiExplain(toQuizItem(rawQ), depth, forceRefresh)
+    }
+
+    // ---- Complete AI GK Tutor ----
+
+    private fun buildTelemetrySummary(): String {
+        val st = _uiState.value
+        val bank = st.bank ?: return "{}"
+        val ov = st.overallStats
+        val weakSubs = st.subjectStats.values
+            .filter { it.attempted > 0 }
+            .sortedBy { it.accuracy }
+            .take(5)
+            .map { "${bank.subjects.getOrNull(it.subjectIndex)?.name}: ${it.accuracy}% (${it.wrong} wrong)" }
+        val strongSubs = st.subjectStats.values
+            .filter { it.attempted > 0 }
+            .sortedByDescending { it.accuracy }
+            .take(3)
+            .map { "${bank.subjects.getOrNull(it.subjectIndex)?.name}: ${it.accuracy}%" }
+        return JSONObject().apply {
+            put("readiness", "${ov.readiness}%")
+            put("accuracy", "${ov.accuracy}%")
+            put("attempted", ov.attemptedQuestions)
+            put("mastered", ov.masteredCount)
+            put("weak", ov.weakCount)
+            put("today", ov.todayCount)
+            put("pendingFixes", st.progress.fixPack?.pendingCount ?: 0)
+            put("latestDiagScore", st.progress.diagReports.firstOrNull()?.score ?: "none")
+            put("weakSubjects", JSONArray(weakSubs))
+            put("strongSubjects", JSONArray(strongSubs))
+        }.toString()
+    }
+
+    fun generateDailyPlan() {
+        if (_uiState.value.isGeneratingPlan) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingPlan = true, aiGlobalError = null) }
+            try {
+                val plan = aiService.generateDailyPlan(buildTelemetrySummary())
+                updateSnapshot(progressStore.saveAiPlan(plan))
+                _uiState.update { it.copy(isGeneratingPlan = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingPlan = false,
+                        aiGlobalError = e.localizedMessage ?: "Plan generate nahi ho paya."
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateCustomAiTest(subjectIndex: Int, topic: String, difficulty: String, count: Int) {
+        if (_uiState.value.isGeneratingTest) return
+        val bank = _uiState.value.bank ?: return
+        val subjName = if (subjectIndex < 0) "SSC GK + Computer Mix" else bank.subjects.getOrNull(subjectIndex)?.name ?: "SSC GK"
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingTest = true, aiGlobalError = null) }
+            try {
+                val test = aiService.generateCustomTest(
+                    subjectName = subjName,
+                    subjectIndex = subjectIndex.coerceAtLeast(0),
+                    topic = topic,
+                    difficulty = difficulty,
+                    count = count,
+                    telemetryContext = buildTelemetrySummary(),
+                )
+                updateSnapshot(progressStore.saveAiCustomTest(test))
+                _uiState.update { it.copy(isGeneratingTest = false, statusBanner = "AI Test ready: ${test.title}") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingTest = false,
+                        aiGlobalError = e.localizedMessage ?: "AI Test generate nahi ho paya."
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendChatMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || _uiState.value.isChatting) return
+        val userMsg = AiChatMessage(role = "user", text = clean)
+        val updatedHistory = _uiState.value.progress.aiChat + userMsg
+        viewModelScope.launch {
+            _uiState.update { it.copy(isChatting = true, aiGlobalError = null) }
+            updateSnapshot(progressStore.saveAiChat(updatedHistory))
+            try {
+                val reply = aiService.chatWithTutor(buildTelemetrySummary(), updatedHistory)
+                updateSnapshot(progressStore.saveAiChat(updatedHistory + reply))
+                _uiState.update { it.copy(isChatting = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isChatting = false,
+                        aiGlobalError = e.localizedMessage ?: "Tutor reply nahi aa paya."
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearChatHistory() {
+        viewModelScope.launch { updateSnapshot(progressStore.saveAiChat(emptyList())) }
+    }
+
+    fun generateChapterLabPack(subjectIndex: Int, chapterIndex: Int) {
+        val bank = _uiState.value.bank ?: return
+        val key = "${subjectIndex}_$chapterIndex"
+        if (_uiState.value.isGeneratingChapKey == key) return
+        val subj = bank.subjects.getOrNull(subjectIndex) ?: return
+        val chap = subj.chapters.getOrNull(chapterIndex) ?: return
+        val samples = bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
+            .filter { (_uiState.value.progress.attempts[it.id]?.wrong ?: 0) > 0 }
+            .ifEmpty { bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty() }
+            .take(5)
+            .map { it.prompt }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingChapKey = key, aiGlobalError = null) }
+            try {
+                val pack = aiService.generateChapterPack(key, subj.name, chap.name, samples)
+                updateSnapshot(progressStore.saveAiChapterPack(pack))
+                _uiState.update { it.copy(isGeneratingChapKey = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingChapKey = null,
+                        aiGlobalError = e.localizedMessage ?: "Chapter Lab generate nahi ho paya."
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        stopDiagTimer()
+        super.onCleared()
+    }
+}

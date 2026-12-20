@@ -20,6 +20,7 @@ enum class AppDestination {
     PERSONALIZE,
     CAPTURE_VAULT,
     HTML_STUDIO,
+    SSC_TUTOR,
 }
 
 enum class CanvasWorkspaceMode(val label: String) {

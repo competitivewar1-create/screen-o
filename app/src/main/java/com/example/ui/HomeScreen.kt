@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
@@ -212,6 +213,7 @@ fun HomeScreen(
     onOpenScreenAnnotation: () -> Unit = {},
     onImportPdfFromHome: () -> Unit = { onSelectTab(HomeTab.PDF_STUDIO) },
     onOpenHtmlStudio: () -> Unit = { onSelectTab(HomeTab.HTML_STUDIO) },
+    onOpenSscTutor: () -> Unit = {},
     onImportHtmlFromHome: () -> Unit = { onSelectTab(HomeTab.HTML_STUDIO) },
     onAnnotateScreenshot: () -> Unit,
     onResumeDraft: () -> Unit,
@@ -341,6 +343,7 @@ fun HomeScreen(
                                 onImportPdfFromHome = onImportPdfFromHome,
                                 onOpenPdfTab = { onSelectTab(HomeTab.PDF_STUDIO) },
                                 onOpenHtmlStudio = onOpenHtmlStudio,
+                                onOpenSscTutor = onOpenSscTutor,
                                 onImportHtmlFromHome = onImportHtmlFromHome,
                                 onAnnotateScreenshot = onAnnotateScreenshot,
                                 onOpenCaptureVault = onOpenCaptureVault,
@@ -479,6 +482,7 @@ private fun DashboardContent(
     onImportPdfFromHome: () -> Unit,
     onOpenPdfTab: () -> Unit,
     onOpenHtmlStudio: () -> Unit,
+    onOpenSscTutor: () -> Unit,
     onImportHtmlFromHome: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onOpenCaptureVault: () -> Unit,
@@ -949,6 +953,61 @@ private fun DashboardContent(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    // Native SSC + Computer AI Tutor Card (No HTML / WebView needed!)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onOpenSscTutor)
+                            .testTag("home_ssc_native_tutor_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "SSC Computer AI Tutor",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "SSC + Computer AI Tutor",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Native • 10,519 Qs • 100-Marks Test • Fix Card • Cloud Sync",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Open native SSC tutor",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }

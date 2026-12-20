@@ -1,0 +1,1063 @@
+package com.example.data.ssc
+
+import android.content.Context
+import com.example.cloud.CloudSyncSummary
+import com.example.cloud.CloudSyncUiState
+import com.example.cloud.HtmlCloudSyncManager
+import com.example.data.LocalStudySuiteRepository
+import com.example.data.local.HtmlDocumentDao
+import com.example.data.local.HtmlDocumentEntity
+import com.example.data.local.PanDrawDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Single source of truth for SSC + Computer progress inside the Android app.
+ * Reads and writes the EXACT p1_* and r_* keys inside HtmlDocumentEntity.savedLocalStorageJson
+ * for asset://ssc_master_workspace.html so Native Compose, HTML Viewer, and the GitHub Pages
+ * website share 100% live bidirectional sync via HtmlCloudSyncManager.
+ */
+class SscSyncedProgressStore(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val db = PanDrawDatabase.getInstance(appContext)
+    private val htmlDao: HtmlDocumentDao = db.htmlDocumentDao()
+    private val syncManager = HtmlCloudSyncManager.getInstance(appContext)
+    private val writeMutex = Mutex()
+
+    val syncState: StateFlow<CloudSyncUiState> = syncManager.syncState
+    val lastCloudSyncAt: StateFlow<Long> = syncManager.lastCloudSyncAt
+
+    private suspend fun ensureEntity(): HtmlDocumentEntity {
+        val existing = htmlDao.getBySourceUri(SscQuestionBankRepository.BUNDLED_SOURCE_URI)
+        if (existing != null) return existing
+        val synced = runCatching {
+            LocalStudySuiteRepository(
+                context = appContext,
+                notebookDao = db.notebookDao(),
+                pdfDao = db.pdfDocumentDao(),
+                studyDao = db.studySessionDao(),
+                drawingDao = db.savedDrawingDao(),
+                htmlDao = db.htmlDocumentDao(),
+            ).syncBundledHtmlWorkspace()
+        }.getOrNull()
+        if (synced != null) return synced
+        val now = System.currentTimeMillis()
+        val id = htmlDao.upsert(
+            HtmlDocumentEntity(
+                title = "SSC मास्टर (GK + Computer)",
+                filePath = "",
+                sourceUri = SscQuestionBankRepository.BUNDLED_SOURCE_URI,
+                savedLocalStorageJson = "{}",
+                createdAt = now,
+                updatedAt = now,
+            )
+        )
+        return htmlDao.getById(id) ?: HtmlDocumentEntity(
+            id = id,
+            title = "SSC मास्टर (GK + Computer)",
+            filePath = "",
+            sourceUri = SscQuestionBankRepository.BUNDLED_SOURCE_URI,
+            savedLocalStorageJson = "{}",
+            createdAt = now,
+            updatedAt = now,
+        )
+    }
+
+    suspend fun loadSnapshot(): SscProgressSnapshot = withContext(Dispatchers.IO) {
+        val entity = ensureEntity()
+        decodeSnapshot(entity.savedLocalStorageJson)
+    }
+
+    suspend fun syncNow(preferCloudOnly: Boolean = false): Result<CloudSyncSummary> = withContext(Dispatchers.IO) {
+        ensureEntity()
+        syncManager.syncAllNow(htmlDao, preferCloudOnly)
+    }
+
+    private suspend fun mutateRawStorage(mutator: (JSONObject) -> Unit): SscProgressSnapshot =
+        writeMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val entity = ensureEntity()
+                val root = runCatching { JSONObject(entity.savedLocalStorageJson.ifBlank { "{}" }) }
+                    .getOrDefault(JSONObject())
+                mutator(root)
+                val nextJson = root.toString()
+                val now = System.currentTimeMillis()
+                val nextInteractions = entity.interactionCount + 1
+                htmlDao.updateProgress(
+                    id = entity.id,
+                    scrollY = entity.lastScrollY,
+                    scrollPercent = entity.scrollPercent,
+                    localStorageJson = nextJson,
+                    domStateJson = entity.savedDomStateJson,
+                    bookmarksJson = entity.bookmarksJson,
+                    notesText = entity.notesText,
+                    readerTheme = entity.readerTheme,
+                    zoomPercent = entity.zoomPercent,
+                    interactionCount = nextInteractions,
+                    updatedAt = now,
+                )
+                val updated = entity.copy(
+                    savedLocalStorageJson = nextJson,
+                    interactionCount = nextInteractions,
+                    updatedAt = now,
+                )
+                syncManager.scheduleUpload(updated)
+                decodeSnapshot(nextJson)
+            }
+        }
+
+    suspend fun recordAttempt(
+        qid: String,
+        ok: Boolean,
+        bumpDaily: Boolean = true,
+    ): Pair<SscProgressSnapshot, Boolean> {
+        var newlyMastered = false
+        val snap = mutateRawStorage { root ->
+            val att = getInnerObj(root, KEY_ATT)
+            val aItem = att.optJSONObject(qid) ?: JSONObject()
+            val prevA = aItem.optInt("a", 0)
+            val prevC = aItem.optInt("c", 0)
+            val prevW = aItem.optInt("w", 0)
+            val now = System.currentTimeMillis()
+            aItem.put("a", prevA + 1)
+            if (ok) {
+                aItem.put("c", prevC + 1)
+                aItem.put("l", 1)
+                autoClearFixInRoot(root, qid, now)
+            } else {
+                aItem.put("w", prevW + 1)
+                aItem.put("l", 0)
+            }
+            aItem.put("t", now)
+            att.put(qid, aItem)
+            root.put(KEY_ATT, att.toString())
+
+            val mem = getInnerObj(root, KEY_MEM)
+            val mItem = mem.optJSONObject(qid)
+            if (ok) {
+                if (mItem != null && mItem.optInt("b", 0) < 3) {
+                    val nb = mItem.optInt("b", 0) + 1
+                    mItem.put("b", nb)
+                    mItem.put("c", mItem.optInt("c", 0) + 1)
+                    mItem.put("t", now)
+                    mem.put(qid, mItem)
+                    if (nb >= 3) newlyMastered = true
+                } else if (mItem == null) {
+                    // Promote clean first-time correct into box 1 (matches steady native progress)
+                    val first = JSONObject().put("b", 1).put("w", 0).put("c", 1).put("t", now)
+                    mem.put(qid, first)
+                }
+            } else {
+                val next = mItem ?: JSONObject()
+                next.put("b", 0)
+                next.put("w", next.optInt("w", 0) + 1)
+                next.put("c", next.optInt("c", 0))
+                next.put("t", now)
+                mem.put(qid, next)
+            }
+            root.put(KEY_MEM, mem.toString())
+
+            if (bumpDaily) {
+                val daily = getInnerObj(root, KEY_DAILY)
+                val todayKey = todayDateKey()
+                daily.put(todayKey, daily.optInt(todayKey, 0) + 1)
+                root.put(KEY_DAILY, daily.toString())
+            }
+        }
+        return snap to newlyMastered
+    }
+
+    suspend fun toggleBookmark(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val bm = getInnerObj(root, KEY_BM)
+        if (bm.has(qid)) bm.remove(qid) else bm.put(qid, 1)
+        root.put(KEY_BM, bm.toString())
+    }
+
+    suspend fun markRead(qid: String, isRead: Boolean = true): SscProgressSnapshot = mutateRawStorage { root ->
+        val rd = getInnerObj(root, KEY_READ)
+        if (isRead) rd.put(qid, 1) else rd.remove(qid)
+        root.put(KEY_READ, rd.toString())
+    }
+
+    suspend fun toggleKnown(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val know = getInnerObj(root, KEY_KNOW)
+        if (know.has(qid)) know.remove(qid) else know.put(qid, 1)
+        root.put(KEY_KNOW, know.toString())
+    }
+
+    suspend fun saveDiag100Report(report: Diag100Report): SscProgressSnapshot = mutateRawStorage { root ->
+        val arr = getInnerArr(root, KEY_DIAG100)
+        val out = JSONArray()
+        out.put(encodeDiagReport(report))
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            if (item.optString("id") != report.id && out.length() < 10) {
+                out.put(item)
+            }
+        }
+        root.put(KEY_DIAG100, out.toString())
+
+        // Also build and save the dedicated Latest Test Fix Pack
+        val fixPack = buildFixPackFromReport(report)
+        root.put(KEY_FIXES, encodeFixPack(fixPack).toString())
+    }
+
+    suspend fun updateDiag100AiRx(testId: String, rx: Diag100Rx): SscProgressSnapshot = mutateRawStorage { root ->
+        val arr = getInnerArr(root, KEY_DIAG100)
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            if (item.optString("id") == testId) {
+                item.put("aiRx", encodeDiagRx(rx))
+                break
+            }
+        }
+        root.put(KEY_DIAG100, arr.toString())
+
+        val rawFix = getInnerObjOrNull(root, KEY_FIXES)
+        if (rawFix != null && rawFix.optString("testId") == testId) {
+            val prevDone = mutableSetOf<String>()
+            val prevTasks = rawFix.optJSONArray("tasks")
+            if (prevTasks != null) {
+                for (i in 0 until prevTasks.length()) {
+                    val t = prevTasks.optJSONObject(i) ?: continue
+                    if (t.optBoolean("done", false)) prevDone.add(t.optString("topic"))
+                }
+            }
+            val nextTasks = JSONArray()
+            rx.mustStudyNow.forEachIndexed { idx, p ->
+                nextTasks.put(
+                    JSONObject().apply {
+                        put("tid", "tk_$idx")
+                        put("topic", p.topic)
+                        put("subject", p.subject)
+                        put("subjectIndex", p.subjectIndex)
+                        put("priority", p.priority)
+                        put("why", p.why)
+                        put("how", p.howToStudy)
+                        put("done", p.topic in prevDone)
+                    }
+                )
+            }
+            rawFix.put("tasks", nextTasks)
+            rawFix.put("updatedAt", System.currentTimeMillis())
+            root.put(KEY_FIXES, rawFix.toString())
+        }
+    }
+
+    suspend fun rebuildFixesFromReport(report: Diag100Report): SscProgressSnapshot = mutateRawStorage { root ->
+        root.put(KEY_FIXES, encodeFixPack(buildFixPackFromReport(report)).toString())
+    }
+
+    suspend fun toggleFixItem(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val pack = getInnerObjOrNull(root, KEY_FIXES) ?: return@mutateRawStorage
+        val items = pack.optJSONArray("items") ?: return@mutateRawStorage
+        val now = System.currentTimeMillis()
+        for (i in 0 until items.length()) {
+            val it = items.optJSONObject(i) ?: continue
+            if (it.optString("id") == qid) {
+                val next = !it.optBoolean("fixed", false)
+                it.put("fixed", next)
+                it.put("fixedAt", if (next) now else 0L)
+                pack.put("updatedAt", now)
+                break
+            }
+        }
+        root.put(KEY_FIXES, pack.toString())
+    }
+
+    suspend fun toggleFixTask(tid: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val pack = getInnerObjOrNull(root, KEY_FIXES) ?: return@mutateRawStorage
+        val tasks = pack.optJSONArray("tasks") ?: return@mutateRawStorage
+        for (i in 0 until tasks.length()) {
+            val t = tasks.optJSONObject(i) ?: continue
+            if (t.optString("tid") == tid) {
+                t.put("done", !t.optBoolean("done", false))
+                pack.put("updatedAt", System.currentTimeMillis())
+                break
+            }
+        }
+        root.put(KEY_FIXES, pack.toString())
+    }
+
+    suspend fun saveAiExplainCard(qid: String, card: AiExplainCard): SscProgressSnapshot = mutateRawStorage { root ->
+        val cache = getInnerObj(root, KEY_AI_EXP)
+        val slot = cache.optJSONObject(qid) ?: JSONObject()
+        val depthKey = if (card.depth == "deep") "deep" else "simple"
+        slot.put(
+            depthKey,
+            JSONObject().apply {
+                put("depth", depthKey)
+                put("ts", card.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis())
+                put("data", encodeAiExplain(card))
+            }
+        )
+        cache.put(qid, slot)
+        root.put(KEY_AI_EXP, cache.toString())
+    }
+
+    suspend fun saveAiCustomTest(test: AiCustomTest): SscProgressSnapshot = mutateRawStorage { root ->
+        val arr = getInnerArr(root, KEY_AI_TESTS)
+        val out = JSONArray()
+        out.put(encodeAiCustomTest(test))
+        for (i in 0 until arr.length()) {
+            if (out.length() >= 15) break
+            val item = arr.optJSONObject(i) ?: continue
+            if (item.optString("id") != test.id) out.put(item)
+        }
+        root.put(KEY_AI_TESTS, out.toString())
+    }
+
+    suspend fun saveAiChat(messages: List<AiChatMessage>): SscProgressSnapshot = mutateRawStorage { root ->
+        val out = JSONArray()
+        messages.takeLast(24).forEach { m ->
+            out.put(
+                JSONObject().apply {
+                    put("role", m.role)
+                    put("text", m.text)
+                    put("followUps", JSONArray(m.followUps))
+                    put("ts", m.ts)
+                }
+            )
+        }
+        root.put(KEY_AI_CHAT, out.toString())
+    }
+
+    suspend fun saveAiPlan(plan: AiTutorPlan): SscProgressSnapshot = mutateRawStorage { root ->
+        val blocks = JSONArray()
+        plan.blocks.forEach { b ->
+            blocks.put(
+                JSONObject().apply {
+                    put("label", b.label)
+                    put("minutes", b.minutes)
+                    put("mode", b.mode)
+                    put("subjectIndex", b.subjectIndex)
+                    put("chapterHint", b.chapterHint)
+                    put("goal", b.goal)
+                }
+            )
+        }
+        val obj = JSONObject().apply {
+            put("greeting", plan.greeting)
+            put("focusReason", plan.focusReason)
+            put("totalMinutes", plan.totalMinutes)
+            put("blocks", blocks)
+            put("ts", plan.ts)
+        }
+        root.put(KEY_AI_PLAN, obj.toString())
+    }
+
+    suspend fun saveAiChapterPack(pack: AiChapterPack): SscProgressSnapshot = mutateRawStorage { root ->
+        val all = getInnerObj(root, KEY_AI_CHAP)
+        val mcqs = JSONArray()
+        pack.mcqs.forEach { m ->
+            mcqs.put(
+                JSONObject().apply {
+                    put("p", m.prompt)
+                    put("o", JSONArray(m.options))
+                    put("e", m.explanation)
+                }
+            )
+        }
+        all.put(
+            pack.key,
+            JSONObject().apply {
+                put("facts", JSONArray(pack.facts))
+                put("mcqs", mcqs)
+                put("ts", pack.ts)
+            }
+        )
+        root.put(KEY_AI_CHAP, all.toString())
+    }
+
+    suspend fun saveAiCoachReport(rawJson: String): SscProgressSnapshot = mutateRawStorage { root ->
+        root.put(KEY_AI_REPORT, rawJson)
+    }
+
+    fun buildFixPackFromReport(report: Diag100Report): FixPack {
+        val items = report.review
+            .filter { it.status == "bad" || it.status == "skip" }
+            .map { r ->
+                FixItem(
+                    id = r.id,
+                    si = r.si,
+                    gi = r.gi,
+                    isComp = r.isComp,
+                    origStatus = r.status,
+                    selOrigIdx = r.selOrigIdx,
+                    fixed = false,
+                    fixedAt = 0L,
+                )
+            }
+        val tasks = report.aiRx?.mustStudyNow.orEmpty().mapIndexed { idx, x ->
+            FixTask(
+                tid = "tk_$idx",
+                topic = x.topic,
+                subject = x.subject,
+                subjectIndex = x.subjectIndex,
+                priority = x.priority.ifBlank { "High" },
+                why = x.why,
+                how = x.howToStudy,
+                done = false,
+            )
+        }
+        return FixPack(
+            testId = report.id,
+            testTs = report.ts,
+            score = report.score,
+            count = report.count,
+            scope = report.scope,
+            gk = report.gk,
+            comp = report.comp,
+            items = items,
+            tasks = tasks,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    private fun autoClearFixInRoot(root: JSONObject, qid: String, now: Long) {
+        val pack = getInnerObjOrNull(root, KEY_FIXES) ?: return
+        val items = pack.optJSONArray("items") ?: return
+        var changed = false
+        for (i in 0 until items.length()) {
+            val it = items.optJSONObject(i) ?: continue
+            if (it.optString("id") == qid && !it.optBoolean("fixed", false)) {
+                it.put("fixed", true)
+                it.put("fixedAt", now)
+                changed = true
+            }
+        }
+        if (changed) {
+            pack.put("updatedAt", now)
+            root.put(KEY_FIXES, pack.toString())
+        }
+    }
+
+    private fun decodeSnapshot(json: String): SscProgressSnapshot {
+        val root = runCatching { JSONObject(json.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        val attempts = HashMap<String, AttemptStat>()
+        getInnerObjOrNull(root, KEY_ATT)?.let { obj ->
+            obj.keys().forEach { k ->
+                obj.optJSONObject(k)?.let { v ->
+                    attempts[k] = AttemptStat(
+                        attempts = v.optInt("a", 0),
+                        correct = v.optInt("c", 0),
+                        wrong = v.optInt("w", 0),
+                        lastOk = v.optInt("l", 0),
+                        timestamp = v.optLong("t", 0L),
+                    )
+                }
+            }
+        }
+
+        val memory = HashMap<String, MemoryStat>()
+        getInnerObjOrNull(root, KEY_MEM)?.let { obj ->
+            obj.keys().forEach { k ->
+                obj.optJSONObject(k)?.let { v ->
+                    memory[k] = MemoryStat(
+                        box = v.optInt("b", 0),
+                        wrong = v.optInt("w", 0),
+                        correct = v.optInt("c", 0),
+                        timestamp = v.optLong("t", 0L),
+                    )
+                }
+            }
+        }
+        // Merge r_box hints if present
+        getInnerObjOrNull(root, KEY_RBOX)?.let { obj ->
+            obj.keys().forEach { k ->
+                val v = obj.optJSONObject(k) ?: return@forEach
+                val b = v.optInt("b", 0)
+                val existing = memory[k]
+                if (existing == null || b > existing.box) {
+                    memory[k] = MemoryStat(
+                        box = b,
+                        wrong = existing?.wrong ?: 0,
+                        correct = existing?.correct ?: 0,
+                        timestamp = v.optLong("t", existing?.timestamp ?: 0L),
+                    )
+                }
+            }
+        }
+
+        val bookmarks = parseFlagSet(root, KEY_BM)
+        val reads = parseFlagSet(root, KEY_READ)
+        val known = parseFlagSet(root, KEY_KNOW)
+
+        val dailyCounts = HashMap<String, Int>()
+        getInnerObjOrNull(root, KEY_DAILY)?.let { obj ->
+            obj.keys().forEach { k -> dailyCounts[k] = obj.optInt(k, 0) }
+        }
+
+        val diagReports = ArrayList<Diag100Report>()
+        getInnerArrOrNull(root, KEY_DIAG100)?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { diagReports.add(decodeDiagReport(it)) }
+            }
+        }
+
+        val fixPack = getInnerObjOrNull(root, KEY_FIXES)?.let(::decodeFixPack)
+
+        val aiExplainCache = HashMap<String, Map<String, AiExplainCard>>()
+        getInnerObjOrNull(root, KEY_AI_EXP)?.let { obj ->
+            obj.keys().forEach { qid ->
+                val slot = obj.optJSONObject(qid) ?: return@forEach
+                val inner = HashMap<String, AiExplainCard>()
+                listOf("simple", "deep").forEach { dKey ->
+                    val entry = slot.optJSONObject(dKey) ?: return@forEach
+                    val dataObj = entry.optJSONObject("data") ?: return@forEach
+                    inner[dKey] = decodeAiExplain(dataObj, dKey, entry.optLong("ts", 0L))
+                }
+                if (inner.isNotEmpty()) aiExplainCache[qid] = inner
+            }
+        }
+
+        val aiCustomTests = ArrayList<AiCustomTest>()
+        getInnerArrOrNull(root, KEY_AI_TESTS)?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optJSONObject(i)?.let { aiCustomTests.add(decodeAiCustomTest(it)) }
+            }
+        }
+
+        val aiChat = ArrayList<AiChatMessage>()
+        getInnerArrOrNull(root, KEY_AI_CHAT)?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val fusArr = m.optJSONArray("followUps")
+                val fus = if (fusArr != null) {
+                    (0 until fusArr.length()).mapNotNull { fusArr.optString(it).takeIf(String::isNotBlank) }
+                } else emptyList()
+                aiChat.add(
+                    AiChatMessage(
+                        role = m.optString("role", "assistant"),
+                        text = m.optString("text", ""),
+                        followUps = fus,
+                        ts = m.optLong("ts", 0L),
+                    )
+                )
+            }
+        }
+
+        val aiPlan = getInnerObjOrNull(root, KEY_AI_PLAN)?.let { obj ->
+            val bArr = obj.optJSONArray("blocks") ?: JSONArray()
+            val blocks = (0 until bArr.length()).mapNotNull { idx ->
+                val b = bArr.optJSONObject(idx) ?: return@mapNotNull null
+                AiPlanBlock(
+                    label = b.optString("label", "Study Block"),
+                    minutes = b.optInt("minutes", 15),
+                    mode = b.optString("mode", "weak_quiz"),
+                    subjectIndex = b.optInt("subjectIndex", 0),
+                    chapterHint = b.optString("chapterHint", ""),
+                    goal = b.optString("goal", ""),
+                )
+            }
+            AiTutorPlan(
+                greeting = obj.optString("greeting", ""),
+                focusReason = obj.optString("focusReason", ""),
+                totalMinutes = obj.optInt("totalMinutes", 45),
+                blocks = blocks,
+                ts = obj.optLong("ts", 0L),
+            )
+        }
+
+        val aiChapterPacks = HashMap<String, AiChapterPack>()
+        getInnerObjOrNull(root, KEY_AI_CHAP)?.let { obj ->
+            obj.keys().forEach { key ->
+                val v = obj.optJSONObject(key) ?: return@forEach
+                val factsArr = v.optJSONArray("facts") ?: JSONArray()
+                val facts = (0 until factsArr.length()).mapNotNull { factsArr.optString(it).takeIf(String::isNotBlank) }
+                val mcqsArr = v.optJSONArray("mcqs") ?: JSONArray()
+                val mcqs = (0 until mcqsArr.length()).mapNotNull { idx ->
+                    val m = mcqsArr.optJSONObject(idx) ?: return@mapNotNull null
+                    val oArr = m.optJSONArray("o") ?: return@mapNotNull null
+                    val opts = (0 until oArr.length()).map { oArr.optString(it, "") }
+                    if (opts.size < 2) return@mapNotNull null
+                    AiGeneratedMcq(
+                        prompt = m.optString("p", ""),
+                        options = opts,
+                        explanation = m.optString("e", ""),
+                    )
+                }
+                aiChapterPacks[key] = AiChapterPack(key, facts, mcqs, v.optLong("ts", 0L))
+            }
+        }
+
+        val aiCoachReportJson = root.optString(KEY_AI_REPORT, "")
+
+        return SscProgressSnapshot(
+            attempts = attempts,
+            memory = memory,
+            bookmarks = bookmarks,
+            reads = reads,
+            known = known,
+            dailyCounts = dailyCounts,
+            diagReports = diagReports,
+            fixPack = fixPack,
+            aiExplainCache = aiExplainCache,
+            aiCustomTests = aiCustomTests,
+            aiChat = aiChat,
+            aiPlan = aiPlan,
+            aiChapterPacks = aiChapterPacks,
+            aiCoachReportJson = aiCoachReportJson,
+        )
+    }
+
+    private fun parseFlagSet(root: JSONObject, key: String): Set<String> {
+        val obj = getInnerObjOrNull(root, key) ?: return emptySet()
+        val set = HashSet<String>(obj.length() + 8)
+        obj.keys().forEach { k ->
+            if (obj.opt(k) != null && obj.optInt(k, 1) != 0) set.add(k)
+        }
+        return set
+    }
+
+    private fun getInnerObj(root: JSONObject, key: String): JSONObject =
+        getInnerObjOrNull(root, key) ?: JSONObject()
+
+    private fun getInnerObjOrNull(root: JSONObject, key: String): JSONObject? {
+        val raw = root.opt(key) ?: return null
+        return when (raw) {
+            is JSONObject -> raw
+            is String -> if (raw.isBlank()) null else runCatching { JSONObject(raw) }.getOrNull()
+            else -> null
+        }
+    }
+
+    private fun getInnerArr(root: JSONObject, key: String): JSONArray =
+        getInnerArrOrNull(root, key) ?: JSONArray()
+
+    private fun getInnerArrOrNull(root: JSONObject, key: String): JSONArray? {
+        val raw = root.opt(key) ?: return null
+        return when (raw) {
+            is JSONArray -> raw
+            is String -> if (raw.isBlank()) null else runCatching { JSONArray(raw) }.getOrNull()
+            else -> null
+        }
+    }
+
+    private fun encodeSplit(s: Diag100SectionSplit): JSONObject = JSONObject().apply {
+        put("total", s.total)
+        put("correct", s.correct)
+        put("wrong", s.wrong)
+        put("skipped", s.skipped)
+        put("rawMarks", s.rawMarks)
+        put("negMarks", s.negMarks)
+        put("score", s.score)
+        put("maxMarks", s.maxMarks)
+        put("accuracy", s.accuracy)
+    }
+
+    private fun decodeSplit(obj: JSONObject?): Diag100SectionSplit {
+        if (obj == null) return Diag100SectionSplit()
+        return Diag100SectionSplit(
+            total = obj.optInt("total", 0),
+            correct = obj.optInt("correct", 0),
+            wrong = obj.optInt("wrong", 0),
+            skipped = obj.optInt("skipped", 0),
+            rawMarks = obj.optDouble("rawMarks", 0.0),
+            negMarks = obj.optDouble("negMarks", 0.0),
+            score = obj.optDouble("score", 0.0),
+            maxMarks = obj.optDouble("maxMarks", 0.0),
+            accuracy = obj.optInt("accuracy", 0),
+        )
+    }
+
+    private fun encodeDiagRx(rx: Diag100Rx): JSONObject = JSONObject().apply {
+        put("headline", rx.headline)
+        put("marksToTarget", rx.marksToTarget)
+        put("verdict", rx.verdict)
+        put("mustStudyNow", JSONArray().apply {
+            rx.mustStudyNow.forEach { p ->
+                put(JSONObject().apply {
+                    put("topic", p.topic)
+                    put("subject", p.subject)
+                    put("subjectIndex", p.subjectIndex)
+                    put("priority", p.priority)
+                    put("why", p.why)
+                    put("howToStudy", p.howToStudy)
+                })
+            }
+        })
+        put("easyBoosters", JSONArray(rx.easyBoosters))
+        put("computerAdvice", rx.computerAdvice)
+        put("weekPlan", JSONArray().apply {
+            rx.weekPlan.forEach { d ->
+                put(JSONObject().apply {
+                    put("day", d.day)
+                    put("focus", d.focus)
+                })
+            }
+        })
+    }
+
+    private fun decodeDiagRx(obj: JSONObject): Diag100Rx {
+        val msArr = obj.optJSONArray("mustStudyNow") ?: JSONArray()
+        val ms = (0 until msArr.length()).mapNotNull { idx ->
+            val x = msArr.optJSONObject(idx) ?: return@mapNotNull null
+            Diag100PriorityItem(
+                topic = x.optString("topic", ""),
+                subject = x.optString("subject", ""),
+                subjectIndex = x.optInt("subjectIndex", 0),
+                priority = x.optString("priority", "High"),
+                why = x.optString("why", ""),
+                howToStudy = x.optString("howToStudy", ""),
+            ).takeIf { it.topic.isNotBlank() }
+        }
+        val ebArr = obj.optJSONArray("easyBoosters") ?: JSONArray()
+        val eb = (0 until ebArr.length()).mapNotNull { ebArr.optString(it).takeIf(String::isNotBlank) }
+        val wpArr = obj.optJSONArray("weekPlan") ?: JSONArray()
+        val wp = (0 until wpArr.length()).mapNotNull { idx ->
+            val d = wpArr.optJSONObject(idx) ?: return@mapNotNull null
+            Diag100WeekDay(d.optString("day", "Day ${idx + 1}"), d.optString("focus", ""))
+        }
+        return Diag100Rx(
+            headline = obj.optString("headline", ""),
+            marksToTarget = obj.optString("marksToTarget", ""),
+            verdict = obj.optString("verdict", ""),
+            mustStudyNow = ms,
+            easyBoosters = eb,
+            computerAdvice = obj.optString("computerAdvice", ""),
+            weekPlan = wp,
+        )
+    }
+
+    private fun encodeDiagReport(r: Diag100Report): JSONObject = JSONObject().apply {
+        put("id", r.id)
+        put("ts", r.ts)
+        put("count", r.count)
+        put("scope", r.scope)
+        put("perQ", r.perQ)
+        put("negPen", r.negPen)
+        put("hasNeg", r.hasNeg)
+        put("timeSec", r.timeSec)
+        put("correct", r.correct)
+        put("wrong", r.wrong)
+        put("skipped", r.skipped)
+        put("rawMarks", r.rawMarks)
+        put("negMarks", r.negMarks)
+        put("score", r.score)
+        put("accuracy", r.accuracy)
+        put("gk", encodeSplit(r.gk))
+        put("comp", encodeSplit(r.comp))
+        put("subjects", JSONArray().apply {
+            r.subjects.forEach { s ->
+                put(JSONObject().apply {
+                    put("si", s.si)
+                    put("name", s.name)
+                    put("isComp", s.isComp)
+                    put("total", s.total)
+                    put("correct", s.correct)
+                    put("wrong", s.wrong)
+                    put("skipped", s.skipped)
+                    put("score", s.score)
+                    put("maxMarks", s.maxMarks)
+                    put("accuracy", s.accuracy)
+                })
+            }
+        })
+        put("weakChaps", JSONArray().apply {
+            r.weakChaps.forEach { w ->
+                put(JSONObject().apply {
+                    put("si", w.si)
+                    put("gi", w.gi)
+                    put("subject", w.subject)
+                    put("chapter", w.chapter)
+                    put("isComp", w.isComp)
+                    put("wrong", w.wrong)
+                    put("skipped", w.skipped)
+                    put("total", w.total)
+                })
+            }
+        })
+        put("review", JSONArray().apply {
+            r.review.forEach { v ->
+                put(JSONObject().apply {
+                    put("id", v.id)
+                    put("si", v.si)
+                    put("gi", v.gi)
+                    put("isComp", v.isComp)
+                    put("status", v.status)
+                    put("selOrigIdx", v.selOrigIdx)
+                })
+            }
+        })
+        if (r.aiRx != null) put("aiRx", encodeDiagRx(r.aiRx))
+    }
+
+    private fun decodeDiagReport(obj: JSONObject): Diag100Report {
+        val subjArr = obj.optJSONArray("subjects") ?: JSONArray()
+        val subjects = (0 until subjArr.length()).mapNotNull { idx ->
+            val s = subjArr.optJSONObject(idx) ?: return@mapNotNull null
+            Diag100SubjectStat(
+                si = s.optInt("si", 0),
+                name = s.optString("name", ""),
+                isComp = s.optBoolean("isComp", false),
+                total = s.optInt("total", 0),
+                correct = s.optInt("correct", 0),
+                wrong = s.optInt("wrong", 0),
+                skipped = s.optInt("skipped", 0),
+                score = s.optDouble("score", 0.0),
+                maxMarks = s.optDouble("maxMarks", 0.0),
+                accuracy = s.optInt("accuracy", 0),
+            )
+        }
+        val wcArr = obj.optJSONArray("weakChaps") ?: JSONArray()
+        val weakChaps = (0 until wcArr.length()).mapNotNull { idx ->
+            val w = wcArr.optJSONObject(idx) ?: return@mapNotNull null
+            Diag100WeakChapter(
+                si = w.optInt("si", 0),
+                gi = w.optInt("gi", 0),
+                subject = w.optString("subject", ""),
+                chapter = w.optString("chapter", ""),
+                isComp = w.optBoolean("isComp", false),
+                wrong = w.optInt("wrong", 0),
+                skipped = w.optInt("skipped", 0),
+                total = w.optInt("total", 0),
+            )
+        }
+        val revArr = obj.optJSONArray("review") ?: JSONArray()
+        val review = (0 until revArr.length()).mapNotNull { idx ->
+            val v = revArr.optJSONObject(idx) ?: return@mapNotNull null
+            Diag100ReviewItem(
+                id = v.optString("id", ""),
+                si = v.optInt("si", 0),
+                gi = v.optInt("gi", 0),
+                isComp = v.optBoolean("isComp", false),
+                status = v.optString("status", "skip"),
+                selOrigIdx = v.optInt("selOrigIdx", -1),
+            ).takeIf { it.id.isNotBlank() }
+        }
+        return Diag100Report(
+            id = obj.optString("id", "d_${obj.optLong("ts", 0L)}"),
+            ts = obj.optLong("ts", 0L),
+            count = obj.optInt("count", 50),
+            scope = obj.optString("scope", "mix"),
+            perQ = obj.optDouble("perQ", 2.0),
+            negPen = obj.optDouble("negPen", 0.5),
+            hasNeg = obj.optBoolean("hasNeg", true),
+            timeSec = obj.optInt("timeSec", 0),
+            correct = obj.optInt("correct", 0),
+            wrong = obj.optInt("wrong", 0),
+            skipped = obj.optInt("skipped", 0),
+            rawMarks = obj.optDouble("rawMarks", 0.0),
+            negMarks = obj.optDouble("negMarks", 0.0),
+            score = obj.optDouble("score", 0.0),
+            accuracy = obj.optInt("accuracy", 0),
+            gk = decodeSplit(obj.optJSONObject("gk")),
+            comp = decodeSplit(obj.optJSONObject("comp")),
+            subjects = subjects,
+            weakChaps = weakChaps,
+            review = review,
+            aiRx = obj.optJSONObject("aiRx")?.let(::decodeDiagRx),
+        )
+    }
+
+    private fun encodeFixPack(p: FixPack): JSONObject = JSONObject().apply {
+        put("testId", p.testId)
+        put("testTs", p.testTs)
+        put("score", p.score)
+        put("count", p.count)
+        put("scope", p.scope)
+        put("gk", encodeSplit(p.gk))
+        put("comp", encodeSplit(p.comp))
+        put("items", JSONArray().apply {
+            p.items.forEach { it ->
+                put(JSONObject().apply {
+                    put("id", it.id)
+                    put("si", it.si)
+                    put("gi", it.gi)
+                    put("isComp", it.isComp)
+                    put("origStatus", it.origStatus)
+                    put("selOrigIdx", it.selOrigIdx)
+                    put("fixed", it.fixed)
+                    put("fixedAt", it.fixedAt)
+                })
+            }
+        })
+        put("tasks", JSONArray().apply {
+            p.tasks.forEach { t ->
+                put(JSONObject().apply {
+                    put("tid", t.tid)
+                    put("topic", t.topic)
+                    put("subject", t.subject)
+                    put("subjectIndex", t.subjectIndex)
+                    put("priority", t.priority)
+                    put("why", t.why)
+                    put("how", t.how)
+                    put("done", t.done)
+                })
+            }
+        })
+        put("updatedAt", p.updatedAt)
+    }
+
+    private fun decodeFixPack(obj: JSONObject): FixPack {
+        val itemsArr = obj.optJSONArray("items") ?: JSONArray()
+        val items = (0 until itemsArr.length()).mapNotNull { idx ->
+            val it = itemsArr.optJSONObject(idx) ?: return@mapNotNull null
+            FixItem(
+                id = it.optString("id", ""),
+                si = it.optInt("si", 0),
+                gi = it.optInt("gi", 0),
+                isComp = it.optBoolean("isComp", false),
+                origStatus = it.optString("origStatus", "skip"),
+                selOrigIdx = it.optInt("selOrigIdx", -1),
+                fixed = it.optBoolean("fixed", false),
+                fixedAt = it.optLong("fixedAt", 0L),
+            ).takeIf { x -> x.id.isNotBlank() }
+        }
+        val tasksArr = obj.optJSONArray("tasks") ?: JSONArray()
+        val tasks = (0 until tasksArr.length()).mapNotNull { idx ->
+            val t = tasksArr.optJSONObject(idx) ?: return@mapNotNull null
+            FixTask(
+                tid = t.optString("tid", "tk_$idx"),
+                topic = t.optString("topic", ""),
+                subject = t.optString("subject", ""),
+                subjectIndex = t.optInt("subjectIndex", 0),
+                priority = t.optString("priority", "High"),
+                why = t.optString("why", ""),
+                how = t.optString("how", ""),
+                done = t.optBoolean("done", false),
+            ).takeIf { x -> x.topic.isNotBlank() }
+        }
+        return FixPack(
+            testId = obj.optString("testId", ""),
+            testTs = obj.optLong("testTs", 0L),
+            score = obj.optDouble("score", 0.0),
+            count = obj.optInt("count", 50),
+            scope = obj.optString("scope", "mix"),
+            gk = decodeSplit(obj.optJSONObject("gk")),
+            comp = decodeSplit(obj.optJSONObject("comp")),
+            items = items,
+            tasks = tasks,
+            updatedAt = obj.optLong("updatedAt", 0L),
+        )
+    }
+
+    private fun encodeAiExplain(c: AiExplainCard): JSONObject = JSONObject().apply {
+        put("conceptTitle", c.conceptTitle)
+        put("topicTag", c.topicTag)
+        put("difficulty", c.difficulty)
+        put("oneLiner", c.oneLiner)
+        put("correctReason", c.correctReason)
+        put("optionsBreakdown", JSONArray().apply {
+            c.optionsBreakdown.forEach { o ->
+                put(JSONObject().apply {
+                    put("option", o.option)
+                    put("status", if (o.isCorrect) "correct" else "wrong")
+                    put("why", o.why)
+                })
+            }
+        })
+        put("memoryTrick", c.memoryTrick)
+        put("examTrap", c.examTrap)
+        put("bonusFacts", JSONArray(c.bonusFacts))
+    }
+
+    private fun decodeAiExplain(obj: JSONObject, depth: String, ts: Long): AiExplainCard {
+        val optsArr = obj.optJSONArray("optionsBreakdown") ?: JSONArray()
+        val opts = (0 until optsArr.length()).mapNotNull { idx ->
+            val o = optsArr.optJSONObject(idx) ?: return@mapNotNull null
+            val optText = o.optString("option").ifBlank { o.optString("opt") }.ifBlank { o.optString("label") }
+            val isOk = o.optString("status").contains("correct", ignoreCase = true)
+            AiOptionBreakdown(optText, isOk, o.optString("why", ""))
+                .takeIf { it.option.isNotBlank() }
+        }
+        val factsArr = obj.optJSONArray("bonusFacts") ?: JSONArray()
+        val facts = (0 until factsArr.length()).mapNotNull { factsArr.optString(it).takeIf(String::isNotBlank) }
+        return AiExplainCard(
+            conceptTitle = obj.optString("conceptTitle", ""),
+            topicTag = obj.optString("topicTag", ""),
+            difficulty = obj.optString("difficulty", "Medium"),
+            oneLiner = obj.optString("oneLiner", ""),
+            correctReason = obj.optString("correctReason", ""),
+            optionsBreakdown = opts,
+            memoryTrick = obj.optString("memoryTrick", ""),
+            examTrap = obj.optString("examTrap", ""),
+            bonusFacts = facts,
+            depth = depth,
+            timestamp = ts,
+        )
+    }
+
+    private fun encodeAiCustomTest(t: AiCustomTest): JSONObject = JSONObject().apply {
+        put("id", t.id)
+        put("title", t.title)
+        put("difficulty", t.difficulty)
+        put("topic", t.topic)
+        put("summary", t.summary)
+        put("si", t.si)
+        put("source", t.source)
+        put("ts", t.ts)
+        put("mcqs", JSONArray().apply {
+            t.mcqs.forEach { m ->
+                put(JSONObject().apply {
+                    if (m.bankId != null) put("bankId", m.bankId)
+                    put("p", m.prompt)
+                    put("o", JSONArray(m.options))
+                    put("e", m.explanation)
+                    put("diff", m.diff)
+                })
+            }
+        })
+    }
+
+    private fun decodeAiCustomTest(obj: JSONObject): AiCustomTest {
+        val mArr = obj.optJSONArray("mcqs") ?: JSONArray()
+        val mcqs = (0 until mArr.length()).mapNotNull { idx ->
+            val m = mArr.optJSONObject(idx) ?: return@mapNotNull null
+            val oArr = m.optJSONArray("o") ?: return@mapNotNull null
+            val opts = (0 until oArr.length()).map { oArr.optString(it, "") }
+            if (opts.size < 2) return@mapNotNull null
+            AiGeneratedMcq(
+                bankId = m.optString("bankId").takeIf(String::isNotBlank),
+                prompt = m.optString("p", ""),
+                options = opts,
+                explanation = m.optString("e", ""),
+                diff = m.optString("diff", "Medium"),
+            )
+        }
+        return AiCustomTest(
+            id = obj.optString("id", "t_${obj.optLong("ts", 0L)}"),
+            title = obj.optString("title", "AI Custom Test"),
+            difficulty = obj.optString("difficulty", "Mixed"),
+            topic = obj.optString("topic", ""),
+            summary = obj.optString("summary", ""),
+            si = obj.optInt("si", -1),
+            source = obj.optString("source", "ai"),
+            ts = obj.optLong("ts", 0L),
+            mcqs = mcqs,
+        )
+    }
+
+    companion object {
+        const val KEY_ATT = "p1_att"
+        const val KEY_MEM = "p1_mem"
+        const val KEY_RBOX = "r_box"
+        const val KEY_BM = "r_bm"
+        const val KEY_READ = "r_read"
+        const val KEY_KNOW = "p1_know"
+        const val KEY_DAILY = "p1_daily"
+        const val KEY_DIAG100 = "p1_diag_100"
+        const val KEY_FIXES = "p1_diag_fixes"
+        const val KEY_AI_EXP = "p1_ai_exp"
+        const val KEY_AI_TESTS = "p1_ai_tests"
+        const val KEY_AI_CHAT = "p1_ai_chat"
+        const val KEY_AI_PLAN = "p1_ai_plan"
+        const val KEY_AI_CHAP = "p1_ai_chap"
+        const val KEY_AI_REPORT = "p1_ai_report"
+
+        fun todayDateKey(): String {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            return fmt.format(Date())
+        }
+    }
+}

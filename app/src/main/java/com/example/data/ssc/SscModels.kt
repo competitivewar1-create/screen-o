@@ -1,0 +1,405 @@
+package com.example.data.ssc
+
+data class SscQuestion(
+    val id: String,
+    val subjectIndex: Int,
+    val chapterIndex: Int,
+    val subIndex: Int,
+    val sectionLabel: String,
+    val refLabel: String,
+    val prompt: String,
+    val options: List<String>, // index 0 is ALWAYS the correct answer
+    val explanation: String,
+    val detail: String,
+    val extra: String,
+    val topicTag: String,
+    val pageLabel: String,
+    val isPyq: Boolean,
+    val isComp: Boolean,
+) {
+    val correctAnswer: String get() = options.firstOrNull().orEmpty()
+}
+
+data class SscEnglishEntry(
+    val prompt: String,
+    val options: List<String>,
+    val answer: String,
+    val explanation: String,
+    val detail: String,
+    val extra: String,
+    val topicTag: String,
+)
+
+data class SscChapter(
+    val index: Int,
+    val subjectIndex: Int,
+    val name: String,
+    val nameEn: String,
+    val ref: String,
+    val tag: String,
+    val questionCount: Int,
+    val isComp: Boolean,
+)
+
+data class SscSubject(
+    val index: Int,
+    val name: String,
+    val nameEn: String,
+    val title: String,
+    val isPyq: Boolean,
+    val isComp: Boolean,
+    val chapters: List<SscChapter>,
+    val questionCount: Int,
+)
+
+data class SscQuestionBank(
+    val subjects: List<SscSubject>,
+    val allQuestions: List<SscQuestion>,
+    val byId: Map<String, SscQuestion>,
+    val bySubject: List<List<SscQuestion>>,
+    val byChapter: List<List<List<SscQuestion>>>,
+    val englishMap: Map<String, SscEnglishEntry>,
+) {
+    val gkSubjectCount: Int get() = subjects.count { !it.isComp }
+    val compSubjectCount: Int get() = subjects.count { it.isComp }
+    val gkQuestionCount: Int get() = allQuestions.count { !it.isComp }
+    val compQuestionCount: Int get() = allQuestions.count { it.isComp }
+}
+
+data class AttemptStat(
+    val attempts: Int = 0,
+    val correct: Int = 0,
+    val wrong: Int = 0,
+    val lastOk: Int = 0,
+    val timestamp: Long = 0L,
+)
+
+data class MemoryStat(
+    val box: Int = 0,
+    val wrong: Int = 0,
+    val correct: Int = 0,
+    val timestamp: Long = 0L,
+)
+
+data class SubjectProgressStats(
+    val subjectIndex: Int,
+    val total: Int,
+    val attempted: Int,
+    val correct: Int,
+    val wrong: Int,
+    val mastered: Int,
+    val weak: Int,
+    val read: Int,
+    val bookmarked: Int,
+) {
+    val accuracy: Int
+        get() = if (attempted > 0) ((correct * 100f) / attempted).toInt().coerceIn(0, 100) else 0
+}
+
+data class OverallProgressStats(
+    val totalQuestions: Int = 0,
+    val attemptedQuestions: Int = 0,
+    val totalAttempts: Int = 0,
+    val totalCorrect: Int = 0,
+    val totalWrong: Int = 0,
+    val masteredCount: Int = 0,
+    val weakCount: Int = 0,
+    val readCount: Int = 0,
+    val bookmarkCount: Int = 0,
+    val todayCount: Int = 0,
+    val accuracy: Int = 0,
+    val readiness: Int = 0,
+)
+
+data class AiOptionBreakdown(
+    val option: String,
+    val isCorrect: Boolean,
+    val why: String,
+)
+
+data class AiExplainCard(
+    val conceptTitle: String = "",
+    val topicTag: String = "",
+    val difficulty: String = "Medium",
+    val oneLiner: String = "",
+    val correctReason: String = "",
+    val optionsBreakdown: List<AiOptionBreakdown> = emptyList(),
+    val memoryTrick: String = "",
+    val examTrap: String = "",
+    val bonusFacts: List<String> = emptyList(),
+    val depth: String = "simple",
+    val timestamp: Long = 0L,
+)
+
+data class Diag100SectionSplit(
+    val total: Int = 0,
+    val correct: Int = 0,
+    val wrong: Int = 0,
+    val skipped: Int = 0,
+    val rawMarks: Double = 0.0,
+    val negMarks: Double = 0.0,
+    val score: Double = 0.0,
+    val maxMarks: Double = 0.0,
+    val accuracy: Int = 0,
+)
+
+data class Diag100SubjectStat(
+    val si: Int,
+    val name: String,
+    val isComp: Boolean,
+    val total: Int,
+    val correct: Int,
+    val wrong: Int,
+    val skipped: Int,
+    val score: Double,
+    val maxMarks: Double,
+    val accuracy: Int,
+)
+
+data class Diag100WeakChapter(
+    val si: Int,
+    val gi: Int,
+    val subject: String,
+    val chapter: String,
+    val isComp: Boolean,
+    val wrong: Int,
+    val skipped: Int,
+    val total: Int,
+)
+
+data class Diag100ReviewItem(
+    val id: String,
+    val si: Int,
+    val gi: Int,
+    val isComp: Boolean,
+    val status: String, // "ok" | "bad" | "skip"
+    val selOrigIdx: Int,
+)
+
+data class Diag100PriorityItem(
+    val topic: String,
+    val subject: String,
+    val subjectIndex: Int,
+    val priority: String,
+    val why: String,
+    val howToStudy: String,
+)
+
+data class Diag100WeekDay(
+    val day: String,
+    val focus: String,
+)
+
+data class Diag100Rx(
+    val headline: String = "",
+    val marksToTarget: String = "",
+    val verdict: String = "",
+    val mustStudyNow: List<Diag100PriorityItem> = emptyList(),
+    val easyBoosters: List<String> = emptyList(),
+    val computerAdvice: String = "",
+    val weekPlan: List<Diag100WeekDay> = emptyList(),
+)
+
+data class Diag100Report(
+    val id: String,
+    val ts: Long,
+    val count: Int,
+    val scope: String, // "mix" | "gk" | "comp"
+    val perQ: Double,
+    val negPen: Double,
+    val hasNeg: Boolean,
+    val timeSec: Int,
+    val correct: Int,
+    val wrong: Int,
+    val skipped: Int,
+    val rawMarks: Double,
+    val negMarks: Double,
+    val score: Double,
+    val accuracy: Int,
+    val gk: Diag100SectionSplit,
+    val comp: Diag100SectionSplit,
+    val subjects: List<Diag100SubjectStat>,
+    val weakChaps: List<Diag100WeakChapter>,
+    val review: List<Diag100ReviewItem>,
+    val aiRx: Diag100Rx? = null,
+)
+
+data class FixItem(
+    val id: String,
+    val si: Int,
+    val gi: Int,
+    val isComp: Boolean,
+    val origStatus: String, // "bad" | "skip"
+    val selOrigIdx: Int,
+    val fixed: Boolean,
+    val fixedAt: Long,
+)
+
+data class FixTask(
+    val tid: String,
+    val topic: String,
+    val subject: String,
+    val subjectIndex: Int,
+    val priority: String,
+    val why: String,
+    val how: String,
+    val done: Boolean,
+)
+
+data class FixPack(
+    val testId: String,
+    val testTs: Long,
+    val score: Double,
+    val count: Int,
+    val scope: String,
+    val gk: Diag100SectionSplit,
+    val comp: Diag100SectionSplit,
+    val items: List<FixItem>,
+    val tasks: List<FixTask>,
+    val updatedAt: Long,
+) {
+    val totalItems: Int get() = items.size
+    val fixedCount: Int get() = items.count { it.fixed }
+    val pendingCount: Int get() = items.count { !it.fixed }
+    val wrongPending: Int get() = items.count { !it.fixed && it.origStatus == "bad" }
+    val skipPending: Int get() = items.count { !it.fixed && it.origStatus == "skip" }
+    val gkPending: Int get() = items.count { !it.fixed && !it.isComp }
+    val compPending: Int get() = items.count { !it.fixed && it.isComp }
+    val doneTasksCount: Int get() = tasks.count { it.done }
+    val progressFraction: Float
+        get() = if (items.isEmpty()) 1f else (fixedCount.toFloat() / items.size.toFloat()).coerceIn(0f, 1f)
+}
+
+data class AiGeneratedMcq(
+    val bankId: String? = null,
+    val prompt: String,
+    val options: List<String>,
+    val explanation: String,
+    val diff: String = "Medium",
+)
+
+data class AiCustomTest(
+    val id: String,
+    val title: String,
+    val difficulty: String,
+    val topic: String,
+    val summary: String,
+    val si: Int,
+    val source: String,
+    val ts: Long,
+    val mcqs: List<AiGeneratedMcq>,
+)
+
+data class AiPlanBlock(
+    val label: String,
+    val minutes: Int,
+    val mode: String,
+    val subjectIndex: Int,
+    val chapterHint: String,
+    val goal: String,
+)
+
+data class AiTutorPlan(
+    val greeting: String,
+    val focusReason: String,
+    val totalMinutes: Int,
+    val blocks: List<AiPlanBlock>,
+    val ts: Long,
+)
+
+data class AiChatMessage(
+    val role: String, // "user" | "assistant"
+    val text: String,
+    val followUps: List<String> = emptyList(),
+    val ts: Long = System.currentTimeMillis(),
+)
+
+data class AiChapterPack(
+    val key: String,
+    val facts: List<String>,
+    val mcqs: List<AiGeneratedMcq>,
+    val ts: Long,
+)
+
+data class SscProgressSnapshot(
+    val attempts: Map<String, AttemptStat> = emptyMap(),
+    val memory: Map<String, MemoryStat> = emptyMap(),
+    val bookmarks: Set<String> = emptySet(),
+    val reads: Set<String> = emptySet(),
+    val known: Set<String> = emptySet(),
+    val dailyCounts: Map<String, Int> = emptyMap(),
+    val diagReports: List<Diag100Report> = emptyList(),
+    val fixPack: FixPack? = null,
+    val aiExplainCache: Map<String, Map<String, AiExplainCard>> = emptyMap(), // qid -> ("simple"/"deep" -> card)
+    val aiCustomTests: List<AiCustomTest> = emptyList(),
+    val aiChat: List<AiChatMessage> = emptyList(),
+    val aiPlan: AiTutorPlan? = null,
+    val aiChapterPacks: Map<String, AiChapterPack> = emptyMap(),
+    val aiCoachReportJson: String = "",
+)
+
+enum class SscSubScreen {
+    DASHBOARD,
+    SUBJECT_CHAPTERS,
+    READ_CHAPTER,
+    QUIZ,
+    DIAG_SETUP,
+    DIAG_EXAM,
+    DIAG_REPORT,
+    FIXES,
+    AI_TUTOR,
+}
+
+data class QuizSessionItem(
+    val id: String,
+    val si: Int,
+    val gi: Int,
+    val isComp: Boolean,
+    val sectionLabel: String,
+    val prompt: String,
+    val options: List<String>, // index 0 = correct answer
+    val shuffledOrder: List<Int>, // indices into options
+    val explanation: String,
+    val detail: String,
+    val extra: String,
+    val pageLabel: String,
+    val refLabel: String,
+)
+
+data class ActiveQuizSession(
+    val title: String,
+    val items: List<QuizSessionItem>,
+    val currentIndex: Int = 0,
+    val selectedOrigIdx: Int? = null,
+    val answered: Boolean = false,
+    val correctCount: Int = 0,
+    val wrongCount: Int = 0,
+    val newlyMasteredCount: Int = 0,
+    val isFinished: Boolean = false,
+    val isFixQuiz: Boolean = false,
+    val isCustomAiQuiz: Boolean = false,
+    val returnScreen: SscSubScreen = SscSubScreen.DASHBOARD,
+)
+
+data class ActiveDiag100Exam(
+    val count: Int, // 50 or 100
+    val scope: String, // "mix" | "gk" | "comp"
+    val perQ: Double,
+    val negPen: Double,
+    val hasNeg: Boolean,
+    val hasTimer: Boolean,
+    val totalSeconds: Int,
+    val remainingSeconds: Int,
+    val items: List<QuizSessionItem>,
+    val currentIndex: Int = 0,
+    val answers: Map<Int, Int> = emptyMap(), // itemIndex -> origOptIdx
+    val markedReview: Set<Int> = emptySet(),
+    val startedAt: Long = System.currentTimeMillis(),
+)
+
+data class Diag100SetupConfig(
+    val count: Int = 50,
+    val scope: String = "mix",
+    val hasNeg: Boolean = true,
+    val hasTimer: Boolean = true,
+)
