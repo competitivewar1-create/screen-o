@@ -91,7 +91,7 @@ fun SscSearchScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::updateSearchQuery,
-                placeholder = { Text("Search 10,519 Qs (Hindi / English / Topic)...") },
+                placeholder = { Text("Search ${state.bank?.allQuestions?.size ?: 11121} Qs (Hindi / English / Topic)...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {

@@ -11,7 +11,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 
 /**
- * Loads the merged 18-subject, 10,519-question SSC + Computer Awareness bank
+ * Loads the merged 19-subject, 11,121-question SSC + CA + Computer Awareness bank
  * directly from assets/ssc_master_workspace.html so there is zero duplicated data
  * in the APK and every qid matches the HTML Viewer and GitHub Pages website identically.
  */

@@ -78,7 +78,7 @@ fun SscTutorHostScreen(
 
     val topTitle = when (state.currentScreen) {
         SscSubScreen.DASHBOARD -> "SSC + Computer Studio"
-        SscSubScreen.SEARCH -> "Global Search (10,519)"
+        SscSubScreen.SEARCH -> "Global Search (${state.bank?.allQuestions?.size ?: 11121})"
         SscSubScreen.RECALL -> "Spaced Recall"
         SscSubScreen.WEAK_HUB -> "Weak Zone & Triage"
         SscSubScreen.CUSTOM_QUIZ -> "Custom Quiz Builder"
@@ -303,7 +303,7 @@ fun SscTutorHostScreen(
                             ) {
                                 CircularProgressIndicator()
                                 Text(
-                                    text = "Loading 10,519 SSC + Computer questions...",
+                                    text = "Loading 11,121 SSC + CA + Computer questions...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

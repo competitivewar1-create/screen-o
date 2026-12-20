@@ -997,7 +997,7 @@ private fun DashboardContent(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = "10,519 Qs • Recall • Search • 100-Marks • Fixes • AI Tutor",
+                                    text = "11,121 Qs • Recall • Search • 100-Marks • Fixes • AI Tutor",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                                     maxLines = 1,
