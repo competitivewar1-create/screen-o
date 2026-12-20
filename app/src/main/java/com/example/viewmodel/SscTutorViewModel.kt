@@ -56,7 +56,7 @@ data class SscTutorUiState(
     val screenStack: List<SscSubScreen> = emptyList(),
     val selectedSubjectIndex: Int = 0,
     val selectedChapterIndex: Int = 0,
-    val lang: String = "hi", // "hi" | "en"
+    val lang: String = "bi", // "bi" (HI+EN) | "hi" | "en"
     val activeQuiz: ActiveQuizSession? = null,
     val diagSetup: Diag100SetupConfig = Diag100SetupConfig(),
     val activeDiagExam: ActiveDiag100Exam? = null,
@@ -350,7 +350,14 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleLanguage() {
-        _uiState.update { it.copy(lang = if (it.lang == "hi") "en" else "hi") }
+        _uiState.update {
+            val next = when (it.lang) {
+                "bi" -> "hi"
+                "hi" -> "en"
+                else -> "bi"
+            }
+            it.copy(lang = next)
+        }
     }
 
     fun dismissBanner() {
@@ -647,6 +654,30 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             extra = en.extra.ifBlank { q.extra },
             topicTag = en.topicTag.ifBlank { q.topicTag },
         )
+    }
+
+    fun getSecondaryPrompt(qId: String, primaryPrompt: String): String? {
+        val st = _uiState.value
+        if (st.lang == "en") return null
+        if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
+        val enPrompt = st.bank?.englishMap?.get(qId)?.prompt?.trim().orEmpty()
+        return if (enPrompt.isNotBlank() && !enPrompt.equals(primaryPrompt.trim(), ignoreCase = true)) {
+            enPrompt
+        } else {
+            null
+        }
+    }
+
+    fun getSecondaryAnswer(qId: String, primaryAnswer: String): String? {
+        val st = _uiState.value
+        if (st.lang == "en") return null
+        if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
+        val enAns = st.bank?.englishMap?.get(qId)?.answer?.trim().orEmpty()
+        return if (enAns.isNotBlank() && !enAns.equals(primaryAnswer.trim(), ignoreCase = true)) {
+            enAns
+        } else {
+            null
+        }
     }
 
     // ---- Quiz Builders & Runner ----

@@ -218,19 +218,28 @@ fun SscSearchScreen(
                             }
                         }
 
+                        val secPrompt = viewModel.getSecondaryPrompt(q.id, q.prompt)
+                        val secAns = viewModel.getSecondaryAnswer(q.id, q.correctAnswer)
                         Text(q.prompt, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        if (secPrompt != null) {
+                            Text(secPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = StudioSage.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = StudioSage.copy(alpha = 0.12f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "✓ ${q.correctAnswer}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StudioSage,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(10.dp)
-                            )
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "✓ ${q.correctAnswer}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = StudioSage,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (secAns != null) {
+                                    Text(secAns, style = MaterialTheme.typography.bodySmall, color = StudioSage.copy(alpha = 0.85f))
+                                }
+                            }
                         }
                         if (q.explanation.isNotBlank()) {
                             Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -434,41 +443,62 @@ fun SscRecallScreen(
                 }
             }
             item {
+                val secPrompt = viewModel.getSecondaryPrompt(item.id, item.prompt)
+                val secAns = viewModel.getSecondaryAnswer(item.id, item.options.firstOrNull().orEmpty())
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(enabled = !rec.showAnswer) { viewModel.revealRecallAnswer() }
                 ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(item.sectionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(item.prompt, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        AnimatedVisibility(visible = rec.showAnswer) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = StudioSage.copy(alpha = 0.16f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "✓ ${item.options.firstOrNull().orEmpty()}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = StudioSage,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(12.dp)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(MaterialTheme.colorScheme.primary, StudioSage)
                                     )
-                                }
-                                val note = listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString("\n")
-                                if (note.isNotBlank()) {
-                                    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                )
+                        )
+                        Column(
+                            modifier = Modifier.padding(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(item.sectionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(item.prompt, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            if (secPrompt != null) {
+                                Text(secPrompt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            AnimatedVisibility(visible = rec.showAnswer) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = StudioSage.copy(alpha = 0.14f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "✓ ${item.options.firstOrNull().orEmpty()}",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = StudioSage,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            if (secAns != null) {
+                                                Text(secAns, style = MaterialTheme.typography.bodySmall, color = StudioSage.copy(alpha = 0.85f))
+                                            }
+                                        }
+                                    }
+                                    val note = listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString("\n")
+                                    if (note.isNotBlank()) {
+                                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
-                        }
                         if (!rec.showAnswer) {
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -476,6 +506,7 @@ fun SscRecallScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                        }
                         }
                     }
                 }

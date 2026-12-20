@@ -38,6 +38,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -217,11 +218,35 @@ fun SscQuizScreen(
             }
 
             item {
-                Text(
-                    text = item.prompt,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                val secondaryPrompt = viewModel.getSecondaryPrompt(item.id, item.prompt)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = item.prompt,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = MaterialTheme.typography.titleLarge.lineHeight
+                        )
+                        if (secondaryPrompt != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                            Text(
+                                text = secondaryPrompt,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             }
 
             items(item.shuffledOrder.withIndex().toList(), key = { "${quiz.currentIndex}_${it.value}" }) { (pos, origIdx) ->
@@ -229,41 +254,66 @@ fun SscQuizScreen(
                 val isCorrectOpt = origIdx == 0
                 val bg = when {
                     !quiz.answered -> MaterialTheme.colorScheme.surface
-                    isCorrectOpt -> StudioSage.copy(alpha = 0.16f)
-                    isSelected -> TerracottaSecondary.copy(alpha = 0.16f)
+                    isCorrectOpt -> StudioSage.copy(alpha = 0.14f)
+                    isSelected -> TerracottaSecondary.copy(alpha = 0.14f)
                     else -> MaterialTheme.colorScheme.surface
                 }
                 val borderCol = when {
-                    !quiz.answered -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    !quiz.answered -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                     isCorrectOpt -> StudioSage
                     isSelected -> TerracottaSecondary
-                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                }
+                val badgeBg = when {
+                    !quiz.answered -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    isCorrectOpt -> StudioSage
+                    isSelected -> TerracottaSecondary
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                val badgeFg = when {
+                    quiz.answered && (isCorrectOpt || isSelected) -> androidx.compose.ui.graphics.Color.White
+                    else -> MaterialTheme.colorScheme.primary
                 }
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = bg,
+                    shadowElevation = if (!quiz.answered) 1.5.dp else 0.dp,
                     border = BorderStroke(if (quiz.answered && (isCorrectOpt || isSelected)) 2.dp else 1.dp, borderCol),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable(enabled = !quiz.answered) { viewModel.answerQuizOption(origIdx) }
                         .testTag("quiz_opt_$pos")
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(badgeBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(('A' + pos).toString(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = when {
+                                    quiz.answered && isCorrectOpt -> "✓"
+                                    quiz.answered && isSelected -> "✗"
+                                    else -> ('A' + pos).toString()
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                color = badgeFg,
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
-                        Text(item.options.getOrNull(origIdx).orEmpty(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(
+                            text = item.options.getOrNull(origIdx).orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (quiz.answered && (isCorrectOpt || isSelected)) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }

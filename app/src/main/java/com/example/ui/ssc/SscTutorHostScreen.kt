@@ -30,6 +30,10 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,94 +107,122 @@ fun SscTutorHostScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (!viewModel.navigateBack()) onExitToHome()
-                        },
-                        modifier = Modifier.testTag("ssc_top_back_btn")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = topTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val subtitle = when (syncState) {
-                            is CloudSyncUiState.Syncing -> "Cloud syncing..."
-                            is CloudSyncUiState.Success -> "Synced with Web & HTML"
-                            is CloudSyncUiState.Error -> "Offline / Sign in to sync"
-                            CloudSyncUiState.Idle -> "Native • ${state.overallStats.todayCount} today • 🔥 ${state.studyStreakDays}d"
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                if (!viewModel.navigateBack()) onExitToHome()
+                            },
+                            modifier = Modifier.testTag("ssc_top_back_btn")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when (syncState) {
-                                            is CloudSyncUiState.Success -> StudioSage
-                                            is CloudSyncUiState.Error -> TerracottaSecondary
-                                            is CloudSyncUiState.Syncing -> MaterialTheme.colorScheme.primary
-                                            CloudSyncUiState.Idle -> MaterialTheme.colorScheme.outline
-                                        }
-                                    )
-                            )
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    title = {
+                        Column {
                             Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = topTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val subtitle = when (syncState) {
+                                is CloudSyncUiState.Syncing -> "Cloud syncing..."
+                                is CloudSyncUiState.Success -> "Synced with Web & HTML"
+                                is CloudSyncUiState.Error -> "Offline / Sign in to sync"
+                                CloudSyncUiState.Idle -> "${state.overallStats.todayCount} today • 🔥 ${state.studyStreakDays}d streak"
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when (syncState) {
+                                                is CloudSyncUiState.Success -> StudioSage
+                                                is CloudSyncUiState.Error -> TerracottaSecondary
+                                                is CloudSyncUiState.Syncing -> MaterialTheme.colorScheme.primary
+                                                CloudSyncUiState.Idle -> MaterialTheme.colorScheme.outline
+                                            }
+                                        )
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        Surface(
+                            onClick = viewModel::toggleLanguage,
+                            shape = CircleShape,
+                            color = if (state.lang == "bi") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                1.dp,
+                                if (state.lang == "bi") MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier
+                                .padding(end = 2.dp)
+                                .testTag("ssc_lang_toggle_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = when (state.lang) {
+                                        "bi" -> "HI+EN"
+                                        "hi" -> "हिंदी"
+                                        else -> "EN"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (state.lang == "bi") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.syncNow(false) },
+                            enabled = !state.isSyncingNow && syncState !is CloudSyncUiState.Syncing,
+                            modifier = Modifier.testTag("ssc_sync_now_btn")
+                        ) {
+                            when {
+                                state.isSyncingNow || syncState is CloudSyncUiState.Syncing ->
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                syncState is CloudSyncUiState.Success ->
+                                    Icon(Icons.Default.CloudDone, contentDescription = "Synced", tint = StudioSage)
+                                syncState is CloudSyncUiState.Error ->
+                                    Icon(Icons.Default.CloudOff, contentDescription = "Sync error", tint = TerracottaSecondary)
+                                else ->
+                                    Icon(Icons.Default.CloudSync, contentDescription = "Sync now")
+                            }
                         }
                     }
-                },
-                actions = {
-                    TextButton(
-                        onClick = viewModel::toggleLanguage,
-                        modifier = Modifier.testTag("ssc_lang_toggle_btn")
-                    ) {
-                        Text(
-                            text = if (state.lang == "hi") "HI" else "EN",
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    IconButton(
-                        onClick = { viewModel.syncNow(false) },
-                        enabled = !state.isSyncingNow && syncState !is CloudSyncUiState.Syncing,
-                        modifier = Modifier.testTag("ssc_sync_now_btn")
-                    ) {
-                        when {
-                            state.isSyncingNow || syncState is CloudSyncUiState.Syncing ->
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            syncState is CloudSyncUiState.Success ->
-                                Icon(Icons.Default.CloudDone, contentDescription = "Synced", tint = StudioSage)
-                            syncState is CloudSyncUiState.Error ->
-                                Icon(Icons.Default.CloudOff, contentDescription = "Sync error", tint = TerracottaSecondary)
-                            else ->
-                                Icon(Icons.Default.CloudSync, contentDescription = "Sync now")
-                        }
-                    }
-                }
-            )
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f), thickness = 1.dp)
+            }
         },
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f), thickness = 1.dp)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 6.dp
+                    ) {
                     NavigationBarItem(
                         selected = state.currentScreen in setOf(SscSubScreen.DASHBOARD, SscSubScreen.SUBJECT_CHAPTERS, SscSubScreen.READ_CHAPTER),
                         onClick = { viewModel.navigateTo(SscSubScreen.DASHBOARD, clearStack = true) },
@@ -248,6 +280,7 @@ fun SscTutorHostScreen(
                         label = { Text("AI Tutor", maxLines = 1) },
                         modifier = Modifier.testTag("ssc_nav_ai")
                     )
+                    }
                 }
             }
         }

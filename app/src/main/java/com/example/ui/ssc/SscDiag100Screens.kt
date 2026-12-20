@@ -740,7 +740,11 @@ fun SscDiag100ReportScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val secPrompt = viewModel.getSecondaryPrompt(q.id, q.prompt)
                     Text(q.prompt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    if (secPrompt != null) {
+                        Text(secPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("✓ ${q.correctAnswer}", style = MaterialTheme.typography.bodySmall, color = StudioSage, fontWeight = FontWeight.SemiBold)
                     SscAiExplainPanel(
                         qid = q.id,

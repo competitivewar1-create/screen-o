@@ -302,7 +302,11 @@ fun SscFixesScreen(
                                 color = if (fi.origStatus == "bad") TerracottaSecondary else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
+                            val secPrompt = viewModel.getSecondaryPrompt(q.id, q.prompt)
                             Text(q.prompt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            if (secPrompt != null) {
+                                Text(secPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         IconButton(
                             onClick = { viewModel.toggleFixItem(fi.id) },
