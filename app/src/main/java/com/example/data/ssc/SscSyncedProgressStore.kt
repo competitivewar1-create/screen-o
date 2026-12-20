@@ -190,7 +190,103 @@ class SscSyncedProgressStore(context: Context) {
 
     suspend fun toggleKnown(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
         val know = getInnerObj(root, KEY_KNOW)
-        if (know.has(qid)) know.remove(qid) else know.put(qid, 1)
+        val mem = getInnerObj(root, KEY_MEM)
+        val rbox = getInnerObj(root, KEY_RBOX)
+        val now = System.currentTimeMillis()
+        if (know.has(qid)) {
+            know.remove(qid)
+        } else {
+            know.put(qid, 1)
+            mem.put(qid, JSONObject().put("b", 3).put("w", 0).put("c", 3).put("t", now))
+            rbox.put(qid, JSONObject().put("b", 4).put("t", now).put("n", now + 30L * 86_400_000L))
+            autoClearFixInRoot(root, qid, now)
+        }
+        root.put(KEY_KNOW, know.toString())
+        root.put(KEY_MEM, mem.toString())
+        root.put(KEY_RBOX, rbox.toString())
+    }
+
+    suspend fun markHard(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val know = getInnerObj(root, KEY_KNOW)
+        val mem = getInnerObj(root, KEY_MEM)
+        val rbox = getInnerObj(root, KEY_RBOX)
+        val now = System.currentTimeMillis()
+        know.remove(qid)
+        val prev = mem.optJSONObject(qid) ?: JSONObject()
+        mem.put(qid, prev.put("b", 0).put("w", prev.optInt("w", 0) + 1).put("t", now))
+        rbox.put(qid, JSONObject().put("b", 0).put("t", now).put("n", now + 60_000L))
+        root.put(KEY_KNOW, know.toString())
+        root.put(KEY_MEM, mem.toString())
+        root.put(KEY_RBOX, rbox.toString())
+    }
+
+    /**
+     * Grade a spaced-repetition recall flashcard:
+     * 0 = Again (box 0, due in 10 min)
+     * 1 = Hard  (box 1, due in 1 day)
+     * 2 = Good  (box +1 up to 4, due in 3/7/14 days)
+     * 3 = Easy  (box 4, due in 30 days + marked known)
+     */
+    suspend fun gradeRecall(qid: String, grade: Int): SscProgressSnapshot = mutateRawStorage { root ->
+        val rbox = getInnerObj(root, KEY_RBOX)
+        val mem = getInnerObj(root, KEY_MEM)
+        val know = getInnerObj(root, KEY_KNOW)
+        val daily = getInnerObj(root, KEY_DAILY)
+        val now = System.currentTimeMillis()
+        val prevBox = rbox.optJSONObject(qid)?.optInt("b", 0) ?: 0
+        val (nextBox, intervalMs) = when (grade) {
+            0 -> 0 to 10L * 60_000L
+            1 -> 1 to 86_400_000L
+            2 -> {
+                val nb = (prevBox + 1).coerceIn(1, 4)
+                val days = when (nb) { 1 -> 2L; 2 -> 5L; 3 -> 10L; else -> 21L }
+                nb to days * 86_400_000L
+            }
+            else -> 4 to 30L * 86_400_000L
+        }
+        rbox.put(qid, JSONObject().put("b", nextBox).put("t", now).put("n", now + intervalMs))
+        val prevM = mem.optJSONObject(qid) ?: JSONObject()
+        if (grade == 0) {
+            prevM.put("b", 0).put("w", prevM.optInt("w", 0) + 1)
+            know.remove(qid)
+        } else {
+            val mb = if (grade >= 3) 3 else nextBox.coerceAtMost(3)
+            prevM.put("b", mb).put("c", prevM.optInt("c", 0) + 1)
+            if (grade >= 3) know.put(qid, 1)
+            autoClearFixInRoot(root, qid, now)
+        }
+        prevM.put("t", now)
+        mem.put(qid, prevM)
+        val today = todayDateKey()
+        daily.put(today, daily.optInt(today, 0) + 1)
+        root.put(KEY_RBOX, rbox.toString())
+        root.put(KEY_MEM, mem.toString())
+        root.put(KEY_KNOW, know.toString())
+        root.put(KEY_DAILY, daily.toString())
+    }
+
+    suspend fun batchMarkRead(qids: Collection<String>, isRead: Boolean = true): SscProgressSnapshot =
+        mutateRawStorage { root ->
+            val rd = getInnerObj(root, KEY_READ)
+            qids.forEach { qid -> if (isRead) rd.put(qid, 1) else rd.remove(qid) }
+            root.put(KEY_READ, rd.toString())
+        }
+
+    suspend fun updateBestStreak(streak: Int): SscProgressSnapshot = mutateRawStorage { root ->
+        val cur = root.optString(KEY_BEST, "0").toIntOrNull() ?: root.optInt(KEY_BEST, 0)
+        if (streak > cur) root.put(KEY_BEST, streak.toString())
+    }
+
+    suspend fun saveLastRead(si: Int, gi: Int): SscProgressSnapshot = mutateRawStorage { root ->
+        root.put(
+            KEY_LAST_READ,
+            JSONObject().put("si", si).put("gi", gi).put("t", System.currentTimeMillis()).toString()
+        )
+    }
+
+    suspend fun undoKnown(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val know = getInnerObj(root, KEY_KNOW)
+        know.remove(qid)
         root.put(KEY_KNOW, know.toString())
     }
 
@@ -471,18 +567,22 @@ class SscSyncedProgressStore(context: Context) {
                 }
             }
         }
-        // Merge r_box hints if present
+        // Merge r_box SRS intervals explicitly
+        val srsBoxes = HashMap<String, SrsBoxStat>()
         getInnerObjOrNull(root, KEY_RBOX)?.let { obj ->
             obj.keys().forEach { k ->
                 val v = obj.optJSONObject(k) ?: return@forEach
                 val b = v.optInt("b", 0)
+                val ts = v.optLong("t", 0L)
+                val nextDue = v.optLong("n", 0L)
+                srsBoxes[k] = SrsBoxStat(box = b, lastTs = ts, nextDueTs = nextDue)
                 val existing = memory[k]
                 if (existing == null || b > existing.box) {
                     memory[k] = MemoryStat(
                         box = b,
                         wrong = existing?.wrong ?: 0,
                         correct = existing?.correct ?: 0,
-                        timestamp = v.optLong("t", existing?.timestamp ?: 0L),
+                        timestamp = ts.takeIf { it > 0L } ?: (existing?.timestamp ?: 0L),
                     )
                 }
             }
@@ -491,6 +591,14 @@ class SscSyncedProgressStore(context: Context) {
         val bookmarks = parseFlagSet(root, KEY_BM)
         val reads = parseFlagSet(root, KEY_READ)
         val known = parseFlagSet(root, KEY_KNOW)
+        val bestStreak = root.optString(KEY_BEST, "").toIntOrNull() ?: root.optInt(KEY_BEST, 0)
+        val lastRead = getInnerObjOrNull(root, KEY_LAST_READ)?.let {
+            LastReadPointer(
+                subjectIndex = it.optInt("si", 0),
+                chapterIndex = it.optInt("gi", 0),
+                timestamp = it.optLong("t", 0L),
+            )
+        }
 
         val dailyCounts = HashMap<String, Int>()
         getInnerObjOrNull(root, KEY_DAILY)?.let { obj ->
@@ -595,10 +703,13 @@ class SscSyncedProgressStore(context: Context) {
         return SscProgressSnapshot(
             attempts = attempts,
             memory = memory,
+            srsBoxes = srsBoxes,
             bookmarks = bookmarks,
             reads = reads,
             known = known,
             dailyCounts = dailyCounts,
+            bestStreak = bestStreak,
+            lastRead = lastRead,
             diagReports = diagReports,
             fixPack = fixPack,
             aiExplainCache = aiExplainCache,
@@ -1054,6 +1165,8 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_AI_PLAN = "p1_ai_plan"
         const val KEY_AI_CHAP = "p1_ai_chap"
         const val KEY_AI_REPORT = "p1_ai_report"
+        const val KEY_BEST = "p1_best"
+        const val KEY_LAST_READ = "p1_last_read"
 
         fun todayDateKey(): String {
             val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)

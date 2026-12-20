@@ -8,30 +8,36 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,10 +77,14 @@ fun SscTutorHostScreen(
     }
 
     val topTitle = when (state.currentScreen) {
-        SscSubScreen.DASHBOARD -> "SSC + Computer Tutor"
+        SscSubScreen.DASHBOARD -> "SSC + Computer Studio"
+        SscSubScreen.SEARCH -> "Global Search (10,519)"
+        SscSubScreen.RECALL -> "Spaced Recall"
+        SscSubScreen.WEAK_HUB -> "Weak Zone & Triage"
+        SscSubScreen.CUSTOM_QUIZ -> "Custom Quiz Builder"
         SscSubScreen.SUBJECT_CHAPTERS -> state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)?.name ?: "Chapters"
         SscSubScreen.READ_CHAPTER -> state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)
-            ?.chapters?.getOrNull(state.selectedChapterIndex)?.name ?: "Reader"
+            ?.chapters?.getOrNull(state.selectedChapterIndex)?.name ?: "Power Reader"
         SscSubScreen.QUIZ -> state.activeQuiz?.title ?: "Quiz"
         SscSubScreen.DIAG_SETUP -> "100-Marks Full Test"
         SscSubScreen.DIAG_EXAM -> "Live Mock Exam"
@@ -82,6 +92,11 @@ fun SscTutorHostScreen(
         SscSubScreen.FIXES -> "Latest Test Fixes"
         SscSubScreen.AI_TUTOR -> "AI GK Tutor"
     }
+
+    val showBottomBar = state.currentScreen !in setOf(SscSubScreen.DIAG_EXAM, SscSubScreen.QUIZ) &&
+        !(state.currentScreen == SscSubScreen.RECALL && state.activeRecall != null)
+
+    val pendingFixes = state.progress.fixPack?.pendingCount ?: 0
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -113,9 +128,9 @@ fun SscTutorHostScreen(
                         )
                         val subtitle = when (syncState) {
                             is CloudSyncUiState.Syncing -> "Cloud syncing..."
-                            is CloudSyncUiState.Success -> "Synced with Web & App"
+                            is CloudSyncUiState.Success -> "Synced with Web & HTML"
                             is CloudSyncUiState.Error -> "Offline / Sign in to sync"
-                            CloudSyncUiState.Idle -> "Native • No HTML • Live Sync"
+                            CloudSyncUiState.Idle -> "Native • ${state.overallStats.todayCount} today • 🔥 ${state.studyStreakDays}d"
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -172,6 +187,69 @@ fun SscTutorHostScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = state.currentScreen in setOf(SscSubScreen.DASHBOARD, SscSubScreen.SUBJECT_CHAPTERS, SscSubScreen.READ_CHAPTER),
+                        onClick = { viewModel.navigateTo(SscSubScreen.DASHBOARD, clearStack = true) },
+                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
+                        label = { Text("Home", maxLines = 1) },
+                        modifier = Modifier.testTag("ssc_nav_home")
+                    )
+                    NavigationBarItem(
+                        selected = state.currentScreen == SscSubScreen.SEARCH,
+                        onClick = { viewModel.navigateTo(SscSubScreen.SEARCH, clearStack = true) },
+                        icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                        label = { Text("Search", maxLines = 1) },
+                        modifier = Modifier.testTag("ssc_nav_search")
+                    )
+                    NavigationBarItem(
+                        selected = state.currentScreen in setOf(SscSubScreen.RECALL, SscSubScreen.CUSTOM_QUIZ, SscSubScreen.WEAK_HUB),
+                        onClick = { viewModel.navigateTo(SscSubScreen.RECALL, clearStack = true) },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (state.dueRecallCount > 0) {
+                                        Badge { Text(state.dueRecallCount.coerceAtMost(99).toString()) }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Psychology, contentDescription = "Recall")
+                            }
+                        },
+                        label = { Text("Recall", maxLines = 1) },
+                        modifier = Modifier.testTag("ssc_nav_recall")
+                    )
+                    NavigationBarItem(
+                        selected = state.currentScreen in setOf(SscSubScreen.DIAG_SETUP, SscSubScreen.DIAG_REPORT, SscSubScreen.FIXES),
+                        onClick = { viewModel.navigateTo(SscSubScreen.DIAG_SETUP, clearStack = true) },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (pendingFixes > 0) {
+                                        Badge(containerColor = TerracottaSecondary) {
+                                            Text(pendingFixes.coerceAtMost(99).toString())
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.EmojiEvents, contentDescription = "Tests")
+                            }
+                        },
+                        label = { Text("Tests", maxLines = 1) },
+                        modifier = Modifier.testTag("ssc_nav_tests")
+                    )
+                    NavigationBarItem(
+                        selected = state.currentScreen == SscSubScreen.AI_TUTOR,
+                        onClick = { viewModel.navigateTo(SscSubScreen.AI_TUTOR, clearStack = true) },
+                        icon = { Icon(Icons.Default.AutoAwesome, contentDescription = "AI Tutor") },
+                        label = { Text("AI Tutor", maxLines = 1) },
+                        modifier = Modifier.testTag("ssc_nav_ai")
+                    )
+                }
+            }
         }
     ) { innerPadding ->
         Box(
@@ -183,7 +261,7 @@ fun SscTutorHostScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 860.dp)
+                    .widthIn(max = 880.dp)
             ) {
                 AnimatedVisibility(visible = !state.statusBanner.isNullOrBlank()) {
                     Surface(
@@ -194,7 +272,7 @@ fun SscTutorHostScreen(
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -204,6 +282,11 @@ fun SscTutorHostScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (state.lastKnownUndoId != null) {
+                                TextButton(onClick = viewModel::undoLastKnown) {
+                                    Text("UNDO", fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
                             IconButton(onClick = viewModel::dismissBanner) {
                                 Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
                             }
@@ -252,6 +335,10 @@ fun SscTutorHostScreen(
                         ) { screen ->
                             when (screen) {
                                 SscSubScreen.DASHBOARD -> SscDashboardScreen(state, viewModel)
+                                SscSubScreen.SEARCH -> SscSearchScreen(state, viewModel)
+                                SscSubScreen.RECALL -> SscRecallScreen(state, viewModel)
+                                SscSubScreen.WEAK_HUB -> SscWeakHubScreen(state, viewModel)
+                                SscSubScreen.CUSTOM_QUIZ -> SscCustomQuizScreen(state, viewModel)
                                 SscSubScreen.SUBJECT_CHAPTERS -> SscSubjectChaptersScreen(state, viewModel)
                                 SscSubScreen.READ_CHAPTER -> SscChapterReaderScreen(state, viewModel)
                                 SscSubScreen.QUIZ -> SscQuizScreen(state, viewModel)

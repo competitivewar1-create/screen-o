@@ -7,9 +7,12 @@ import com.example.ai.SscNativeTutorAiService
 import com.example.cloud.CloudSyncUiState
 import com.example.data.ssc.ActiveDiag100Exam
 import com.example.data.ssc.ActiveQuizSession
+import com.example.data.ssc.ActiveRecallSession
 import com.example.data.ssc.AiChatMessage
 import com.example.data.ssc.AiCustomTest
 import com.example.data.ssc.AiExplainCard
+import com.example.data.ssc.CustomQuizConfig
+import com.example.data.ssc.DayActivityPoint
 import com.example.data.ssc.Diag100Report
 import com.example.data.ssc.Diag100ReviewItem
 import com.example.data.ssc.Diag100SectionSplit
@@ -18,6 +21,7 @@ import com.example.data.ssc.Diag100SubjectStat
 import com.example.data.ssc.Diag100WeakChapter
 import com.example.data.ssc.OverallProgressStats
 import com.example.data.ssc.QuizSessionItem
+import com.example.data.ssc.ReaderPrefs
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
@@ -35,6 +39,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -67,6 +74,18 @@ data class SscTutorUiState(
     val aiGlobalError: String? = null,
     val statusBanner: String? = null,
     val isSyncingNow: Boolean = false,
+    // Advanced Power Features
+    val searchQuery: String = "",
+    val searchFilter: String = "all", // "all" | "gk" | "comp" | "weak" | "saved" | "unread"
+    val searchResults: List<SscQuestion> = emptyList(),
+    val last7Days: List<DayActivityPoint> = emptyList(),
+    val studyStreakDays: Int = 0,
+    val dueRecallCount: Int = 0,
+    val activeRecall: ActiveRecallSession? = null,
+    val customQuizCfg: CustomQuizConfig = CustomQuizConfig(),
+    val readerPrefs: ReaderPrefs = ReaderPrefs(),
+    val lastKnownUndoId: String? = null,
+    val quizAutoAdvance: Boolean = false,
 )
 
 class SscTutorViewModel(application: Application) : AndroidViewModel(application) {
@@ -81,6 +100,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     val lastCloudSyncAt: StateFlow<Long> = progressStore.lastCloudSyncAt
 
     private var timerJob: Job? = null
+    private var autoAdvanceJob: Job? = null
 
     init {
         loadInitialData()
@@ -118,6 +138,8 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private fun applyBankAndSnapshot(bank: SscQuestionBank, snap: SscProgressSnapshot) {
         val subjStats = computeSubjectStats(bank, snap)
         val overall = computeOverallStats(bank, snap)
+        val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
+        val due = computeDueRecallCount(bank, snap)
         _uiState.update {
             it.copy(
                 isLoadingBank = false,
@@ -125,19 +147,63 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                 progress = snap,
                 subjectStats = subjStats,
                 overallStats = overall,
+                last7Days = days7,
+                studyStreakDays = streak,
+                dueRecallCount = due,
             )
         }
     }
 
     private fun updateSnapshot(snap: SscProgressSnapshot) {
         val bank = _uiState.value.bank ?: return
+        val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
+        val due = computeDueRecallCount(bank, snap)
         _uiState.update {
             it.copy(
                 progress = snap,
                 subjectStats = computeSubjectStats(bank, snap),
                 overallStats = computeOverallStats(bank, snap),
+                last7Days = days7,
+                studyStreakDays = streak,
+                dueRecallCount = due,
             )
         }
+    }
+
+    private fun computeActivityAndStreak(daily: Map<String, Int>): Pair<List<DayActivityPoint>, Int> {
+        val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val lblFmt = SimpleDateFormat("EEE", Locale.US)
+        val cal = Calendar.getInstance()
+        val points = ArrayList<DayActivityPoint>(7)
+        for (offset in 6 downTo 0) {
+            val c = cal.clone() as Calendar
+            c.add(Calendar.DAY_OF_YEAR, -offset)
+            val key = keyFmt.format(c.time)
+            val lbl = lblFmt.format(c.time).take(2)
+            points.add(DayActivityPoint(key, lbl, daily[key] ?: 0))
+        }
+        var streak = 0
+        for (offset in 0..90) {
+            val c = cal.clone() as Calendar
+            c.add(Calendar.DAY_OF_YEAR, -offset)
+            val cnt = daily[keyFmt.format(c.time)] ?: 0
+            if (cnt > 0) streak++
+            else if (offset == 0) continue // allow today not started yet
+            else break
+        }
+        return points to streak
+    }
+
+    private fun computeDueRecallCount(bank: SscQuestionBank, snap: SscProgressSnapshot): Int {
+        val now = System.currentTimeMillis()
+        var cnt = 0
+        snap.srsBoxes.forEach { (qid, box) ->
+            if (bank.byId.containsKey(qid) && box.nextDueTs <= now) cnt++
+        }
+        snap.memory.forEach { (qid, mem) ->
+            if (bank.byId.containsKey(qid) && qid !in snap.srsBoxes && (mem.box == 0 || mem.wrong > 0)) cnt++
+        }
+        return cnt
     }
 
     private fun computeSubjectStats(
@@ -269,6 +335,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(selectedSubjectIndex = subjectIndex, selectedChapterIndex = chapterIndex)
         }
+        viewModelScope.launch { updateSnapshot(progressStore.saveLastRead(subjectIndex, chapterIndex)) }
         navigateTo(SscSubScreen.READ_CHAPTER)
     }
 
@@ -329,7 +396,242 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleKnown(qid: String) {
-        viewModelScope.launch { updateSnapshot(progressStore.toggleKnown(qid)) }
+        val wasKnown = qid in _uiState.value.progress.known
+        viewModelScope.launch {
+            updateSnapshot(progressStore.toggleKnown(qid))
+            _uiState.update {
+                it.copy(
+                    lastKnownUndoId = if (!wasKnown) qid else null,
+                    statusBanner = if (!wasKnown) "Marked Easy/Known (tap Undo to revert)" else null
+                )
+            }
+        }
+    }
+
+    fun undoLastKnown() {
+        val qid = _uiState.value.lastKnownUndoId ?: return
+        viewModelScope.launch {
+            updateSnapshot(progressStore.undoKnown(qid))
+            _uiState.update { it.copy(lastKnownUndoId = null, statusBanner = "Undo done!") }
+        }
+    }
+
+    fun markHard(qid: String) {
+        viewModelScope.launch {
+            updateSnapshot(progressStore.markHard(qid))
+            _uiState.update { it.copy(statusBanner = "Marked Hard — added to Weak & Recall Due!") }
+        }
+    }
+
+    fun batchMarkRead(qids: Collection<String>) {
+        if (qids.isEmpty()) return
+        viewModelScope.launch {
+            updateSnapshot(progressStore.batchMarkRead(qids, true))
+            _uiState.update { it.copy(statusBanner = "${qids.size} cards marked Read ✓") }
+        }
+    }
+
+    fun toggleHideAnswers() {
+        _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(hideAnswers = !it.readerPrefs.hideAnswers)) }
+    }
+
+    fun toggleReaderBilingual() {
+        _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(showBilingual = !it.readerPrefs.showBilingual)) }
+    }
+
+    fun cycleReaderFontScale() {
+        val next = when {
+            _uiState.value.readerPrefs.fontScaleSp < 0.95f -> 1f
+            _uiState.value.readerPrefs.fontScaleSp < 1.1f -> 1.15f
+            _uiState.value.readerPrefs.fontScaleSp < 1.25f -> 1.3f
+            else -> 0.9f
+        }
+        _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(fontScaleSp = next)) }
+    }
+
+    fun setReaderFilter(filter: String) {
+        _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(filter = filter)) }
+    }
+
+    // ---- Global Bilingual Search ----
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        recomputeSearch()
+    }
+
+    fun setSearchFilter(filter: String) {
+        _uiState.update { it.copy(searchFilter = filter) }
+        recomputeSearch()
+    }
+
+    private fun recomputeSearch() {
+        val st = _uiState.value
+        val bank = st.bank ?: return
+        val qLower = st.searchQuery.trim().lowercase()
+        val snap = st.progress
+        val filtered = bank.allQuestions.asSequence().filter { q ->
+            val scopeOk = when (st.searchFilter) {
+                "gk" -> !q.isComp
+                "comp" -> q.isComp
+                "weak" -> {
+                    val m = snap.memory[q.id]
+                    val a = snap.attempts[q.id]
+                    (m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)
+                }
+                "saved" -> q.id in snap.bookmarks
+                "unread" -> q.id !in snap.reads
+                else -> true
+            }
+            if (!scopeOk) return@filter false
+            if (qLower.length < 2) return@filter true
+            val en = bank.englishMap[q.id]
+            q.prompt.lowercase().contains(qLower) ||
+                q.correctAnswer.lowercase().contains(qLower) ||
+                q.explanation.lowercase().contains(qLower) ||
+                q.topicTag.lowercase().contains(qLower) ||
+                q.sectionLabel.lowercase().contains(qLower) ||
+                (en != null && (en.prompt.lowercase().contains(qLower) || en.answer.lowercase().contains(qLower)))
+        }.take(80).toList()
+        _uiState.update { it.copy(searchResults = filtered) }
+    }
+
+    fun launchQuizFromSearchResults() {
+        val results = _uiState.value.searchResults
+        if (results.isEmpty()) return
+        launchQuizSession(
+            title = "Search Quiz (${results.size.coerceAtMost(30)})",
+            items = results.shuffled().take(30).map(::toQuizItem),
+            returnScreen = SscSubScreen.SEARCH,
+        )
+    }
+
+    // ---- Leitner SRS Recall Flashcards ----
+
+    fun startDueRecall(limit: Int = 30) {
+        val bank = _uiState.value.bank ?: return
+        val snap = _uiState.value.progress
+        val now = System.currentTimeMillis()
+        val due = bank.allQuestions.filter { q ->
+            val box = snap.srsBoxes[q.id]
+            val mem = snap.memory[q.id]
+            (box != null && box.nextDueTs <= now) || (box == null && mem != null && (mem.box == 0 || mem.wrong > 0))
+        }.ifEmpty {
+            bank.allQuestions.filter { it.id in snap.bookmarks }.ifEmpty { bank.allQuestions.shuffled() }
+        }
+        startRecallSession("SRS Due Recall", due.shuffled().take(limit))
+    }
+
+    fun startWeakRecall(limit: Int = 30) {
+        val bank = _uiState.value.bank ?: return
+        val snap = _uiState.value.progress
+        val list = pickSmartPool(bank.allQuestions, snap, "weak", limit)
+        startRecallSession("Weak Cards Recall", list)
+    }
+
+    fun startBookmarkedRecall(limit: Int = 30) {
+        val bank = _uiState.value.bank ?: return
+        val snap = _uiState.value.progress
+        val list = bank.allQuestions.filter { it.id in snap.bookmarks }.ifEmpty { return }
+        startRecallSession("Saved Cards Recall", list.shuffled().take(limit))
+    }
+
+    fun startChapterRecall(si: Int, gi: Int, limit: Int = 30) {
+        val bank = _uiState.value.bank ?: return
+        val list = bank.byChapter.getOrNull(si)?.getOrNull(gi).orEmpty()
+        if (list.isEmpty()) return
+        val name = bank.subjects.getOrNull(si)?.chapters?.getOrNull(gi)?.name ?: "Chapter"
+        startRecallSession("Recall · $name", list.shuffled().take(limit))
+    }
+
+    private fun startRecallSession(title: String, qs: List<SscQuestion>) {
+        if (qs.isEmpty()) return
+        _uiState.update {
+            it.copy(activeRecall = ActiveRecallSession(title = title, items = qs.map(::toQuizItem)))
+        }
+        navigateTo(SscSubScreen.RECALL)
+    }
+
+    fun revealRecallAnswer() {
+        _uiState.update { st ->
+            st.copy(activeRecall = st.activeRecall?.copy(showAnswer = true))
+        }
+    }
+
+    fun gradeRecall(grade: Int) {
+        val rec = _uiState.value.activeRecall ?: return
+        val item = rec.items.getOrNull(rec.currentIndex) ?: return
+        val isLast = rec.currentIndex + 1 >= rec.items.size
+        _uiState.update {
+            it.copy(
+                activeRecall = rec.copy(
+                    currentIndex = if (isLast) rec.currentIndex else rec.currentIndex + 1,
+                    showAnswer = false,
+                    gradedCount = rec.gradedCount + 1,
+                    easyCount = rec.easyCount + if (grade >= 2) 1 else 0,
+                    hardCount = rec.hardCount + if (grade <= 1) 1 else 0,
+                    isFinished = isLast,
+                )
+            )
+        }
+        viewModelScope.launch { updateSnapshot(progressStore.gradeRecall(item.id, grade)) }
+    }
+
+    fun exitRecall() {
+        _uiState.update { it.copy(activeRecall = null) }
+        navigateBack()
+    }
+
+    // ---- Custom Multi-Subject Quiz Builder ----
+
+    fun updateCustomQuizCfg(cfg: CustomQuizConfig) {
+        _uiState.update { it.copy(customQuizCfg = cfg) }
+    }
+
+    fun toggleCustomQuizSubject(si: Int) {
+        val cur = _uiState.value.customQuizCfg.selectedSubjects
+        val next = if (si in cur) cur - si else cur + si
+        _uiState.update { it.copy(customQuizCfg = it.customQuizCfg.copy(selectedSubjects = next)) }
+    }
+
+    fun getCustomQuizCandidates(): List<SscQuestion> {
+        val st = _uiState.value
+        val bank = st.bank ?: return emptyList()
+        val cfg = st.customQuizCfg
+        val snap = st.progress
+        return bank.allQuestions.filter { q ->
+            if (cfg.scope == "gk" && q.isComp) return@filter false
+            if (cfg.scope == "comp" && !q.isComp) return@filter false
+            if (cfg.selectedSubjects.isNotEmpty() && q.subjectIndex !in cfg.selectedSubjects) return@filter false
+            when (cfg.statusFilter) {
+                "weak" -> {
+                    val m = snap.memory[q.id]
+                    val a = snap.attempts[q.id]
+                    (m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)
+                }
+                "unattempted" -> (snap.attempts[q.id]?.attempts ?: 0) == 0
+                "unread" -> q.id !in snap.reads
+                "bookmarked" -> q.id in snap.bookmarks
+                "known" -> q.id in snap.known
+                else -> true
+            }
+        }
+    }
+
+    fun launchCustomFilteredQuiz() {
+        val cfg = _uiState.value.customQuizCfg
+        val pool = getCustomQuizCandidates()
+        if (pool.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Iss filter me koi question nahi mila!") }
+            return
+        }
+        val list = (if (cfg.shuffle) pool.shuffled() else pool).take(cfg.count.coerceIn(1, pool.size))
+        _uiState.update { it.copy(quizAutoAdvance = cfg.autoAdvance) }
+        launchQuizSession(
+            title = "Custom Quiz (${list.size})",
+            items = list.map(::toQuizItem),
+            returnScreen = SscSubScreen.CUSTOM_QUIZ,
+        )
     }
 
     fun getDisplayQuestion(q: SscQuestion): SscQuestion {
@@ -498,11 +800,13 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         returnScreen: SscSubScreen = SscSubScreen.DASHBOARD,
     ) {
         if (items.isEmpty()) return
+        autoAdvanceJob?.cancel()
         _uiState.update {
             it.copy(
                 activeQuiz = ActiveQuizSession(
                     title = title,
                     items = items,
+                    autoAdvance = it.quizAutoAdvance,
                     returnScreen = returnScreen,
                     isFixQuiz = isFixQuiz,
                     isCustomAiQuiz = isCustomAiQuiz,
@@ -512,11 +816,24 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         navigateTo(SscSubScreen.QUIZ)
     }
 
+    fun toggleQuizAutoAdvance() {
+        val next = !_uiState.value.quizAutoAdvance
+        _uiState.update { st ->
+            st.copy(
+                quizAutoAdvance = next,
+                activeQuiz = st.activeQuiz?.copy(autoAdvance = next),
+            )
+        }
+    }
+
     fun answerQuizOption(origOptIdx: Int) {
         val qState = _uiState.value.activeQuiz ?: return
         if (qState.answered || qState.isFinished) return
         val item = qState.items.getOrNull(qState.currentIndex) ?: return
         val isOk = origOptIdx == 0
+        val nextStreak = if (isOk) qState.currentStreak + 1 else 0
+        val nextBest = maxOf(qState.bestSessionStreak, nextStreak)
+        val nextWrongIds = if (!isOk && item.id !in qState.wrongIds) qState.wrongIds + item.id else qState.wrongIds
         _uiState.update {
             it.copy(
                 activeQuiz = qState.copy(
@@ -524,8 +841,14 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     answered = true,
                     correctCount = qState.correctCount + if (isOk) 1 else 0,
                     wrongCount = qState.wrongCount + if (!isOk) 1 else 0,
+                    currentStreak = nextStreak,
+                    bestSessionStreak = nextBest,
+                    wrongIds = nextWrongIds,
                 )
             )
+        }
+        if (isOk && nextBest > _uiState.value.progress.bestStreak) {
+            viewModelScope.launch { updateSnapshot(progressStore.updateBestStreak(nextBest)) }
         }
         if (!qState.isCustomAiQuiz || _uiState.value.bank?.byId?.containsKey(item.id) == true) {
             viewModelScope.launch {
@@ -542,9 +865,65 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        if (isOk && qState.autoAdvance) {
+            autoAdvanceJob?.cancel()
+            autoAdvanceJob = viewModelScope.launch {
+                delay(950L)
+                if (_uiState.value.activeQuiz?.currentIndex == qState.currentIndex &&
+                    _uiState.value.activeQuiz?.answered == true
+                ) {
+                    nextQuizQuestion()
+                }
+            }
+        }
+    }
+
+    fun skipQuizQuestion() {
+        val qState = _uiState.value.activeQuiz ?: return
+        if (qState.answered || qState.isFinished) return
+        autoAdvanceJob?.cancel()
+        val item = qState.items.getOrNull(qState.currentIndex)
+        val nextWrongIds = if (item != null && item.id !in qState.wrongIds) qState.wrongIds + item.id else qState.wrongIds
+        if (qState.currentIndex + 1 >= qState.items.size) {
+            _uiState.update {
+                it.copy(
+                    activeQuiz = qState.copy(
+                        skippedCount = qState.skippedCount + 1,
+                        wrongIds = nextWrongIds,
+                        isFinished = true
+                    )
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    activeQuiz = qState.copy(
+                        currentIndex = qState.currentIndex + 1,
+                        skippedCount = qState.skippedCount + 1,
+                        wrongIds = nextWrongIds,
+                        selectedOrigIdx = null,
+                        answered = false,
+                    )
+                )
+            }
+        }
+    }
+
+    fun retryWrongFromQuiz() {
+        val qState = _uiState.value.activeQuiz ?: return
+        val wrongItems = qState.items.filter { it.id in qState.wrongIds }
+        if (wrongItems.isEmpty()) return
+        launchQuizSession(
+            title = "Retry Wrong (${wrongItems.size})",
+            items = wrongItems.shuffled(),
+            isFixQuiz = qState.isFixQuiz,
+            isCustomAiQuiz = qState.isCustomAiQuiz,
+            returnScreen = qState.returnScreen,
+        )
     }
 
     fun nextQuizQuestion() {
+        autoAdvanceJob?.cancel()
         val qState = _uiState.value.activeQuiz ?: return
         if (qState.currentIndex + 1 >= qState.items.size) {
             _uiState.update { it.copy(activeQuiz = qState.copy(isFinished = true)) }

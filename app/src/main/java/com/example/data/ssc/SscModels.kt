@@ -321,13 +321,28 @@ data class AiChapterPack(
     val ts: Long,
 )
 
+data class SrsBoxStat(
+    val box: Int = 0,
+    val lastTs: Long = 0L,
+    val nextDueTs: Long = 0L,
+)
+
+data class LastReadPointer(
+    val subjectIndex: Int = 0,
+    val chapterIndex: Int = 0,
+    val timestamp: Long = 0L,
+)
+
 data class SscProgressSnapshot(
     val attempts: Map<String, AttemptStat> = emptyMap(),
     val memory: Map<String, MemoryStat> = emptyMap(),
+    val srsBoxes: Map<String, SrsBoxStat> = emptyMap(),
     val bookmarks: Set<String> = emptySet(),
     val reads: Set<String> = emptySet(),
     val known: Set<String> = emptySet(),
     val dailyCounts: Map<String, Int> = emptyMap(),
+    val bestStreak: Int = 0,
+    val lastRead: LastReadPointer? = null,
     val diagReports: List<Diag100Report> = emptyList(),
     val fixPack: FixPack? = null,
     val aiExplainCache: Map<String, Map<String, AiExplainCard>> = emptyMap(), // qid -> ("simple"/"deep" -> card)
@@ -340,6 +355,10 @@ data class SscProgressSnapshot(
 
 enum class SscSubScreen {
     DASHBOARD,
+    SEARCH,
+    RECALL,
+    WEAK_HUB,
+    CUSTOM_QUIZ,
     SUBJECT_CHAPTERS,
     READ_CHAPTER,
     QUIZ,
@@ -374,11 +393,36 @@ data class ActiveQuizSession(
     val answered: Boolean = false,
     val correctCount: Int = 0,
     val wrongCount: Int = 0,
+    val skippedCount: Int = 0,
+    val currentStreak: Int = 0,
+    val bestSessionStreak: Int = 0,
+    val wrongIds: List<String> = emptyList(),
     val newlyMasteredCount: Int = 0,
+    val autoAdvance: Boolean = false,
     val isFinished: Boolean = false,
     val isFixQuiz: Boolean = false,
     val isCustomAiQuiz: Boolean = false,
     val returnScreen: SscSubScreen = SscSubScreen.DASHBOARD,
+)
+
+data class ActiveRecallSession(
+    val title: String,
+    val items: List<QuizSessionItem>,
+    val currentIndex: Int = 0,
+    val showAnswer: Boolean = false,
+    val gradedCount: Int = 0,
+    val easyCount: Int = 0,
+    val hardCount: Int = 0,
+    val isFinished: Boolean = false,
+)
+
+data class CustomQuizConfig(
+    val selectedSubjects: Set<Int> = emptySet(), // empty = all subjects
+    val scope: String = "all", // "all" | "gk" | "comp"
+    val statusFilter: String = "all", // "all" | "weak" | "unattempted" | "unread" | "bookmarked" | "known"
+    val count: Int = 20,
+    val shuffle: Boolean = true,
+    val autoAdvance: Boolean = false,
 )
 
 data class ActiveDiag100Exam(
@@ -402,4 +446,17 @@ data class Diag100SetupConfig(
     val scope: String = "mix",
     val hasNeg: Boolean = true,
     val hasTimer: Boolean = true,
+)
+
+data class DayActivityPoint(
+    val dateKey: String,
+    val label: String,
+    val count: Int,
+)
+
+data class ReaderPrefs(
+    val hideAnswers: Boolean = false,
+    val showBilingual: Boolean = true,
+    val fontScaleSp: Float = 1f, // 0.9f, 1f, 1.15f, 1.3f
+    val filter: String = "all", // "all" | "unread" | "weak" | "saved" | "known"
 )

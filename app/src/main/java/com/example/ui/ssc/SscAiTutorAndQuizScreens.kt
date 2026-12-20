@@ -24,12 +24,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -46,6 +49,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +74,10 @@ fun SscQuizScreen(
     state: SscTutorUiState,
     viewModel: SscTutorViewModel,
 ) {
+    val context = LocalContext.current
+    val tts = remember(context) { SscTtsHelper(context) }
+    DisposableEffect(Unit) { onDispose { tts.shutdown() } }
+
     val quiz = state.activeQuiz ?: return
     if (quiz.isFinished) {
         val total = quiz.items.size
@@ -88,11 +97,26 @@ fun SscQuizScreen(
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StudioSage, modifier = Modifier.size(56.dp))
                     Text("Quiz Complete!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
                     Text("${quiz.correctCount} / $total Correct ($acc%)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("✓ ${quiz.correctCount}", color = StudioSage, fontWeight = FontWeight.Bold)
+                        Text("✗ ${quiz.wrongCount}", color = TerracottaSecondary, fontWeight = FontWeight.Bold)
+                        if (quiz.skippedCount > 0) Text("⏭ ${quiz.skippedCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                        if (quiz.bestSessionStreak > 1) Text("🔥 ${quiz.bestSessionStreak}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
                     if (quiz.newlyMasteredCount > 0) {
                         Text("🎉 ${quiz.newlyMasteredCount} newly mastered (Easy)", color = StudioSage, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (quiz.isFixQuiz) {
                         Text("Sahi answer wale sawaal Fix Report Card me auto-clear ho gaye!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (quiz.wrongIds.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = viewModel::retryWrongFromQuiz,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("quiz_retry_wrong_btn")
+                        ) {
+                            Text("Retry Wrong / Skipped (${quiz.wrongIds.size})", fontWeight = FontWeight.Bold)
+                        }
                     }
                     Button(
                         onClick = viewModel::exitQuiz,
@@ -109,6 +133,7 @@ fun SscQuizScreen(
 
     val item = quiz.items.getOrNull(quiz.currentIndex) ?: return
     val isBm = item.id in state.progress.bookmarks
+    val isKnown = item.id in state.progress.known
     val depth = state.aiExplainActiveDepth[item.id] ?: "simple"
     val cache = state.progress.aiExplainCache[item.id]
 
@@ -130,24 +155,65 @@ fun SscQuizScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Q ${quiz.currentIndex + 1}/${quiz.items.size} • ✓ ${quiz.correctCount} • ✗ ${quiz.wrongCount}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = { viewModel.toggleBookmark(item.id) }) {
-                        Icon(
-                            if (isBm) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = "Bookmark",
-                            tint = if (isBm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Q ${quiz.currentIndex + 1}/${quiz.items.size} • ✓${quiz.correctCount} ✗${quiz.wrongCount}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
                         )
+                        if (quiz.currentStreak >= 2) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "🔥 ${quiz.currentStreak}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = viewModel::toggleQuizAutoAdvance) {
+                            Icon(
+                                Icons.Default.Bolt,
+                                contentDescription = "Toggle auto-advance",
+                                tint = if (quiz.autoAdvance) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        IconButton(onClick = {
+                            val txt = if (quiz.answered) "${item.prompt}. Answer: ${item.options.firstOrNull().orEmpty()}" else item.prompt
+                            tts.speak(txt, state.lang)
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Listen")
+                        }
+                        IconButton(onClick = { viewModel.toggleBookmark(item.id) }) {
+                            Icon(
+                                if (isBm) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                contentDescription = "Bookmark",
+                                tint = if (isBm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        }
                     }
                 }
-                Text(
-                    text = item.sectionLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (item.isComp) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = (if (item.isComp) "💻 Computer • " else "📚 GK • ") + item.sectionLabel.take(36),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (item.pageLabel.isNotBlank()) {
+                        Text(item.pageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
 
             item {
@@ -204,7 +270,7 @@ fun SscQuizScreen(
 
             if (quiz.answered) {
                 item {
-                    val note = listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString("\n")
+                    val note = listOf(item.explanation, item.detail, item.extra).filter(String::isNotBlank).joinToString("\n\n")
                     if (note.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -212,6 +278,24 @@ fun SscQuizScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+                        }
+                    }
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { viewModel.toggleKnown(item.id) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isKnown) "Easy ✓" else "Mark Easy")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.markHard(item.id) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Mark Hard", color = TerracottaSecondary)
                         }
                     }
                 }
@@ -230,8 +314,29 @@ fun SscQuizScreen(
             }
         }
 
-        AnimatedVisibility(visible = quiz.answered) {
-            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            if (!quiz.answered) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (quiz.autoAdvance) "⚡ Auto-Next ON" else "Tap an option to answer",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = viewModel::skipQuizQuestion,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("quiz_skip_btn")
+                    ) {
+                        Text("Skip")
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+            } else {
                 Button(
                     onClick = viewModel::nextQuizQuestion,
                     shape = RoundedCornerShape(14.dp),
