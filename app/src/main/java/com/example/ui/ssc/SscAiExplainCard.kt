@@ -107,10 +107,38 @@ fun SscTranslatePill(
     }
 }
 
+@Composable
+fun SscLevelBadge(level: String, modifier: Modifier = Modifier) {
+    val norm = when (level.lowercase()) {
+        "easy" -> "easy"
+        "hard" -> "hard"
+        else -> "mod"
+    }
+    val (bg, fg, label) = when (norm) {
+        "easy" -> Triple(StudioSage.copy(alpha = 0.16f), StudioSage, "● Easy")
+        "hard" -> Triple(TerracottaSecondary.copy(alpha = 0.18f), TerracottaSecondary, "● Hard")
+        else -> Triple(Color(0xFFF59E0B).copy(alpha = 0.16f), Color(0xFFD97706), "● Mod")
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.36f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = fg,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
 /**
  * Always-visible Pre-loaded Quick Explain + 1-tap Deep AI Explain + NTPC 2026 Level Question Upgrader.
- * Because 100% of the 11,121 questions already have bank explanation/detail notes, the Quick tab is
- * always populated immediately without requiring an API call.
+ * Every question in the 11,181-question bank displays Level, Why Correct, Concept/Detail,
+ * Trick/Smart Hook, Current/2025-26 Exam Link, and Related Chapter Facts instantly offline.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -130,6 +158,10 @@ fun SscAiExplainPanel(
     correctAnswer: String = "",
     secondaryExplanation: String? = null,
     topicTag: String = "",
+    level: String = "mod",
+    currentLink: String = "",
+    smartHook: String = "",
+    relatedFacts: List<Pair<String, String>> = emptyList(),
     onRequestNtpcUpgrade: (() -> Unit)? = null,
     isUpgradingNtpc: Boolean = false,
     ntpcMcq: AiGeneratedMcq? = null,
@@ -184,16 +216,22 @@ fun SscAiExplainPanel(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        Column {
-                            Text(
-                                text = when {
-                                    activeCard != null && activeCard.conceptTitle.isNotBlank() -> activeCard.conceptTitle
-                                    activeDepth == "deep" -> "Deep AI Analysis"
-                                    else -> "Quick Explain"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        activeCard != null && activeCard.conceptTitle.isNotBlank() -> activeCard.conceptTitle
+                                        activeDepth == "deep" -> "Deep AI Analysis"
+                                        else -> "Quick Explain"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                SscLevelBadge(level = level)
+                            }
                             val badgeText = when {
                                 activeCard != null -> {
                                     val base = if (activeDepth == "deep") "Gemini Deep AI" else "Gemini Simple AI"
@@ -371,17 +409,60 @@ fun SscAiExplainPanel(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (preloadedExtra.isNotBlank()) {
+                        val hookText = preloadedExtra.ifBlank { smartHook }
+                        if (hookText.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                color = Color(0xFFF59E0B).copy(alpha = 0.11f),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.3f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "📌 Extra: $preloadedExtra",
+                                    text = "💡 Trick / Smart Hook: $hookText",
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(9.dp)
                                 )
+                            }
+                        }
+                        if (currentLink.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF0EA5E9).copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, Color(0xFF0EA5E9).copy(alpha = 0.28f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "📰 Current / 2025–26 Exam Link: $currentLink",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(9.dp)
+                                )
+                            }
+                        }
+                        if (relatedFacts.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "🔗 Related Facts (Same Chapter)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    relatedFacts.forEach { (fq, fa) ->
+                                        Text(
+                                            text = "• $fq → $fa",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (!secondaryExplanation.isNullOrBlank()) {

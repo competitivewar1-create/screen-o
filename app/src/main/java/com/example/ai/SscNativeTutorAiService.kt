@@ -396,7 +396,7 @@ class SscNativeTutorAiService(
             })
         }
         val patternTag = if (report.examStyle == "ntpc_2026") "RRB NTPC 2026 CBT (-1/3 neg)" else "SSC (-1/4 neg)"
-        val req = "Analyze this $patternTag GK + Current Affairs + Computer 100-marks test result and prescribe EXACTLY what the student should study next in simple Hindi/Hinglish (mention NTPC statement/trap accuracy and -1/3 negative marking control if applicable). Use subjectIndex 0..18 (index 18 = RRB NTPC 2026 CA). Include 3-5 mustStudyNow items and 7 day items in weekPlan.\nTest JSON: $summary"
+        val req = "Analyze this $patternTag GK + Current Affairs + Computer 100-marks test result and prescribe EXACTLY what the student should study next in simple Hindi/Hinglish (mention NTPC statement/trap accuracy and -1/3 negative marking control if applicable). Use subjectIndex 0..19 (index 18 = RRB NTPC 2026 CA, index 19 = NTPC + SSC Combo). Include 3-5 mustStudyNow items and 7 day items in weekPlan.\nTest JSON: $summary"
         val obj = streamJson(diagRxModels, req)
         val msArr = obj.optJSONArray("mustStudyNow") ?: JSONArray()
         val ms = (0 until msArr.length()).mapNotNull { i ->
@@ -404,7 +404,7 @@ class SscNativeTutorAiService(
             Diag100PriorityItem(
                 topic = x.optString("topic").trim(),
                 subject = x.optString("subject").trim(),
-                subjectIndex = x.optInt("subjectIndex", 0).coerceIn(0, 18),
+                subjectIndex = x.optInt("subjectIndex", 0).coerceIn(0, 19),
                 priority = x.optString("priority", "High").trim(),
                 why = x.optString("why").trim(),
                 howToStudy = x.optString("howToStudy").trim(),
@@ -494,7 +494,7 @@ class SscNativeTutorAiService(
                 label = b.optString("label", "Study").trim(),
                 minutes = b.optInt("minutes", 15).coerceIn(5, 60),
                 mode = b.optString("mode", "weak_quiz").trim(),
-                subjectIndex = b.optInt("subjectIndex", 0).coerceIn(0, 18),
+                subjectIndex = b.optInt("subjectIndex", 0).coerceIn(0, 19),
                 chapterHint = b.optString("chapterHint").trim(),
                 goal = b.optString("goal").trim(),
             )

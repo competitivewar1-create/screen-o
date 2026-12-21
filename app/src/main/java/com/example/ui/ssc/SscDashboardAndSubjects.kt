@@ -1099,10 +1099,11 @@ fun SscChapterReaderScreen(
 
     var revealedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val filteredQs = remember(allQs, prefs.filter, state.progress) {
+    val filteredQs = remember(allQs, prefs.filter, prefs.levelFilter, state.progress) {
         val snap = state.progress
         allQs.filter { q ->
-            when (prefs.filter) {
+            val levelOk = prefs.levelFilter == "all" || q.level == prefs.levelFilter
+            val statusOk = when (prefs.filter) {
                 "unread" -> q.id !in snap.reads
                 "weak" -> {
                     val m = snap.memory[q.id]
@@ -1113,6 +1114,7 @@ fun SscChapterReaderScreen(
                 "known" -> q.id in snap.known
                 else -> true
             }
+            levelOk && statusOk
         }
     }
 
@@ -1198,6 +1200,23 @@ fun SscChapterReaderScreen(
                             )
                         }
                     }
+                    val eCnt = remember(allQs) { allQs.count { it.level == "easy" } }
+                    val mCnt = remember(allQs) { allQs.count { it.level == "mod" } }
+                    val hCnt = remember(allQs) { allQs.count { it.level == "hard" } }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "all" to "All Levels",
+                            "easy" to "Easy ($eCnt)",
+                            "mod" to "Mod ($mCnt)",
+                            "hard" to "Hard ($hCnt)"
+                        ).forEach { (lv, lbl) ->
+                            FilterChip(
+                                selected = prefs.levelFilter == lv,
+                                onClick = { viewModel.setReaderLevelFilter(lv) },
+                                label = { Text(lbl) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1239,6 +1258,7 @@ fun SscChapterReaderScreen(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                SscLevelBadge(level = q.level)
                                 Text(q.prompt, fontSize = promptSp, fontWeight = FontWeight.Bold)
                                 if (secPrompt != null) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
@@ -1333,6 +1353,10 @@ fun SscChapterReaderScreen(
                                 correctAnswer = q.correctAnswer,
                                 secondaryExplanation = secExp,
                                 topicTag = q.topicTag,
+                                level = q.level,
+                                currentLink = viewModel.currentLinkFor(q.subjectIndex, q.currentLink, q.isComp),
+                                smartHook = viewModel.smartHookFor(q.prompt, q.level, q.subjectIndex, q.isComp),
+                                relatedFacts = remember(q.id, state.lang) { viewModel.getRelatedFacts(q.subjectIndex, q.chapterIndex, q.id, 2) },
                                 onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
                                 isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
                                 ntpcMcq = state.ntpcUpgradedMcqs[q.id],

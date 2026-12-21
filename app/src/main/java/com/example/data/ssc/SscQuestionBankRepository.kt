@@ -99,7 +99,8 @@ object SscQuestionBankRepository {
             val sEn = sObj.optString("en", "")
             val sTitle = sObj.optString("title", sName)
             val isComp = sObj.optBoolean("isComp", false)
-            val isPyq = sObj.optBoolean("isPyq", si >= 7) || isComp
+            val isCombo = sObj.optBoolean("combo", false)
+            val isPyq = sObj.optBoolean("isPyq", si >= 7) || isComp || isCombo
 
             val sList = ArrayList<SscQuestion>()
             val gArr = sObj.optJSONArray("G") ?: JSONArray()
@@ -110,7 +111,7 @@ object SscQuestionBankRepository {
                 val gObj = gArr.optJSONObject(gi) ?: continue
                 val gName = gObj.optString("n", "Chapter ${gi + 1}")
                 val gEn = gObj.optString("en", "")
-                val gRef = gObj.optString("ref", "SSC Master Bank")
+                val gRef = ""
                 val gTag = gObj.optString("tag", gName)
                 val gList = ArrayList<SscQuestion>()
                 val kArr = gObj.optJSONArray("k") ?: JSONArray()
@@ -134,22 +135,26 @@ object SscQuestionBankRepository {
                             append(" › ").append(subName)
                         }
                     }
+                    val rawLvl = qObj.optString("lvl", "mod")
+                    val safeLvl = if (rawLvl == "easy" || rawLvl == "hard") rawLvl else "mod"
                     val q = SscQuestion(
                         id = qid,
                         subjectIndex = si,
                         chapterIndex = gi,
                         subIndex = subIdx,
                         sectionLabel = sec,
-                        refLabel = gRef,
+                        refLabel = "",
                         prompt = prompt,
                         options = opts,
                         explanation = qObj.optString("e", ""),
                         detail = qObj.optString("d", ""),
                         extra = qObj.optString("x", ""),
                         topicTag = qObj.optString("t", ""),
-                        pageLabel = qObj.optString("pg", ""),
+                        pageLabel = "",
                         isPyq = isPyq,
                         isComp = isComp,
+                        level = safeLvl,
+                        currentLink = qObj.optString("cu", ""),
                     )
                     allQuestions.add(q)
                     sList.add(q)
@@ -207,6 +212,7 @@ object SscQuestionBankRepository {
                     isComp = isComp,
                     chapters = chapters,
                     questionCount = sList.size,
+                    isCombo = isCombo,
                 )
             )
             bySubject.add(sList)

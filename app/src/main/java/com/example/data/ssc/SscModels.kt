@@ -16,6 +16,8 @@ data class SscQuestion(
     val pageLabel: String,
     val isPyq: Boolean,
     val isComp: Boolean,
+    val level: String = "mod", // "easy" | "mod" | "hard"
+    val currentLink: String = "",
 ) {
     val correctAnswer: String get() = options.firstOrNull().orEmpty()
 }
@@ -50,6 +52,7 @@ data class SscSubject(
     val isComp: Boolean,
     val chapters: List<SscChapter>,
     val questionCount: Int,
+    val isCombo: Boolean = false,
 )
 
 data class SscQuestionBank(
@@ -385,6 +388,8 @@ data class QuizSessionItem(
     val extra: String,
     val pageLabel: String,
     val refLabel: String,
+    val level: String = "mod",
+    val currentLink: String = "",
 )
 
 data class ActiveQuizSession(
@@ -464,4 +469,5 @@ data class ReaderPrefs(
     val showBilingual: Boolean = true,
     val fontScaleSp: Float = 1f, // 0.9f, 1f, 1.15f, 1.3f
     val filter: String = "all", // "all" | "unread" | "weak" | "saved" | "known"
+    val levelFilter: String = "all", // "all" | "easy" | "mod" | "hard"
 )

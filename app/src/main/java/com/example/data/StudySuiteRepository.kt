@@ -728,10 +728,11 @@ class LocalStudySuiteRepository(
         val sscEntity = syncSingleBundledHtml(
             assetName = "ssc_master_workspace.html",
             bundledSourceUri = "asset://ssc_master_workspace.html",
-            bundledTitle = "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)",
+            bundledTitle = "SSC + RRB NTPC 2026 Master Studio",
             legacyBundledTitles = setOf(
                 "SSC मास्टर (6,099 + 7-Day + Read)",
-                "SSC मास्टर (6,099 · स्मार्ट क्विज़ + रीड)"
+                "SSC मास्टर (6,099 · स्मार्ट क्विज़ + रीड)",
+                "SSC मास्टर (Fatman 2.0 + स्मार्ट क्विज़)"
             ),
             seedPrefKey = "seeded_ssc_master_v2"
         )

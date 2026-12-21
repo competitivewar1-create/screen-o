@@ -218,9 +218,7 @@ fun SscQuizScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    if (item.pageLabel.isNotBlank()) {
-                        Text(item.pageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    SscLevelBadge(level = item.level)
                     if (!hasPair && state.bank?.byId?.containsKey(item.id) == true) {
                         Spacer(Modifier.weight(1f))
                         SscTranslatePill(
@@ -377,6 +375,10 @@ fun SscQuizScreen(
                         preloadedExtra = item.extra,
                         correctAnswer = item.options.firstOrNull().orEmpty(),
                         secondaryExplanation = secExp,
+                        level = item.level,
+                        currentLink = viewModel.currentLinkFor(item.si, item.currentLink, item.isComp),
+                        smartHook = viewModel.smartHookFor(item.prompt, item.level, item.si, item.isComp),
+                        relatedFacts = remember(item.id, state.lang) { viewModel.getRelatedFacts(item.si, item.gi, item.id, 2) },
                         onRequestNtpcUpgrade = { viewModel.upgradeQuizItemToNtpc2026(item) },
                         isUpgradingNtpc = item.id in state.ntpcUpgradingIds,
                         ntpcMcq = state.ntpcUpgradedMcqs[item.id],
