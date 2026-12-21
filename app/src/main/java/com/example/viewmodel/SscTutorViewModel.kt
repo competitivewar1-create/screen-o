@@ -906,6 +906,99 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun isAiMcqSavedInQuiz(srcId: String, mcq: AiGeneratedMcq?): Boolean {
+        if (mcq == null) return false
+        return _uiState.value.progress.savedAiBank.any { it.srcId == srcId && it.prompt == mcq.prompt }
+    }
+
+    fun saveAiMcqToQuizBank(srcId: String, si: Int, gi: Int, isComp: Boolean, mcq: AiGeneratedMcq) {
+        if (mcq.options.size < 2 || mcq.prompt.isBlank()) return
+        val existing = _uiState.value.progress.savedAiBank.any { it.srcId == srcId && it.prompt == mcq.prompt }
+        if (existing) {
+            _uiState.update { it.copy(statusBanner = "Pehle se Quiz bank me saved hai!") }
+            return
+        }
+        val newId = "ai_${SscQuestionBankRepository.computeQid(mcq.prompt, mcq.options.first())}"
+        val lvl = when (mcq.diff.lowercase()) {
+            "easy" -> "easy"
+            "medium", "mod" -> "mod"
+            else -> "hard"
+        }
+        val saved = com.example.data.ssc.SavedAiQuestion(
+            id = newId,
+            srcId = srcId,
+            si = si,
+            gi = gi,
+            isComp = isComp,
+            prompt = mcq.prompt,
+            options = mcq.options.take(4),
+            explanation = mcq.explanation,
+            diff = mcq.diff.ifBlank { "Hard" },
+            level = lvl,
+            ts = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            val snap = progressStore.saveAiQuestionToBank(saved)
+            _uiState.update {
+                it.copy(
+                    progress = snap,
+                    statusBanner = "AI Question permanently Quiz me add ho gaya! (${snap.savedAiBank.size})",
+                )
+            }
+        }
+    }
+
+    fun removeSavedAiQuestionBySource(srcId: String, mcq: AiGeneratedMcq?) {
+        if (mcq == null) return
+        val hit = _uiState.value.progress.savedAiBank.firstOrNull { it.srcId == srcId && it.prompt == mcq.prompt } ?: return
+        removeSavedAiQuestion(hit.id)
+    }
+
+    fun removeSavedAiQuestion(id: String) {
+        viewModelScope.launch {
+            val snap = progressStore.removeAiQuestionFromBank(id)
+            _uiState.update {
+                it.copy(
+                    progress = snap,
+                    statusBanner = "AI Question Quiz bank se hata diya.",
+                )
+            }
+        }
+    }
+
+    fun startSavedAiQuiz() {
+        val saved = _uiState.value.progress.savedAiBank
+        if (saved.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Abhi koi AI Question save nahi hai.") }
+            return
+        }
+        val items = saved.shuffled().map { q ->
+            val order = q.options.indices.shuffled(Random(System.nanoTime() xor q.id.hashCode().toLong()))
+            QuizSessionItem(
+                id = q.id,
+                si = q.si,
+                gi = q.gi,
+                isComp = q.isComp,
+                sectionLabel = "⭐ AI Saved Question",
+                prompt = q.prompt,
+                options = q.options,
+                shuffledOrder = order,
+                explanation = q.explanation,
+                detail = "",
+                extra = "",
+                pageLabel = "",
+                refLabel = "",
+                level = q.level,
+                currentLink = "",
+            )
+        }
+        launchQuizSession(
+            title = "⭐ Saved AI Questions (${items.size})",
+            items = items,
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
     private fun pickNtpc2026Pool(
         source: List<SscQuestion>,
         snap: SscProgressSnapshot,

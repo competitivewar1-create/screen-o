@@ -392,6 +392,8 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 .pre-exp-rel-it:first-of-type{margin-top:3px;padding-top:0;border-top:none}
 .pre-exp-rel b{color:var(--ok)}
 .pre-exp-rel small{display:block;color:var(--muted);font-size:.74rem;margin-top:1px}
+.ai-act.saved-ok{background:rgba(16,185,129,.18)!important;color:#10b981!important;border-color:rgba(16,185,129,.45)!important;font-weight:800}
+.ntpc-save-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:7px;border-top:1px dashed var(--border)}
 </style>
 </head>
 <body>
@@ -596,6 +598,138 @@ function currentLinkFor(c){
   // Show Current Affairs link ONLY when a genuine curated link exists on the question.
   return (c&&c.cu&&c.cu.trim())?c.cu.trim():'';
 }
+const SAVED_AI_BANK_KEY='p1_saved_ai_bank';
+function savedAiBankGet(){
+  const raw=ls.get(SAVED_AI_BANK_KEY);
+  return Array.isArray(raw)?raw:[];
+}
+function savedAiBankSet(arr){
+  ls.set(SAVED_AI_BANK_KEY,arr);
+}
+function makeSavedAiRecord(item){
+  const si=(typeof item.si==='number'&&SUBJ[item.si])?item.si:19;
+  const gi=(typeof item.gi==='number'&&SUBJ[si]&&SUBJ[si].G[item.gi])?item.gi:0;
+  const lvl=(item.lvl==='easy'||item.lvl==='hard'||item.lvl==='mod')?item.lvl:(String(item.diff||'').toLowerCase()==='easy'?'easy':(String(item.diff||'').toLowerCase()==='medium'?'mod':'hard'));
+  const qObj={p:item.p,o:item.o,e:item.e||'',d:'',x:'',t:'⭐ AI Saved',lvl:lvl,aiSaved:true,srcId:item.srcId||''};
+  return {
+    q:qObj,si:si,gi:gi,ki:0,subIdx:-1,sub:'⭐ AI Saved Qs',
+    id:item.id,pMin:0,pMax:0,lvl:lvl,cu:'',ref:'',aiSaved:true,srcId:item.srcId||'',
+    sec:(SUBJ[si]&&SUBJ[si].G[gi]?(SUBJ[si].G[gi].tag||SUBJ[si].G[gi].n):'AI Saved')+' › ⭐ AI Saved'
+  };
+}
+function injectSavedAiRecord(item){
+  if(!item||!item.id||!item.p||!Array.isArray(item.o)||item.o.length<2)return null;
+  if(ID_MAP[item.id])return ID_MAP[item.id];
+  const rec=makeSavedAiRecord(item);
+  ALL.push(rec);
+  if(!BYS[rec.si])BYS[rec.si]=[];
+  BYS[rec.si].push(rec);
+  if(BYG[rec.si]&&BYG[rec.si][rec.gi])BYG[rec.si][rec.gi].push(rec);
+  if(BYL[rec.lvl])BYL[rec.lvl].push(rec);
+  LVL_COUNTS[rec.lvl]=(LVL_COUNTS[rec.lvl]||0)+1;
+  ID_MAP[rec.id]=rec;
+  return rec;
+}
+function removeSavedAiFromMemory(id){
+  const rec=ID_MAP[id];
+  if(!rec||!rec.aiSaved)return;
+  const rm=arr=>{if(!arr)return;const idx=arr.findIndex(x=>x.id===id);if(idx>=0)arr.splice(idx,1);};
+  rm(ALL);rm(BYS[rec.si]);if(BYG[rec.si])rm(BYG[rec.si][rec.gi]);rm(BYL[rec.lvl]);
+  if(LVL_COUNTS[rec.lvl]>0)LVL_COUNTS[rec.lvl]--;
+  delete ID_MAP[id];
+}
+function isNtpcSavedInQuiz(srcId){
+  const m=_NTPC_UPG[srcId];
+  if(!m)return false;
+  return savedAiBankGet().some(it=>it.srcId===srcId&&it.p===m.p);
+}
+function saveNtpcToQuizBank(srcId){
+  const m=_NTPC_UPG[srcId];
+  const c=ID_MAP[srcId];
+  if(!m||!Array.isArray(m.o)||m.o.length<2){toast('Pehle 🔥 NTPC 2026 Q banayein');return;}
+  const list=savedAiBankGet();
+  const exists=list.find(it=>it.srcId===srcId&&it.p===m.p);
+  if(exists){toast('✅ Pehle se Quiz bank me saved hai!');return;}
+  const newId='ai_'+qid({p:m.p,o:m.o});
+  const diff=String(m.diff||'Hard');
+  const lvl=diff.toLowerCase()==='easy'?'easy':(diff.toLowerCase()==='medium'?'mod':'hard');
+  const item={
+    id:newId,srcId:srcId,
+    si:c?c.si:19,gi:c?c.gi:0,isComp:!!(c&&SUBJ[c.si]&&SUBJ[c.si].isComp),
+    p:m.p,o:m.o.slice(0,4),e:m.e||'',diff:diff,lvl:lvl,ts:Date.now()
+  };
+  list.unshift(item);
+  savedAiBankSet(list);
+  injectSavedAiRecord(item);
+  toast('⭐ AI Question permanently Quiz me add ho gaya! ('+list.length+')');
+  renderCurrent();
+}
+function removeSavedAiQuestion(aiId){
+  const next=savedAiBankGet().filter(it=>it.id!==aiId);
+  savedAiBankSet(next);
+  removeSavedAiFromMemory(aiId);
+  toast('🗑️ AI Question Quiz bank se hata diya');
+  renderCurrent();
+}
+function removeNtpcFromQuizBank(srcId){
+  const m=_NTPC_UPG[srcId];
+  if(!m)return;
+  const hit=savedAiBankGet().find(it=>it.srcId===srcId&&it.p===m.p);
+  if(hit)removeSavedAiQuestion(hit.id);
+}
+function pinAiExplainToQuiz(id){
+  const all=ls.get(AI_EXP_KEY)||{};
+  const slot=all[id];
+  if(!slot){toast('Pehle Deep (AI) ya NTPC 2026 Q banayein');return;}
+  const next=!slot.pinned;
+  slot.pinned=next;
+  all[id]=slot;
+  ls.set(AI_EXP_KEY,all);
+  toast(next?'✅ AI Explanation permanently is question ke Quiz card me save ho gaya!':'↩ AI pin hataya gaya');
+  renderCurrent();
+}
+function isAiExplainPinned(id){
+  const all=ls.get(AI_EXP_KEY)||{};
+  return !!(all[id]&&all[id].pinned);
+}
+function saveAiToQuizWeb(id){
+  if(_NTPC_UPG[id]){saveNtpcToQuizBank(id);return;}
+  if(getSavedAiExp(id)){pinAiExplainToQuiz(id);return;}
+  toast('⏳ Pehle is question se NTPC 2026 Q ban raha hai — bante hi Save dabayein!');
+  upgradeToNtpc2026Web(id);
+}
+function launchSavedAiBankQuiz(){
+  const recs=savedAiBankGet().map(it=>ID_MAP[it.id]).filter(Boolean);
+  if(!recs.length){toast('Abhi koi AI Question save nahi hai — kisi bhi question ke neeche Save dabayein!');return;}
+  begin(shuf(recs),'⭐ Saved AI Questions ('+recs.length+')',false,null,0);
+}
+function savedAiBankUI(){
+  inQuiz=false;RC=null;VIEW_FN=savedAiBankUI;setTabUI('library');
+  const list=savedAiBankGet();
+  let h='<button class="homebtn" onclick="home()">← होम</button>'
+    +'<div class="card hero"><div class="meta"><b style="font-size:1.05rem;color:var(--text)">⭐ Saved AI Questions ('+list.length+')</b>'
+    +(list.length?'<button class="btn sm ok" onclick="launchSavedAiBankQuiz()">🎯 Quiz Khelo</button>':'')+'</div>'
+    +'<p style="margin:6px 0 0;color:var(--muted);font-size:.86rem">Yahan wo sab AI-generated questions hain jo tumne permanently quiz me add kiye hain (cloud synced).</p></div>';
+  if(!list.length){
+    h+='<div class="card" style="text-align:center;color:var(--muted)">Kisi bhi question ke neeche <b>🔥 NTPC 2026 Q</b> banakar <b>➕ Save to Quiz</b> dabayein.</div>';
+  }else{
+    list.forEach((it,idx)=>{
+      const subjLbl=(SUBJ[it.si]?SUBJ[it.si].n:'AI Saved');
+      h+='<div class="card" style="padding:12px 14px">'
+        +'<div class="meta-acts"><div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">'
+        +'<span class="tag">#'+(idx+1)+' · '+esc(subjLbl)+'</span>'+lvlBadgeHtml(it.lvl||'hard')+'</div>'
+        +'<button class="ibtn hard" onclick="removeSavedAiQuestion(\''+aiEscAttr(it.id)+'\')" title="Quiz se hatayein">🗑️</button></div>'
+        +'<div style="font-weight:700;margin-top:5px;white-space:pre-line">'+esc(it.p)+'</div>'
+        +'<div style="color:var(--ok);font-weight:700;margin-top:5px;font-size:.88rem">✅ '+esc((it.o&&it.o[0])||'')+'</div>'
+        +(it.e?'<div class="pre-exp-det" style="margin-top:4px">'+esc(it.e)+'</div>':'')
+        +'</div>';
+    });
+  }
+  $('app').innerHTML=h;toTop();
+}
+// Re-hydrate permanently saved AI questions right into the live bank on boot
+savedAiBankGet().forEach(injectSavedAiRecord);
+
 function toggleOrTranslateCardLang(id){
   if(hasPair(id)){
     const nxt=LG==='both'?'hi':(LG==='hi'?'en':'both');
@@ -863,6 +997,13 @@ function renderNtpcMiniCardHtml(id){
     h+='<button class="ntpc-mini-opt'+cls+'" '+(sel>=0?'disabled ':'')+'onclick="_NTPC_UPG[\''+eid+'\']._sel='+origIdx+';renderCurrent()"><b>'+mk+'</b><span>'+esc(m.o[origIdx]||'')+'</span></button>';
   });
   if(sel>=0&&m.e)h+='<div class="pre-exp-det" style="color:var(--ok);margin-top:6px">'+esc(m.e)+'</div>';
+  const savedOk=isNtpcSavedInQuiz(id);
+  h+='<div class="ntpc-save-row">'
+    +(savedOk
+      ?'<button class="ai-act saved-ok" onclick="removeNtpcFromQuizBank(\''+eid+'\')">✅ Saved in Quiz · Remove</button>'
+      :'<button class="ai-act on" onclick="saveNtpcToQuizBank(\''+eid+'\')">➕ Save to Quiz (Permanent)</button>')
+    +'<button class="ai-act" onclick="savedAiBankUI()">⭐ All Saved ('+savedAiBankGet().length+')</button>'
+    +'</div>';
   return h+'</div>';
 }
 
@@ -1274,11 +1415,12 @@ function getCustomList(cfg){
   if(cfg.mode==='mod')return src.filter(c=>c.lvl==='mod');
   if(cfg.mode==='hard')return src.filter(c=>c.lvl==='hard');
   if(cfg.mode==='combo')return src.filter(c=>!!(SUBJ[c.si]&&SUBJ[c.si].combo));
+  if(cfg.mode==='ai_saved')return src.filter(c=>!!c.aiSaved);
   if(cfg.mode==='img')return src.filter(c=>!!(c.q.img&&typeof IMG!=='undefined'&&IMG[c.q.img]));
   return src.slice();
 }
 function customTitle(cfg){
-  const mNames={unatt:'नए (बिना प्रयास)',rem:'बचे हुए',weak:'कमज़ोर',bm:'बुकमार्क',due:'रिकॉल देय',easy:'🟢 Easy',mod:'🟡 Moderate',hard:'🔴 Hard',combo:'🔥 NTPC+SSC Combo',img:'चित्र वाले',all:'सभी सवाल'};
+  const mNames={unatt:'नए (बिना प्रयास)',rem:'बचे हुए',weak:'कमज़ोर',bm:'बुकमार्क',due:'रिकॉल देय',easy:'🟢 Easy',mod:'🟡 Moderate',hard:'🔴 Hard',combo:'🔥 NTPC+SSC Combo',ai_saved:'⭐ AI Saved Qs',img:'चित्र वाले',all:'सभी सवाल'};
   let sName='सभी विषय';
   if(cfg.subjs&&cfg.subjs.length===1){
     sName=SUBJ[cfg.subjs[0]].n+(cfg.chapIdx>=0?' › '+SUBJ[cfg.subjs[0]].G[cfg.chapIdx].n:'');
@@ -1384,6 +1526,7 @@ function home(){
     +'</div>'
     +'<div class="row" style="margin-top:6px">'
     +'<button class="btn sm warn" onclick="openSubjectRead(19)">🔥 NTPC+SSC Combo (60)</button>'
+    +(savedAiBankGet().length?'<button class="btn sm ok" onclick="savedAiBankUI()">⭐ AI Saved ('+savedAiBankGet().length+')</button>':'')
     +(st.weak?'<button class="btn sm danger" onclick="weakGlobalUI()">🔴 कमज़ोर ('+st.weak+')</button>':'<button class="btn sm ghost" onclick="launchRemainingRead()">📖 बचा पढ़ें</button>')
     +'</div></div>';
 
@@ -1474,7 +1617,7 @@ function customFilterUI(){
       +'</select>';
   }
   h+='<span class="lblsm">2. कौन से सवाल?</span><div class="chipstrip">'
-    +[{id:'unatt',n:'✨ बिना प्रयास'},{id:'rem',n:'🔥 बचे'},{id:'easy',n:'🟢 Easy'},{id:'mod',n:'🟡 Moderate'},{id:'hard',n:'🔴 Hard'},{id:'combo',n:'🔥 Combo 60'},{id:'weak',n:'⚠️ कमज़ोर'},{id:'bm',n:'⭐ बुकमार्क'},{id:'due',n:'🔁 रिकॉल'},{id:'all',n:'📚 सभी'}].map(md=>'<button class="daychip'+(cfg.mode===md.id?' on':'')+'" onclick="setCustomOpt(\'mode\',\''+md.id+'\')">'+md.n+'</button>').join('')
+    +[{id:'unatt',n:'✨ बिना प्रयास'},{id:'rem',n:'🔥 बचे'},{id:'easy',n:'🟢 Easy'},{id:'mod',n:'🟡 Moderate'},{id:'hard',n:'🔴 Hard'},{id:'combo',n:'🔥 Combo 60'},{id:'ai_saved',n:'⭐ AI Saved'},{id:'weak',n:'⚠️ कमज़ोर'},{id:'bm',n:'⭐ बुकमार्क'},{id:'due',n:'🔁 रिकॉल'},{id:'all',n:'📚 सभी'}].map(md=>'<button class="daychip'+(cfg.mode===md.id?' on':'')+'" onclick="setCustomOpt(\'mode\',\''+md.id+'\')">'+md.n+'</button>').join('')
     +'</div><span class="lblsm">3. कितने सवाल?</span><div class="chipstrip">'
     +[10,25,50,100,0].map(cnt=>'<button class="daychip'+(cfg.count===cnt?' on':'')+'" onclick="setCustomOpt(\'count\','+cnt+')">'+(cnt===0?'सभी':cnt)+'</button>').join('')
     +'<button class="daychip'+(cfg.shuffle?' on':'')+'" onclick="setCustomOpt(\'shuffle\','+(!cfg.shuffle)+')">'+(cfg.shuffle?'🔀 मिक्स ON':'➡️ क्रमशः')+'</button>'
@@ -4203,6 +4346,8 @@ function renderAiProCard(id,entry,fromCache){
   h+='<button class="ai-act'+(depth==='simple'?' on':'')+'" onclick="askAiExplainCard(\''+eid+'\',{depth:\'simple\'})">⚡ Simple</button>';
   h+='<button class="ai-act'+(depth==='deep'?' on':'')+'" onclick="askAiExplainCard(\''+eid+'\',{depth:\'deep\'})">🔬 Deep</button>';
   h+='<button class="ai-act" '+(!!_NTPC_BUSY[id]?'disabled ':'')+'onclick="upgradeToNtpc2026Web(\''+eid+'\')">'+(!!_NTPC_BUSY[id]?'⏳ NTPC...':'🔥 NTPC 2026 Q')+'</button>';
+  const isPin=isAiExplainPinned(id);
+  h+='<button class="ai-act'+(isPin?' saved-ok':'')+'" onclick="pinAiExplainToQuiz(\''+eid+'\')">'+(isPin?'✅ Saved in Quiz':'➕ Save to Quiz')+'</button>';
   h+='<button class="ai-act" onclick="aiCopyCard(\''+eid+'\')">📋 Copy</button>';
   h+='<button class="ai-act" onclick="askAiExplainCard(\''+eid+'\',{depth:\''+depth+'\',force:true})">🔄 Fresh</button>';
   h+='<button class="ai-act right" onclick="aiToggleCollapse(\''+eid+'\')">'+(collapsed?'▼ Show':'▲ Hide')+'</button>';
@@ -4269,6 +4414,7 @@ function renderSavedAiCardHtml(id){
     +'<button class="ai-act on" onclick="askAiExplainCard(\''+eid+'\',{depth:\'deep\'})">🔬 Deep (AI)</button>'
     +'<button class="ai-act" onclick="askAiExplainCard(\''+eid+'\',{depth:\'simple\'})">⚡ AI Upgrade</button>'
     +'<button class="ai-act" '+(upgBusy?'disabled ':'')+'onclick="upgradeToNtpc2026Web(\''+eid+'\')">'+(upgBusy?'⏳ Making...':'🔥 NTPC 2026 Q')+'</button>'
+    +'<button class="ai-act'+(isNtpcSavedInQuiz(id)?' saved-ok':'')+'" onclick="saveAiToQuizWeb(\''+eid+'\')">'+(isNtpcSavedInQuiz(id)?'✅ Saved in Quiz':'➕ Add AI → Quiz')+'</button>'
     +'</div></div>';
   return h+ntpcHtml;
 }

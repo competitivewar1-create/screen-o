@@ -166,6 +166,9 @@ fun SscAiExplainPanel(
     isUpgradingNtpc: Boolean = false,
     ntpcMcq: AiGeneratedMcq? = null,
     ntpcError: String? = null,
+    isSavedInQuiz: Boolean = false,
+    onSaveToQuiz: (() -> Unit)? = null,
+    onRemoveSavedFromQuiz: (() -> Unit)? = null,
 ) {
     val activeCard = if (activeDepth == "deep") cachedDeep else cachedSimple
     val isLoading = if (activeDepth == "deep") isLoadingDeep else isLoadingSimple
@@ -335,6 +338,26 @@ fun SscAiExplainPanel(
                                 Text(if (isUpgradingNtpc) "Making..." else "NTPC 2026 Q")
                             },
                             modifier = Modifier.testTag("ai_ntpc_upgrade_$qid")
+                        )
+                    }
+                    if (onSaveToQuiz != null && ntpcMcq != null) {
+                        FilterChip(
+                            selected = isSavedInQuiz,
+                            onClick = {
+                                if (isSavedInQuiz && onRemoveSavedFromQuiz != null) onRemoveSavedFromQuiz()
+                                else onSaveToQuiz()
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isSavedInQuiz) Icons.Default.CheckCircle else Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            label = {
+                                Text(if (isSavedInQuiz) "Saved in Quiz" else "+ Save to Quiz")
+                            },
+                            modifier = Modifier.testTag("ai_save_quiz_$qid")
                         )
                     }
                 }
@@ -639,7 +662,13 @@ fun SscAiExplainPanel(
                 // Interactive NTPC 2026 Upgraded Challenge Question (Statement I/II, Assertion-Reason, Exception)
                 AnimatedVisibility(visible = ntpcMcq != null) {
                     if (ntpcMcq != null) {
-                        NtpcChallengeMiniCard(qid = qid, mcq = ntpcMcq)
+                        NtpcChallengeMiniCard(
+                            qid = qid,
+                            mcq = ntpcMcq,
+                            isSavedInQuiz = isSavedInQuiz,
+                            onSaveToQuiz = onSaveToQuiz,
+                            onRemoveSavedFromQuiz = onRemoveSavedFromQuiz,
+                        )
                     }
                 }
             }
@@ -651,6 +680,9 @@ fun SscAiExplainPanel(
 private fun NtpcChallengeMiniCard(
     qid: String,
     mcq: AiGeneratedMcq,
+    isSavedInQuiz: Boolean = false,
+    onSaveToQuiz: (() -> Unit)? = null,
+    onRemoveSavedFromQuiz: (() -> Unit)? = null,
 ) {
     val shuffledOrder = remember(qid, mcq.prompt) {
         mcq.options.indices.shuffled()
@@ -744,6 +776,29 @@ private fun NtpcChallengeMiniCard(
                         text = mcq.explanation,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(9.dp)
+                    )
+                }
+            }
+            if (onSaveToQuiz != null) {
+                OutlinedButton(
+                    onClick = {
+                        if (isSavedInQuiz && onRemoveSavedFromQuiz != null) onRemoveSavedFromQuiz()
+                        else onSaveToQuiz()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("ntpc_save_quiz_$qid")
+                ) {
+                    Icon(
+                        imageVector = if (isSavedInQuiz) Icons.Default.CheckCircle else Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (isSavedInQuiz) StudioSage else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isSavedInQuiz) "Saved in Quiz · Remove" else "+ Save to Quiz (Permanent)",
+                        color = if (isSavedInQuiz) StudioSage else MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

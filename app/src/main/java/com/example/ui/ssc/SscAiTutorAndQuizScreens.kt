@@ -383,6 +383,15 @@ fun SscQuizScreen(
                         isUpgradingNtpc = item.id in state.ntpcUpgradingIds,
                         ntpcMcq = state.ntpcUpgradedMcqs[item.id],
                         ntpcError = state.ntpcUpgradeErrors[item.id],
+                        isSavedInQuiz = viewModel.isAiMcqSavedInQuiz(item.id, state.ntpcUpgradedMcqs[item.id]),
+                        onSaveToQuiz = {
+                            state.ntpcUpgradedMcqs[item.id]?.let { mcq ->
+                                viewModel.saveAiMcqToQuizBank(item.id, item.si, item.gi, item.isComp, mcq)
+                            }
+                        },
+                        onRemoveSavedFromQuiz = {
+                            viewModel.removeSavedAiQuestionBySource(item.id, state.ntpcUpgradedMcqs[item.id])
+                        },
                     )
                 }
             }

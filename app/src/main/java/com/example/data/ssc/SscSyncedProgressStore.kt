@@ -496,6 +496,48 @@ class SscSyncedProgressStore(context: Context) {
             root.put(KEY_AI_TRANS, map.toString())
         }
 
+    suspend fun saveAiQuestionToBank(item: SavedAiQuestion): SscProgressSnapshot =
+        mutateRawStorage { root ->
+            val arr = getInnerArr(root, KEY_SAVED_AI_BANK)
+            val exists = (0 until arr.length()).any { idx ->
+                val o = arr.optJSONObject(idx) ?: return@any false
+                o.optString("id") == item.id || (o.optString("srcId") == item.srcId && o.optString("p") == item.prompt)
+            }
+            if (!exists) {
+                val out = JSONArray()
+                out.put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("srcId", item.srcId)
+                        put("si", item.si)
+                        put("gi", item.gi)
+                        put("isComp", item.isComp)
+                        put("p", item.prompt)
+                        put("o", JSONArray(item.options))
+                        put("e", item.explanation)
+                        put("diff", item.diff)
+                        put("lvl", item.level)
+                        put("ts", item.ts)
+                    }
+                )
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let(out::put)
+                }
+                root.put(KEY_SAVED_AI_BANK, out.toString())
+            }
+        }
+
+    suspend fun removeAiQuestionFromBank(id: String): SscProgressSnapshot =
+        mutateRawStorage { root ->
+            val arr = getInnerArr(root, KEY_SAVED_AI_BANK)
+            val out = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optString("id") != id) out.put(o)
+            }
+            root.put(KEY_SAVED_AI_BANK, out.toString())
+        }
+
     fun buildFixPackFromReport(report: Diag100Report): FixPack {
         val items = report.review
             .filter { it.status == "bad" || it.status == "skip" }
@@ -741,6 +783,39 @@ class SscSyncedProgressStore(context: Context) {
             }
         }
 
+        val savedAiBank = ArrayList<SavedAiQuestion>()
+        getInnerArr(root, KEY_SAVED_AI_BANK).let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val p = o.optString("p", "").trim()
+                val oArr = o.optJSONArray("o") ?: continue
+                val opts = List(oArr.length()) { idx -> oArr.optString(idx, "") }
+                if (p.isEmpty() || opts.size < 2) continue
+                val rawLvl = o.optString("lvl", "").ifBlank {
+                    when (o.optString("diff", "Hard").lowercase()) {
+                        "easy" -> "easy"
+                        "medium", "mod" -> "mod"
+                        else -> "hard"
+                    }
+                }
+                savedAiBank.add(
+                    SavedAiQuestion(
+                        id = o.optString("id", "ai_$i"),
+                        srcId = o.optString("srcId", ""),
+                        si = o.optInt("si", 19),
+                        gi = o.optInt("gi", 0),
+                        isComp = o.optBoolean("isComp", false),
+                        prompt = p,
+                        options = opts,
+                        explanation = o.optString("e", ""),
+                        diff = o.optString("diff", "Hard"),
+                        level = rawLvl,
+                        ts = o.optLong("ts", 0L),
+                    )
+                )
+            }
+        }
+
         return SscProgressSnapshot(
             attempts = attempts,
             memory = memory,
@@ -760,6 +835,7 @@ class SscSyncedProgressStore(context: Context) {
             aiChapterPacks = aiChapterPacks,
             aiCoachReportJson = aiCoachReportJson,
             aiTranslations = aiTranslations,
+            savedAiBank = savedAiBank,
         )
     }
 
@@ -1210,6 +1286,7 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_AI_CHAP = "p1_ai_chap"
         const val KEY_AI_REPORT = "p1_ai_report"
         const val KEY_AI_TRANS = "p1_ai_trans"
+        const val KEY_SAVED_AI_BANK = "p1_saved_ai_bank"
         const val KEY_BEST = "p1_best"
         const val KEY_LAST_READ = "p1_last_read"
 

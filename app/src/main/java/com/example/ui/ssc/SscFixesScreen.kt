@@ -353,6 +353,15 @@ fun SscFixesScreen(
                         isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
                         ntpcMcq = state.ntpcUpgradedMcqs[q.id],
                         ntpcError = state.ntpcUpgradeErrors[q.id],
+                        isSavedInQuiz = viewModel.isAiMcqSavedInQuiz(q.id, state.ntpcUpgradedMcqs[q.id]),
+                        onSaveToQuiz = {
+                            state.ntpcUpgradedMcqs[q.id]?.let { mcq ->
+                                viewModel.saveAiMcqToQuizBank(q.id, q.subjectIndex, q.chapterIndex, q.isComp, mcq)
+                            }
+                        },
+                        onRemoveSavedFromQuiz = {
+                            viewModel.removeSavedAiQuestionBySource(q.id, state.ntpcUpgradedMcqs[q.id])
+                        },
                     )
                 }
             }

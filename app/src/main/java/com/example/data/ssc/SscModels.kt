@@ -282,6 +282,20 @@ data class AiGeneratedMcq(
     val diff: String = "Medium",
 )
 
+data class SavedAiQuestion(
+    val id: String,
+    val srcId: String,
+    val si: Int,
+    val gi: Int,
+    val isComp: Boolean,
+    val prompt: String,
+    val options: List<String>,
+    val explanation: String,
+    val diff: String = "Hard",
+    val level: String = "hard",
+    val ts: Long = System.currentTimeMillis(),
+)
+
 data class AiCustomTest(
     val id: String,
     val title: String,
@@ -356,6 +370,7 @@ data class SscProgressSnapshot(
     val aiChapterPacks: Map<String, AiChapterPack> = emptyMap(),
     val aiCoachReportJson: String = "",
     val aiTranslations: Map<String, SscEnglishEntry> = emptyMap(), // qid -> paired HI/EN translation
+    val savedAiBank: List<SavedAiQuestion> = emptyList(), // p1_saved_ai_bank (permanently saved AI MCQs)
 )
 
 enum class SscSubScreen {

@@ -406,6 +406,49 @@ fun SscDashboardScreen(
             }
         }
 
+        // Permanently Saved AI Questions Quiz Banner
+        if (state.progress.savedAiBank.isNotEmpty()) {
+            val savedCount = state.progress.savedAiBank.size
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, StudioSage.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { viewModel.startSavedAiQuiz() }
+                        .testTag("ssc_saved_ai_quiz_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(StudioSage.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "Saved AI Quiz", tint = StudioSage, modifier = Modifier.size(20.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("⭐ Saved AI Questions ($savedCount)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                "Permanent cloud-synced AI questions — tap to play quiz",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Play", tint = StudioSage)
+                    }
+                }
+            }
+        }
+
         // Power Mode Bento Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1361,6 +1404,15 @@ fun SscChapterReaderScreen(
                                 isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
                                 ntpcMcq = state.ntpcUpgradedMcqs[q.id],
                                 ntpcError = state.ntpcUpgradeErrors[q.id],
+                                isSavedInQuiz = viewModel.isAiMcqSavedInQuiz(q.id, state.ntpcUpgradedMcqs[q.id]),
+                                onSaveToQuiz = {
+                                    state.ntpcUpgradedMcqs[q.id]?.let { mcq ->
+                                        viewModel.saveAiMcqToQuizBank(q.id, q.subjectIndex, q.chapterIndex, q.isComp, mcq)
+                                    }
+                                },
+                                onRemoveSavedFromQuiz = {
+                                    viewModel.removeSavedAiQuestionBySource(q.id, state.ntpcUpgradedMcqs[q.id])
+                                },
                             )
                         }
                     }
