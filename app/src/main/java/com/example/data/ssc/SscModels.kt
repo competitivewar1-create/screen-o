@@ -222,6 +222,7 @@ data class Diag100Report(
     val weakChaps: List<Diag100WeakChapter>,
     val review: List<Diag100ReviewItem>,
     val aiRx: Diag100Rx? = null,
+    val examStyle: String = "ntpc_2026", // "ntpc_2026" | "standard"
 )
 
 data class FixItem(
@@ -351,6 +352,7 @@ data class SscProgressSnapshot(
     val aiPlan: AiTutorPlan? = null,
     val aiChapterPacks: Map<String, AiChapterPack> = emptyMap(),
     val aiCoachReportJson: String = "",
+    val aiTranslations: Map<String, SscEnglishEntry> = emptyMap(), // qid -> paired HI/EN translation
 )
 
 enum class SscSubScreen {
@@ -423,6 +425,7 @@ data class CustomQuizConfig(
     val count: Int = 20,
     val shuffle: Boolean = true,
     val autoAdvance: Boolean = false,
+    val examStyle: String = "ntpc_2026", // "ntpc_2026" | "standard"
 )
 
 data class ActiveDiag100Exam(
@@ -439,6 +442,7 @@ data class ActiveDiag100Exam(
     val answers: Map<Int, Int> = emptyMap(), // itemIndex -> origOptIdx
     val markedReview: Set<Int> = emptySet(),
     val startedAt: Long = System.currentTimeMillis(),
+    val examStyle: String = "ntpc_2026",
 )
 
 data class Diag100SetupConfig(
@@ -446,6 +450,7 @@ data class Diag100SetupConfig(
     val scope: String = "mix",
     val hasNeg: Boolean = true,
     val hasTimer: Boolean = true,
+    val examStyle: String = "ntpc_2026", // "ntpc_2026" (1/3 neg, 90m) | "standard" (1/4 neg, 60m)
 )
 
 data class DayActivityPoint(

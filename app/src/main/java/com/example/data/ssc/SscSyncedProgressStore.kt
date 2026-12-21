@@ -478,6 +478,24 @@ class SscSyncedProgressStore(context: Context) {
         root.put(KEY_AI_REPORT, rawJson)
     }
 
+    suspend fun saveAiTranslation(qid: String, entry: SscEnglishEntry): SscProgressSnapshot =
+        mutateRawStorage { root ->
+            val map = getInnerObj(root, KEY_AI_TRANS)
+            map.put(
+                qid,
+                JSONObject().apply {
+                    put("p", entry.prompt)
+                    put("o", JSONArray(entry.options))
+                    put("a", entry.answer)
+                    put("e", entry.explanation)
+                    put("d", entry.detail)
+                    put("x", entry.extra)
+                    put("t", entry.topicTag)
+                }
+            )
+            root.put(KEY_AI_TRANS, map.toString())
+        }
+
     fun buildFixPackFromReport(report: Diag100Report): FixPack {
         val items = report.review
             .filter { it.status == "bad" || it.status == "skip" }
@@ -700,6 +718,29 @@ class SscSyncedProgressStore(context: Context) {
 
         val aiCoachReportJson = root.optString(KEY_AI_REPORT, "")
 
+        val aiTranslations = HashMap<String, SscEnglishEntry>()
+        getInnerObjOrNull(root, KEY_AI_TRANS)?.let { obj ->
+            obj.keys().forEach { qid ->
+                val item = obj.optJSONObject(qid) ?: return@forEach
+                val optsArr = item.optJSONArray("o")
+                val opts = if (optsArr != null) {
+                    List(optsArr.length()) { idx -> optsArr.optString(idx, "") }
+                } else emptyList()
+                val p = item.optString("p", "")
+                if (p.isNotBlank()) {
+                    aiTranslations[qid] = SscEnglishEntry(
+                        prompt = p,
+                        options = opts,
+                        answer = item.optString("a", opts.firstOrNull().orEmpty()),
+                        explanation = item.optString("e", ""),
+                        detail = item.optString("d", ""),
+                        extra = item.optString("x", ""),
+                        topicTag = item.optString("t", ""),
+                    )
+                }
+            }
+        }
+
         return SscProgressSnapshot(
             attempts = attempts,
             memory = memory,
@@ -718,6 +759,7 @@ class SscSyncedProgressStore(context: Context) {
             aiPlan = aiPlan,
             aiChapterPacks = aiChapterPacks,
             aiCoachReportJson = aiCoachReportJson,
+            aiTranslations = aiTranslations,
         )
     }
 
@@ -901,6 +943,7 @@ class SscSyncedProgressStore(context: Context) {
             }
         })
         if (r.aiRx != null) put("aiRx", encodeDiagRx(r.aiRx))
+        put("examStyle", r.examStyle)
     }
 
     private fun decodeDiagReport(obj: JSONObject): Diag100Report {
@@ -968,6 +1011,7 @@ class SscSyncedProgressStore(context: Context) {
             weakChaps = weakChaps,
             review = review,
             aiRx = obj.optJSONObject("aiRx")?.let(::decodeDiagRx),
+            examStyle = obj.optString("examStyle", "ntpc_2026"),
         )
     }
 
@@ -1165,6 +1209,7 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_AI_PLAN = "p1_ai_plan"
         const val KEY_AI_CHAP = "p1_ai_chap"
         const val KEY_AI_REPORT = "p1_ai_report"
+        const val KEY_AI_TRANS = "p1_ai_trans"
         const val KEY_BEST = "p1_best"
         const val KEY_LAST_READ = "p1_last_read"
 

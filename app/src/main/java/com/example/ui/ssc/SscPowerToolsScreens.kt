@@ -220,9 +220,17 @@ fun SscSearchScreen(
 
                         val secPrompt = viewModel.getSecondaryPrompt(q.id, q.prompt)
                         val secAns = viewModel.getSecondaryAnswer(q.id, q.correctAnswer)
+                        val secExp = viewModel.getSecondaryExplanation(q.id, listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString(" • "))
+                        val hasPair = viewModel.hasPairedLanguage(q.id)
                         Text(q.prompt, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         if (secPrompt != null) {
                             Text(secPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (!hasPair) {
+                            SscTranslatePill(
+                                label = "HI / EN",
+                                isTranslating = q.id in state.translatingIds,
+                                onClick = { viewModel.translateQuestionById(q.id) }
+                            )
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -240,9 +248,6 @@ fun SscSearchScreen(
                                     Text(secAns, style = MaterialTheme.typography.bodySmall, color = StudioSage.copy(alpha = 0.85f))
                                 }
                             }
-                        }
-                        if (q.explanation.isNotBlank()) {
-                            Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -268,7 +273,17 @@ fun SscSearchScreen(
                             isLoadingSimple = "${q.id}:simple" in state.aiExplainLoadingIds,
                             isLoadingDeep = "${q.id}:deep" in state.aiExplainLoadingIds,
                             errorMsg = state.aiExplainErrors[q.id],
-                            onRequestExplain = { d, f -> viewModel.requestAiExplainForBankQuestion(rawQ, d, f) }
+                            onRequestExplain = { d, f -> viewModel.requestAiExplainForBankQuestion(rawQ, d, f) },
+                            preloadedExplanation = q.explanation,
+                            preloadedDetail = q.detail,
+                            preloadedExtra = q.extra,
+                            correctAnswer = q.correctAnswer,
+                            secondaryExplanation = secExp,
+                            topicTag = q.topicTag,
+                            onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
+                            isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
+                            ntpcMcq = state.ntpcUpgradedMcqs[q.id],
+                            ntpcError = state.ntpcUpgradeErrors[q.id],
                         )
                     }
                 }
@@ -408,9 +423,14 @@ fun SscRecallScreen(
     }
 
     val item = rec.items.getOrNull(rec.currentIndex) ?: return
+    LaunchedEffect(rec.currentIndex, state.lang) {
+        viewModel.prefetchTranslationForActiveAndNext(rec.items, rec.currentIndex)
+    }
     val isBm = item.id in state.progress.bookmarks
     val depth = state.aiExplainActiveDepth[item.id] ?: "simple"
     val cache = state.progress.aiExplainCache[item.id]
+    val hasPair = viewModel.hasPairedLanguage(item.id)
+    val secExp = viewModel.getSecondaryExplanation(item.id, listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString(" • "))
 
     Column(modifier = Modifier.fillMaxSize()) {
         LinearProgressIndicator(
@@ -473,6 +493,12 @@ fun SscRecallScreen(
                             Text(item.prompt, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             if (secPrompt != null) {
                                 Text(secPrompt, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (!hasPair) {
+                                SscTranslatePill(
+                                    label = "HI / EN",
+                                    isTranslating = item.id in state.translatingIds,
+                                    onClick = { viewModel.translateQuestionById(item.id) }
+                                )
                             }
                             AnimatedVisibility(visible = rec.showAnswer) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -492,10 +518,6 @@ fun SscRecallScreen(
                                                 Text(secAns, style = MaterialTheme.typography.bodySmall, color = StudioSage.copy(alpha = 0.85f))
                                             }
                                         }
-                                    }
-                                    val note = listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString("\n")
-                                    if (note.isNotBlank()) {
-                                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -521,7 +543,16 @@ fun SscRecallScreen(
                         isLoadingSimple = "${item.id}:simple" in state.aiExplainLoadingIds,
                         isLoadingDeep = "${item.id}:deep" in state.aiExplainLoadingIds,
                         errorMsg = state.aiExplainErrors[item.id],
-                        onRequestExplain = { d, f -> viewModel.requestAiExplain(item, d, f) }
+                        onRequestExplain = { d, f -> viewModel.requestAiExplain(item, d, f) },
+                        preloadedExplanation = item.explanation,
+                        preloadedDetail = item.detail,
+                        preloadedExtra = item.extra,
+                        correctAnswer = item.options.firstOrNull().orEmpty(),
+                        secondaryExplanation = secExp,
+                        onRequestNtpcUpgrade = { viewModel.upgradeQuizItemToNtpc2026(item) },
+                        isUpgradingNtpc = item.id in state.ntpcUpgradingIds,
+                        ntpcMcq = state.ntpcUpgradedMcqs[item.id],
+                        ntpcError = state.ntpcUpgradeErrors[item.id],
                     )
                 }
             }
@@ -736,6 +767,18 @@ fun SscCustomQuizScreen(
                         }
                     }
 
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("NTPC 2026 Level Priority", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text("CA 2026, PYQ & tricky statement Qs first", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = cfg.examStyle == "ntpc_2026",
+                            onCheckedChange = {
+                                viewModel.updateCustomQuizCfg(cfg.copy(examStyle = if (it) "ntpc_2026" else "standard"))
+                            }
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Shuffle Questions", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = cfg.shuffle, onCheckedChange = { viewModel.updateCustomQuizCfg(cfg.copy(shuffle = it)) })

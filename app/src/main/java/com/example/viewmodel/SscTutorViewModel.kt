@@ -11,6 +11,7 @@ import com.example.data.ssc.ActiveRecallSession
 import com.example.data.ssc.AiChatMessage
 import com.example.data.ssc.AiCustomTest
 import com.example.data.ssc.AiExplainCard
+import com.example.data.ssc.AiGeneratedMcq
 import com.example.data.ssc.CustomQuizConfig
 import com.example.data.ssc.DayActivityPoint
 import com.example.data.ssc.Diag100Report
@@ -22,6 +23,7 @@ import com.example.data.ssc.Diag100WeakChapter
 import com.example.data.ssc.OverallProgressStats
 import com.example.data.ssc.QuizSessionItem
 import com.example.data.ssc.ReaderPrefs
+import com.example.data.ssc.SscEnglishEntry
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
@@ -86,6 +88,13 @@ data class SscTutorUiState(
     val readerPrefs: ReaderPrefs = ReaderPrefs(),
     val lastKnownUndoId: String? = null,
     val quizAutoAdvance: Boolean = false,
+    // Universal Bilingual Translation & NTPC 2026 Level Upgrade
+    val translatingIds: Set<String> = emptySet(),
+    val translationErrors: Map<String, String> = emptyMap(),
+    val isBatchTranslating: Boolean = false,
+    val ntpcUpgradingIds: Set<String> = emptySet(),
+    val ntpcUpgradedMcqs: Map<String, AiGeneratedMcq> = emptyMap(),
+    val ntpcUpgradeErrors: Map<String, String> = emptyMap(),
 )
 
 class SscTutorViewModel(application: Application) : AndroidViewModel(application) {
@@ -492,7 +501,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             }
             if (!scopeOk) return@filter false
             if (qLower.length < 2) return@filter true
-            val en = bank.englishMap[q.id]
+            val en = getPairedEntry(q.id)
             q.prompt.lowercase().contains(qLower) ||
                 q.correctAnswer.lowercase().contains(qLower) ||
                 q.explanation.lowercase().contains(qLower) ||
@@ -627,42 +636,67 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun launchCustomFilteredQuiz() {
         val cfg = _uiState.value.customQuizCfg
+        val snap = _uiState.value.progress
         val pool = getCustomQuizCandidates()
         if (pool.isEmpty()) {
             _uiState.update { it.copy(statusBanner = "Iss filter me koi question nahi mila!") }
             return
         }
-        val list = (if (cfg.shuffle) pool.shuffled() else pool).take(cfg.count.coerceIn(1, pool.size))
+        val list = if (cfg.examStyle == "ntpc_2026") {
+            pickNtpc2026Pool(pool, snap, cfg.count.coerceIn(1, pool.size))
+        } else {
+            (if (cfg.shuffle) pool.shuffled() else pool).take(cfg.count.coerceIn(1, pool.size))
+        }
         _uiState.update { it.copy(quizAutoAdvance = cfg.autoAdvance) }
+        val tag = if (cfg.examStyle == "ntpc_2026") "NTPC 2026 Quiz" else "Custom Quiz"
         launchQuizSession(
-            title = "Custom Quiz (${list.size})",
+            title = "$tag (${list.size})",
             items = list.map(::toQuizItem),
             returnScreen = SscSubScreen.CUSTOM_QUIZ,
         )
     }
 
+    private fun hasDevanagari(text: String): Boolean = text.any { it in '\u0900'..'\u097F' }
+
+    fun getPairedEntry(qId: String): SscEnglishEntry? {
+        val st = _uiState.value
+        return st.bank?.englishMap?.get(qId) ?: st.progress.aiTranslations[qId]
+    }
+
+    fun hasPairedLanguage(qId: String): Boolean {
+        val pair = getPairedEntry(qId)
+        return pair != null && pair.prompt.isNotBlank()
+    }
+
     fun getDisplayQuestion(q: SscQuestion): SscQuestion {
         val st = _uiState.value
-        if (st.lang != "en") return q
-        val en = st.bank?.englishMap?.get(q.id) ?: return q
-        val nextOpts = if (en.options.size == q.options.size) en.options else q.options
+        val paired = getPairedEntry(q.id) ?: return q
+        val sourceIsHindi = hasDevanagari(q.prompt)
+        val wantEnglishPrimary = st.lang == "en"
+        val wantHindiPrimary = st.lang == "hi"
+        val shouldSwap = (wantEnglishPrimary && sourceIsHindi) || (wantHindiPrimary && !sourceIsHindi)
+        if (!shouldSwap) return q
+        val nextOpts = if (paired.options.size == q.options.size && paired.options.all(String::isNotBlank)) {
+            paired.options
+        } else {
+            q.options
+        }
         return q.copy(
-            prompt = en.prompt.ifBlank { q.prompt },
+            prompt = paired.prompt.ifBlank { q.prompt },
             options = nextOpts,
-            explanation = en.explanation.ifBlank { q.explanation },
-            detail = en.detail.ifBlank { q.detail },
-            extra = en.extra.ifBlank { q.extra },
-            topicTag = en.topicTag.ifBlank { q.topicTag },
+            explanation = paired.explanation.ifBlank { q.explanation },
+            detail = paired.detail.ifBlank { q.detail },
+            extra = paired.extra.ifBlank { q.extra },
+            topicTag = paired.topicTag.ifBlank { q.topicTag },
         )
     }
 
     fun getSecondaryPrompt(qId: String, primaryPrompt: String): String? {
         val st = _uiState.value
-        if (st.lang == "en") return null
         if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
-        val enPrompt = st.bank?.englishMap?.get(qId)?.prompt?.trim().orEmpty()
-        return if (enPrompt.isNotBlank() && !enPrompt.equals(primaryPrompt.trim(), ignoreCase = true)) {
-            enPrompt
+        val pairedPrompt = getPairedEntry(qId)?.prompt?.trim().orEmpty()
+        return if (pairedPrompt.isNotBlank() && !pairedPrompt.equals(primaryPrompt.trim(), ignoreCase = true)) {
+            pairedPrompt
         } else {
             null
         }
@@ -670,14 +704,190 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun getSecondaryAnswer(qId: String, primaryAnswer: String): String? {
         val st = _uiState.value
-        if (st.lang == "en") return null
         if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
-        val enAns = st.bank?.englishMap?.get(qId)?.answer?.trim().orEmpty()
-        return if (enAns.isNotBlank() && !enAns.equals(primaryAnswer.trim(), ignoreCase = true)) {
-            enAns
+        val paired = getPairedEntry(qId) ?: return null
+        val pairedAns = paired.answer.ifBlank { paired.options.firstOrNull().orEmpty() }.trim()
+        return if (pairedAns.isNotBlank() && !pairedAns.equals(primaryAnswer.trim(), ignoreCase = true)) {
+            pairedAns
         } else {
             null
         }
+    }
+
+    fun getSecondaryOptions(qId: String, primaryOptions: List<String>): List<String>? {
+        val st = _uiState.value
+        if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
+        val paired = getPairedEntry(qId) ?: return null
+        if (paired.options.size != primaryOptions.size || paired.options.any(String::isBlank)) return null
+        return paired.options
+    }
+
+    fun getSecondaryExplanation(qId: String, primaryExplanation: String): String? {
+        val st = _uiState.value
+        if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
+        val paired = getPairedEntry(qId) ?: return null
+        val sec = listOf(paired.explanation, paired.detail).filter(String::isNotBlank).joinToString(" • ").trim()
+        return if (sec.isNotBlank() && !sec.equals(primaryExplanation.trim(), ignoreCase = true)) sec else null
+    }
+
+    fun translateQuestionById(qid: String, silent: Boolean = false) {
+        val st = _uiState.value
+        if (hasPairedLanguage(qid) || qid in st.translatingIds) return
+        val rawQ = st.bank?.byId?.get(qid) ?: return
+        val targetLang = if (hasDevanagari(rawQ.prompt)) "en" else "hi"
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    translatingIds = it.translatingIds + qid,
+                    translationErrors = it.translationErrors - qid,
+                )
+            }
+            try {
+                val entry = aiService.translateQuestion(
+                    promptText = rawQ.prompt,
+                    options = rawQ.options,
+                    correctAnswer = rawQ.correctAnswer,
+                    explanation = rawQ.explanation,
+                    detail = rawQ.detail,
+                    targetLang = targetLang,
+                )
+                val snap = progressStore.saveAiTranslation(qid, entry)
+                updateSnapshot(snap)
+                _uiState.update { it.copy(translatingIds = it.translatingIds - qid) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        translatingIds = it.translatingIds - qid,
+                        translationErrors = if (silent) it.translationErrors else it.translationErrors + (qid to (e.localizedMessage ?: "Translate error")),
+                        statusBanner = if (silent) it.statusBanner else (e.localizedMessage ?: "Translation fail hua, retry karein.")
+                    )
+                }
+            }
+        }
+    }
+
+    fun translateVisibleBatch(qids: List<String>, maxCount: Int = 5) {
+        val st = _uiState.value
+        if (st.isBatchTranslating) return
+        val missing = qids.filter { !hasPairedLanguage(it) && it !in st.translatingIds && st.bank?.byId?.containsKey(it) == true }.take(maxCount)
+        if (missing.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Sab visible questions pehle se bilingual hain ✓") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBatchTranslating = true) }
+            var done = 0
+            for (qid in missing) {
+                val rawQ = _uiState.value.bank?.byId?.get(qid) ?: continue
+                val targetLang = if (hasDevanagari(rawQ.prompt)) "en" else "hi"
+                _uiState.update { it.copy(translatingIds = it.translatingIds + qid) }
+                try {
+                    val entry = aiService.translateQuestion(
+                        promptText = rawQ.prompt,
+                        options = rawQ.options,
+                        correctAnswer = rawQ.correctAnswer,
+                        explanation = rawQ.explanation,
+                        detail = rawQ.detail,
+                        targetLang = targetLang,
+                    )
+                    updateSnapshot(progressStore.saveAiTranslation(qid, entry))
+                    done++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // keep going for remaining cards
+                } finally {
+                    _uiState.update { it.copy(translatingIds = it.translatingIds - qid) }
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isBatchTranslating = false,
+                    statusBanner = if (done > 0) "$done questions HI+EN bilingual save ho gaye ✓" else "Translate nahi ho paya. Network check karein."
+                )
+            }
+        }
+    }
+
+    fun prefetchTranslationForActiveAndNext(items: List<QuizSessionItem>, index: Int) {
+        if (_uiState.value.lang == "hi") return
+        val targets = listOfNotNull(items.getOrNull(index), items.getOrNull(index + 1))
+        targets.forEach { item ->
+            val rawQ = _uiState.value.bank?.byId?.get(item.id)
+            if (rawQ != null && !hasPairedLanguage(item.id) && item.id !in _uiState.value.translatingIds) {
+                translateQuestionById(item.id, silent = true)
+            }
+        }
+    }
+
+    fun upgradeQuestionToNtpc2026(rawQ: SscQuestion) {
+        upgradeQuizItemToNtpc2026(toQuizItem(rawQ))
+    }
+
+    fun upgradeQuizItemToNtpc2026(item: QuizSessionItem) {
+        val st = _uiState.value
+        if (item.id in st.ntpcUpgradingIds) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    ntpcUpgradingIds = it.ntpcUpgradingIds + item.id,
+                    ntpcUpgradeErrors = it.ntpcUpgradeErrors - item.id,
+                )
+            }
+            try {
+                val upgraded = aiService.upgradeToNtpc2026Question(
+                    promptText = item.prompt,
+                    options = item.options,
+                    correctAnswer = item.options.firstOrNull().orEmpty(),
+                    existingNote = listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString(" "),
+                    sectionLabel = item.sectionLabel,
+                )
+                _uiState.update {
+                    it.copy(
+                        ntpcUpgradingIds = it.ntpcUpgradingIds - item.id,
+                        ntpcUpgradedMcqs = it.ntpcUpgradedMcqs + (item.id to upgraded),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        ntpcUpgradingIds = it.ntpcUpgradingIds - item.id,
+                        ntpcUpgradeErrors = it.ntpcUpgradeErrors + (item.id to (e.localizedMessage ?: "NTPC upgrade failed.")),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun pickNtpc2026Pool(
+        source: List<SscQuestion>,
+        snap: SscProgressSnapshot,
+        limit: Int,
+    ): List<SscQuestion> {
+        if (source.isEmpty()) return emptyList()
+        val keywords = listOf(
+            "नहीं", "असत्य", "कथन", "सुमेलित", "सही", "क्रम", "अधिनियम", "संशोधन", "अनुच्छेद", "योजना", "सूचकांक", "पुरस्कार",
+            "not", "incorrect", "statement", "match", "arrange", "chronolog", "year", "article", "amendment", "scheme", "index", "award", "summit", "2025", "2026"
+        )
+        fun scoreOf(q: SscQuestion): Double {
+            var s = Random.nextDouble(0.0, 2.5)
+            if (q.isPyq) s += 3.0
+            if (q.subjectIndex == 18 || q.subjectIndex == 7) s += 3.5 // CA 2026 + NTPC 2025 PYQ
+            if (q.isComp) s += 1.0
+            val m = snap.memory[q.id]
+            val a = snap.attempts[q.id]
+            if ((m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)) s += 2.2
+            val pLower = q.prompt.lowercase()
+            if (keywords.any { pLower.contains(it) }) s += 1.8
+            if (q.prompt.length >= 65) s += 0.9
+            if (q.detail.length >= 80) s += 0.6
+            return s
+        }
+        return source.sortedByDescending(::scoreOf).take(limit.coerceIn(1, source.size)).shuffled()
     }
 
     // ---- Quiz Builders & Runner ----
@@ -986,22 +1196,33 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     fun startDiag100Test() {
         val bank = _uiState.value.bank ?: return
         val cfg = _uiState.value.diagSetup
-        val gkPool = bank.allQuestions.filter { !it.isComp }.shuffled()
-        val compPool = bank.allQuestions.filter { it.isComp }.shuffled()
+        val snap = _uiState.value.progress
+        val isNtpc = cfg.examStyle == "ntpc_2026"
+        val gkAll = bank.allQuestions.filter { !it.isComp }
+        val compAll = bank.allQuestions.filter { it.isComp }
 
         val chosenRaw = when (cfg.scope) {
-            "gk" -> gkPool.take(cfg.count)
-            "comp" -> compPool.take(cfg.count)
+            "gk" -> if (isNtpc) pickNtpc2026Pool(gkAll, snap, cfg.count) else gkAll.shuffled().take(cfg.count)
+            "comp" -> if (isNtpc) pickNtpc2026Pool(compAll, snap, cfg.count) else compAll.shuffled().take(cfg.count)
             else -> {
                 val compCount = if (cfg.count == 50) 10 else 20
-                val gkCount = cfg.count - compCount
-                (gkPool.take(gkCount) + compPool.take(compCount)).shuffled()
+                val caCount = if (isNtpc) (if (cfg.count == 50) 10 else 18) else 0
+                val caPool = bank.bySubject.getOrNull(18).orEmpty()
+                val coreGk = gkAll.filter { it.subjectIndex != 18 }
+                val gkCount = (cfg.count - compCount - caCount).coerceAtLeast(0)
+                if (isNtpc) {
+                    (pickNtpc2026Pool(coreGk, snap, gkCount) +
+                        pickNtpc2026Pool(caPool, snap, caCount) +
+                        pickNtpc2026Pool(compAll, snap, compCount)).shuffled()
+                } else {
+                    (gkAll.shuffled().take(cfg.count - compCount) + compAll.shuffled().take(compCount)).shuffled()
+                }
             }
         }
         if (chosenRaw.isEmpty()) return
         val perQ = if (cfg.count == 50) 2.0 else 1.0
-        val negPen = if (cfg.hasNeg) perQ * 0.25 else 0.0
-        val totalSec = if (cfg.count == 50) 45 * 60 else 60 * 60
+        val negPen = if (!cfg.hasNeg) 0.0 else if (isNtpc) perQ / 3.0 else perQ * 0.25
+        val totalSec = if (cfg.count == 50) 45 * 60 else if (isNtpc) 90 * 60 else 60 * 60
 
         _uiState.update {
             it.copy(
@@ -1015,6 +1236,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     totalSeconds = totalSec,
                     remainingSeconds = totalSec,
                     items = chosenRaw.map(::toQuizItem),
+                    examStyle = cfg.examStyle,
                 )
             )
         }
@@ -1208,6 +1430,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             subjects = subjStats,
             weakChaps = weakChaps,
             review = review,
+            examStyle = exam.examStyle,
         )
 
         _uiState.update {

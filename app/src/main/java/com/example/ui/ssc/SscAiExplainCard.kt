@@ -3,6 +3,7 @@ package com.example.ui.ssc
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,15 +20,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,19 +38,80 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.ssc.AiExplainCard
+import com.example.data.ssc.AiGeneratedMcq
 import com.example.ui.theme.StudioSage
 import com.example.ui.theme.TerracottaSecondary
 
+/**
+ * Compact 48dp-touch-target inline pill for 1-tap live HI <-> EN translation
+ * when a question is missing its paired language in the local bank.
+ */
+@Composable
+fun SscTranslatePill(
+    label: String,
+    isTranslating: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(enabled = !isTranslating, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (isTranslating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.8.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Translate,
+                    contentDescription = "Translate",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = if (isTranslating) "Translating..." else label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+/**
+ * Always-visible Pre-loaded Quick Explain + 1-tap Deep AI Explain + NTPC 2026 Level Question Upgrader.
+ * Because 100% of the 11,121 questions already have bank explanation/detail notes, the Quick tab is
+ * always populated immediately without requiring an API call.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SscAiExplainPanel(
@@ -60,43 +124,39 @@ fun SscAiExplainPanel(
     errorMsg: String?,
     onRequestExplain: (depth: String, forceRefresh: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    preloadedExplanation: String = "",
+    preloadedDetail: String = "",
+    preloadedExtra: String = "",
+    correctAnswer: String = "",
+    secondaryExplanation: String? = null,
+    topicTag: String = "",
+    onRequestNtpcUpgrade: (() -> Unit)? = null,
+    isUpgradingNtpc: Boolean = false,
+    ntpcMcq: AiGeneratedMcq? = null,
+    ntpcError: String? = null,
 ) {
     val activeCard = if (activeDepth == "deep") cachedDeep else cachedSimple
     val isLoading = if (activeDepth == "deep") isLoadingDeep else isLoadingSimple
-    val hasAny = cachedSimple != null || cachedDeep != null || isLoadingSimple || isLoadingDeep || errorMsg != null
+    val hasPreloadedNotes = preloadedExplanation.isNotBlank() || preloadedDetail.isNotBlank() ||
+        preloadedExtra.isNotBlank() || !secondaryExplanation.isNullOrBlank() || correctAnswer.isNotBlank()
     val clipboard = LocalClipboardManager.current
+    val showingPreloadedQuick = activeDepth != "deep" && cachedSimple == null && !isLoadingSimple
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (!hasAny) {
-            OutlinedButton(
-                onClick = { onRequestExplain("simple", false) },
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ai_explain_btn_$qid")
-            ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = "AI Explain", modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("AI Tutor Explain (Trick + Options)", fontWeight = FontWeight.SemiBold)
-            }
-            return@Column
-        }
-
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -111,68 +171,86 @@ fun SscAiExplainPanel(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                .background(
+                                    if (activeDepth == "deep") MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else StudioSage.copy(alpha = 0.15f)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Default.AutoAwesome,
-                                contentDescription = "Gemini Tutor",
-                                tint = MaterialTheme.colorScheme.primary,
+                                imageVector = if (activeDepth == "deep") Icons.Default.AutoAwesome else Icons.Default.Lightbulb,
+                                contentDescription = "Explain",
+                                tint = if (activeDepth == "deep") MaterialTheme.colorScheme.primary else StudioSage,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                         Column {
                             Text(
-                                text = activeCard?.conceptTitle?.ifBlank { "AI Tutor Card" } ?: "AI Tutor Card",
+                                text = when {
+                                    activeCard != null && activeCard.conceptTitle.isNotBlank() -> activeCard.conceptTitle
+                                    activeDepth == "deep" -> "Deep AI Analysis"
+                                    else -> "Quick Explain"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
-                            val diffLabel = activeCard?.difficulty.orEmpty()
-                            if (diffLabel.isNotBlank()) {
-                                val diffColor = when (diffLabel.lowercase()) {
-                                    "easy" -> StudioSage
-                                    "hard" -> TerracottaSecondary
-                                    else -> MaterialTheme.colorScheme.primary
+                            val badgeText = when {
+                                activeCard != null -> {
+                                    val base = if (activeDepth == "deep") "Gemini Deep AI" else "Gemini Simple AI"
+                                    if (activeCard.topicTag.isNotBlank()) "$base • ${activeCard.topicTag}" else base
                                 }
-                                Text(
-                                    text = buildString {
-                                        append(diffLabel)
-                                        if (!activeCard?.topicTag.isNullOrBlank()) append(" • ").append(activeCard?.topicTag)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = diffColor,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                showingPreloadedQuick && hasPreloadedNotes -> {
+                                    if (topicTag.isNotBlank()) "Pre-loaded • $topicTag" else "Pre-loaded • Ready"
+                                }
+                                else -> "Tap Deep for full AI breakdown"
                             }
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeDepth == "deep" || activeCard != null) MaterialTheme.colorScheme.primary else StudioSage,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (activeCard != null) {
-                            IconButton(
-                                onClick = {
-                                    val copyText = buildString {
+                        IconButton(
+                            onClick = {
+                                val copyText = if (activeCard != null) {
+                                    buildString {
                                         appendLine(activeCard.conceptTitle)
                                         if (activeCard.oneLiner.isNotBlank()) appendLine(activeCard.oneLiner)
                                         if (activeCard.correctReason.isNotBlank()) appendLine(activeCard.correctReason)
                                         if (activeCard.memoryTrick.isNotBlank()) appendLine("Trick: ${activeCard.memoryTrick}")
                                         if (activeCard.examTrap.isNotBlank()) appendLine("Trap: ${activeCard.examTrap}")
                                     }
-                                    clipboard.setText(AnnotatedString(copyText))
-                                },
-                                modifier = Modifier.testTag("ai_copy_$qid")
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy explanation", modifier = Modifier.size(18.dp))
-                            }
+                                } else {
+                                    listOf(
+                                        correctAnswer.takeIf(String::isNotBlank)?.let { "Ans: $it" }.orEmpty(),
+                                        preloadedExplanation,
+                                        preloadedDetail,
+                                        preloadedExtra
+                                    ).filter(String::isNotBlank).joinToString("\n")
+                                }
+                                if (copyText.isNotBlank()) clipboard.setText(AnnotatedString(copyText))
+                            },
+                            modifier = Modifier.testTag("ai_copy_$qid")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy explanation", modifier = Modifier.size(18.dp))
                         }
                         IconButton(
-                            onClick = { onRequestExplain(activeDepth, true) },
+                            onClick = {
+                                val target = if (activeDepth == "deep") "deep" else "simple"
+                                onRequestExplain(target, true)
+                            },
                             modifier = Modifier.testTag("ai_refresh_$qid")
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Regenerate explanation", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Refresh, contentDescription = "Upgrade or refresh with Gemini AI", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
 
+                // Mode Chips: Quick (Pre-loaded), Deep (AI), and NTPC 2026 Level Q
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -180,34 +258,68 @@ fun SscAiExplainPanel(
                     FilterChip(
                         selected = activeDepth != "deep",
                         onClick = { onRequestExplain("simple", false) },
-                        label = { Text("Simple") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(15.dp))
+                        },
+                        label = {
+                            Text(if (cachedSimple != null) "Simple (AI)" else "Quick (Pre-loaded)")
+                        },
                         modifier = Modifier.testTag("ai_depth_simple_$qid")
                     )
                     FilterChip(
                         selected = activeDepth == "deep",
                         onClick = { onRequestExplain("deep", false) },
-                        label = { Text("Deep") },
+                        leadingIcon = {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                        },
+                        label = {
+                            Text(if (cachedDeep != null) "Deep (Saved)" else "Deep (AI)")
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                         modifier = Modifier.testTag("ai_depth_deep_$qid")
                     )
+                    if (onRequestNtpcUpgrade != null) {
+                        FilterChip(
+                            selected = ntpcMcq != null,
+                            onClick = onRequestNtpcUpgrade,
+                            enabled = !isUpgradingNtpc,
+                            leadingIcon = {
+                                if (isUpgradingNtpc) {
+                                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp)
+                                } else {
+                                    Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                }
+                            },
+                            label = {
+                                Text(if (isUpgradingNtpc) "Making..." else "NTPC 2026 Q")
+                            },
+                            modifier = Modifier.testTag("ai_ntpc_upgrade_$qid")
+                        )
+                    }
                 }
 
+                // Loading indicator for Gemini AI
                 if (isLoading) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(
-                            text = if (activeDepth == "deep") "Deep breakdown ban raha hai..." else "Quick AI explanation ban raha hai...",
+                            text = if (activeDepth == "deep") "Deep NTPC breakdown (Options + Trap + Trick) ban raha hai..." else "AI Quick card upgrade ho raha hai...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
+                // Error Box
                 AnimatedVisibility(visible = !errorMsg.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -224,12 +336,72 @@ fun SscAiExplainPanel(
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
                             OutlinedButton(onClick = { onRequestExplain(activeDepth, true) }) {
-                                Text("Retry")
+                                Text("Retry AI")
                             }
                         }
                     }
                 }
 
+                // Case 1: Instant Pre-loaded Explanation (always visible immediately!)
+                if (showingPreloadedQuick) {
+                    if (hasPreloadedNotes) {
+                        val headline = preloadedExplanation.ifBlank {
+                            if (correctAnswer.isNotBlank()) "Sahi uttar: $correctAnswer" else ""
+                        }
+                        if (headline.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = StudioSage.copy(alpha = 0.11f),
+                                border = BorderStroke(1.dp, StudioSage.copy(alpha = 0.22f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = headline,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        if (preloadedDetail.isNotBlank() && !preloadedDetail.equals(headline, ignoreCase = true)) {
+                            Text(
+                                text = preloadedDetail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (preloadedExtra.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "📌 Extra: $preloadedExtra",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(9.dp)
+                                )
+                            }
+                        }
+                        if (!secondaryExplanation.isNullOrBlank()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                            Text(
+                                text = secondaryExplanation,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Tap 'Deep (AI)' above for a full trick, options comparison & exam trap.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Case 2: Gemini AI Card (Simple upgraded OR Deep breakdown)
                 if (activeCard != null && !isLoading) {
                     if (activeCard.oneLiner.isNotBlank()) {
                         Surface(
@@ -276,7 +448,7 @@ fun SscAiExplainPanel(
                                     color = if (opt.isCorrect) {
                                         StudioSage.copy(alpha = 0.12f)
                                     } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -356,7 +528,7 @@ fun SscAiExplainPanel(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column {
-                                    Text("Exam Trap", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = TerracottaSecondary)
+                                    Text("NTPC Exam Trap", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = TerracottaSecondary)
                                     Text(activeCard.examTrap, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -372,6 +544,126 @@ fun SscAiExplainPanel(
                         }
                     }
                     Spacer(Modifier.height(2.dp))
+                }
+
+                // NTPC Upgrade Error
+                AnimatedVisibility(visible = !ntpcError.isNullOrBlank()) {
+                    Text(
+                        text = "NTPC 2026 Q error: ${ntpcError.orEmpty()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                // Interactive NTPC 2026 Upgraded Challenge Question (Statement I/II, Assertion-Reason, Exception)
+                AnimatedVisibility(visible = ntpcMcq != null) {
+                    if (ntpcMcq != null) {
+                        NtpcChallengeMiniCard(qid = qid, mcq = ntpcMcq)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NtpcChallengeMiniCard(
+    qid: String,
+    mcq: AiGeneratedMcq,
+) {
+    val shuffledOrder = remember(qid, mcq.prompt) {
+        mcq.options.indices.shuffled()
+    }
+    var selectedOrig by remember(qid, mcq.prompt) { mutableIntStateOf(-1) }
+    val answered = selectedOrig >= 0
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, TerracottaSecondary.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = TerracottaSecondary, modifier = Modifier.size(16.dp))
+                Text(
+                    text = "NTPC 2026 Level Challenge • ${mcq.diff}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = TerracottaSecondary
+                )
+            }
+            Text(
+                text = mcq.prompt,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            shuffledOrder.forEachIndexed { pos, origIdx ->
+                val optText = mcq.options.getOrNull(origIdx).orEmpty()
+                val isCorrect = origIdx == 0
+                val isSelected = selectedOrig == origIdx
+                val bg: Color = when {
+                    !answered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    isCorrect -> StudioSage.copy(alpha = 0.16f)
+                    isSelected -> TerracottaSecondary.copy(alpha = 0.16f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                }
+                val borderCol: Color = when {
+                    !answered -> MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                    isCorrect -> StudioSage
+                    isSelected -> TerracottaSecondary
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = bg,
+                    border = BorderStroke(if (answered && (isCorrect || isSelected)) 1.5.dp else 1.dp, borderCol),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !answered) { selectedOrig = origIdx }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                answered && isCorrect -> "✓"
+                                answered && isSelected -> "✗"
+                                else -> "${'A' + pos}."
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when {
+                                answered && isCorrect -> StudioSage
+                                answered && isSelected -> TerracottaSecondary
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                        )
+                        Text(optText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (answered && mcq.explanation.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = StudioSage.copy(alpha = 0.1f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = mcq.explanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(9.dp)
+                    )
                 }
             }
         }

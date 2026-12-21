@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,7 +104,24 @@ fun SscDiag100SetupScreen(
                         }
                     }
 
+                    Text("Exam Pattern & Level", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = cfg.examStyle == "ntpc_2026",
+                            onClick = { viewModel.updateDiagSetup(cfg.copy(examStyle = "ntpc_2026")) },
+                            label = { Text("🔥 NTPC 2026 CBT (-1/3)") },
+                            modifier = Modifier.testTag("diag_style_ntpc")
+                        )
+                        FilterChip(
+                            selected = cfg.examStyle == "standard",
+                            onClick = { viewModel.updateDiagSetup(cfg.copy(examStyle = "standard")) },
+                            label = { Text("Standard SSC (-25%)") },
+                            modifier = Modifier.testTag("diag_style_std")
+                        )
+                    }
+
                     Text("Question Format", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    val time100 = if (cfg.examStyle == "ntpc_2026") "90 min" else "60 min"
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = cfg.count == 50,
@@ -114,7 +132,7 @@ fun SscDiag100SetupScreen(
                         FilterChip(
                             selected = cfg.count == 100,
                             onClick = { viewModel.updateDiagSetup(cfg.copy(count = 100)) },
-                            label = { Text("100Q × 1 Mark (60 min)") },
+                            label = { Text("100Q × 1 Mark ($time100)") },
                             modifier = Modifier.testTag("diag_cfg_100")
                         )
                     }
@@ -124,7 +142,7 @@ fun SscDiag100SetupScreen(
                         FilterChip(
                             selected = cfg.scope == "mix",
                             onClick = { viewModel.updateDiagSetup(cfg.copy(scope = "mix")) },
-                            label = { Text("GK + Computer Mix") },
+                            label = { Text("GK + CA + Computer") },
                             modifier = Modifier.testTag("diag_scope_mix")
                         )
                         FilterChip(
@@ -144,7 +162,8 @@ fun SscDiag100SetupScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Negative Marking (-25%)", style = MaterialTheme.typography.bodyMedium)
+                        val negTxt = if (cfg.examStyle == "ntpc_2026") "Negative Marking (-1/3rd NTPC)" else "Negative Marking (-25%)"
+                        Text(negTxt, style = MaterialTheme.typography.bodyMedium)
                         Switch(
                             checked = cfg.hasNeg,
                             onCheckedChange = { viewModel.updateDiagSetup(cfg.copy(hasNeg = it)) }
@@ -173,7 +192,10 @@ fun SscDiag100SetupScreen(
                     ) {
                         Icon(Icons.Default.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Start 100-Marks Test", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (cfg.examStyle == "ntpc_2026") "Start NTPC 2026 Test" else "Start 100-Marks Test",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -273,11 +295,18 @@ fun SscDiag100ExamScreen(
     var showGrid by remember { mutableStateOf(false) }
     var showSubmitConfirm by remember { mutableStateOf(false) }
 
+    LaunchedEffect(exam.currentIndex, state.lang) {
+        viewModel.prefetchTranslationForActiveAndNext(exam.items, exam.currentIndex)
+    }
+
     val mins = exam.remainingSeconds / 60
     val secs = exam.remainingSeconds % 60
     val timerText = String.format(Locale.US, "%02d:%02d", mins, secs)
     val selectedOrig = exam.answers[exam.currentIndex]
     val isMarked = exam.currentIndex in exam.markedReview
+    val hasPair = viewModel.hasPairedLanguage(item.id)
+    val secPrompt = viewModel.getSecondaryPrompt(item.id, item.prompt)
+    val secOptions = viewModel.getSecondaryOptions(item.id, item.options)
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Sticky Exam Status Header
@@ -377,28 +406,52 @@ fun SscDiag100ExamScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (item.isComp) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (item.isComp) "Computer • ${item.sectionLabel}" else "GK • ${item.sectionLabel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (item.isComp) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        val patternTag = if (exam.examStyle == "ntpc_2026") " • NTPC -1/3" else ""
+                        Text(
+                            text = (if (item.isComp) "Computer • ${item.sectionLabel}" else "GK • ${item.sectionLabel}") + patternTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (!hasPair) {
+                        SscTranslatePill(
+                            label = "HI / EN",
+                            isTranslating = item.id in state.translatingIds,
+                            onClick = { viewModel.translateQuestionById(item.id) }
+                        )
+                    }
                 }
             }
             item {
-                Text(
-                    text = item.prompt,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = item.prompt,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (secPrompt != null) {
+                        Text(
+                            text = secPrompt,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             items(item.shuffledOrder.withIndex().toList(), key = { "${exam.currentIndex}_${it.value}" }) { (pos, origIdx) ->
                 val isSelected = selectedOrig == origIdx
                 val optText = item.options.getOrNull(origIdx).orEmpty()
+                val secOptText = secOptions?.getOrNull(origIdx)?.takeIf { it.isNotBlank() && !it.equals(optText, ignoreCase = true) }
                 val letter = ('A' + pos).toString()
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -432,7 +485,12 @@ fun SscDiag100ExamScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Text(optText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(optText, style = MaterialTheme.typography.bodyMedium)
+                            if (secOptText != null) {
+                                Text(secOptText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
@@ -741,7 +799,19 @@ fun SscDiag100ReportScreen(
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val secPrompt = viewModel.getSecondaryPrompt(q.id, q.prompt)
-                    Text(q.prompt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    val secExp = viewModel.getSecondaryExplanation(q.id, listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString(" • "))
+                    val hasPair = viewModel.hasPairedLanguage(q.id)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                        Text(q.prompt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        if (!hasPair) {
+                            Spacer(Modifier.width(6.dp))
+                            SscTranslatePill(
+                                label = "HI/EN",
+                                isTranslating = q.id in state.translatingIds,
+                                onClick = { viewModel.translateQuestionById(q.id) }
+                            )
+                        }
+                    }
                     if (secPrompt != null) {
                         Text(secPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -754,7 +824,17 @@ fun SscDiag100ReportScreen(
                         isLoadingSimple = "${q.id}:simple" in state.aiExplainLoadingIds,
                         isLoadingDeep = "${q.id}:deep" in state.aiExplainLoadingIds,
                         errorMsg = state.aiExplainErrors[q.id],
-                        onRequestExplain = { d, f -> viewModel.requestAiExplainForBankQuestion(rawQ, d, f) }
+                        onRequestExplain = { d, f -> viewModel.requestAiExplainForBankQuestion(rawQ, d, f) },
+                        preloadedExplanation = q.explanation,
+                        preloadedDetail = q.detail,
+                        preloadedExtra = q.extra,
+                        correctAnswer = q.correctAnswer,
+                        secondaryExplanation = secExp,
+                        topicTag = q.topicTag,
+                        onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
+                        isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
+                        ntpcMcq = state.ntpcUpgradedMcqs[q.id],
+                        ntpcError = state.ntpcUpgradeErrors[q.id],
                     )
                 }
             }

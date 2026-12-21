@@ -14,6 +14,7 @@ import com.example.data.ssc.Diag100PriorityItem
 import com.example.data.ssc.Diag100Report
 import com.example.data.ssc.Diag100Rx
 import com.example.data.ssc.Diag100WeekDay
+import com.example.data.ssc.SscEnglishEntry
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
@@ -65,9 +66,10 @@ class SscNativeTutorAiService(
 
     private val studySystemInstruction = content {
         text(
-            "You are an expert SSC (CGL/CHSL/MTS/GD) GK + Computer Awareness personal tutor in India. " +
-                "Reply in crisp, accurate, motivating simple Hindi/Hinglish tailored for competitive exam aspirants. " +
-                "Double-check dates, articles, amendments, scientific facts, shortcuts, protocols, ports, and OSI/memory layers."
+            "You are an expert RRB NTPC (CBT-1 & CBT-2, 2025–2026 pattern) + SSC (CGL/CHSL/MTS) GK, Current Affairs 2026 & Computer Awareness personal tutor in India. " +
+                "Focus on modern exam trends: Statement I & II questions, Assertion–Reason (कथन–कारण), exception traps ('कौन-सा नहीं है?'), chronological ordering, match-the-following, close distractors, and 1/3rd negative marking risk control. " +
+                "Reply in crisp, accurate, bilingual-friendly simple Hindi/English (Hindi primary with key English terms in brackets when helpful). " +
+                "Double-check dates, articles, amendments, scientific facts, 2026 awards/summits/sports/indices, shortcuts, protocols, ports, and OSI/memory layers."
         )
     }
 
@@ -193,6 +195,25 @@ class SscNativeTutorAiService(
         )
     )
 
+    private val translationSchema = Schema.obj(
+        properties = mapOf(
+            "p" to Schema.string(description = "Translated question prompt"),
+            "o" to Schema.array(items = Schema.string(), description = "Translated options in EXACT same order (index 0 stays correct)"),
+            "a" to Schema.string(description = "Translated correct answer (matches o[0])"),
+            "e" to Schema.string(description = "Translated concise explanation"),
+            "d" to Schema.string(description = "Translated detailed note (empty if source empty)")
+        )
+    )
+
+    private val singleNtpcMcqSchema = Schema.obj(
+        properties = mapOf(
+            "p" to Schema.string(description = "Modern RRB NTPC 2025-26 bilingual (Hindi + English) statement/assertion-reason/tricky MCQ prompt"),
+            "o" to Schema.array(items = Schema.string(), description = "Exactly 4 options where index 0 MUST be the exact correct answer"),
+            "e" to Schema.string(description = "Crisp explanation highlighting why wrong statements/options fail and the exam trap"),
+            "diff" to Schema.enumeration(listOf("Medium", "Hard"))
+        )
+    )
+
     private fun makeModels(schema: Schema, maxTokens: Int): Pair<GenerativeModel, GenerativeModel> {
         val primary = Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
@@ -213,6 +234,16 @@ class SscNativeTutorAiService(
     private val planModels by lazy { makeModels(dailyPlanSchema, 3072) }
     private val chatModels by lazy { makeModels(chatSchema, 3072) }
     private val chapModels by lazy { makeModels(chapLabSchema, 4096) }
+    private val ntpcUpgradeModels by lazy { makeModels(singleNtpcMcqSchema, 2048) }
+    private val fastTranslateModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = jsonConfig(translationSchema, 2048, ThinkingLevel.MINIMAL),
+            systemInstruction = content {
+                text("You are a precise bilingual Hindi <-> English competitive exam translator. Preserve numbers, years, acronyms, articles, proper nouns, and option order EXACTLY. Never add extra commentary.")
+            }
+        )
+    }
 
     private fun ensureFirebaseReady() {
         if (FirebaseApp.getApps(appContext).isEmpty()) {
@@ -295,11 +326,15 @@ class SscNativeTutorAiService(
         lang: String, // "hi" | "en"
     ): AiExplainCard {
         val depthNote = if (depth == "deep") {
-            "Give a DEEP thorough exam breakdown with 3-4 high-yield bonus facts and exact option comparisons."
+            "Give a DEEP, high-yield RRB NTPC 2026 CBT-1/CBT-2 breakdown: compare every option, reveal how NTPC frames Statement I/II or Assertion–Reason traps on this fact, give a sharp Hindi/Hinglish memory trick, and list 4 related exam facts."
         } else {
             "Give a crisp, fast-to-read SIMPLE explanation ideal for quick revision between quiz questions."
         }
-        val langNote = if (lang == "en") "Write primarily in clear simple English." else "Write in clear simple Hindi/Hinglish."
+        val langNote = when (lang) {
+            "en" -> "Write primarily in clear simple English."
+            "bi" -> "Write in crisp bilingual Hindi + English (clear Hindi explanation with important technical/exam terms in English)."
+            else -> "Write in clear simple Hindi/Hinglish."
+        }
         val req = buildString {
             appendLine(depthNote)
             appendLine(langNote)
@@ -307,7 +342,7 @@ class SscNativeTutorAiService(
             appendLine("Question: $promptText")
             appendLine("Options (first is correct): ${options.joinToString(" | ")}")
             appendLine("Correct Answer: $correctAnswer")
-            if (existingNote.isNotBlank()) appendLine("Reference Note: ${existingNote.take(600)}")
+            if (existingNote.isNotBlank()) appendLine("Reference Note: ${existingNote.take(800)}")
         }
         val obj = streamJson(explainModels, req)
         val optArr = obj.optJSONArray("optionsBreakdown") ?: JSONArray()
@@ -360,7 +395,8 @@ class SscNativeTutorAiService(
                 }
             })
         }
-        val req = "Analyze this SSC GK + Computer 100-marks test result and prescribe EXACTLY what the student should study next in simple Hindi/Hinglish. Include 3-5 mustStudyNow items and 7 day items in weekPlan.\nTest JSON: $summary"
+        val patternTag = if (report.examStyle == "ntpc_2026") "RRB NTPC 2026 CBT (-1/3 neg)" else "SSC (-1/4 neg)"
+        val req = "Analyze this $patternTag GK + Current Affairs + Computer 100-marks test result and prescribe EXACTLY what the student should study next in simple Hindi/Hinglish (mention NTPC statement/trap accuracy and -1/3 negative marking control if applicable). Use subjectIndex 0..18 (index 18 = RRB NTPC 2026 CA). Include 3-5 mustStudyNow items and 7 day items in weekPlan.\nTest JSON: $summary"
         val obj = streamJson(diagRxModels, req)
         val msArr = obj.optJSONArray("mustStudyNow") ?: JSONArray()
         val ms = (0 until msArr.length()).mapNotNull { i ->
@@ -368,7 +404,7 @@ class SscNativeTutorAiService(
             Diag100PriorityItem(
                 topic = x.optString("topic").trim(),
                 subject = x.optString("subject").trim(),
-                subjectIndex = x.optInt("subjectIndex", 0).coerceIn(0, 17),
+                subjectIndex = x.optInt("subjectIndex", 0).coerceIn(0, 18),
                 priority = x.optString("priority", "High").trim(),
                 why = x.optString("why").trim(),
                 howToStudy = x.optString("howToStudy").trim(),
@@ -401,14 +437,19 @@ class SscNativeTutorAiService(
         telemetryContext: String,
     ): AiCustomTest {
         val safeCount = count.coerceIn(5, 20)
+        val ntpcStyleGuide = if (difficulty.contains("NTPC", ignoreCase = true) || difficulty.equals("Hard", ignoreCase = true)) {
+            "EXAM PATTERN: Modern RRB NTPC 2025-2026 CBT-1 / CBT-2 level! Mix: (a) Statement I & II / Assertion-Reason ('कथन I और II' -> केवल 1 / केवल 2 / दोनों / कोई नहीं), (b) Exception ('निम्न में से कौन-सा सही नहीं है?'), (c) Match/Chronology/Sequence, and (d) Tricky close distractors. NO trivial one-word recall."
+        } else {
+            "Mix crisp factual + conceptual MCQs matching recent Railway/SSC CBT exams."
+        }
         val req = buildString {
-            appendLine("Create a $safeCount-question SSC MCQ test.")
+            appendLine("Create a $safeCount-question BILINGUAL (Hindi + English) competitive exam MCQ test.")
             appendLine("Subject: $subjectName")
             if (topic.isNotBlank()) appendLine("Topic focus: $topic")
             appendLine("Difficulty: $difficulty")
+            appendLine(ntpcStyleGuide)
             appendLine("Student telemetry: ${telemetryContext.take(1500)}")
-            appendLine("CRITICAL: For every MCQ, options array length MUST be 4 and options[0] MUST be the exact correct answer (app shuffles automatically).")
-            appendLine("Write clear Hindi/Hinglish prompts with concise explanations.")
+            appendLine("CRITICAL: For every MCQ, options array length MUST be 4 and options[0] MUST be the exact correct answer (app shuffles automatically). Write BOTH Hindi and English cleanly in each prompt (e.g. Hindi sentence + newline + English sentence).")
         }
         val obj = streamJson(testModels, req)
         val mArr = obj.optJSONArray("mcqs") ?: JSONArray()
@@ -453,7 +494,7 @@ class SscNativeTutorAiService(
                 label = b.optString("label", "Study").trim(),
                 minutes = b.optInt("minutes", 15).coerceIn(5, 60),
                 mode = b.optString("mode", "weak_quiz").trim(),
-                subjectIndex = b.optInt("subjectIndex", 0).coerceIn(0, 17),
+                subjectIndex = b.optInt("subjectIndex", 0).coerceIn(0, 18),
                 chapterHint = b.optString("chapterHint").trim(),
                 goal = b.optString("goal").trim(),
             )
@@ -522,5 +563,86 @@ class SscNativeTutorAiService(
             )
         }
         return AiChapterPack(key = key, facts = facts, mcqs = mcqs, ts = System.currentTimeMillis())
+    }
+
+    /**
+     * Ultra-fast HI <-> EN bilingual question translation using gemini-3.5-flash-lite (MINIMAL thinking).
+     * Preserves option index alignment so index 0 stays the correct answer.
+     */
+    suspend fun translateQuestion(
+        promptText: String,
+        options: List<String>,
+        correctAnswer: String,
+        explanation: String,
+        detail: String,
+        targetLang: String, // "en" | "hi"
+    ): SscEnglishEntry {
+        ensureFirebaseReady()
+        val langName = if (targetLang == "hi") "natural exam-grade Hindi (Devanagari script)" else "natural exam-grade English"
+        val req = buildString {
+            appendLine("Translate this Indian competitive exam (RRB NTPC / SSC) question into $langName.")
+            appendLine("Keep exact same number and order of options (options[0] MUST remain the translation of the correct answer).")
+            appendLine("Prompt: $promptText")
+            appendLine("Options JSON: ${JSONArray(options)}")
+            appendLine("Correct Answer: $correctAnswer")
+            if (explanation.isNotBlank()) appendLine("Explanation: ${explanation.take(500)}")
+            if (detail.isNotBlank()) appendLine("Detail: ${detail.take(700)}")
+        }
+        val raw = try {
+            withTimeout(22_000L) { collectStream(fastTranslateModel, req) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw enrichError(e)
+        }
+        if (raw.isBlank()) throw IllegalStateException("Empty translation response.")
+        val obj = JSONObject(raw)
+        val oArr = obj.optJSONArray("o") ?: JSONArray()
+        val transOpts = (0 until oArr.length()).map { oArr.optString(it, "").trim() }
+        val ans = obj.optString("a").trim().ifBlank { transOpts.firstOrNull().orEmpty() }
+        return SscEnglishEntry(
+            prompt = obj.optString("p").trim(),
+            options = if (transOpts.size == options.size) transOpts else emptyList(),
+            answer = ans,
+            explanation = obj.optString("e").trim(),
+            detail = obj.optString("d").trim(),
+            extra = "",
+            topicTag = "",
+        )
+    }
+
+    /**
+     * Converts any direct factual question into a modern RRB NTPC 2025-26 CBT-1/CBT-2 question
+     * (Statement I & II / Assertion-Reason / Exception / close distractors) in bilingual HI + EN.
+     */
+    suspend fun upgradeToNtpc2026Question(
+        promptText: String,
+        options: List<String>,
+        correctAnswer: String,
+        existingNote: String,
+        sectionLabel: String,
+    ): AiGeneratedMcq {
+        val req = buildString {
+            appendLine("Transform this direct GK/CA/Computer fact into ONE modern RRB NTPC 2025-2026 CBT-1/CBT-2 level question.")
+            appendLine("Choose the best format: Statement I & Statement II (कथन I और II -> केवल I / केवल II / दोनों / दोनों नहीं), Assertion-Reason (अभिकथन-कारण), OR tricky Exception ('कौन-सा सही नहीं है?').")
+            appendLine("Include BOTH Hindi and English cleanly in the prompt (Hindi first, then newline, then English).")
+            appendLine("CRITICAL: options length MUST be exactly 4, and options[0] MUST be the exact correct answer. Use realistic close distractors.")
+            appendLine("Section: $sectionLabel")
+            appendLine("Base Question: $promptText")
+            appendLine("Base Options: ${options.joinToString(" | ")}")
+            appendLine("Correct Fact: $correctAnswer")
+            if (existingNote.isNotBlank()) appendLine("Verified Note: ${existingNote.take(800)}")
+        }
+        val obj = streamJson(ntpcUpgradeModels, req)
+        val oArr = obj.optJSONArray("o") ?: JSONArray()
+        val opts = (0 until oArr.length()).mapNotNull { oArr.optString(it).trim().takeIf(String::isNotEmpty) }.distinct()
+        val p = obj.optString("p").trim()
+        if (p.isBlank() || opts.size < 2) throw IllegalStateException("NTPC question transform failed. Retry.")
+        return AiGeneratedMcq(
+            prompt = p,
+            options = if (opts.size >= 4) opts.take(4) else opts,
+            explanation = obj.optString("e").trim(),
+            diff = obj.optString("diff", "Hard").trim(),
+        )
     }
 }

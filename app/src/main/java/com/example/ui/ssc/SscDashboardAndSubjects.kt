@@ -1179,6 +1179,16 @@ fun SscChapterReaderScreen(
                             Icon(Icons.Default.AutoAwesome, contentDescription = "Open Chapter Lab", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
+                    val missingInChapter = remember(filteredQs, state.progress.aiTranslations) {
+                        filteredQs.count { !viewModel.hasPairedLanguage(it.id) }
+                    }
+                    if (missingInChapter > 0) {
+                        SscTranslatePill(
+                            label = if (state.isBatchTranslating) "Translating..." else "Translate next 5 ($missingInChapter left)",
+                            isTranslating = state.isBatchTranslating,
+                            onClick = { viewModel.translateVisibleBatch(filteredQs.map { it.id }, 5) }
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("all" to "All", "unread" to "Unread", "weak" to "Weak", "saved" to "Saved", "known" to "Known").forEach { (k, lbl) ->
                             FilterChip(
@@ -1196,6 +1206,8 @@ fun SscChapterReaderScreen(
             val q = viewModel.getDisplayQuestion(rawQ)
             val secPrompt = viewModel.getSecondaryPrompt(rawQ.id, q.prompt)
             val secAns = viewModel.getSecondaryAnswer(rawQ.id, q.correctAnswer)
+            val secExp = viewModel.getSecondaryExplanation(rawQ.id, listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString(" • "))
+            val hasPair = viewModel.hasPairedLanguage(rawQ.id)
             val isBm = q.id in state.progress.bookmarks
             val isRead = q.id in state.progress.reads
             val isKnown = q.id in state.progress.known
@@ -1231,6 +1243,12 @@ fun SscChapterReaderScreen(
                                 if (secPrompt != null) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
                                     Text(secPrompt, fontSize = bodySp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                                } else if (!hasPair) {
+                                    SscTranslatePill(
+                                        label = "HI / EN",
+                                        isTranslating = rawQ.id in state.translatingIds,
+                                        onClick = { viewModel.translateQuestionById(rawQ.id) }
+                                    )
                                 }
                             }
                             Row {
@@ -1280,10 +1298,6 @@ fun SscChapterReaderScreen(
                                     }
                                 }
                             }
-                            val note = listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString("\n")
-                            if (note.isNotBlank()) {
-                                Text(note, fontSize = bodySp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1312,7 +1326,17 @@ fun SscChapterReaderScreen(
                                 isLoadingSimple = "${q.id}:simple" in state.aiExplainLoadingIds,
                                 isLoadingDeep = "${q.id}:deep" in state.aiExplainLoadingIds,
                                 errorMsg = state.aiExplainErrors[q.id],
-                                onRequestExplain = { d, force -> viewModel.requestAiExplainForBankQuestion(rawQ, d, force) }
+                                onRequestExplain = { d, force -> viewModel.requestAiExplainForBankQuestion(rawQ, d, force) },
+                                preloadedExplanation = q.explanation,
+                                preloadedDetail = q.detail,
+                                preloadedExtra = q.extra,
+                                correctAnswer = q.correctAnswer,
+                                secondaryExplanation = secExp,
+                                topicTag = q.topicTag,
+                                onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
+                                isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
+                                ntpcMcq = state.ntpcUpgradedMcqs[q.id],
+                                ntpcError = state.ntpcUpgradeErrors[q.id],
                             )
                         }
                     }

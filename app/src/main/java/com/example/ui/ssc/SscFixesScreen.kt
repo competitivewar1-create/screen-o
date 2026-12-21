@@ -303,9 +303,16 @@ fun SscFixesScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             val secPrompt = viewModel.getSecondaryPrompt(q.id, q.prompt)
+                            val hasPair = viewModel.hasPairedLanguage(q.id)
                             Text(q.prompt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                             if (secPrompt != null) {
                                 Text(secPrompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (!hasPair) {
+                                SscTranslatePill(
+                                    label = "HI / EN",
+                                    isTranslating = q.id in state.translatingIds,
+                                    onClick = { viewModel.translateQuestionById(q.id) }
+                                )
                             }
                         }
                         IconButton(
@@ -322,6 +329,7 @@ fun SscFixesScreen(
 
                     Text("✓ ${q.correctAnswer}", style = MaterialTheme.typography.bodySmall, color = StudioSage, fontWeight = FontWeight.SemiBold)
 
+                    val secExp = viewModel.getSecondaryExplanation(q.id, listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString(" • "))
                     SscAiExplainPanel(
                         qid = q.id,
                         activeDepth = depth,
@@ -330,7 +338,17 @@ fun SscFixesScreen(
                         isLoadingSimple = "${q.id}:simple" in state.aiExplainLoadingIds,
                         isLoadingDeep = "${q.id}:deep" in state.aiExplainLoadingIds,
                         errorMsg = state.aiExplainErrors[q.id],
-                        onRequestExplain = { d, f -> viewModel.requestAiExplainForBankQuestion(rawQ, d, f) }
+                        onRequestExplain = { d, f -> viewModel.requestAiExplainForBankQuestion(rawQ, d, f) },
+                        preloadedExplanation = q.explanation,
+                        preloadedDetail = q.detail,
+                        preloadedExtra = q.extra,
+                        correctAnswer = q.correctAnswer,
+                        secondaryExplanation = secExp,
+                        topicTag = q.topicTag,
+                        onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
+                        isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
+                        ntpcMcq = state.ntpcUpgradedMcqs[q.id],
+                        ntpcError = state.ntpcUpgradeErrors[q.id],
                     )
                 }
             }

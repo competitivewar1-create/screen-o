@@ -51,6 +51,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -133,10 +134,16 @@ fun SscQuizScreen(
     }
 
     val item = quiz.items.getOrNull(quiz.currentIndex) ?: return
+    LaunchedEffect(quiz.currentIndex, state.lang) {
+        viewModel.prefetchTranslationForActiveAndNext(quiz.items, quiz.currentIndex)
+    }
     val isBm = item.id in state.progress.bookmarks
     val isKnown = item.id in state.progress.known
     val depth = state.aiExplainActiveDepth[item.id] ?: "simple"
     val cache = state.progress.aiExplainCache[item.id]
+    val hasPair = viewModel.hasPairedLanguage(item.id)
+    val secOptions = viewModel.getSecondaryOptions(item.id, item.options)
+    val secExp = viewModel.getSecondaryExplanation(item.id, listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString(" • "))
 
     Column(modifier = Modifier.fillMaxSize()) {
         LinearProgressIndicator(
@@ -213,6 +220,14 @@ fun SscQuizScreen(
                     }
                     if (item.pageLabel.isNotBlank()) {
                         Text(item.pageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!hasPair && state.bank?.byId?.containsKey(item.id) == true) {
+                        Spacer(Modifier.weight(1f))
+                        SscTranslatePill(
+                            label = "HI / EN",
+                            isTranslating = item.id in state.translatingIds,
+                            onClick = { viewModel.translateQuestionById(item.id) }
+                        )
                     }
                 }
             }
@@ -308,29 +323,27 @@ fun SscQuizScreen(
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
-                        Text(
-                            text = item.options.getOrNull(origIdx).orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (quiz.answered && (isCorrectOpt || isSelected)) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
+                        val primaryOpt = item.options.getOrNull(origIdx).orEmpty()
+                        val secOpt = secOptions?.getOrNull(origIdx)?.takeIf { it.isNotBlank() && !it.equals(primaryOpt, ignoreCase = true) }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = primaryOpt,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (quiz.answered && (isCorrectOpt || isSelected)) FontWeight.Bold else FontWeight.Medium,
+                            )
+                            if (secOpt != null) {
+                                Text(
+                                    text = secOpt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             if (quiz.answered) {
-                item {
-                    val note = listOf(item.explanation, item.detail, item.extra).filter(String::isNotBlank).joinToString("\n\n")
-                    if (note.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
-                        }
-                    }
-                }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -358,7 +371,16 @@ fun SscQuizScreen(
                         isLoadingSimple = "${item.id}:simple" in state.aiExplainLoadingIds,
                         isLoadingDeep = "${item.id}:deep" in state.aiExplainLoadingIds,
                         errorMsg = state.aiExplainErrors[item.id],
-                        onRequestExplain = { d, f -> viewModel.requestAiExplain(item, d, f) }
+                        onRequestExplain = { d, f -> viewModel.requestAiExplain(item, d, f) },
+                        preloadedExplanation = item.explanation,
+                        preloadedDetail = item.detail,
+                        preloadedExtra = item.extra,
+                        correctAnswer = item.options.firstOrNull().orEmpty(),
+                        secondaryExplanation = secExp,
+                        onRequestNtpcUpgrade = { viewModel.upgradeQuizItemToNtpc2026(item) },
+                        isUpgradingNtpc = item.id in state.ntpcUpgradingIds,
+                        ntpcMcq = state.ntpcUpgradedMcqs[item.id],
+                        ntpcError = state.ntpcUpgradeErrors[item.id],
                     )
                 }
             }
@@ -531,7 +553,7 @@ private fun AiTestMakerTab(state: SscTutorUiState, viewModel: SscTutorViewModel)
     var selectedSi by remember { mutableIntStateOf(-1) }
     var showSubjMenu by remember { mutableStateOf(false) }
     var topic by remember { mutableStateOf("") }
-    var difficulty by remember { mutableStateOf("Medium") }
+    var difficulty by remember { mutableStateOf("NTPC 2026") }
     var count by remember { mutableIntStateOf(10) }
 
     LazyColumn(
@@ -547,7 +569,7 @@ private fun AiTestMakerTab(state: SscTutorUiState, viewModel: SscTutorViewModel)
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Custom AI Test Maker", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Custom AI Test Maker (HI + EN)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Box {
                         OutlinedButton(onClick = { showSubjMenu = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (selectedSi < 0) "All GK + Computer Mix" else bank.subjects.getOrNull(selectedSi)?.name ?: "Subject")
@@ -567,8 +589,8 @@ private fun AiTestMakerTab(state: SscTutorUiState, viewModel: SscTutorViewModel)
                         modifier = Modifier.fillMaxWidth()
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Easy", "Medium", "Hard", "Mixed").forEach { d ->
-                            FilterChip(selected = difficulty == d, onClick = { difficulty = d }, label = { Text(d) })
+                        listOf("NTPC 2026", "Hard", "Medium", "Easy", "Mixed").forEach { d ->
+                            FilterChip(selected = difficulty == d, onClick = { difficulty = d }, label = { Text(if (d == "NTPC 2026") "🔥 NTPC 2026" else d) })
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
