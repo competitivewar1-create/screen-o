@@ -581,34 +581,20 @@ function getRelatedFacts(c,limit){
 }
 function smartHookFor(c){
   const p=String((c.q&&c.q.p)||'');
-  const s=SUBJ[c.si]||{};
-  if(s.combo)return 'NTPC/SSC Combo: पहले key term पकड़ो, फिर 2 गलत options eliminate करो। (Read key term first, eliminate 2 traps.)';
-  if(s.isComp)return 'Computer Shortcut/Term Rule: Exact full-form, key combo (Ctrl/Alt/Shift) व generation/layer एक साथ याद रखो।';
-  if(c.si===18||c.si===8)return 'CA Recall Hook: Who + What + Where/Theme + Month — ये 4 बिंदु एक लाइन में जोड़कर याद करो।';
-  if(/अनुच्छेद|Article/i.test(p))return 'Article Hook: पहले Part/भाग पहचानो (III=मूल अधिकार, IV=DPSP, IV-A=कर्तव्य, V=संघ) — 2 options तुरंत कटेंगे।';
-  if(/संशोधन|Amendment/i.test(p))return 'Amendment Hook: नंबर + वर्ष + मुख्य बदलाव (e.g. 42nd-1976, 44th-1978, 86th-2002, 106th-2023) के जोड़े से याद रखें।';
-  if(/विटामिन|Vitamin|रोग|Disease/i.test(p))return 'Bio Hook: नाम ↔ कमी से रोग ↔ मुख्य स्रोत की 3-कड़ी बनाएं (ADEK वसा-घुलनशील, BC जल-घुलनशील)।';
-  if(/युद्ध|Battle|संधि|Treaty|अधिनियम|Act|क्रांति|Revolt/i.test(p))return 'Timeline Hook: इस घटना को ठीक पहले/बाद की घटना से जोड़ें (कालक्रम वाले NTPC सवालों में काम आता है)।';
-  if(/नदी|River|बांध|Dam|दर्रा|Pass|झील|Lake|उद्यान|Park/i.test(p))return 'Map Hook: राज्य + दिशा/तट (उत्तर→दक्षिण या पश्चिम→पूर्व) नक्शे पर रखकर याद रखें।';
-  if(/RBI|GDP|बजट|Budget|कर|Tax|बैंक|Bank/i.test(p))return 'Eco Hook: संस्था ↔ मुख्यालय ↔ कार्य/दर को एक लाइन में दोहराएँ; Fiscal=सरकार, Monetary=RBI।';
-  if(/मात्रक|Unit|नियम|Law|दर्पण|Lens|ऊर्जा|Energy/i.test(p))return 'Physics Hook: SI मात्रक + सूत्र + दैनिक जीवन का 1 उदाहरण साथ याद रखें।';
-  if(/तत्व|Element|अम्ल|Acid|क्षार|Base|मिश्रधातु|Alloy/i.test(p))return 'Chem Hook: रासायनिक नाम ↔ सूत्र ↔ प्रमुख उपयोग — यही SSC/NTPC की 3-लाइन कुंजी है।';
-  if(c.lvl==='hard')return 'Hard Q Tip: कथन/जोड़ी/नहीं-वाले शब्दों (NOT/EXCEPT) को दो बार पढ़ें; जल्दबाज़ी से -1/3 कटता है।';
-  return 'Quick Hook: मुख्य शब्द को सीधे सही उत्तर से जोड़कर 1 बार बोलें — यही fast recall है।';
+  if(/अनुच्छेद|Article/i.test(p))return 'Article Hook: पहले भाग पहचानो (III=मूल अधिकार, IV=DPSP, IV-A=कर्तव्य, V=संघ) — 2 options तुरंत कटेंगे।';
+  if(/संशोधन|Amendment/i.test(p))return 'Amendment Hook: नंबर + वर्ष + मुख्य बदलाव (42nd-1976, 44th-1978, 86th-2002, 106th-2023) के जोड़े बनाएं।';
+  if(/विटामिन|Vitamin|रोग|Disease/i.test(p))return 'Bio Hook: नाम ↔ कमी से रोग ↔ स्रोत (ADEK वसा-घुलनशील, BC जल-घुलनशील)।';
+  if(/युद्ध|Battle|संधि|Treaty|अधिनियम|Act|क्रांति|Revolt/i.test(p))return 'Timeline Hook: इस घटना को ठीक पहले/बाद की घटना से जोड़कर याद रखें।';
+  if(/नदी|River|बांध|Dam|दर्रा|Pass|झील|Lake|उद्यान|Park/i.test(p))return 'Map Hook: राज्य + दिशा/तट नक्शे पर रखकर याद रखें।';
+  if(/RBI|GDP|बजट|Budget|कर|Tax|बैंक|Bank/i.test(p))return 'Eco Hook: संस्था ↔ मुख्यालय ↔ कार्य/दर; Fiscal=सरकार, Monetary=RBI।';
+  if(/मात्रक|Unit|दर्पण|Lens|सूत्र|Formula/i.test(p))return 'Physics Hook: SI मात्रक + सूत्र + 1 दैनिक उदाहरण साथ याद रखें।';
+  if(/अम्ल|Acid|क्षार|Base|मिश्रधातु|Alloy/i.test(p))return 'Chem Hook: रासायनिक नाम ↔ सूत्र ↔ मुख्य उपयोग साथ दोहराएँ।';
+  if(SUBJ[c.si]&&SUBJ[c.si].isComp&&/shortcut|ctrl|alt|shift|key|formula|=/i.test(p))return 'Shortcut Hook: Key combo व उसका exact action एक जोड़ी की तरह दोहराएँ।';
+  return '';
 }
 function currentLinkFor(c){
-  if(c.cu&&c.cu.trim())return c.cu.trim();
-  const s=SUBJ[c.si]||{};
-  if(c.si===18||c.si===8)return '📰 2025–26 Current Affairs: RRB NTPC CBT-1 व SSC CGL/CHSL में हालिया नियुक्तियाँ, पुरस्कार, सूचकांक व खेल-अपडेट से सीधे 8–12 सवाल आते हैं।';
-  if(s.combo)return '🔥 High-Yield NTPC + SSC Combo: 2025–26 के लेटेस्ट पैटर्न (कथन, संशोधन, BNS, अंतरिक्ष व अर्थव्यवस्था) के लिए तैयार।';
-  if(c.si===7)return '🚂 RRB NTPC PYQ Trend: यह पैटर्न 2025–26 CBT-1/CBT-2 में बार-बार रिपीट हुआ है — इससे जुड़े static facts भी पक्के रखें।';
-  if(s.isComp)return '💻 CBT Computer Trend (2025–26): MS Excel/Word formulas, shortcuts, cyber security व AI/networking के practical सवाल बढ़ गए हैं।';
-  if(c.si===0)return '🏛️ Polity Exam Link (2025–26): हालिया संवैधानिक संशोधन (106वाँ नारी शक्ति वंदन), BNS/BNSS/BSA और 16वाँ वित्त आयोग साथ जोड़कर दोहराएँ।';
-  if(c.si===1)return '📜 History Exam Link: NTPC/SSC में अब सीधे वर्ष के साथ कालक्रम (Chronology) और कारण-परिणाम वाले कथन पूछे जा रहे हैं।';
-  if(c.si===2)return '🌍 Geo Exam Link: नदी-परियोजनाएँ, राष्ट्रीय उद्यान/रामसर साइट्स व हालिया चक्रवात/जलवायु रिपोर्ट से मिलाकर पढ़ें।';
-  if(c.si===3)return '💰 Eco Exam Link: 2025–26 बजट, RBI मौद्रिक नीति व प्रमुख आर्थिक सूचकांक (GDP/मुद्रास्फीति) से जोड़कर याद रखें।';
-  if(c.si===4||c.si===5||c.si===6)return '🔬 Science Exam Link (2025–26): ISRO मिशन (Chandrayaan-3/Aditya-L1/Gaganyaan), दैनिक जीवन अनुप्रयोग व सूत्र-आधारित सवालों पर विशेष ध्यान दें।';
-  return '🎯 Exam Pattern Link: NTPC व SSC में इसी अध्याय से static + recent update जोड़कर प्रश्न बनते हैं — नवीनतम context के लिए Deep (AI) दबाएँ।';
+  // Show Current Affairs link ONLY when a genuine curated link exists on the question.
+  return (c&&c.cu&&c.cu.trim())?c.cu.trim():'';
 }
 function toggleOrTranslateCardLang(id){
   if(hasPair(id)){
@@ -4265,8 +4251,8 @@ function renderSavedAiCardHtml(id){
     if(dObj.sub)h+='<div class="pre-exp-en">'+esc(dObj.sub)+'</div>';
   }
   const hookMain=xObj.main||smartHookFor(c);
-  h+='<div class="pre-exp-trick"><b>💡 Trick / Smart Hook:</b> '+esc(hookMain)+(xObj.sub?'<div class="pre-exp-en" style="border-left-color:rgba(245,158,11,.5)">'+esc(xObj.sub)+'</div>':'')+'</div>';
-  h+='<div class="pre-exp-cu"><b>📰 Current / 2025–26 Exam Link:</b> '+esc(curLink)+'</div>';
+  if(hookMain)h+='<div class="pre-exp-trick"><b>💡 Trick / Smart Hook:</b> '+esc(hookMain)+(xObj.sub?'<div class="pre-exp-en" style="border-left-color:rgba(245,158,11,.5)">'+esc(xObj.sub)+'</div>':'')+'</div>';
+  if(curLink)h+='<div class="pre-exp-cu"><b>📰 Current / 2025–26 Link:</b> '+esc(curLink)+'</div>';
   if(rels.length){
     h+='<div class="pre-exp-rel"><div style="font-weight:800;font-size:.73rem;color:var(--accent);margin-bottom:3px">🔗 Related Facts (Same Chapter)</div>';
     rels.forEach(rc=>{

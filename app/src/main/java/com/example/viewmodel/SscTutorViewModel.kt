@@ -493,33 +493,23 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun smartHookFor(prompt: String, level: String, subjectIndex: Int, isComp: Boolean): String {
-        if (subjectIndex == 19) return "NTPC/SSC Combo: पहले key term पकड़ो, फिर 2 गलत options eliminate करो।"
-        if (isComp) return "Computer Rule: Exact full-form, shortcut key combo व layer/generation एक साथ याद रखें।"
-        if (subjectIndex == 18 || subjectIndex == 8) return "CA Hook: Who + What + Where/Theme + Month — ये 4 बिंदु एक लाइन में जोड़कर दोहराएँ।"
-        if (Regex("अनुच्छेद|Article", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Article Hook: पहले Part पहचानो (III=मूल अधिकार, IV=DPSP, IV-A=कर्तव्य, V=संघ) — 2 options तुरंत कटेंगे।"
+        if (Regex("अनुच्छेद|Article", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Article Hook: पहले भाग पहचानो (III=मूल अधिकार, IV=DPSP, IV-A=कर्तव्य, V=संघ) — 2 options तुरंत कटेंगे।"
         if (Regex("संशोधन|Amendment", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Amendment Hook: नंबर + वर्ष + मुख्य बदलाव (42nd-1976, 44th-1978, 86th-2002, 106th-2023) के जोड़े बनाएं।"
-        if (Regex("विटामिन|Vitamin|रोग|Disease", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Bio Hook: नाम ↔ कमी से रोग ↔ मुख्य स्रोत की 3-कड़ी (ADEK वसा-घुलनशील, BC जल-घुलनशील)।"
-        if (Regex("युद्ध|Battle|संधि|Treaty|अधिनियम|Act|क्रांति|Revolt", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Timeline Hook: इस घटना को ठीक पहले/बाद की घटना से जोड़ें (कालक्रम सवालों के लिए)।"
+        if (Regex("विटामिन|Vitamin|रोग|Disease", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Bio Hook: नाम ↔ कमी से रोग ↔ स्रोत (ADEK वसा-घुलनशील, BC जल-घुलनशील)।"
+        if (Regex("युद्ध|Battle|संधि|Treaty|अधिनियम|Act|क्रांति|Revolt", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Timeline Hook: इस घटना को ठीक पहले/बाद की घटना से जोड़कर याद रखें।"
         if (Regex("नदी|River|बांध|Dam|दर्रा|Pass|झील|Lake|उद्यान|Park", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Map Hook: राज्य + दिशा/तट नक्शे पर रखकर याद रखें।"
         if (Regex("RBI|GDP|बजट|Budget|कर|Tax|बैंक|Bank", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Eco Hook: संस्था ↔ मुख्यालय ↔ कार्य/दर; Fiscal=सरकार, Monetary=RBI।"
-        if (level == "hard") return "Hard Q Tip: कथन/जोड़ी/नहीं-वाले शब्दों (NOT/EXCEPT) को दो बार पढ़ें; जल्दबाज़ी से -1/3 कटता है।"
-        return "Quick Hook: मुख्य शब्द को सीधे सही उत्तर से जोड़कर 1 बार दोहराएँ — यही fast recall है।"
+        if (Regex("मात्रक|Unit|दर्पण|Lens|सूत्र|Formula", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Physics Hook: SI मात्रक + सूत्र + 1 दैनिक उदाहरण साथ याद रखें।"
+        if (Regex("अम्ल|Acid|क्षार|Base|मिश्रधातु|Alloy", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) return "Chem Hook: रासायनिक नाम ↔ सूत्र ↔ मुख्य उपयोग साथ दोहराएँ।"
+        if (isComp && Regex("shortcut|ctrl|alt|shift|key|formula|=", RegexOption.IGNORE_CASE).containsMatchIn(prompt)) {
+            return "Shortcut Hook: Key combo व उसका exact action एक जोड़ी की तरह दोहराएँ।"
+        }
+        return ""
     }
 
     fun currentLinkFor(subjectIndex: Int, currentLink: String, isComp: Boolean): String {
-        if (currentLink.isNotBlank()) return currentLink.trim()
-        return when {
-            subjectIndex == 18 || subjectIndex == 8 -> "2025–26 Current Affairs: RRB NTPC CBT-1 व SSC में नियुक्तियाँ, पुरस्कार, सूचकांक व खेल-अपडेट से सीधे सवाल आते हैं।"
-            subjectIndex == 19 -> "High-Yield NTPC + SSC Combo: 2025–26 के लेटेस्ट पैटर्न (कथन, संशोधन, BNS, अंतरिक्ष व अर्थव्यवस्था) के लिए तैयार।"
-            subjectIndex == 7 -> "RRB NTPC PYQ Trend: यह पैटर्न 2025–26 CBT-1/CBT-2 में बार-बार रिपीट हुआ है।"
-            isComp -> "CBT Computer Trend (2025–26): MS Excel/Word formulas, shortcuts, cyber security व networking के practical सवाल बढ़ गए हैं।"
-            subjectIndex == 0 -> "Polity Link (2025–26): 106वाँ संशोधन, BNS/BNSS/BSA और 16वाँ वित्त आयोग साथ जोड़कर दोहराएँ।"
-            subjectIndex == 1 -> "History Link: NTPC/SSC में अब सीधे वर्ष के साथ कालक्रम (Chronology) व कथन आधारित सवाल पूछे जाते हैं।"
-            subjectIndex == 2 -> "Geo Link: नदी-परियोजनाएँ, रामसर साइट्स व हालिया जलवायु/चक्रवात रिपोर्ट से मिलाकर पढ़ें।"
-            subjectIndex == 3 -> "Eco Link: 2025–26 बजट, RBI मौद्रिक नीति व प्रमुख आर्थिक सूचकांक से जोड़कर याद रखें।"
-            subjectIndex in 4..6 -> "Science Link (2025–26): ISRO मिशन (Chandrayaan-3/Aditya-L1/Gaganyaan), दैनिक अनुप्रयोग व सूत्र-आधारित सवाल दोहराएँ।"
-            else -> "Exam Pattern Link: इस अध्याय से static + recent update जोड़कर प्रश्न बनते हैं — Deep (AI) से नवीनतम context देखें।"
-        }
+        // Only show Current Affairs link when a genuine curated link exists on the question.
+        return currentLink.trim()
     }
 
     // ---- Global Bilingual Search ----
