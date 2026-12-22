@@ -500,7 +500,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val myWords = current?.prompt?.let(::relatedWords).orEmpty()
         val distinctTags = chap.map { it.topicTag.trim().lowercase() }.filter(String::isNotEmpty).toSet()
         val isMixedChapter = distinctTags.size >= 4
-        val start = kotlin.math.abs(excludeId.hashCode()) % chap.size
+        val start = (excludeId.hashCode() and 0x7fffffff) % chap.size
 
         val sameTag = ArrayList<Pair<String, String>>(limit)
         val kwMatch = ArrayList<Pair<String, String>>(limit)

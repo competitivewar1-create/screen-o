@@ -21,6 +21,7 @@ enum class AppDestination {
     CAPTURE_VAULT,
     HTML_STUDIO,
     SSC_TUTOR,
+    BLUETOOTH_MOUSE,
 }
 
 enum class CanvasWorkspaceMode(val label: String) {

@@ -156,4 +156,20 @@
     <string name="cloud_sync_loading_records">Loading synced workspaces…</string>
     <string name="cloud_sync_saved_workspaces">Saved in Cloud (%1$d)</string>
     <string name="cloud_sync_empty_records">No HTML workspaces uploaded yet. Tap Sync Now or open a quiz to start auto-sync.</string>
+    <string name="bt_mouse_title">Wireless BT Mouse</string>
+    <string name="bt_mouse_subtitle">Bluetooth HID trackpad for your tablet</string>
+    <string name="bt_mouse_connected">Connected</string>
+    <string name="bt_mouse_connecting">Connecting…</string>
+    <string name="bt_mouse_ready">Ready to connect</string>
+    <string name="bt_mouse_off">Bluetooth is off</string>
+    <string name="bt_mouse_permission_needed">Bluetooth permission needed</string>
+    <string name="bt_mouse_unsupported">Requires Android 9+ with Bluetooth HID</string>
+    <string name="bt_mouse_turn_on">Turn On Bluetooth</string>
+    <string name="bt_mouse_grant_permission">Allow Bluetooth</string>
+    <string name="bt_mouse_make_discoverable">Make Phone Visible</string>
+    <string name="bt_mouse_open_settings">Bluetooth Settings</string>
+    <string name="bt_mouse_left_click">Left</string>
+    <string name="bt_mouse_middle_click">Mid</string>
+    <string name="bt_mouse_right_click">Right</string>
+    <string name="bt_mouse_drag_lock">Drag</string>
 </resources>

@@ -59,6 +59,7 @@ import com.example.model.CanvasWorkspaceMode
 import com.example.model.GitHubReleaseInfo
 import com.example.model.HomeTab
 import com.example.overlay.ScreenDrawOverlayService
+import com.example.ui.BluetoothMouseScreen
 import com.example.ui.CaptureVaultScreen
 import com.example.ui.HomeScreen
 import com.example.ui.HtmlLibraryTab
@@ -77,6 +78,7 @@ import com.example.ui.components.OverlayPermissionDialog
 import com.example.ui.ssc.SscTutorHostScreen
 import com.example.ui.theme.AtelierTheme
 import com.example.util.ImageUtils
+import com.example.viewmodel.BluetoothMouseViewModel
 import com.example.viewmodel.HtmlStudioViewModel
 import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
@@ -205,6 +207,11 @@ private fun AtelierApp(
         }
     )
     val sscTutorViewModel: SscTutorViewModel = viewModel()
+    val bluetoothMouseViewModel: BluetoothMouseViewModel = viewModel(
+        factory = remember(activityContext.applicationContext) {
+            BluetoothMouseViewModel.factory(activityContext.applicationContext as android.app.Application)
+        }
+    )
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val onboardingCompleted by settingsStore.onboardingCompleted.collectAsStateWithLifecycle()
@@ -697,6 +704,9 @@ private fun AtelierApp(
                             sscTutorViewModel.refreshProgressFromStore()
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.SSC_TUTOR.name).apply()
                             viewModel.setDestination(AppDestination.SSC_TUTOR)
+                        },
+                        onOpenBluetoothMouse = {
+                            viewModel.setDestination(AppDestination.BLUETOOTH_MOUSE)
                         },
                         onImportHtmlFromHome = {
                             htmlPickerLauncher.launch(arrayOf("text/html", "application/xhtml+xml", "text/plain", "*/*"))
@@ -1307,6 +1317,13 @@ private fun AtelierApp(
                         viewModel = sscTutorViewModel,
                         onExitToHome = {
                             prefs.edit().putString(KEY_LAST_DEST, AppDestination.HOME.name).apply()
+                            viewModel.setDestination(AppDestination.HOME)
+                        }
+                    )
+
+                    AppDestination.BLUETOOTH_MOUSE -> BluetoothMouseScreen(
+                        viewModel = bluetoothMouseViewModel,
+                        onNavigateBack = {
                             viewModel.setDestination(AppDestination.HOME)
                         }
                     )
