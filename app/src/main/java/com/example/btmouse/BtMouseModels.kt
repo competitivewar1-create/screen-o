@@ -38,8 +38,24 @@ object GamepadHat {
     const val UP_LEFT = 7
 }
 
+object HidKeys {
+    const val A = 0x04
+    const val D = 0x07
+    const val S = 0x16
+    const val W = 0x1A
+    const val ENTER = 0x28
+    const val ESC = 0x29
+    const val SPACE = 0x2C
+    const val RIGHT_ARROW = 0x4F
+    const val LEFT_ARROW = 0x50
+    const val DOWN_ARROW = 0x51
+    const val UP_ARROW = 0x52
+}
+
 enum class SteerMode(val label: String) {
     BOTH("Stick+D-Pad"),
+    ARROWS("Arrows ←↑→↓"),
+    WASD("WASD Keys"),
     STICK("Analog Stick"),
     DPAD("D-Pad Only"),
 }

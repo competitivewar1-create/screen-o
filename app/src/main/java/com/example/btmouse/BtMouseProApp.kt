@@ -52,6 +52,7 @@ fun BtMouseProApp(viewModel: BtMouseViewModel) {
     val isAimHeld by viewModel.isAimHeld.collectAsStateWithLifecycle()
     val isTiltScroll by viewModel.isTiltScrollEnabled.collectAsStateWithLifecycle()
     val gamepadState by viewModel.gamepadState.collectAsStateWithLifecycle()
+    val hidTxStatus by viewModel.hidTxStatus.collectAsStateWithLifecycle()
     val isGamepadFullscreen by viewModel.isGamepadFullscreen.collectAsStateWithLifecycle()
     val pulseBadge by viewModel.pulseBadge.collectAsStateWithLifecycle()
 
@@ -221,6 +222,7 @@ fun BtMouseProApp(viewModel: BtMouseViewModel) {
 
                     MouseTab.GAME -> GamepadScreen(
                         state = gamepadState,
+                        hidTxStatus = hidTxStatus,
                         settings = settings,
                         isFullscreen = isGamepadFullscreen,
                         hasTiltSensor = telemetry.hasTiltSensor,

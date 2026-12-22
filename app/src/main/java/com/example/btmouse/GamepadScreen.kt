@@ -84,6 +84,7 @@ private fun Context.findGamepadActivity(): Activity? {
 @Composable
 fun GamepadScreen(
     state: GamepadState,
+    hidTxStatus: String,
     settings: MouseSettings,
     isFullscreen: Boolean,
     hasTiltSensor: Boolean,
@@ -142,6 +143,7 @@ fun GamepadScreen(
         if (isWide) {
             LandscapeGamepadLayout(
                 state = state,
+                hidTxStatus = hidTxStatus,
                 isFullscreen = isFullscreen,
                 hasTiltSensor = hasTiltSensor,
                 onButtonChanged = { m, p -> if (p) buzz(); onButtonChanged(m, p) },
@@ -157,6 +159,7 @@ fun GamepadScreen(
         } else {
             PortraitGamepadLayout(
                 state = state,
+                hidTxStatus = hidTxStatus,
                 hasTiltSensor = hasTiltSensor,
                 onButtonChanged = { m, p -> if (p) buzz(); onButtonChanged(m, p) },
                 onHatChanged = onHatChanged,
@@ -177,6 +180,7 @@ fun GamepadScreen(
 @Composable
 private fun LandscapeGamepadLayout(
     state: GamepadState,
+    hidTxStatus: String,
     isFullscreen: Boolean,
     hasTiltSensor: Boolean,
     onButtonChanged: (Int, Boolean) -> Unit,
@@ -364,6 +368,10 @@ private fun LandscapeGamepadLayout(
                         testTag = "gp_start",
                     )
                 }
+                HidTxDiagnosticPill(
+                    status = hidTxStatus,
+                    compact = true,
+                )
             }
 
             Row(
@@ -402,6 +410,7 @@ private fun LandscapeGamepadLayout(
 @Composable
 private fun PortraitGamepadLayout(
     state: GamepadState,
+    hidTxStatus: String,
     hasTiltSensor: Boolean,
     onButtonChanged: (Int, Boolean) -> Unit,
     onHatChanged: (Int) -> Unit,
@@ -445,12 +454,12 @@ private fun PortraitGamepadLayout(
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "HID Gamepad (v1.2.2)",
+                            text = "HID Gamepad & Keys (v1.2.3)",
                             style = MaterialTheme.typography.titleSmall,
                             color = BtPalette.TextPrimary,
                         )
                         Text(
-                            text = "Unpair & re-pair once so target loads fixed steering descriptor.",
+                            text = "Unpair & re-pair once. For keyboard car games, switch Output to Arrows ←↑→↓ or WASD Keys.",
                             style = MaterialTheme.typography.bodySmall,
                             color = BtPalette.AmberWarn,
                         )
@@ -653,6 +662,13 @@ private fun PortraitGamepadLayout(
                         ),
                     )
                 }
+
+                // Live Bluetooth HID TX Diagnostic Bar
+                HidTxDiagnosticPill(
+                    status = hidTxStatus,
+                    compact = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -883,6 +899,45 @@ private fun SteeringWheelGauge(
             style = MaterialTheme.typography.labelSmall,
             color = if (kotlin.math.abs(clamped) > 0.12f) BtPalette.EmeraldLive else BtPalette.TextPrimary,
             fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun HidTxDiagnosticPill(
+    status: String,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isOk = status.startsWith("TX OK")
+    val isFail = status.startsWith("TX FAIL") ||
+        status.contains("Unsupported", ignoreCase = true) ||
+        status.contains("Permission", ignoreCase = true)
+    val isDisconnected = status.startsWith("NOT CONNECTED")
+    val accent = when {
+        isOk -> BtPalette.EmeraldLive
+        isFail -> BtPalette.CoralError
+        isDisconnected -> BtPalette.AmberWarn
+        else -> BtPalette.TextMuted
+    }
+    val bg = when {
+        isOk -> BtPalette.EmeraldContainer
+        isFail -> BtPalette.CoralError.copy(alpha = 0.16f)
+        isDisconnected -> BtPalette.AmberContainer
+        else -> BtPalette.SurfaceRaised
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = bg,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        modifier = modifier.testTag("gp_tx_status"),
+    ) {
+        Text(
+            text = if (compact) status.take(28) else status,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 6.dp),
         )
     }
 }

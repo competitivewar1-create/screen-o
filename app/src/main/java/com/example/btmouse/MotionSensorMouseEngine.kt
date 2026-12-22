@@ -66,6 +66,7 @@ class MotionSensorMouseEngine(
     private var steerInvert = false
     private var steerNeutralDeg = 0f
     private var lastSteerDeg = 0f
+    private var lastSteerRotation = -1
     private var needsSteerRecenter = true
     private var smoothSteer = 0f
 
@@ -262,6 +263,11 @@ class MotionSensorMouseEngine(
 
         val rot = currentRotation()
         if (tiltSteerActive) {
+            if (rot != lastSteerRotation) {
+                lastSteerRotation = rot
+                needsSteerRecenter = true
+                smoothSteer = 0f
+            }
             // Orientation-remapped lateral steering axis (works in Portrait, Landscape, & reverse)
             val (latAxis, otherA, otherB) = when (rot) {
                 Surface.ROTATION_90 -> Triple(gravFilter[1], gravFilter[0], gravFilter[2])

@@ -19,7 +19,7 @@ android {
     val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "").trim().replace("\"", "")
     val buildCommitSha = (System.getenv("GITHUB_SHA") ?: "").take(7)
     versionCode = if (System.getenv("GITHUB_RUN_NUMBER") != null) ciBuildNumber + 10 else 3
-    versionName = "1.2.2"
+    versionName = "1.2.3"
 
     buildConfigField("int", "CI_BUILD_NUMBER", "$ciBuildNumber")
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")

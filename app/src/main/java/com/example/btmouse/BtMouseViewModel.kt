@@ -22,6 +22,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
     val connectionState: StateFlow<HidConnectionState> = hidController.connectionState
     val pairedDevices: StateFlow<List<PairedBtDevice>> = hidController.pairedDevices
     val pressedButtons: StateFlow<Int> = hidController.pressedButtons
+    val hidTxStatus: StateFlow<String> = hidController.hidTxStatus
 
     private val motionEngine = MotionSensorMouseEngine(
         appContext = application,
@@ -237,7 +238,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         if (nextButtons == cur.buttons && nextLt == cur.leftTrigger && nextRt == cur.rightTrigger) return
         val next = cur.copy(buttons = nextButtons, leftTrigger = nextLt, rightTrigger = nextRt)
         _gamepadState.value = next
-        hidController.sendGamepadReport(next)
+        dispatchGamepadOrKeyboard(next)
     }
 
     fun setGamepadHat(hat: Int) {
@@ -245,7 +246,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         if (cur.hat == hat) return
         val next = cur.copy(hat = hat)
         _gamepadState.value = next
-        hidController.sendGamepadReport(next)
+        dispatchGamepadOrKeyboard(next)
     }
 
     fun setLeftStick(x: Float, y: Float) {
@@ -253,9 +254,9 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         val nx = x.coerceIn(-1f, 1f)
         val ny = y.coerceIn(-1f, 1f)
         if (nx == cur.leftX && ny == cur.leftY) return
-        val next = cur.copy(leftX = nx, leftY = ny)
+        val next = cur.copy(leftX = nx, leftY = ny, liveSteerValue = nx)
         _gamepadState.value = next
-        hidController.sendGamepadReport(next)
+        dispatchGamepadOrKeyboard(next)
     }
 
     fun setRightStick(x: Float, y: Float) {
@@ -289,6 +290,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         val nextMode = modes[(modes.indexOf(cur.steerMode) + 1) % modes.size]
         val next = cur.copy(steerMode = nextMode)
         _gamepadState.value = next
+        hidController.sendKeyboardKeys(emptySet())
         applySteerValue(cur.liveSteerValue, forceSend = true)
     }
 
@@ -328,15 +330,15 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
 
         val nextLeftX = when (cur.steerMode) {
             SteerMode.BOTH, SteerMode.STICK -> clamped
-            SteerMode.DPAD -> 0f
+            SteerMode.DPAD, SteerMode.ARROWS, SteerMode.WASD -> 0f
         }
         val nextHat = when (cur.steerMode) {
             SteerMode.BOTH, SteerMode.DPAD -> when {
-                clamped <= -0.35f -> GamepadHat.LEFT
-                clamped >= 0.35f -> GamepadHat.RIGHT
+                clamped <= -0.30f -> GamepadHat.LEFT
+                clamped >= 0.30f -> GamepadHat.RIGHT
                 else -> GamepadHat.NEUTRAL
             }
-            SteerMode.STICK -> cur.hat
+            SteerMode.STICK, SteerMode.ARROWS, SteerMode.WASD -> cur.hat
         }
         val next = cur.copy(
             leftX = nextLeftX,
@@ -345,7 +347,49 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         )
         _gamepadState.value = next
         lastSteerSentMs = now
-        hidController.sendGamepadReport(next)
+        dispatchGamepadOrKeyboard(next)
+    }
+
+    private fun dispatchGamepadOrKeyboard(state: GamepadState) {
+        when (state.steerMode) {
+            SteerMode.ARROWS, SteerMode.WASD -> {
+                val isArrows = state.steerMode == SteerMode.ARROWS
+                val leftKey = if (isArrows) HidKeys.LEFT_ARROW else HidKeys.A
+                val rightKey = if (isArrows) HidKeys.RIGHT_ARROW else HidKeys.D
+                val gasKey = if (isArrows) HidKeys.UP_ARROW else HidKeys.W
+                val brakeKey = if (isArrows) HidKeys.DOWN_ARROW else HidKeys.S
+
+                val keys = LinkedHashSet<Int>()
+                val hat = state.hat
+                val steer = state.liveSteerValue
+                if (steer <= -0.25f || hat == GamepadHat.LEFT || hat == GamepadHat.UP_LEFT || hat == GamepadHat.DOWN_LEFT) {
+                    keys.add(leftKey)
+                }
+                if (steer >= 0.25f || hat == GamepadHat.RIGHT || hat == GamepadHat.UP_RIGHT || hat == GamepadHat.DOWN_RIGHT) {
+                    keys.add(rightKey)
+                }
+                if ((state.buttons and GamepadButtons.RT_DIGITAL) != 0 ||
+                    (state.buttons and GamepadButtons.B) != 0 ||
+                    hat == GamepadHat.UP || hat == GamepadHat.UP_LEFT || hat == GamepadHat.UP_RIGHT
+                ) {
+                    keys.add(gasKey)
+                }
+                if ((state.buttons and GamepadButtons.LT_DIGITAL) != 0 ||
+                    hat == GamepadHat.DOWN || hat == GamepadHat.DOWN_LEFT || hat == GamepadHat.DOWN_RIGHT
+                ) {
+                    keys.add(brakeKey)
+                }
+                if ((state.buttons and GamepadButtons.A) != 0 || (state.buttons and GamepadButtons.X) != 0) {
+                    keys.add(HidKeys.SPACE)
+                }
+                if ((state.buttons and GamepadButtons.START) != 0) keys.add(HidKeys.ENTER)
+                if ((state.buttons and GamepadButtons.SELECT) != 0) keys.add(HidKeys.ESC)
+                hidController.sendKeyboardKeys(keys)
+            }
+            SteerMode.BOTH, SteerMode.STICK, SteerMode.DPAD -> {
+                hidController.sendGamepadReport(state)
+            }
+        }
     }
 
     fun resetGamepadInputs() {
@@ -363,6 +407,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         )
         _gamepadState.value = next
         hidController.sendGamepadReport(next)
+        hidController.sendKeyboardKeys(emptySet())
     }
 
     fun updateSettings(transform: (MouseSettings) -> MouseSettings) {
