@@ -58,6 +58,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
 
     private val pulseCounter = AtomicLong(0L)
     private var isForegroundActive = false
+    private var lastSteerSentMs = 0L
 
     init {
         hidController.start()
@@ -93,10 +94,30 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         if (active) {
             hidController.refreshStatusAndInit()
             refreshFingerprintServiceHint()
+            if (_selectedTab.value == MouseTab.GAME && _gamepadState.value.tiltSteerEnabled) {
+                motionEngine.updateSteerConfig(
+                    sensitivity = _gamepadState.value.steerSensitivity,
+                    invert = _gamepadState.value.steerInvert,
+                )
+                motionEngine.setTiltSteerActive(true)
+            }
+            if (_isTiltScrollEnabled.value) {
+                motionEngine.setTiltScrollActive(true)
+            }
         } else {
             hidController.releaseAllButtons()
             _isAimHeld.value = false
-            _gamepadState.value = GamepadState(tiltSteerEnabled = _gamepadState.value.tiltSteerEnabled)
+            _gamepadState.value = _gamepadState.value.copy(
+                buttons = 0,
+                hat = GamepadHat.NEUTRAL,
+                leftX = 0f,
+                leftY = 0f,
+                rightX = 0f,
+                rightY = 0f,
+                leftTrigger = 0f,
+                rightTrigger = 0f,
+                liveSteerValue = 0f,
+            )
             motionEngine.stopAll()
         }
     }
@@ -248,27 +269,98 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleTiltSteer() {
-        val nextEnabled = !_gamepadState.value.tiltSteerEnabled
-        val next = _gamepadState.value.copy(
+        val cur = _gamepadState.value
+        val nextEnabled = !cur.tiltSteerEnabled
+        val next = cur.copy(
             tiltSteerEnabled = nextEnabled,
-            leftX = if (nextEnabled) _gamepadState.value.leftX else 0f,
+            leftX = if (nextEnabled) cur.leftX else 0f,
+            hat = if (nextEnabled) cur.hat else GamepadHat.NEUTRAL,
+            liveSteerValue = if (nextEnabled) cur.liveSteerValue else 0f,
         )
         _gamepadState.value = next
+        motionEngine.updateSteerConfig(cur.steerSensitivity, cur.steerInvert)
         motionEngine.setTiltSteerActive(nextEnabled && _selectedTab.value == MouseTab.GAME)
         if (!nextEnabled) hidController.sendGamepadReport(next)
     }
 
+    fun cycleSteerMode() {
+        val modes = SteerMode.entries
+        val cur = _gamepadState.value
+        val nextMode = modes[(modes.indexOf(cur.steerMode) + 1) % modes.size]
+        val next = cur.copy(steerMode = nextMode)
+        _gamepadState.value = next
+        applySteerValue(cur.liveSteerValue, forceSend = true)
+    }
+
+    fun setSteerSensitivity(sensitivity: Float) {
+        val s = sensitivity.coerceIn(0.6f, 2.6f)
+        _gamepadState.value = _gamepadState.value.copy(steerSensitivity = s)
+        motionEngine.updateSteerConfig(s, _gamepadState.value.steerInvert)
+    }
+
+    fun toggleSteerInvert() {
+        val inv = !_gamepadState.value.steerInvert
+        _gamepadState.value = _gamepadState.value.copy(steerInvert = inv)
+        motionEngine.updateSteerConfig(_gamepadState.value.steerSensitivity, inv)
+    }
+
+    fun recenterSteer() {
+        motionEngine.recenterSteer()
+        applySteerValue(0f, forceSend = true)
+    }
+
+    fun setManualWheelSteer(steerX: Float) {
+        applySteerValue(steerX.coerceIn(-1f, 1f), forceSend = true)
+    }
+
     private fun updateTiltSteer(steerX: Float) {
         if (_selectedTab.value != MouseTab.GAME || !_gamepadState.value.tiltSteerEnabled) return
+        applySteerValue(steerX, forceSend = false)
+    }
+
+    private fun applySteerValue(steerX: Float, forceSend: Boolean) {
         val cur = _gamepadState.value
-        if (kotlin.math.abs(cur.leftX - steerX) < 0.02f && steerX != 0f) return
-        val next = cur.copy(leftX = steerX)
+        val clamped = steerX.coerceIn(-1f, 1f)
+        val now = System.currentTimeMillis()
+        val returningToCenter = clamped == 0f && cur.liveSteerValue != 0f
+        if (!forceSend && !returningToCenter && (now - lastSteerSentMs) < 20L) return
+        if (!forceSend && !returningToCenter && kotlin.math.abs(cur.liveSteerValue - clamped) < 0.025f) return
+
+        val nextLeftX = when (cur.steerMode) {
+            SteerMode.BOTH, SteerMode.STICK -> clamped
+            SteerMode.DPAD -> 0f
+        }
+        val nextHat = when (cur.steerMode) {
+            SteerMode.BOTH, SteerMode.DPAD -> when {
+                clamped <= -0.35f -> GamepadHat.LEFT
+                clamped >= 0.35f -> GamepadHat.RIGHT
+                else -> GamepadHat.NEUTRAL
+            }
+            SteerMode.STICK -> cur.hat
+        }
+        val next = cur.copy(
+            leftX = nextLeftX,
+            hat = nextHat,
+            liveSteerValue = clamped,
+        )
         _gamepadState.value = next
+        lastSteerSentMs = now
         hidController.sendGamepadReport(next)
     }
 
     fun resetGamepadInputs() {
-        val next = GamepadState(tiltSteerEnabled = _gamepadState.value.tiltSteerEnabled)
+        val cur = _gamepadState.value
+        val next = cur.copy(
+            buttons = 0,
+            hat = GamepadHat.NEUTRAL,
+            leftX = 0f,
+            leftY = 0f,
+            rightX = 0f,
+            rightY = 0f,
+            leftTrigger = 0f,
+            rightTrigger = 0f,
+            liveSteerValue = 0f,
+        )
         _gamepadState.value = next
         hidController.sendGamepadReport(next)
     }

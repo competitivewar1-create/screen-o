@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,16 +35,15 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,6 +92,11 @@ fun GamepadScreen(
     onLeftStickChanged: (Float, Float) -> Unit,
     onRightStickChanged: (Float, Float) -> Unit,
     onToggleTiltSteer: () -> Unit,
+    onCycleSteerMode: () -> Unit,
+    onToggleSteerInvert: () -> Unit,
+    onSteerSensitivityChanged: (Float) -> Unit,
+    onRecenterSteer: () -> Unit,
+    onManualWheelSteer: (Float) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onReleaseAll: () -> Unit,
     modifier: Modifier = Modifier,
@@ -107,12 +111,10 @@ fun GamepadScreen(
         }
     }
 
-    // Release all stuck gamepad inputs if user leaves composable
     DisposableEffect(Unit) {
         onDispose { onReleaseAll() }
     }
 
-    // Fullscreen landscape console grip mode
     if (isFullscreen) {
         BackHandler { onToggleFullscreen(false) }
         DisposableEffect(Unit) {
@@ -147,6 +149,9 @@ fun GamepadScreen(
                 onLeftStickChanged = onLeftStickChanged,
                 onRightStickChanged = onRightStickChanged,
                 onToggleTiltSteer = onToggleTiltSteer,
+                onCycleSteerMode = onCycleSteerMode,
+                onRecenterSteer = onRecenterSteer,
+                onManualWheelSteer = onManualWheelSteer,
                 onToggleFullscreen = onToggleFullscreen,
             )
         } else {
@@ -158,6 +163,11 @@ fun GamepadScreen(
                 onLeftStickChanged = onLeftStickChanged,
                 onRightStickChanged = onRightStickChanged,
                 onToggleTiltSteer = onToggleTiltSteer,
+                onCycleSteerMode = onCycleSteerMode,
+                onToggleSteerInvert = onToggleSteerInvert,
+                onSteerSensitivityChanged = onSteerSensitivityChanged,
+                onRecenterSteer = onRecenterSteer,
+                onManualWheelSteer = onManualWheelSteer,
                 onEnterFullscreen = { onToggleFullscreen(true) },
             )
         }
@@ -174,13 +184,16 @@ private fun LandscapeGamepadLayout(
     onLeftStickChanged: (Float, Float) -> Unit,
     onRightStickChanged: (Float, Float) -> Unit,
     onToggleTiltSteer: () -> Unit,
+    onCycleSteerMode: () -> Unit,
+    onRecenterSteer: () -> Unit,
+    onManualWheelSteer: (Float) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Shoulder Triggers Row
+        // Shoulder Triggers + Steering Quick Pills
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -188,34 +201,27 @@ private fun LandscapeGamepadLayout(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ShoulderButton(
-                    label = "L2 / LT",
+                    label = "L2 / BRAKE",
                     pressed = (state.buttons and GamepadButtons.LT_DIGITAL) != 0,
                     onPressChanged = { onButtonChanged(GamepadButtons.LT_DIGITAL, it) },
-                    accent = BtPalette.AmberWarn,
-                    width = 96.dp,
+                    accent = BtPalette.CoralError,
+                    width = 104.dp,
                     testTag = "gp_lt",
                 )
                 ShoulderButton(
-                    label = "L1 / LB",
+                    label = "L1",
                     pressed = (state.buttons and GamepadButtons.LB) != 0,
                     onPressChanged = { onButtonChanged(GamepadButtons.LB, it) },
                     accent = BtPalette.CyanAccent,
-                    width = 88.dp,
+                    width = 66.dp,
                     testTag = "gp_lb",
                 )
             }
 
-            // Center utility pills
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SmallUtilityPill(
-                    label = "SELECT",
-                    active = (state.buttons and GamepadButtons.SELECT) != 0,
-                    onPressChanged = { onButtonChanged(GamepadButtons.SELECT, it) },
-                    testTag = "gp_select",
-                )
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (state.tiltSteerEnabled) BtPalette.EmeraldContainer else BtPalette.SurfaceRaised,
@@ -230,7 +236,7 @@ private fun LandscapeGamepadLayout(
                         .testTag("gp_tilt_steer"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -239,14 +245,18 @@ private fun LandscapeGamepadLayout(
                             tint = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.TextSecondary,
                             modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = if (state.tiltSteerEnabled) "STEER ON" else "TILT",
+                            text = if (state.tiltSteerEnabled) "TILT ON" else "TILT",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.TextSecondary,
                         )
                     }
                 }
+                if (state.tiltSteerEnabled) {
+                    SmallActionPill("0°", onClick = onRecenterSteer, testTag = "gp_recenter_steer")
+                }
+                SmallActionPill(state.steerMode.label, onClick = onCycleSteerMode, testTag = "gp_steer_mode")
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = BtPalette.SurfaceRaised,
@@ -257,10 +267,7 @@ private fun LandscapeGamepadLayout(
                         .clickable { onToggleFullscreen(!isFullscreen) }
                         .testTag("gp_fullscreen_toggle"),
                 ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
                             contentDescription = "Toggle Fullscreen",
@@ -269,29 +276,23 @@ private fun LandscapeGamepadLayout(
                         )
                     }
                 }
-                SmallUtilityPill(
-                    label = "START",
-                    active = (state.buttons and GamepadButtons.START) != 0,
-                    onPressChanged = { onButtonChanged(GamepadButtons.START, it) },
-                    testTag = "gp_start",
-                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ShoulderButton(
-                    label = "R1 / RB",
+                    label = "R1",
                     pressed = (state.buttons and GamepadButtons.RB) != 0,
                     onPressChanged = { onButtonChanged(GamepadButtons.RB, it) },
                     accent = BtPalette.CyanAccent,
-                    width = 88.dp,
+                    width = 66.dp,
                     testTag = "gp_rb",
                 )
                 ShoulderButton(
-                    label = "R2 / RT",
+                    label = "R2 / GAS",
                     pressed = (state.buttons and GamepadButtons.RT_DIGITAL) != 0,
                     onPressChanged = { onButtonChanged(GamepadButtons.RT_DIGITAL, it) },
-                    accent = BtPalette.AmberWarn,
-                    width = 96.dp,
+                    accent = BtPalette.EmeraldLive,
+                    width = 104.dp,
                     testTag = "gp_rt",
                 )
             }
@@ -305,7 +306,6 @@ private fun LandscapeGamepadLayout(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Left Cluster: Stick + D-Pad
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -316,11 +316,11 @@ private fun LandscapeGamepadLayout(
                         label = "L",
                         x = state.leftX,
                         y = state.leftY,
-                        sizeDp = 128.dp,
+                        sizeDp = 118.dp,
                         onMoved = onLeftStickChanged,
                         testTag = "gp_left_stick",
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     SmallUtilityPill(
                         label = "L3",
                         active = (state.buttons and GamepadButtons.L3) != 0,
@@ -330,33 +330,42 @@ private fun LandscapeGamepadLayout(
                 }
                 DPad8Way(
                     hat = state.hat,
-                    sizeDp = 128.dp,
+                    sizeDp = 118.dp,
                     onHatChanged = onHatChanged,
                 )
             }
 
-            // Center Home + Live Axis Indicator
+            // Center Live Steering Wheel (Draggable OR Tilt-Driven!)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                HomeGuideButton(
-                    active = (state.buttons and GamepadButtons.HOME) != 0,
-                    onPressChanged = { onButtonChanged(GamepadButtons.HOME, it) },
+                SteeringWheelGauge(
+                    steerValue = state.liveSteerValue.takeIf { state.tiltSteerEnabled || it != 0f } ?: state.leftX,
+                    sizeDp = 102.dp,
+                    tiltActive = state.tiltSteerEnabled,
+                    onManualSteer = onManualWheelSteer,
                 )
-                Text(
-                    text = "L ${formatAxis(state.leftX)},${formatAxis(state.leftY)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BtPalette.TextMuted,
-                )
-                Text(
-                    text = "R ${formatAxis(state.rightX)},${formatAxis(state.rightY)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = BtPalette.TextMuted,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SmallUtilityPill(
+                        label = "SEL",
+                        active = (state.buttons and GamepadButtons.SELECT) != 0,
+                        onPressChanged = { onButtonChanged(GamepadButtons.SELECT, it) },
+                        testTag = "gp_select",
+                    )
+                    HomeGuideButton(
+                        active = (state.buttons and GamepadButtons.HOME) != 0,
+                        onPressChanged = { onButtonChanged(GamepadButtons.HOME, it) },
+                    )
+                    SmallUtilityPill(
+                        label = "STR",
+                        active = (state.buttons and GamepadButtons.START) != 0,
+                        onPressChanged = { onButtonChanged(GamepadButtons.START, it) },
+                        testTag = "gp_start",
+                    )
+                }
             }
 
-            // Right Cluster: R-Stick + ABXY
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -367,11 +376,11 @@ private fun LandscapeGamepadLayout(
                         label = "R",
                         x = state.rightX,
                         y = state.rightY,
-                        sizeDp = 128.dp,
+                        sizeDp = 118.dp,
                         onMoved = onRightStickChanged,
                         testTag = "gp_right_stick",
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     SmallUtilityPill(
                         label = "R3",
                         active = (state.buttons and GamepadButtons.R3) != 0,
@@ -381,8 +390,8 @@ private fun LandscapeGamepadLayout(
                 }
                 AbxyDiamondPad(
                     buttons = state.buttons,
-                    padSize = 148.dp,
-                    buttonSize = 50.dp,
+                    padSize = 142.dp,
+                    buttonSize = 48.dp,
                     onButtonChanged = onButtonChanged,
                 )
             }
@@ -399,6 +408,11 @@ private fun PortraitGamepadLayout(
     onLeftStickChanged: (Float, Float) -> Unit,
     onRightStickChanged: (Float, Float) -> Unit,
     onToggleTiltSteer: () -> Unit,
+    onCycleSteerMode: () -> Unit,
+    onToggleSteerInvert: () -> Unit,
+    onSteerSensitivityChanged: (Float) -> Unit,
+    onRecenterSteer: () -> Unit,
+    onManualWheelSteer: (Float) -> Unit,
     onEnterFullscreen: () -> Unit,
 ) {
     Column(
@@ -407,7 +421,7 @@ private fun PortraitGamepadLayout(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Rotate to Landscape Fullscreen + Tilt Steer Bar
+        // Header Card with Landscape Fullscreen Button
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = BtPalette.SurfaceDark,
@@ -431,14 +445,14 @@ private fun PortraitGamepadLayout(
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "HID Gamepad (Report 3)",
+                            text = "HID Gamepad (v1.2.2)",
                             style = MaterialTheme.typography.titleSmall,
                             color = BtPalette.TextPrimary,
                         )
                         Text(
-                            text = "Unpair & re-pair once if old device ignores gamepad.",
+                            text = "Unpair & re-pair once so target loads fixed steering descriptor.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = BtPalette.TextMuted,
+                            color = BtPalette.AmberWarn,
                         )
                     }
                 }
@@ -474,41 +488,209 @@ private fun PortraitGamepadLayout(
             }
         }
 
+        // Dedicated Car Driving Steering Panel (Live Wheel + Tilt + Mode + Invert + Sensitivity)
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = BtPalette.SurfaceDark,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (state.tiltSteerEnabled) BtPalette.EmeraldLive.copy(alpha = 0.6f) else BtPalette.BorderHairline,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SteeringWheelGauge(
+                        steerValue = state.liveSteerValue.takeIf { state.tiltSteerEnabled || it != 0f } ?: state.leftX,
+                        sizeDp = 96.dp,
+                        tiltActive = state.tiltSteerEnabled,
+                        onManualSteer = onManualWheelSteer,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "CAR STEERING WHEEL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.CyanAccent,
+                        )
+                        Text(
+                            text = "Drag wheel left/right OR enable Tilt Steer below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BtPalette.TextSecondary,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (state.tiltSteerEnabled) BtPalette.EmeraldContainer else BtPalette.SurfaceRaised,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.BorderBright,
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = hasTiltSensor, onClick = onToggleTiltSteer)
+                                    .testTag("gp_tilt_steer"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ScreenRotation,
+                                        contentDescription = "Tilt Steer",
+                                        tint = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.TextPrimary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (state.tiltSteerEnabled) "TILT: ON" else "TILT: OFF",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.TextPrimary,
+                                    )
+                                }
+                            }
+                            SmallActionPill(
+                                label = "0° Reset",
+                                onClick = onRecenterSteer,
+                                testTag = "gp_recenter_steer",
+                            )
+                        }
+                    }
+                }
+
+                // Mode + Invert Chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BtPalette.CyanDim,
+                        border = BorderStroke(1.dp, BtPalette.CyanAccent.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onCycleSteerMode)
+                            .testTag("gp_steer_mode"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Output: ${state.steerMode.label}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BtPalette.CyanAccent,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (state.steerInvert) BtPalette.AmberContainer else BtPalette.SurfaceRaised,
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.steerInvert) BtPalette.AmberWarn else BtPalette.BorderHairline,
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleSteerInvert)
+                            .testTag("gp_steer_invert"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SwapHoriz,
+                                contentDescription = "Invert Steering",
+                                tint = if (state.steerInvert) BtPalette.AmberWarn else BtPalette.TextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (state.steerInvert) "Inverted" else "Normal",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (state.steerInvert) BtPalette.AmberWarn else BtPalette.TextSecondary,
+                            )
+                        }
+                    }
+                }
+
+                // Sensitivity Slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Tilt Steering Sensitivity",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BtPalette.TextSecondary,
+                        )
+                        Text(
+                            text = "%.1fx".format(state.steerSensitivity),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BtPalette.CyanAccent,
+                        )
+                    }
+                    Slider(
+                        value = state.steerSensitivity,
+                        onValueChange = onSteerSensitivityChanged,
+                        valueRange = 0.6f..2.6f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = BtPalette.CyanAccent,
+                            activeTrackColor = BtPalette.CyanAccent,
+                            inactiveTrackColor = BtPalette.BorderBright,
+                        ),
+                    )
+                }
+            }
+        }
+
         // Shoulder Triggers
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ShoulderButton(
-                label = "L2 / LT",
+                label = "L2 / BRAKE",
                 pressed = (state.buttons and GamepadButtons.LT_DIGITAL) != 0,
                 onPressChanged = { onButtonChanged(GamepadButtons.LT_DIGITAL, it) },
-                accent = BtPalette.AmberWarn,
-                modifier = Modifier.weight(1f),
+                accent = BtPalette.CoralError,
+                modifier = Modifier.weight(1.2f),
                 testTag = "gp_lt",
             )
             ShoulderButton(
-                label = "L1 / LB",
+                label = "L1",
                 pressed = (state.buttons and GamepadButtons.LB) != 0,
                 onPressChanged = { onButtonChanged(GamepadButtons.LB, it) },
                 accent = BtPalette.CyanAccent,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.8f),
                 testTag = "gp_lb",
             )
             ShoulderButton(
-                label = "R1 / RB",
+                label = "R1",
                 pressed = (state.buttons and GamepadButtons.RB) != 0,
                 onPressChanged = { onButtonChanged(GamepadButtons.RB, it) },
                 accent = BtPalette.CyanAccent,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.8f),
                 testTag = "gp_rb",
             )
             ShoulderButton(
-                label = "R2 / RT",
+                label = "R2 / GAS",
                 pressed = (state.buttons and GamepadButtons.RT_DIGITAL) != 0,
                 onPressChanged = { onButtonChanged(GamepadButtons.RT_DIGITAL, it) },
-                accent = BtPalette.AmberWarn,
-                modifier = Modifier.weight(1f),
+                accent = BtPalette.EmeraldLive,
+                modifier = Modifier.weight(1.2f),
                 testTag = "gp_rt",
             )
         }
@@ -517,7 +699,7 @@ private fun PortraitGamepadLayout(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -569,7 +751,7 @@ private fun PortraitGamepadLayout(
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -581,7 +763,7 @@ private fun PortraitGamepadLayout(
                             label = "L",
                             x = state.leftX,
                             y = state.leftY,
-                            sizeDp = 128.dp,
+                            sizeDp = 124.dp,
                             onMoved = onLeftStickChanged,
                             testTag = "gp_left_stick",
                         )
@@ -598,7 +780,7 @@ private fun PortraitGamepadLayout(
                             label = "R",
                             x = state.rightX,
                             y = state.rightY,
-                            sizeDp = 128.dp,
+                            sizeDp = 124.dp,
                             onMoved = onRightStickChanged,
                             testTag = "gp_right_stick",
                         )
@@ -611,54 +793,124 @@ private fun PortraitGamepadLayout(
                         )
                     }
                 }
-
-                // Tilt-to-Steer Toggle + Telemetry
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (state.tiltSteerEnabled) BtPalette.EmeraldContainer else BtPalette.SurfaceRaised,
-                        border = BorderStroke(
-                            1.dp,
-                            if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.BorderHairline,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = hasTiltSensor, onClick = onToggleTiltSteer)
-                            .testTag("gp_tilt_steer"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ScreenRotation,
-                                contentDescription = "Tilt Steer",
-                                tint = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.TextSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (state.tiltSteerEnabled) "Tilt Steer: ON" else "Tilt Steer (Racing)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (state.tiltSteerEnabled) BtPalette.EmeraldLive else BtPalette.TextSecondary,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "L ${formatAxis(state.leftX)},${formatAxis(state.leftY)}  R ${formatAxis(state.rightX)},${formatAxis(state.rightY)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = BtPalette.TextMuted,
-                    )
-                }
+                Text(
+                    text = "LX ${formatAxis(state.leftX)}  LY ${formatAxis(state.leftY)}  •  RX ${formatAxis(state.rightX)}  RY ${formatAxis(state.rightY)}  •  HAT ${state.hat}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BtPalette.TextMuted,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SteeringWheelGauge(
+    steerValue: Float,
+    sizeDp: Dp,
+    tiltActive: Boolean,
+    onManualSteer: (Float) -> Unit,
+) {
+    val clamped = steerValue.coerceIn(-1f, 1f)
+    val wheelColor = when {
+        kotlin.math.abs(clamped) > 0.12f -> BtPalette.EmeraldLive
+        tiltActive -> BtPalette.CyanAccent
+        else -> BtPalette.BorderBright
+    }
+
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .testTag("gp_steering_wheel")
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    fun emitFromX(posX: Float) {
+                        val half = size.width / 2f
+                        val norm = ((posX - half) / (half * 0.85f)).coerceIn(-1f, 1f)
+                        onManualSteer(norm)
+                    }
+                    emitFromX(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val ptr = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ptr.pressed) break
+                        emitFromX(ptr.position.x)
+                        ptr.consume()
+                    }
+                    onManualSteer(0f)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val r = size.width * 0.42f
+
+            drawCircle(color = BtPalette.TrackpadBase, radius = r + 6.dp.toPx(), center = Offset(cx, cy))
+            rotate(degrees = clamped * 85f, pivot = Offset(cx, cy)) {
+                // Wheel rim
+                drawCircle(
+                    color = wheelColor,
+                    radius = r,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 7.dp.toPx()),
+                )
+                // Top center racing stripe marker
+                drawRoundRect(
+                    color = BtPalette.AmberWarn,
+                    topLeft = Offset(cx - 3.dp.toPx(), cy - r - 4.dp.toPx()),
+                    size = Size(6.dp.toPx(), 10.dp.toPx()),
+                    cornerRadius = CornerRadius(4f, 4f),
+                )
+                // Spokes
+                drawLine(wheelColor, Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 5.dp.toPx())
+                drawLine(wheelColor, Offset(cx, cy), Offset(cx, cy + r), strokeWidth = 5.dp.toPx())
+                // Center hub
+                drawCircle(color = BtPalette.SurfaceRaised, radius = r * 0.30f, center = Offset(cx, cy))
+                drawCircle(
+                    color = wheelColor,
+                    radius = r * 0.30f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+        }
+        Text(
+            text = "${(clamped * 100f).roundToInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (kotlin.math.abs(clamped) > 0.12f) BtPalette.EmeraldLive else BtPalette.TextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun SmallActionPill(
+    label: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = BtPalette.SurfaceRaised,
+        border = BorderStroke(1.dp, BtPalette.BorderBright),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = BtPalette.TextPrimary,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -692,10 +944,10 @@ private fun ShoulderButton(
             }
             .testTag(testTag),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = if (pressed) accent else BtPalette.TextPrimary,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -728,7 +980,7 @@ private fun SmallUtilityPill(
             }
             .testTag(testTag),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -793,7 +1045,6 @@ private fun DPad8Way(
                             onHatChanged(GamepadHat.NEUTRAL)
                             return
                         }
-                        // Angle: 0 = Up, clockwise in 45° sectors
                         val deg = ((atan2(dx.toDouble(), -dy.toDouble()) * 180.0 / PI) + 360.0) % 360.0
                         val sector = (((deg + 22.5) % 360.0) / 45.0).toInt().coerceIn(0, 7)
                         onHatChanged(sector)
@@ -819,25 +1070,19 @@ private fun DPad8Way(
             val armW = w * 0.34f
             val corner = CornerRadius(14.dp.toPx(), 14.dp.toPx())
 
-            drawCircle(
-                color = BtPalette.SurfaceDark,
-                radius = w * 0.49f,
-                center = Offset(cx, cy),
-            )
+            drawCircle(color = BtPalette.SurfaceDark, radius = w * 0.49f, center = Offset(cx, cy))
             drawCircle(
                 color = BtPalette.BorderHairline,
                 radius = w * 0.49f,
                 center = Offset(cx, cy),
                 style = Stroke(1.2.dp.toPx()),
             )
-            // Vertical cross bar
             drawRoundRect(
                 color = BtPalette.SurfaceRaised,
                 topLeft = Offset(cx - armW / 2f, h * 0.08f),
                 size = Size(armW, h * 0.84f),
                 cornerRadius = corner,
             )
-            // Horizontal cross bar
             drawRoundRect(
                 color = BtPalette.SurfaceRaised,
                 topLeft = Offset(w * 0.08f, cy - armW / 2f),

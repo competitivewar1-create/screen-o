@@ -62,6 +62,13 @@ class MotionSensorMouseEngine(
     private var tiltDeadzoneDeg = 8f
     private var naturalScroll = false
 
+    private var steerSensitivity = 1.35f
+    private var steerInvert = false
+    private var steerNeutralDeg = 0f
+    private var lastSteerDeg = 0f
+    private var needsSteerRecenter = true
+    private var smoothSteer = 0f
+
     // Smoothing & low-pass filter state
     private var smoothGx = 0f
     private var smoothGy = 0f
@@ -104,10 +111,27 @@ class MotionSensorMouseEngine(
 
     fun setTiltSteerActive(active: Boolean) {
         tiltSteerActive = active
-        if (!active) {
+        if (active) {
+            needsSteerRecenter = true
+            smoothSteer = 0f
+            lastTiltNs = 0L
+        } else {
+            smoothSteer = 0f
             onTiltSteer(0f)
         }
         syncListeners()
+    }
+
+    fun updateSteerConfig(sensitivity: Float, invert: Boolean) {
+        steerSensitivity = sensitivity.coerceIn(0.6f, 2.6f)
+        steerInvert = invert
+    }
+
+    fun recenterSteer() {
+        steerNeutralDeg = lastSteerDeg
+        needsSteerRecenter = false
+        smoothSteer = 0f
+        onTiltSteer(0f)
     }
 
     fun recenterNeutralAngle() {
@@ -238,21 +262,32 @@ class MotionSensorMouseEngine(
 
         val rot = currentRotation()
         if (tiltSteerActive) {
-            // Lateral roll remapped to current screen orientation for steering wheel feel
-            val lateral = when (rot) {
-                Surface.ROTATION_90 -> gravFilter[1]
-                Surface.ROTATION_180 -> gravFilter[0]
-                Surface.ROTATION_270 -> -gravFilter[1]
-                else -> -gravFilter[0]
+            // Orientation-remapped lateral steering axis (works in Portrait, Landscape, & reverse)
+            val (latAxis, otherA, otherB) = when (rot) {
+                Surface.ROTATION_90 -> Triple(gravFilter[1], gravFilter[0], gravFilter[2])
+                Surface.ROTATION_180 -> Triple(gravFilter[0], gravFilter[1], gravFilter[2])
+                Surface.ROTATION_270 -> Triple(-gravFilter[1], gravFilter[0], gravFilter[2])
+                else -> Triple(-gravFilter[0], gravFilter[1], gravFilter[2])
             }
-            val rawSteer = (lateral / 6.2f).coerceIn(-1f, 1f)
-            val dead = 0.08f
-            val steer = when {
-                kotlin.math.abs(rawSteer) < dead -> 0f
-                rawSteer > 0 -> ((rawSteer - dead) / (1f - dead)).coerceIn(0f, 1f)
-                else -> ((rawSteer + dead) / (1f - dead)).coerceIn(-1f, 0f)
+            val planar = sqrt((otherA * otherA + otherB * otherB).toDouble()).coerceAtLeast(1.0)
+            val rollDeg = Math.toDegrees(atan2(latAxis.toDouble(), planar)).toFloat()
+            lastSteerDeg = rollDeg
+            if (needsSteerRecenter) {
+                steerNeutralDeg = rollDeg
+                needsSteerRecenter = false
             }
-            onTiltSteer(steer)
+            val deltaDeg = (rollDeg - steerNeutralDeg) * (if (steerInvert) -1f else 1f)
+            val deadDeg = 3.5f
+            val fullLockDeg = (36f / steerSensitivity).coerceIn(14f, 55f)
+            val rawSteer = when {
+                abs(deltaDeg) < deadDeg -> 0f
+                deltaDeg > 0f -> ((deltaDeg - deadDeg) / (fullLockDeg - deadDeg)).coerceIn(0f, 1f)
+                else -> ((deltaDeg + deadDeg) / (fullLockDeg - deadDeg)).coerceIn(-1f, 0f)
+            }
+            // Fast low-pass filter so steering feels crisp yet steady
+            smoothSteer += 0.42f * (rawSteer - smoothSteer)
+            val output = if (rawSteer == 0f && abs(smoothSteer) < 0.04f) 0f else smoothSteer
+            onTiltSteer(output)
         }
 
         if (!tiltActive) return

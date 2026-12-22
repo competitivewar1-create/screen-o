@@ -38,6 +38,12 @@ object GamepadHat {
     const val UP_LEFT = 7
 }
 
+enum class SteerMode(val label: String) {
+    BOTH("Stick+D-Pad"),
+    STICK("Analog Stick"),
+    DPAD("D-Pad Only"),
+}
+
 @Immutable
 data class GamepadState(
     val buttons: Int = 0,
@@ -49,6 +55,10 @@ data class GamepadState(
     val leftTrigger: Float = 0f,
     val rightTrigger: Float = 0f,
     val tiltSteerEnabled: Boolean = false,
+    val steerMode: SteerMode = SteerMode.BOTH,
+    val steerSensitivity: Float = 1.35f,
+    val steerInvert: Boolean = false,
+    val liveSteerValue: Float = 0f,
 )
 
 sealed class HidConnectionState {

@@ -229,6 +229,11 @@ fun BtMouseProApp(viewModel: BtMouseViewModel) {
                         onLeftStickChanged = viewModel::setLeftStick,
                         onRightStickChanged = viewModel::setRightStick,
                         onToggleTiltSteer = viewModel::toggleTiltSteer,
+                        onCycleSteerMode = viewModel::cycleSteerMode,
+                        onToggleSteerInvert = viewModel::toggleSteerInvert,
+                        onSteerSensitivityChanged = viewModel::setSteerSensitivity,
+                        onRecenterSteer = viewModel::recenterSteer,
+                        onManualWheelSteer = viewModel::setManualWheelSteer,
                         onToggleFullscreen = viewModel::setGamepadFullscreen,
                         onReleaseAll = viewModel::resetGamepadInputs,
                     )
