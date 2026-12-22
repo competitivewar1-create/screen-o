@@ -236,7 +236,6 @@ fun SscAiExplainPanel(
     level: String = "mod",
     currentLink: String = "",
     smartHook: String = "",
-    relatedFacts: List<Pair<String, String>> = emptyList(),
     onRequestNtpcUpgrade: (() -> Unit)? = null,
     isUpgradingNtpc: Boolean = false,
     ntpcMcq: AiGeneratedMcq? = null,
@@ -540,33 +539,6 @@ fun SscAiExplainPanel(
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(9.dp)
                                 )
-                            }
-                        }
-                        if (relatedFacts.isNotEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(9.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = "🔗 Related Facts (Same Chapter)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    relatedFacts.forEach { (fq, fa) ->
-                                        Text(
-                                            text = "• $fq → $fa",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
                             }
                         }
                         if (!secondaryExplanation.isNullOrBlank()) {

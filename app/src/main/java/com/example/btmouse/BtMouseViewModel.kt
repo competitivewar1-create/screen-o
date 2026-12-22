@@ -1,0 +1,315 @@
+package com.example.btmouse
+
+import android.app.Application
+import android.content.ComponentName
+import android.provider.Settings
+import android.view.KeyEvent
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
+
+class BtMouseViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val settingsStore = MouseSettingsStore(application)
+    val settings: StateFlow<MouseSettings> = settingsStore.settings
+
+    private val hidController = BluetoothHidMouseController(application)
+    val connectionState: StateFlow<HidConnectionState> = hidController.connectionState
+    val pairedDevices: StateFlow<List<PairedBtDevice>> = hidController.pairedDevices
+    val pressedButtons: StateFlow<Int> = hidController.pressedButtons
+
+    private val motionEngine = MotionSensorMouseEngine(
+        appContext = application,
+        onAirDelta = { dx, dy -> hidController.moveAndScroll(dx, dy, 0f) },
+        onTiltScrollDelta = { scroll -> hidController.moveAndScroll(0f, 0f, scroll) },
+        onTiltSteer = { steerX -> updateTiltSteer(steerX) },
+    )
+    val motionTelemetry: StateFlow<MotionTelemetry> = motionEngine.telemetry
+    val fpStatus: StateFlow<FingerprintGestureStatus> = BtMouseActionBridge.fpStatus
+
+    private val _selectedTab = MutableStateFlow(MouseTab.PAD)
+    val selectedTab: StateFlow<MouseTab> = _selectedTab.asStateFlow()
+
+    private val _isBlackoutActive = MutableStateFlow(false)
+    val isBlackoutActive: StateFlow<Boolean> = _isBlackoutActive.asStateFlow()
+
+    private val _isAimLocked = MutableStateFlow(false)
+    val isAimLocked: StateFlow<Boolean> = _isAimLocked.asStateFlow()
+
+    private val _isAimHeld = MutableStateFlow(false)
+    val isAimHeld: StateFlow<Boolean> = _isAimHeld.asStateFlow()
+
+    private val _isTiltScrollEnabled = MutableStateFlow(false)
+    val isTiltScrollEnabled: StateFlow<Boolean> = _isTiltScrollEnabled.asStateFlow()
+
+    private val _gamepadState = MutableStateFlow(GamepadState())
+    val gamepadState: StateFlow<GamepadState> = _gamepadState.asStateFlow()
+
+    private val _isGamepadFullscreen = MutableStateFlow(false)
+    val isGamepadFullscreen: StateFlow<Boolean> = _isGamepadFullscreen.asStateFlow()
+
+    private val _pulseBadge = MutableStateFlow<PulseBadgeEvent?>(null)
+    val pulseBadge: StateFlow<PulseBadgeEvent?> = _pulseBadge.asStateFlow()
+
+    private val pulseCounter = AtomicLong(0L)
+    private var isForegroundActive = false
+
+    init {
+        hidController.start()
+        motionEngine.updateTuning(settings.value)
+        viewModelScope.launch {
+            settings.collect { current ->
+                motionEngine.updateTuning(current)
+            }
+        }
+        viewModelScope.launch {
+            BtMouseActionBridge.fpActions.collect { action ->
+                if (!isForegroundActive) return@collect
+                when (action) {
+                    FingerprintAction.SCROLL_UP -> {
+                        val step = if (settings.value.naturalScrolling) -3 else 3
+                        hidController.sendScrollSteps(step)
+                    }
+                    FingerprintAction.SCROLL_DOWN -> {
+                        val step = if (settings.value.naturalScrolling) 3 else -3
+                        hidController.sendScrollSteps(step)
+                    }
+                    FingerprintAction.PREV -> hidController.sendConsumerAction(ConsumerAction.PREV_TRACK)
+                    FingerprintAction.NEXT -> hidController.sendConsumerAction(ConsumerAction.NEXT_TRACK)
+                }
+                emitPulse(action.label)
+            }
+        }
+    }
+
+    fun onForegroundChanged(active: Boolean) {
+        isForegroundActive = active
+        BtMouseActionBridge.isMouseScreenVisible = active
+        if (active) {
+            hidController.refreshStatusAndInit()
+            refreshFingerprintServiceHint()
+        } else {
+            hidController.releaseAllButtons()
+            _isAimHeld.value = false
+            _gamepadState.value = GamepadState(tiltSteerEnabled = _gamepadState.value.tiltSteerEnabled)
+            motionEngine.stopAll()
+        }
+    }
+
+    fun refreshStatus() {
+        hidController.refreshStatusAndInit()
+        refreshFingerprintServiceHint()
+    }
+
+    private fun refreshFingerprintServiceHint() {
+        val ctx = getApplication<Application>()
+        val enabled = Settings.Secure.getString(
+            ctx.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        val target = ComponentName(ctx, FingerprintScrollAccessibilityService::class.java).flattenToString()
+        val targetShort = ComponentName(ctx, FingerprintScrollAccessibilityService::class.java).flattenToShortString()
+        val isServiceEnabled = enabled.contains(target, ignoreCase = true) ||
+            enabled.contains(targetShort, ignoreCase = true)
+        if (!isServiceEnabled && BtMouseActionBridge.fpStatus.value !is FingerprintGestureStatus.ServiceDisabled) {
+            BtMouseActionBridge.updateStatus(FingerprintGestureStatus.ServiceDisabled)
+        }
+    }
+
+    fun selectTab(tab: MouseTab) {
+        val prev = _selectedTab.value
+        _selectedTab.value = tab
+        if (tab != MouseTab.AIR) {
+            _isAimHeld.value = false
+            motionEngine.setAimActive(false)
+        } else {
+            motionEngine.setAimActive(_isAimLocked.value || _isAimHeld.value)
+        }
+        if (prev == MouseTab.GAME && tab != MouseTab.GAME) {
+            _isGamepadFullscreen.value = false
+            motionEngine.setTiltSteerActive(false)
+            resetGamepadInputs()
+        } else if (tab == MouseTab.GAME && _gamepadState.value.tiltSteerEnabled) {
+            motionEngine.setTiltSteerActive(true)
+        }
+    }
+
+    fun toggleBlackout(active: Boolean) {
+        _isBlackoutActive.value = active
+        if (active && _isTiltScrollEnabled.value) {
+            motionEngine.setTiltScrollActive(true)
+        }
+    }
+
+    fun connectDevice(address: String) = hidController.connectToDevice(address)
+    fun disconnectDevice(address: String? = null) = hidController.disconnectDevice(address)
+
+    fun moveCursor(dxPx: Float, dyPx: Float) {
+        val s = settings.value
+        val (ax, ay) = applyPointerAcceleration(dxPx * 0.45f, dyPx * 0.45f, s.cursorSpeed, s.pointerAcceleration)
+        hidController.moveAndScroll(ax, ay, 0f)
+    }
+
+    fun scrollVertical(deltaPx: Float) {
+        val s = settings.value
+        val sign = if (s.naturalScrolling) 1f else -1f
+        hidController.moveAndScroll(0f, 0f, deltaPx * 0.045f * s.scrollSpeed * sign)
+    }
+
+    fun scrollSteps(steps: Int) {
+        val sign = if (settings.value.naturalScrolling) -1 else 1
+        hidController.sendScrollSteps(steps * sign)
+    }
+
+    fun leftClick() = hidController.clickButton(BluetoothHidMouseController.BUTTON_LEFT)
+    fun rightClick() = hidController.clickButton(BluetoothHidMouseController.BUTTON_RIGHT)
+    fun middleClick() = hidController.clickButton(BluetoothHidMouseController.BUTTON_MIDDLE)
+
+    fun setLeftPressed(pressed: Boolean) =
+        hidController.setButtonPressed(BluetoothHidMouseController.BUTTON_LEFT, pressed)
+
+    fun setRightPressed(pressed: Boolean) =
+        hidController.setButtonPressed(BluetoothHidMouseController.BUTTON_RIGHT, pressed)
+
+    fun setMiddlePressed(pressed: Boolean) =
+        hidController.setButtonPressed(BluetoothHidMouseController.BUTTON_MIDDLE, pressed)
+
+    fun toggleDragLock() {
+        hidController.toggleButtonLock(BluetoothHidMouseController.BUTTON_LEFT)
+    }
+
+    fun sendConsumerAction(action: ConsumerAction) = hidController.sendConsumerAction(action)
+
+    fun setAimHeld(held: Boolean) {
+        _isAimHeld.value = held
+        motionEngine.setAimActive(held || _isAimLocked.value)
+    }
+
+    fun toggleAimLock() {
+        val next = !_isAimLocked.value
+        _isAimLocked.value = next
+        motionEngine.setAimActive(next || _isAimHeld.value)
+    }
+
+    fun toggleTiltScroll() {
+        val next = !_isTiltScrollEnabled.value
+        _isTiltScrollEnabled.value = next
+        motionEngine.setTiltScrollActive(next)
+    }
+
+    fun recenterTilt() = motionEngine.recenterNeutralAngle()
+
+    fun setGamepadFullscreen(fullscreen: Boolean) {
+        _isGamepadFullscreen.value = fullscreen
+    }
+
+    fun setGamepadButton(mask: Int, pressed: Boolean) {
+        val cur = _gamepadState.value
+        val nextButtons = if (pressed) cur.buttons or mask else cur.buttons and mask.inv()
+        val nextLt = if (mask == GamepadButtons.LT_DIGITAL) (if (pressed) 1f else 0f) else cur.leftTrigger
+        val nextRt = if (mask == GamepadButtons.RT_DIGITAL) (if (pressed) 1f else 0f) else cur.rightTrigger
+        if (nextButtons == cur.buttons && nextLt == cur.leftTrigger && nextRt == cur.rightTrigger) return
+        val next = cur.copy(buttons = nextButtons, leftTrigger = nextLt, rightTrigger = nextRt)
+        _gamepadState.value = next
+        hidController.sendGamepadReport(next)
+    }
+
+    fun setGamepadHat(hat: Int) {
+        val cur = _gamepadState.value
+        if (cur.hat == hat) return
+        val next = cur.copy(hat = hat)
+        _gamepadState.value = next
+        hidController.sendGamepadReport(next)
+    }
+
+    fun setLeftStick(x: Float, y: Float) {
+        val cur = _gamepadState.value
+        val nx = x.coerceIn(-1f, 1f)
+        val ny = y.coerceIn(-1f, 1f)
+        if (nx == cur.leftX && ny == cur.leftY) return
+        val next = cur.copy(leftX = nx, leftY = ny)
+        _gamepadState.value = next
+        hidController.sendGamepadReport(next)
+    }
+
+    fun setRightStick(x: Float, y: Float) {
+        val cur = _gamepadState.value
+        val nx = x.coerceIn(-1f, 1f)
+        val ny = y.coerceIn(-1f, 1f)
+        if (nx == cur.rightX && ny == cur.rightY) return
+        val next = cur.copy(rightX = nx, rightY = ny)
+        _gamepadState.value = next
+        hidController.sendGamepadReport(next)
+    }
+
+    fun toggleTiltSteer() {
+        val nextEnabled = !_gamepadState.value.tiltSteerEnabled
+        val next = _gamepadState.value.copy(
+            tiltSteerEnabled = nextEnabled,
+            leftX = if (nextEnabled) _gamepadState.value.leftX else 0f,
+        )
+        _gamepadState.value = next
+        motionEngine.setTiltSteerActive(nextEnabled && _selectedTab.value == MouseTab.GAME)
+        if (!nextEnabled) hidController.sendGamepadReport(next)
+    }
+
+    private fun updateTiltSteer(steerX: Float) {
+        if (_selectedTab.value != MouseTab.GAME || !_gamepadState.value.tiltSteerEnabled) return
+        val cur = _gamepadState.value
+        if (kotlin.math.abs(cur.leftX - steerX) < 0.02f && steerX != 0f) return
+        val next = cur.copy(leftX = steerX)
+        _gamepadState.value = next
+        hidController.sendGamepadReport(next)
+    }
+
+    fun resetGamepadInputs() {
+        val next = GamepadState(tiltSteerEnabled = _gamepadState.value.tiltSteerEnabled)
+        _gamepadState.value = next
+        hidController.sendGamepadReport(next)
+    }
+
+    fun updateSettings(transform: (MouseSettings) -> MouseSettings) {
+        settingsStore.update(transform)
+    }
+
+    fun handleHardwareVolumeKey(keyCode: Int, action: Int): Boolean {
+        if (!isForegroundActive || !settings.value.volumeKeysScroll) return false
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return false
+        }
+        if (action == KeyEvent.ACTION_DOWN) {
+            val baseStep = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 3 else -3
+            val dir = if (settings.value.naturalScrolling) -1 else 1
+            hidController.sendScrollSteps(baseStep * dir)
+            emitPulse(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) "VOL+ ▲" else "VOL− ▼")
+        }
+        return true
+    }
+
+    fun releaseAllButtons() = hidController.releaseAllButtons()
+
+    fun requiredPermissions(): Array<String> = BluetoothHidMouseController.requiredRuntimePermissions()
+
+    private fun emitPulse(label: String) {
+        val id = pulseCounter.incrementAndGet()
+        _pulseBadge.value = PulseBadgeEvent(id, label)
+        viewModelScope.launch {
+            delay(850L)
+            if (_pulseBadge.value?.id == id) {
+                _pulseBadge.value = null
+            }
+        }
+    }
+
+    override fun onCleared() {
+        BtMouseActionBridge.isMouseScreenVisible = false
+        motionEngine.stopAll()
+        hidController.shutdown()
+        super.onCleared()
+    }
+}

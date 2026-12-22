@@ -834,7 +834,6 @@ fun SscDiag100ReportScreen(
                         level = q.level,
                         currentLink = viewModel.currentLinkFor(q.subjectIndex, q.currentLink, q.isComp),
                         smartHook = viewModel.smartHookFor(q.prompt, q.level, q.subjectIndex, q.isComp),
-                        relatedFacts = remember(q.id, state.lang) { viewModel.getRelatedFacts(q.subjectIndex, q.chapterIndex, q.id, 2) },
                         onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
                         isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
                         ntpcMcq = state.ntpcUpgradedMcqs[q.id],

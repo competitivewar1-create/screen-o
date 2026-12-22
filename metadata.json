@@ -1,6 +1,6 @@
 {
-  "name": "Atelier",
-  "description": "Minimalist digital workspace for handwriting notebooks, studio drawing, infinite whiteboard, screen annotation, and PDF markup.",
+  "name": "BT Mouse Pro",
+  "description": "Standalone wireless Bluetooth HID Mouse, Trackpad, Air Mouse, and Remote Control for tablets, phones, PCs, Macs, and Chromebooks.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

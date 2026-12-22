@@ -91,7 +91,7 @@ fun SscSearchScreen(
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = viewModel::updateSearchQuery,
-                placeholder = { Text("Search ${state.bank?.allQuestions?.size ?: 11121} Qs (Hindi / English / Topic)...") },
+                placeholder = { Text("Search ${state.bank?.allQuestions?.size ?: 11181} Qs (Hindi / English / Topic)...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
@@ -283,7 +283,6 @@ fun SscSearchScreen(
                             level = q.level,
                             currentLink = viewModel.currentLinkFor(q.subjectIndex, q.currentLink, q.isComp),
                             smartHook = viewModel.smartHookFor(q.prompt, q.level, q.subjectIndex, q.isComp),
-                            relatedFacts = remember(q.id, state.lang) { viewModel.getRelatedFacts(q.subjectIndex, q.chapterIndex, q.id, 2) },
                             onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
                             isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
                             ntpcMcq = state.ntpcUpgradedMcqs[q.id],
@@ -565,7 +564,6 @@ fun SscRecallScreen(
                         level = item.level,
                         currentLink = viewModel.currentLinkFor(item.si, item.currentLink, item.isComp),
                         smartHook = viewModel.smartHookFor(item.prompt, item.level, item.si, item.isComp),
-                        relatedFacts = remember(item.id, state.lang) { viewModel.getRelatedFacts(item.si, item.gi, item.id, 2) },
                         onRequestNtpcUpgrade = { viewModel.upgradeQuizItemToNtpc2026(item) },
                         isUpgradingNtpc = item.id in state.ntpcUpgradingIds,
                         ntpcMcq = state.ntpcUpgradedMcqs[item.id],

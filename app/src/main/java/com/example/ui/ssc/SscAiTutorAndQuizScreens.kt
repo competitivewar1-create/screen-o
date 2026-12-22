@@ -378,7 +378,6 @@ fun SscQuizScreen(
                         level = item.level,
                         currentLink = viewModel.currentLinkFor(item.si, item.currentLink, item.isComp),
                         smartHook = viewModel.smartHookFor(item.prompt, item.level, item.si, item.isComp),
-                        relatedFacts = remember(item.id, state.lang) { viewModel.getRelatedFacts(item.si, item.gi, item.id, 2) },
                         onRequestNtpcUpgrade = { viewModel.upgradeQuizItemToNtpc2026(item) },
                         isUpgradingNtpc = item.id in state.ntpcUpgradingIds,
                         ntpcMcq = state.ntpcUpgradedMcqs[item.id],

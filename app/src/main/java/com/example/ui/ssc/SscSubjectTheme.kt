@@ -30,6 +30,7 @@ private val subjectVisuals = mapOf(
     15 to SscSubjectVisual("🛡️", Color(0xFFBE123C), Color(0xFF7C3AED)),
     16 to SscSubjectVisual("🌐", Color(0xFF0E7490), Color(0xFF0284C7)),
     17 to SscSubjectVisual("📧", Color(0xFF4338CA), Color(0xFF0EA5E9)),
+    19 to SscSubjectVisual("🔥", Color(0xFFDC2626), Color(0xFFF97316), "COMBO"),
 )
 
 fun visualForSubject(subject: SscSubject): SscSubjectVisual {

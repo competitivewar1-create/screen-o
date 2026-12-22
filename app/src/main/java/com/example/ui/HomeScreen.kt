@@ -62,7 +62,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
@@ -215,7 +214,6 @@ fun HomeScreen(
     onImportPdfFromHome: () -> Unit = { onSelectTab(HomeTab.PDF_STUDIO) },
     onOpenHtmlStudio: () -> Unit = { onSelectTab(HomeTab.HTML_STUDIO) },
     onOpenSscTutor: () -> Unit = {},
-    onOpenBluetoothMouse: () -> Unit = {},
     onImportHtmlFromHome: () -> Unit = { onSelectTab(HomeTab.HTML_STUDIO) },
     onAnnotateScreenshot: () -> Unit,
     onResumeDraft: () -> Unit,
@@ -346,7 +344,6 @@ fun HomeScreen(
                                 onOpenPdfTab = { onSelectTab(HomeTab.PDF_STUDIO) },
                                 onOpenHtmlStudio = onOpenHtmlStudio,
                                 onOpenSscTutor = onOpenSscTutor,
-                                onOpenBluetoothMouse = onOpenBluetoothMouse,
                                 onImportHtmlFromHome = onImportHtmlFromHome,
                                 onAnnotateScreenshot = onAnnotateScreenshot,
                                 onOpenCaptureVault = onOpenCaptureVault,
@@ -486,7 +483,6 @@ private fun DashboardContent(
     onOpenPdfTab: () -> Unit,
     onOpenHtmlStudio: () -> Unit,
     onOpenSscTutor: () -> Unit,
-    onOpenBluetoothMouse: () -> Unit,
     onImportHtmlFromHome: () -> Unit,
     onAnnotateScreenshot: () -> Unit,
     onOpenCaptureVault: () -> Unit,
@@ -858,14 +854,6 @@ private fun DashboardContent(
                                             onOpenCaptureVault()
                                         }
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("Wireless BT Mouse") },
-                                        leadingIcon = { Icon(Icons.Default.Mouse, contentDescription = null) },
-                                        onClick = {
-                                            showNewDocMenu = false
-                                            onOpenBluetoothMouse()
-                                        }
-                                    )
                                 }
                             }
                         }
@@ -1037,7 +1025,7 @@ private fun DashboardContent(
                                         }
                                     }
                                     Text(
-                                        text = "11,121 Qs • 19 Subjects • NTPC CA 2026 • AI Plan",
+                                        text = "11,181 Qs • 20 Subjects • NTPC CA 2026 • AI Plan",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Color.White.copy(alpha = 0.88f),
                                         maxLines = 1,
@@ -1054,98 +1042,6 @@ private fun DashboardContent(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = "Open native SSC tutor",
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Wireless Bluetooth HID Mouse & Trackpad Hero Card
-                    Surface(
-                        onClick = onOpenBluetoothMouse,
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color.Transparent,
-                        shadowElevation = 5.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_bt_mouse_card")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(0xFF0F172A),
-                                            Color(0xFF1E293B),
-                                            Color(0xFF0F766E)
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Mouse,
-                                        contentDescription = "Wireless Bluetooth Mouse",
-                                        tint = Color(0xFF5EEAD4),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = "Wireless BT Mouse",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color(0xFF5EEAD4).copy(alpha = 0.22f)
-                                        ) {
-                                            Text(
-                                                text = "BT HID",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF99F6E4),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "Use phone as wireless mouse & remote on your tablet",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Open Bluetooth mouse",
                                         tint = Color.White
                                     )
                                 }
