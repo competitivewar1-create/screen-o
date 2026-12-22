@@ -557,7 +557,7 @@ ALL.forEach(c=>{
   BYL[lv].push(c);
   const ck=c.si+'_'+c.gi;
   if(!CHAP_REL[ck])CHAP_REL[ck]=[];
-  if(CHAP_REL[ck].length<60&&c.q&&c.q.p&&c.q.o&&c.q.o[0]){
+  if(c.q&&c.q.p&&c.q.o&&c.q.o[0]){
     CHAP_REL[ck].push(c);
   }
 });
@@ -566,18 +566,47 @@ function lvlBadgeHtml(lv){
   const k=(lv==='easy'||lv==='hard')?lv:'mod';
   return '<span class="lvl-pill '+k+'">'+lvlLabel(k)+'</span>';
 }
+const _REL_STOP=new Set(['which','what','when','where','who','whom','whose','with','from','that','this','these','those','into','about','under','over','between','india','indian','country','following','statement','correct','incorrect','among','called','known','used','made','held','given','first','year','भारत','भारतीय','निम्नलिखित','इनमें','कौन','किस','किसे','किसने','कब','कहाँ','क्यों','क्या','होता','होती','होते','है','हैं','था','थी','थे','के','की','का','को','में','से','पर','और','एक','गया','गई','गए','किया','लिए','साथ','द्वारा','वर्ष','सही','गलत']);
+function _relHash(str){let h=2166136261;const st=String(str||'');for(let i=0;i<st.length;i++){h^=st.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function _relWords(txt){return String(txt||'').toLowerCase().replace(/[^a-z0-9\u0900-\u097f\s]+/g,' ').split(/\s+/).filter(w=>w.length>=4&&!/^\d+$/.test(w)&&!_REL_STOP.has(w));}
 function getRelatedFacts(c,limit){
+  if(!c||!c.q)return [];
   const arr=CHAP_REL[c.si+'_'+c.gi]||[];
-  const out=[];
+  if(arr.length<2)return [];
   const maxN=limit||2;
-  const startIdx=Math.abs(c.ki*3+c.subIdx+1)%Math.max(1,arr.length);
+  const myTag=String(c.q.t||'').trim().toLowerCase();
+  const myP=String(c.q.p||'').trim().toLowerCase();
+  const myWords=new Set(_relWords(c.q.p));
+  const tagSet=new Set();
+  for(let i=0;i<arr.length;i++){const t=String((arr[i].q&&arr[i].q.t)||'').trim().toLowerCase();if(t)tagSet.add(t);}
+  const isMixedChap=tagSet.size>=4;
+  const sameTag=[], kwMatch=[];
+  const startIdx=_relHash(c.id)%arr.length;
+  for(let step=0;step<arr.length;step++){
+    const cand=arr[(startIdx+step)%arr.length];
+    if(!cand||cand.id===c.id)continue;
+    const pTxt=String((cand.q&&cand.q.p)||'').trim();
+    const aTxt=String((cand.q&&cand.q.o&&cand.q.o[0])||'').trim();
+    if(!pTxt||!aTxt||pTxt.length>150||pTxt.toLowerCase()===myP)continue;
+    const ct=String((cand.q&&cand.q.t)||'').trim().toLowerCase();
+    if(myTag&&ct&&ct===myTag){sameTag.push(cand);if(sameTag.length>=maxN)break;continue;}
+    if(myWords.size&&kwMatch.length<maxN){
+      const cw=_relWords(pTxt);
+      if(cw.some(w=>myWords.has(w)))kwMatch.push(cand);
+    }
+  }
+  if(sameTag.length>=maxN)return sameTag.slice(0,maxN);
+  const out=sameTag.slice();
+  const used=new Set(out.map(x=>x.id));
+  for(const k of kwMatch){if(out.length>=maxN)break;if(!used.has(k.id)){out.push(k);used.add(k.id);}}
+  if(out.length||isMixedChap)return out;
   for(let step=0;step<arr.length&&out.length<maxN;step++){
     const cand=arr[(startIdx+step)%arr.length];
-    if(cand.id===c.id)continue;
-    const pTxt=String(cand.q.p||'').trim();
-    const aTxt=String((cand.q.o&&cand.q.o[0])||'').trim();
-    if(!pTxt||!aTxt||pTxt.length>150)continue;
-    out.push(cand);
+    if(!cand||cand.id===c.id||used.has(cand.id))continue;
+    const pTxt=String((cand.q&&cand.q.p)||'').trim();
+    const aTxt=String((cand.q&&cand.q.o&&cand.q.o[0])||'').trim();
+    if(!pTxt||!aTxt||pTxt.length>150||pTxt.toLowerCase()===myP)continue;
+    out.push(cand);used.add(cand.id);
   }
   return out;
 }

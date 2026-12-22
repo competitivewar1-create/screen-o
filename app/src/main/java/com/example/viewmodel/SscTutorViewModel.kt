@@ -473,23 +473,81 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(levelFilter = levelFilter)) }
     }
 
+    private val relatedStopWords = setOf(
+        "which", "what", "when", "where", "who", "whom", "whose", "with", "from", "that", "this",
+        "these", "those", "into", "about", "under", "over", "between", "india", "indian", "country",
+        "following", "statement", "correct", "incorrect", "among", "called", "known", "used",
+        "made", "held", "given", "first", "year",
+        "भारत", "भारतीय", "निम्नलिखित", "इनमें", "कौन", "किस", "किसे", "किसने", "कब", "कहाँ",
+        "क्यों", "क्या", "होता", "होती", "होते", "है", "हैं", "था", "थी", "थे", "के", "की",
+        "का", "को", "में", "से", "पर", "और", "एक", "गया", "गई", "गए", "किया", "लिए", "साथ",
+        "द्वारा", "वर्ष", "सही", "गलत"
+    )
+
+    private fun relatedWords(text: String): Set<String> =
+        text.lowercase()
+            .replace(Regex("[^a-z0-9\\u0900-\\u097f\\s]+"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 4 && !it.all(Char::isDigit) && it !in relatedStopWords }
+            .toSet()
+
     fun getRelatedFacts(subjectIndex: Int, chapterIndex: Int, excludeId: String, limit: Int = 2): List<Pair<String, String>> {
         val chap = _uiState.value.bank?.byChapter?.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
-        if (chap.isEmpty()) return emptyList()
+        if (chap.size < 2) return emptyList()
+        val current = chap.firstOrNull { it.id == excludeId }
+        val myTag = current?.topicTag?.trim()?.lowercase().orEmpty()
+        val myPrompt = current?.prompt?.trim()?.lowercase().orEmpty()
+        val myWords = current?.prompt?.let(::relatedWords).orEmpty()
+        val distinctTags = chap.map { it.topicTag.trim().lowercase() }.filter(String::isNotEmpty).toSet()
+        val isMixedChapter = distinctTags.size >= 4
         val start = kotlin.math.abs(excludeId.hashCode()) % chap.size
-        val out = ArrayList<Pair<String, String>>(limit)
+
+        val sameTag = ArrayList<Pair<String, String>>(limit)
+        val kwMatch = ArrayList<Pair<String, String>>(limit)
+        val usedPrompts = mutableSetOf<String>()
+        if (myPrompt.isNotEmpty()) usedPrompts.add(myPrompt)
+
         for (step in chap.indices) {
-            if (out.size >= limit) break
             val cand = chap[(start + step) % chap.size]
             if (cand.id == excludeId) continue
             val disp = getDisplayQuestion(cand)
             val p = disp.prompt.trim()
             val a = disp.correctAnswer.trim()
-            if (p.isNotEmpty() && a.isNotEmpty() && p.length <= 150) {
-                out.add(p to a)
+            val pLo = p.lowercase()
+            if (p.isEmpty() || a.isEmpty() || p.length > 150 || pLo in usedPrompts) continue
+            val cTag = cand.topicTag.trim().lowercase()
+            if (myTag.isNotEmpty() && cTag == myTag) {
+                sameTag.add(p to a)
+                usedPrompts.add(pLo)
+                if (sameTag.size >= limit) return sameTag
+                continue
+            }
+            if (myWords.isNotEmpty() && kwMatch.size < limit && relatedWords(cand.prompt).any { it in myWords }) {
+                kwMatch.add(p to a)
+                usedPrompts.add(pLo)
             }
         }
-        return out
+        val combined = ArrayList<Pair<String, String>>(limit)
+        combined.addAll(sameTag)
+        for (pair in kwMatch) {
+            if (combined.size >= limit) break
+            combined.add(pair)
+        }
+        if (combined.isNotEmpty() || isMixedChapter) return combined
+
+        for (step in chap.indices) {
+            if (combined.size >= limit) break
+            val cand = chap[(start + step) % chap.size]
+            if (cand.id == excludeId) continue
+            val disp = getDisplayQuestion(cand)
+            val p = disp.prompt.trim()
+            val a = disp.correctAnswer.trim()
+            val pLo = p.lowercase()
+            if (p.isNotEmpty() && a.isNotEmpty() && p.length <= 150 && usedPrompts.add(pLo)) {
+                combined.add(p to a)
+            }
+        }
+        return combined
     }
 
     fun smartHookFor(prompt: String, level: String, subjectIndex: Int, isComp: Boolean): String {
