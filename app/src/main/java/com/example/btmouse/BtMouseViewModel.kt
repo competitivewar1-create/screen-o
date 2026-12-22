@@ -288,8 +288,13 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         val modes = SteerMode.entries
         val cur = _gamepadState.value
         val nextMode = modes[(modes.indexOf(cur.steerMode) + 1) % modes.size]
-        val next = cur.copy(steerMode = nextMode)
-        _gamepadState.value = next
+        val cleared = cur.copy(
+            steerMode = nextMode,
+            hat = GamepadHat.NEUTRAL,
+            leftX = 0f,
+        )
+        _gamepadState.value = cleared
+        hidController.sendGamepadReport(cleared)
         hidController.sendKeyboardKeys(emptySet())
         applySteerValue(cur.liveSteerValue, forceSend = true)
     }

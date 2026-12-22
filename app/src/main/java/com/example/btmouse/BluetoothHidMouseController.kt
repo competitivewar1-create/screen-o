@@ -244,8 +244,10 @@ class BluetoothHidMouseController(private val appContext: Context) {
                                 hidDevice = null
                             }
                             _pressedButtons.value = 0
+                            lastKeyboardPayload = ByteArray(8)
                             _pairedDevices.value = emptyList()
                             _connectionState.value = HidConnectionState.BluetoothOff
+                            _hidTxStatus.value = "NOT CONNECTED (Bluetooth Off)"
                         }
                     }
                 }
@@ -346,6 +348,8 @@ class BluetoothHidMouseController(private val appContext: Context) {
                                 }
                             }
                             _pressedButtons.value = 0
+                            lastKeyboardPayload = ByteArray(8)
+                            _hidTxStatus.value = "NOT CONNECTED (Pair tab)"
                             _connectionState.value = if (isAppRegistered) {
                                 HidConnectionState.Ready(registered = true)
                             } else {
@@ -702,10 +706,20 @@ class BluetoothHidMouseController(private val appContext: Context) {
 
     @SuppressLint("MissingPermission")
     fun sendKeyboardKeys(keycodes: Set<Int>) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val proxy = hidDevice ?: return
-        val host = activeHost ?: return
-        if (!hasConnectPermission()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            _hidTxStatus.value = "Unsupported (API < 28)"
+            return
+        }
+        val proxy = hidDevice
+        val host = activeHost
+        if (proxy == null || host == null) {
+            _hidTxStatus.value = "NOT CONNECTED (Pair tab)"
+            return
+        }
+        if (!hasConnectPermission()) {
+            _hidTxStatus.value = "Permission Missing"
+            return
+        }
         val payload = ByteArray(8)
         var i = 0
         for (code in keycodes) {
