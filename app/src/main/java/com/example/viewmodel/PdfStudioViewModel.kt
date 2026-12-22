@@ -135,6 +135,9 @@ class PdfStudioViewModel(
     private var nextElementId = 1L
     private var viewportSize = IntSize.Zero
     private var eraseBatchUndoPushed = false
+    private var eraseBatchPage: Int? = null
+    private var eraseBatchPreSnapshot: List<DrawingElement>? = null
+    private var readingModeBeforeAnnotate: PdfReadingMode? = null
     private var maxUndoSteps = 30
     val defaultLayers = listOf(CanvasLayer(id = 1L, name = "Annotations"))
 
@@ -223,6 +226,10 @@ class PdfStudioViewModel(
             nextElementId = maxId + 1L
             val startPage = entity.lastOpenedPage.coerceIn(0, (entity.pageCount - 1).coerceAtLeast(0))
 
+            readingModeBeforeAnnotate = null
+            eraseBatchUndoPushed = false
+            eraseBatchPage = null
+            eraseBatchPreSnapshot = null
             _uiState.update { current ->
                 current.copy(
                     documentId = entity.id,
@@ -299,6 +306,7 @@ class PdfStudioViewModel(
     fun previousPage() = goToPage(_uiState.value.currentPageIndex - 1)
 
     fun setReadingMode(mode: PdfReadingMode) {
+        readingModeBeforeAnnotate = null
         _uiState.update {
             it.copy(
                 readingMode = mode,
@@ -327,11 +335,24 @@ class PdfStudioViewModel(
 
     fun toggleAnnotateMode(enabled: Boolean = !_uiState.value.isAnnotateMode) {
         val state = _uiState.value
+        val targetReadingMode = if (enabled) {
+            if (!state.isAnnotateMode) {
+                readingModeBeforeAnnotate = state.readingMode
+            }
+            PdfReadingMode.SINGLE_PAGE
+        } else {
+            val restored = readingModeBeforeAnnotate ?: state.readingMode
+            readingModeBeforeAnnotate = null
+            restored
+        }
         _uiState.update {
             it.copy(
                 isAnnotateMode = enabled,
-                readingMode = if (enabled) PdfReadingMode.SINGLE_PAGE else it.readingMode,
-                activeTool = if (enabled && it.activeTool == DrawingTool.PAN) DrawingTool.PEN else it.activeTool
+                readingMode = targetReadingMode,
+                activeTool = if (enabled && it.activeTool == DrawingTool.PAN) DrawingTool.PEN else it.activeTool,
+                activeElement = if (!enabled) null else it.activeElement,
+                eraserCursorWorld = if (!enabled) null else it.eraserCursorWorld,
+                pendingTextDraft = if (!enabled) null else it.pendingTextDraft
             )
         }
         if (enabled && state.filePath.isNotBlank()) {
@@ -342,6 +363,8 @@ class PdfStudioViewModel(
             } else {
                 viewModelScope.launch { loadPageBitmap(state.filePath, state.currentPageIndex) }
             }
+        } else if (!enabled) {
+            persistCurrentPdf()
         }
     }
 
@@ -686,6 +709,8 @@ class PdfStudioViewModel(
                     clearCurrentPage()
                 } else {
                     eraseBatchUndoPushed = false
+                    eraseBatchPage = null
+                    eraseBatchPreSnapshot = null
                     eraseAtPoints(listOf(worldPoint))
                 }
             }
@@ -737,6 +762,8 @@ class PdfStudioViewModel(
         if (state.activeTool == DrawingTool.ERASER) {
             val erased = eraseBatchUndoPushed
             eraseBatchUndoPushed = false
+            eraseBatchPage = null
+            eraseBatchPreSnapshot = null
             _uiState.update { it.copy(eraserCursorWorld = null) }
             if (erased) persistCurrentPdf()
             return
@@ -758,12 +785,35 @@ class PdfStudioViewModel(
     }
 
     fun cancelActiveStroke() {
+        val revertPage = eraseBatchPage
+        val revertSnapshot = eraseBatchPreSnapshot
+        val shouldRevertErase = eraseBatchUndoPushed && revertPage != null && revertSnapshot != null
         eraseBatchUndoPushed = false
-        _uiState.update { it.copy(activeElement = null, eraserCursorWorld = null) }
+        eraseBatchPage = null
+        eraseBatchPreSnapshot = null
+        _uiState.update { state ->
+            if (shouldRevertErase && revertPage != null && revertSnapshot != null) {
+                val annMap = state.annotationsByPage.toMutableMap().apply { this[revertPage] = revertSnapshot }
+                val undoMap = state.pageUndoStacks.toMutableMap().apply {
+                    val stack = this[revertPage].orEmpty()
+                    if (stack.isNotEmpty()) this[revertPage] = stack.dropLast(1)
+                }
+                state.copy(
+                    annotationsByPage = annMap,
+                    pageUndoStacks = undoMap,
+                    activeElement = null,
+                    eraserCursorWorld = null
+                )
+            } else {
+                state.copy(activeElement = null, eraserCursorWorld = null)
+            }
+        }
     }
 
     fun stylusEraseStart(worldPoint: Offset) {
         eraseBatchUndoPushed = false
+        eraseBatchPage = null
+        eraseBatchPreSnapshot = null
         eraseAtPoints(listOf(worldPoint))
     }
 
@@ -775,6 +825,8 @@ class PdfStudioViewModel(
     fun stylusEraseFinish() {
         val erased = eraseBatchUndoPushed
         eraseBatchUndoPushed = false
+        eraseBatchPage = null
+        eraseBatchPreSnapshot = null
         _uiState.update { it.copy(eraserCursorWorld = null) }
         if (erased) persistCurrentPdf()
     }
@@ -800,6 +852,8 @@ class PdfStudioViewModel(
                 val undoMap = state.pageUndoStacks.toMutableMap()
                 if (!eraseBatchUndoPushed) {
                     eraseBatchUndoPushed = true
+                    eraseBatchPage = page
+                    eraseBatchPreSnapshot = currentList
                     undoMap[page] = (undoMap[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
                 }
                 val redoMap = state.pageRedoStacks.toMutableMap().apply { this[page] = emptyList() }

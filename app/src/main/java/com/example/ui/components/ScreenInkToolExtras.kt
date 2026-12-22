@@ -353,7 +353,7 @@ fun PenShortcutRingOverlay(
     activeShape: ShapeType = ShapeType.ARROW,
     selectedColor: Color = Color(0xFF1C4ED8),
     isUiHidden: Boolean = false,
-    onExecuteAction: (StylusQuickMenuAction) -> Unit = {},
+    onExecuteAction: ((StylusQuickMenuAction) -> Unit)? = null,
     onSelectTool: (DrawingTool) -> Unit = {},
     onUndo: () -> Unit = {},
     onSelectColor: (Color) -> Unit = {},
@@ -485,19 +485,22 @@ fun PenShortcutRingOverlay(
                     }
                     .clip(RoundedCornerShape(18.dp))
                     .clickable {
-                        onExecuteAction(action)
-                        // Keep fallback compatibility if callers only wired onSelectTool/onUndo
-                        when (action) {
-                            StylusQuickMenuAction.PEN -> onSelectTool(DrawingTool.PEN)
-                            StylusQuickMenuAction.HIGHLIGHTER -> onSelectTool(DrawingTool.HIGHLIGHTER)
-                            StylusQuickMenuAction.ERASER -> onSelectTool(DrawingTool.ERASER)
-                            StylusQuickMenuAction.LASSO -> onSelectTool(DrawingTool.LASSO)
-                            StylusQuickMenuAction.LASER -> onSelectTool(DrawingTool.LASER)
-                            StylusQuickMenuAction.TEXT -> onSelectTool(DrawingTool.TEXT)
-                            StylusQuickMenuAction.STICKER -> onSelectTool(DrawingTool.STICKER)
-                            StylusQuickMenuAction.PAN -> onSelectTool(DrawingTool.PAN)
-                            StylusQuickMenuAction.UNDO -> onUndo()
-                            else -> Unit
+                        if (onExecuteAction != null) {
+                            onExecuteAction(action)
+                        } else {
+                            // Keep fallback compatibility if callers only wired onSelectTool/onUndo
+                            when (action) {
+                                StylusQuickMenuAction.PEN -> onSelectTool(DrawingTool.PEN)
+                                StylusQuickMenuAction.HIGHLIGHTER -> onSelectTool(DrawingTool.HIGHLIGHTER)
+                                StylusQuickMenuAction.ERASER -> onSelectTool(DrawingTool.ERASER)
+                                StylusQuickMenuAction.LASSO -> onSelectTool(DrawingTool.LASSO)
+                                StylusQuickMenuAction.LASER -> onSelectTool(DrawingTool.LASER)
+                                StylusQuickMenuAction.TEXT -> onSelectTool(DrawingTool.TEXT)
+                                StylusQuickMenuAction.STICKER -> onSelectTool(DrawingTool.STICKER)
+                                StylusQuickMenuAction.PAN -> onSelectTool(DrawingTool.PAN)
+                                StylusQuickMenuAction.UNDO -> onUndo()
+                                else -> Unit
+                            }
                         }
                         onDismiss()
                     }

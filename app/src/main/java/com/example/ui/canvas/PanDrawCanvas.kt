@@ -154,6 +154,8 @@ fun PanDrawCanvas(
     onObjectDragEnd: () -> Unit = {},
     customDeskColor: Color? = null,
     overlayPhotoColorFilter: android.graphics.ColorFilter? = null,
+    allowFingerLongPressMenu: Boolean = false,
+    onSingleTapWhenLocked: (() -> Unit)? = null,
 ) {
     val latestTool by rememberUpdatedState(activeTool)
     val latestZoom by rememberUpdatedState(zoom)
@@ -165,6 +167,8 @@ fun PanDrawCanvas(
     val latestPenBtnEraser by rememberUpdatedState(penButtonEraserEnabled)
     val latestFingerScroll by rememberUpdatedState(fingerScrollEnabled)
     val latestShortcutRing by rememberUpdatedState(penShortcutRingEnabled)
+    val latestAllowFingerRing by rememberUpdatedState(allowFingerLongPressMenu)
+    val latestOnSingleTapWhenLocked by rememberUpdatedState(onSingleTapWhenLocked)
     val latestRuler by rememberUpdatedState(rulerState)
     val latestOnPanZoom by rememberUpdatedState(onPanZoom)
     val latestOnStart by rememberUpdatedState(onStartStroke)
@@ -391,7 +395,10 @@ fun PanDrawCanvas(
                     val holdSlopPx = viewConfiguration.touchSlop.coerceAtLeast(18f) * 1.4f
                     val canLongPressMenu = !isStylusEraser &&
                         latestShortcutRing &&
-                        (firstDown.type == PointerType.Stylus || latestFullscreen || initialTool == DrawingTool.PAN)
+                        (firstDown.type == PointerType.Stylus ||
+                            latestFullscreen ||
+                            initialTool == DrawingTool.PAN ||
+                            latestAllowFingerRing)
 
                     if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestFingerScroll)) {
                         var movedDistance = 0f
@@ -440,6 +447,7 @@ fun PanDrawCanvas(
                             when {
                                 maxPointers == 2 -> latestOnTwoFingerUndo()
                                 maxPointers >= 3 -> latestOnThreeFingerRedo()
+                                maxPointers == 1 && locked && latestOnSingleTapWhenLocked != null -> latestOnSingleTapWhenLocked?.invoke()
                                 locked && initialTool != DrawingTool.PAN -> latestOnLockedAttempt()
                             }
                         }
