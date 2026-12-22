@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
+import com.example.bluetooth.BtMouseActionBridge
 import com.example.cloud.HtmlCloudSyncManager
 import com.example.cloud.attemptAutoSignIn
 import com.example.data.BackupManager
@@ -157,6 +159,22 @@ class MainActivity : ComponentActivity() {
             configureAppCheck(this, intent)
         }
         pendingLaunchAction.value = intent.getStringExtra(EXTRA_ACTION)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (BtMouseActionBridge.handleVolumeKey(isVolumeUp = code == KeyEvent.KEYCODE_VOLUME_UP)) {
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                if (BtMouseActionBridge.handleVolumeKeyConsumeOnly()) {
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
 

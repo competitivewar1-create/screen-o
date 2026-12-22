@@ -1,7 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.bluetooth.BluetoothAdapter
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -49,11 +52,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -63,6 +68,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.TabletAndroid
@@ -107,6 +113,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -115,10 +124,12 @@ import com.example.R
 import com.example.bluetooth.BtMouseConnectionStatus
 import com.example.bluetooth.BtMouseHardwareState
 import com.example.bluetooth.BtPairedDevice
+import com.example.bluetooth.FingerprintGestureStatus
 import com.example.ui.theme.StudioSage
 import com.example.viewmodel.BluetoothMouseViewModel
 import com.example.viewmodel.BtMouseMode
 import com.example.viewmodel.BtMousePreferences
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 @Composable
@@ -134,14 +145,58 @@ fun BluetoothMouseScreen(
 
     val hwState by viewModel.hardwareState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val fpStatus by viewModel.fingerprintStatus.collectAsStateWithLifecycle()
+    val motionTelemetry by viewModel.motionTelemetry.collectAsStateWithLifecycle()
 
-    // Keep screen awake while acting as a wireless mouse
+    // Keep screen awake & attach hardware volume/fingerprint bridge while screen is open
     DisposableEffect(view) {
         val prevKeepOn = view.keepScreenOn
         view.keepScreenOn = true
+        viewModel.setScreenVisible(true)
         onDispose {
             view.keepScreenOn = prevKeepOn
+            viewModel.setScreenVisible(false)
             viewModel.onReleaseAllButtons()
+        }
+    }
+
+    // Dim display brightness & hide system bars during AMOLED Blackout Mode
+    DisposableEffect(uiState.isBlackoutActive) {
+        val activity = context.findHostActivity()
+        val window = activity?.window
+        val prevBrightness = window?.attributes?.screenBrightness
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (uiState.isBlackoutActive) {
+                val attrs = window.attributes
+                attrs.screenBrightness = 0.01f
+                window.attributes = attrs
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                val attrs = window.attributes
+                attrs.screenBrightness = -1f
+                window.attributes = attrs
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (window != null && uiState.isBlackoutActive) {
+                val attrs = window.attributes
+                attrs.screenBrightness = prevBrightness ?: -1f
+                window.attributes = attrs
+                WindowCompat.getInsetsController(window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    // Auto-clear brief pulse badge for Volume / Fingerprint scrolls
+    LaunchedEffect(uiState.lastQuickActionPulse) {
+        if (uiState.lastQuickActionPulse != null) {
+            delay(1000L)
+            viewModel.clearQuickActionPulse()
         }
     }
 
@@ -160,8 +215,12 @@ fun BluetoothMouseScreen(
     }
 
     BackHandler {
-        viewModel.onReleaseAllButtons()
-        onNavigateBack()
+        if (uiState.isBlackoutActive) {
+            viewModel.setBlackoutActive(false)
+        } else {
+            viewModel.onReleaseAllButtons()
+            onNavigateBack()
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -222,6 +281,10 @@ fun BluetoothMouseScreen(
         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
     }
 
+    fun openAccessibilitySettings() {
+        runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    }
+
     fun maybeHaptic(heavy: Boolean = false) {
         if (uiState.prefs.hapticFeedback) {
             haptics.performHapticFeedback(
@@ -231,6 +294,8 @@ fun BluetoothMouseScreen(
     }
 
     val isConnected = hwState.status == BtMouseConnectionStatus.CONNECTED
+
+    Box(modifier = modifier.fillMaxSize()) {
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -293,6 +358,17 @@ fun BluetoothMouseScreen(
                         color = if (isConnected) StudioSage else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = { viewModel.setBlackoutActive(true) },
+                    modifier = Modifier.testTag("bt_mouse_blackout_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bedtime,
+                        contentDescription = stringResource(R.string.bt_mouse_blackout),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -370,6 +446,41 @@ fun BluetoothMouseScreen(
                             onNext = { maybeHaptic(); viewModel.onNextSlide() },
                         )
 
+                        BtMouseMode.AIR -> AirMouseWorkspace(
+                            isConnected = isConnected,
+                            isAirAimHeld = uiState.isAirAimHeld,
+                            isAirAimLocked = uiState.isAirAimLocked,
+                            telemetry = motionTelemetry,
+                            prefs = uiState.prefs,
+                            onAirAimHeldChange = { held ->
+                                if (held) maybeHaptic()
+                                viewModel.setAirAimHeld(held)
+                            },
+                            onToggleAirLock = {
+                                maybeHaptic(heavy = true)
+                                viewModel.toggleAirAimLock()
+                            },
+                            onToggleTiltScroll = { enabled ->
+                                maybeHaptic()
+                                viewModel.setTiltScrollEnabled(enabled)
+                            },
+                            onRecenterTilt = {
+                                maybeHaptic(heavy = true)
+                                viewModel.recenterAirTilt()
+                            },
+                            onLeftClick = {
+                                maybeHaptic()
+                                viewModel.onLeftClick()
+                            },
+                            onRightClick = {
+                                maybeHaptic(heavy = true)
+                                viewModel.onRightClick()
+                            },
+                            onAirSensitivityChange = viewModel::updateAirSensitivity,
+                            onTiltSpeedChange = viewModel::updateTiltScrollSpeed,
+                            onTiltDeadzoneChange = viewModel::updateTiltDeadzone,
+                        )
+
                         BtMouseMode.REMOTE -> RemoteControlWorkspace(
                             isConnected = isConnected,
                             onLeftClick = { maybeHaptic(heavy = true); viewModel.onLeftClick() },
@@ -387,11 +498,13 @@ fun BluetoothMouseScreen(
 
                         BtMouseMode.DEVICES -> DevicesAndSettingsWorkspace(
                             hwState = hwState,
+                            fpStatus = fpStatus,
                             prefs = uiState.prefs,
                             onGrantPermission = ::requestBtPermissions,
                             onTurnOnBluetooth = ::requestTurnOnBluetooth,
                             onMakeDiscoverable = ::requestDiscoverable,
                             onOpenBtSettings = ::openBluetoothSettings,
+                            onOpenAccessibilitySettings = ::openAccessibilitySettings,
                             onRefresh = { viewModel.refresh() },
                             onConnect = { addr -> viewModel.connect(addr) },
                             onDisconnect = { viewModel.disconnect() },
@@ -401,11 +514,161 @@ fun BluetoothMouseScreen(
                             onTapToClickChange = viewModel::setTapToClick,
                             onAccelChange = viewModel::setPointerAcceleration,
                             onHapticChange = viewModel::setHapticFeedback,
+                            onVolumeScrollChange = viewModel::setVolumeKeysScroll,
+                            onBlackoutScrollOnlyChange = viewModel::setBlackoutScrollOnly,
                         )
                     }
                 }
             }
         }
+        }
+    }
+
+        // Brief visual pulse badge when Volume Keys or Fingerprint sensor trigger scroll
+        val pulseText = uiState.lastQuickActionPulse
+        if (pulseText != null && !uiState.isBlackoutActive) {
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, StudioSage.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 64.dp)
+            ) {
+                Text(
+                    text = pulseText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioSage,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        // Pure AMOLED Blackout Overlay (Screen-Off Feel)
+        if (uiState.isBlackoutActive) {
+            BlackoutScrollOverlay(
+                isConnected = isConnected,
+                scrollOnly = uiState.prefs.blackoutScrollOnly,
+                pulseLabel = pulseText,
+                volumeKeysEnabled = uiState.prefs.volumeKeysScroll,
+                tiltScrollEnabled = uiState.prefs.tiltScrollEnabled,
+                onMove = { dx, dy -> viewModel.onTrackpadMove(dx, dy) },
+                onScroll = { dy -> viewModel.onScroll(dy) },
+                onLeftClick = {
+                    maybeHaptic()
+                    viewModel.onLeftClick()
+                },
+                onWake = {
+                    maybeHaptic(heavy = true)
+                    viewModel.setBlackoutActive(false)
+                }
+            )
+        }
+    }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+@Composable
+private fun BlackoutScrollOverlay(
+    isConnected: Boolean,
+    scrollOnly: Boolean,
+    pulseLabel: String?,
+    volumeKeysEnabled: Boolean,
+    tiltScrollEnabled: Boolean,
+    onMove: (Float, Float) -> Unit,
+    onScroll: (Float) -> Unit,
+    onLeftClick: () -> Unit,
+    onWake: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .testTag("bt_blackout_overlay")
+            .pointerInput(scrollOnly) {
+                var lastTapAt = 0L
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downAt = System.currentTimeMillis()
+                    var prev = down.position
+                    var moved = 0f
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        val p = pressed[0]
+                        val dx = p.position.x - prev.x
+                        val dy = p.position.y - prev.y
+                        if (abs(dx) > 0.4f || abs(dy) > 0.4f) {
+                            moved += kotlin.math.hypot(dx, dy)
+                            if (scrollOnly) {
+                                if (abs(dy) > 0.5f) onScroll(dy)
+                            } else {
+                                if (pressed.size >= 2) {
+                                    onScroll(dy)
+                                } else {
+                                    onMove(dx, dy)
+                                }
+                            }
+                        }
+                        prev = p.position
+                        pressed.forEach { it.consume() }
+                    }
+
+                    if (moved < 16f && (System.currentTimeMillis() - downAt) < 280L) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapAt < 340L) {
+                            onWake()
+                            lastTapAt = 0L
+                        } else {
+                            lastTapAt = now
+                            if (!scrollOnly) onLeftClick()
+                        }
+                    }
+                }
+            }
+    ) {
+        if (pulseLabel != null) {
+            Text(
+                text = pulseLabel,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.28f),
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 32.dp, start = 20.dp, end = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "DOUBLE-TAP TO WAKE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.26f)
+            )
+            Text(
+                text = buildString {
+                    append(if (scrollOnly) "Swipe anywhere to scroll" else "Swipe=cursor • 2-finger=scroll")
+                    if (volumeKeysEnabled) append(" • Vol+/−")
+                    if (tiltScrollEnabled) append(" • Tilt")
+                    if (!isConnected) append(" • Not connected")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.18f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -475,13 +738,22 @@ private fun BtModeSwitcher(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ModeTabButton(
-                label = "Trackpad",
+                label = "Pad",
                 icon = Icons.Default.Mouse,
                 selected = selected == BtMouseMode.TRACKPAD,
                 onClick = { onSelect(BtMouseMode.TRACKPAD) },
                 modifier = Modifier
                     .weight(1f)
                     .testTag("bt_mode_trackpad")
+            )
+            ModeTabButton(
+                label = "Air",
+                icon = Icons.Default.ScreenRotation,
+                selected = selected == BtMouseMode.AIR,
+                onClick = { onSelect(BtMouseMode.AIR) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("bt_mode_air")
             )
             ModeTabButton(
                 label = "Remote",
@@ -1284,11 +1556,13 @@ private fun QuickRemoteTile(
 @Composable
 private fun DevicesAndSettingsWorkspace(
     hwState: BtMouseHardwareState,
+    fpStatus: FingerprintGestureStatus,
     prefs: BtMousePreferences,
     onGrantPermission: () -> Unit,
     onTurnOnBluetooth: () -> Unit,
     onMakeDiscoverable: () -> Unit,
     onOpenBtSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onRefresh: () -> Unit,
     onConnect: (String) -> Unit,
     onDisconnect: () -> Unit,
@@ -1298,6 +1572,8 @@ private fun DevicesAndSettingsWorkspace(
     onTapToClickChange: (Boolean) -> Unit,
     onAccelChange: (Boolean) -> Unit,
     onHapticChange: (Boolean) -> Unit,
+    onVolumeScrollChange: (Boolean) -> Unit,
+    onBlackoutScrollOnlyChange: (Boolean) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1486,6 +1762,71 @@ private fun DevicesAndSettingsWorkspace(
                     ToggleSettingRow("Natural Scrolling", "Drag down to pull content down", prefs.naturalScroll, onNaturalScrollChange)
                     ToggleSettingRow("Pointer Acceleration", "Faster glide on quick swipes", prefs.pointerAcceleration, onAccelChange)
                     ToggleSettingRow("Haptic Feedback", "Subtle click vibration on buttons", prefs.hapticFeedback, onHapticChange)
+                    ToggleSettingRow("Volume Keys Scroll", "Press Volume Up / Down to scroll tablet (works in Blackout)", prefs.volumeKeysScroll, onVolumeScrollChange)
+                    ToggleSettingRow("Blackout Scroll-Only", "In Blackout mode, swipe anywhere on black screen to scroll", prefs.blackoutScrollOnly, onBlackoutScrollOnlyChange)
+                }
+            }
+        }
+
+        // Optional Fingerprint Sensor Swipe Scroll Card (honest hardware check)
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = "Fingerprint scroll",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Fingerprint Sensor Scroll (Optional)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    val statusLine = when {
+                        !fpStatus.isServiceEnabled -> "Not enabled • Enable 'Atelier BT Fingerprint Scroll' in Accessibility."
+                        fpStatus.isHardwareAvailable == true -> "Active • Hardware supported! Swipe Up/Down to scroll, Left/Right for slides."
+                        fpStatus.isHardwareAvailable == false -> "Enabled, but this phone's hardware/OEM doesn't expose fingerprint swipe gestures. Use Blackout Mode + Volume Keys Scroll instead."
+                        else -> "Checking hardware support…"
+                    }
+                    Text(
+                        text = statusLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (fpStatus.isServiceEnabled && fpStatus.isHardwareAvailable == true) StudioSage else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!fpStatus.lastGestureLabel.isNullOrBlank()) {
+                        Text(
+                            text = "Last gesture: ${fpStatus.lastGestureLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = "Note: Android restricts screen-off fingerprint touches to phone unlock. For eyes-free scrolling, tap the Moon icon (Blackout Mode) and use Volume Up/Down or swipe the black screen.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                    OutlinedButton(
+                        onClick = onOpenAccessibilitySettings,
+                        modifier = Modifier.fillMaxWidth().testTag("bt_open_accessibility_btn")
+                    ) {
+                        Text(
+                            if (fpStatus.isServiceEnabled) "Manage Accessibility Service" else "Open Accessibility Settings"
+                        )
+                    }
                 }
             }
         }

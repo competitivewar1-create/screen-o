@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFlags="flagRequestFingerprintGestures"
+    android:canRequestFingerprintGestures="true"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/bt_fp_service_desc"
+    android:notificationTimeout="100"
+    android:settingsActivity="com.example.MainActivity" />
