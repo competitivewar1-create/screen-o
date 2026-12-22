@@ -769,8 +769,11 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val st = _uiState.value
         if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
         val paired = getPairedEntry(qId) ?: return null
-        val sec = listOf(paired.explanation, paired.detail).filter(String::isNotBlank).joinToString(" • ").trim()
-        return if (sec.isNotBlank() && !sec.equals(primaryExplanation.trim(), ignoreCase = true)) sec else null
+        val cleanPairedDet = com.example.ui.ssc.dedupeExplanationDetail(paired.explanation, paired.detail)
+        val sec = listOf(paired.explanation.trim(), cleanPairedDet).filter(String::isNotBlank).joinToString(" • ").trim()
+        val nSec = com.example.ui.ssc.normExpText(sec)
+        val nPrim = com.example.ui.ssc.normExpText(primaryExplanation)
+        return if (sec.isNotBlank() && nSec != nPrim) sec else null
     }
 
     fun translateQuestionById(qid: String, silent: Boolean = false) {

@@ -140,6 +140,81 @@ fun SscLevelBadge(level: String, modifier: Modifier = Modifier) {
  * Every question in the 11,181-question bank displays Level, Why Correct, Concept/Detail,
  * Trick/Smart Hook, Current/2025-26 Exam Link, and Related Chapter Facts instantly offline.
  */
+internal fun normExpText(raw: String): String =
+    raw.lowercase()
+        .replace(Regex("[\\s।.,;:!?—–\\-()\"'“”‘’•·]+"), " ")
+        .trim()
+
+internal fun dedupeExplanationDetail(explanation: String, detail: String): String {
+    val e = explanation.trim()
+    var d = detail.trim()
+    if (d.isEmpty()) return ""
+    if (e.isNotEmpty()) {
+        val eClean = e.trimEnd('।', '.', ' ', '\n', '\t')
+        when {
+            d.startsWith(e, ignoreCase = true) ->
+                d = d.substring(e.length).trimStart('।', '.', ' ', '\n', '\t', '—', '-', '–')
+            eClean.isNotEmpty() && d.startsWith(eClean, ignoreCase = true) ->
+                d = d.substring(eClean.length).trimStart('।', '.', ' ', '\n', '\t', '—', '-', '–')
+        }
+        if (d.startsWith("(") && d.endsWith(")")) {
+            var depth = 0
+            var balancedOuter = true
+            for (i in d.indices) {
+                if (d[i] == '(') depth++ else if (d[i] == ')') depth--
+                if (depth == 0 && i < d.lastIndex) {
+                    balancedOuter = false
+                    break
+                }
+            }
+            if (balancedOuter) d = d.substring(1, d.length - 1).trim()
+        }
+        val ne = normExpText(e)
+        val nd = normExpText(d)
+        if (nd.isEmpty() || (ne.isNotEmpty() && (nd == ne || (nd.length >= 10 && ne.contains(nd))))) {
+            return ""
+        }
+        val parts = d.split(Regex("(?<=[।.!?])\\s+|\\n+")).map(String::trim).filter(String::isNotEmpty)
+        if (parts.isNotEmpty()) {
+            val np0 = normExpText(parts[0])
+            if (np0.length >= 10 && (np0 == ne || ne.contains(np0))) {
+                d = parts.drop(1).joinToString(" ").trim()
+            }
+        }
+    }
+    val seen = mutableSetOf<String>()
+    val kept = mutableListOf<String>()
+    for (line in d.split('\n')) {
+        val segs = line.split(Regex("(?<=[।.!?])\\s+")).map(String::trim).filter(String::isNotEmpty)
+        val keptLine = mutableListOf<String>()
+        for (seg in segs) {
+            val ns = normExpText(seg)
+            if (ns.length >= 14) {
+                if (seen.add(ns)) keptLine.add(seg)
+            } else {
+                keptLine.add(seg)
+            }
+        }
+        if (keptLine.isNotEmpty()) kept.add(keptLine.joinToString(" "))
+    }
+    return kept.joinToString("\n").trim()
+}
+
+internal fun dedupeExplanationExtra(extra: String, explanation: String, detail: String): String {
+    val x = extra.trim()
+    if (x.isEmpty()) return ""
+    val nx = normExpText(x)
+    if (nx.isEmpty()) return ""
+    val ne = normExpText(explanation)
+    val nd = normExpText(detail)
+    if ((ne.isNotEmpty() && (nx == ne || (nx.length >= 12 && ne.contains(nx)))) ||
+        (nd.isNotEmpty() && (nx == nd || (nx.length >= 12 && nd.contains(nx))))
+    ) {
+        return ""
+    }
+    return x
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SscAiExplainPanel(
@@ -172,8 +247,14 @@ fun SscAiExplainPanel(
 ) {
     val activeCard = if (activeDepth == "deep") cachedDeep else cachedSimple
     val isLoading = if (activeDepth == "deep") isLoadingDeep else isLoadingSimple
-    val hasPreloadedNotes = preloadedExplanation.isNotBlank() || preloadedDetail.isNotBlank() ||
-        preloadedExtra.isNotBlank() || !secondaryExplanation.isNullOrBlank() || correctAnswer.isNotBlank()
+    val cleanDetail = remember(preloadedExplanation, preloadedDetail) {
+        dedupeExplanationDetail(preloadedExplanation, preloadedDetail)
+    }
+    val cleanExtra = remember(preloadedExtra, preloadedExplanation, cleanDetail) {
+        dedupeExplanationExtra(preloadedExtra, preloadedExplanation, cleanDetail)
+    }
+    val hasPreloadedNotes = preloadedExplanation.isNotBlank() || cleanDetail.isNotBlank() ||
+        cleanExtra.isNotBlank() || !secondaryExplanation.isNullOrBlank() || correctAnswer.isNotBlank()
     val clipboard = LocalClipboardManager.current
     val showingPreloadedQuick = activeDepth != "deep" && cachedSimple == null && !isLoadingSimple
 
@@ -269,8 +350,8 @@ fun SscAiExplainPanel(
                                     listOf(
                                         correctAnswer.takeIf(String::isNotBlank)?.let { "Ans: $it" }.orEmpty(),
                                         preloadedExplanation,
-                                        preloadedDetail,
-                                        preloadedExtra
+                                        cleanDetail,
+                                        cleanExtra
                                     ).filter(String::isNotBlank).joinToString("\n")
                                 }
                                 if (copyText.isNotBlank()) clipboard.setText(AnnotatedString(copyText))
@@ -425,14 +506,14 @@ fun SscAiExplainPanel(
                                 )
                             }
                         }
-                        if (preloadedDetail.isNotBlank() && !preloadedDetail.equals(headline, ignoreCase = true)) {
+                        if (cleanDetail.isNotBlank()) {
                             Text(
-                                text = preloadedDetail,
+                                text = cleanDetail,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        val hookText = preloadedExtra.ifBlank { smartHook }
+                        val hookText = cleanExtra.ifBlank { smartHook }
                         if (hookText.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -523,7 +604,9 @@ fun SscAiExplainPanel(
                         }
                     }
 
-                    if (activeCard.correctReason.isNotBlank()) {
+                    val showCorrectReason = activeCard.correctReason.isNotBlank() &&
+                        normExpText(activeCard.correctReason) != normExpText(activeCard.oneLiner)
+                    if (showCorrectReason) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "Kyun sahi hai?",

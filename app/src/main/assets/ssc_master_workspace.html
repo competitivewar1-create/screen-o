@@ -925,8 +925,9 @@ function secExpText(c){
   const t=getPair(c.id);
   if(!t)return '';
   const prim=String(c.q.e||c.q.d||'').trim().toLowerCase();
-  const sec=[t.e,t.d].filter(Boolean).join(' · ').trim();
-  return (sec&&sec.toLowerCase()!==prim)?sec:'';
+  const tDet=formatDetailExp(t.e,t.d);
+  const sec=[t.e,tDet].filter(Boolean).join(' · ').trim();
+  return (sec&&normExpTxt(sec)!==normExpTxt(prim))?sec:'';
 }
 function trBtnHtml(id){
   if(hasPair(id))return '';
@@ -1345,15 +1346,40 @@ function qOverInkHtml(inkKey,innerHtml){
       +(arr.length?'<button onclick="overInkUndo(\''+inkKey+'\')">↩️ Undo</button><button onclick="overInkClear(\''+inkKey+'\')">🗑️ साफ़</button>':'')
       +'</div>':'');
 }
+function normExpTxt(t){return String(t||'').toLowerCase().replace(/[\s।.,;:!?—–\-()"'“”‘’•·]+/g,' ').trim();}
 function formatDetailExp(e,d){
-  let dt=(d||'').trim(), et=(e||'').trim();
+  let dt=String(d||'').trim(), et=String(e||'').trim();
   if(!dt)return '';
   if(et){
     const eClean=et.replace(/[।.\s]+$/,'');
-    if(dt.startsWith(et))dt=dt.slice(et.length).replace(/^[।\s\n]+/,'');
-    else if(eClean&&dt.startsWith(eClean))dt=dt.slice(eClean.length).replace(/^[।\s\n]+/,'');
+    const dtLo=dt.toLowerCase(), etLo=et.toLowerCase(), ecLo=eClean.toLowerCase();
+    if(dtLo.startsWith(etLo))dt=dt.slice(et.length).replace(/^[।.\s\n—–\-]+/,'');
+    else if(ecLo&&dtLo.startsWith(ecLo))dt=dt.slice(eClean.length).replace(/^[।.\s\n—–\-]+/,'');
+    if(dt.startsWith('(')&&dt.endsWith(')')){
+      let dep=0,bal=true;
+      for(let i=0;i<dt.length;i++){if(dt[i]==='(')dep++;else if(dt[i]===')')dep--;if(dep===0&&i<dt.length-1){bal=false;break;}}
+      if(bal)dt=dt.slice(1,-1).trim();
+    }
+    const ne=normExpTxt(et), nd=normExpTxt(dt);
+    if(!nd||(ne&&(nd===ne||(nd.length>=10&&ne.includes(nd)))))return '';
+    const parts=dt.split(/(?<=[।.!?])\s+|\n+/).map(x=>x.trim()).filter(Boolean);
+    if(parts.length){const np0=normExpTxt(parts[0]);if(np0.length>=10&&(np0===ne||ne.includes(np0)))dt=parts.slice(1).join(' ').trim();}
   }
-  return dt;
+  const seen=new Set(), kept=[];
+  dt.split('\n').forEach(ln=>{
+    const segs=ln.split(/(?<=[।.!?])\s+/).map(x=>x.trim()).filter(Boolean);
+    const kl=[];
+    segs.forEach(sg=>{const ns=normExpTxt(sg);if(ns.length>=14){if(!seen.has(ns)){seen.add(ns);kl.push(sg);}}else kl.push(sg);});
+    if(kl.length)kept.push(kl.join(' '));
+  });
+  return kept.join('\n').trim();
+}
+function dedupeExtraExp(x,e,d){
+  const xt=String(x||'').trim();if(!xt)return '';
+  const nx=normExpTxt(xt);if(!nx)return '';
+  const ne=normExpTxt(e), nd=normExpTxt(d);
+  if((ne&&(nx===ne||(nx.length>=12&&ne.includes(nx))))||(nd&&(nx===nd||(nx.length>=12&&nd.includes(nx)))))return '';
+  return xt;
 }
 function readCardHtml(c,num){
   const bmOn=!!bm()[c.id], kmOn=!!knowGet()[c.id], attInfo=attGet()[c.id];
@@ -4313,7 +4339,7 @@ function renderAiProCard(id,entry,fromCache){
     if(data.concept){
       h+='<div class="ai-pro-sec concept"><div class="ai-lbl">🧠 Core Concept</div><div>'+aiFmtInline(data.concept)+'</div></div>';
     }
-    if(data.whyCorrect){
+    if(data.whyCorrect&&normExpTxt(data.whyCorrect)!==normExpTxt(data.concept)){
       h+='<div class="ai-pro-sec why"><div class="ai-lbl">✅ सही उत्तर क्यों?</div><div>'+aiFmtInline(data.whyCorrect)+'</div></div>';
     }
     if(data.optionsBreakdown&&data.optionsBreakdown.length){
@@ -4366,10 +4392,10 @@ function renderSavedAiCardHtml(id){
   const srcIsHi=hasDev(c.q&&c.q.p||'');
   const ePrim=String((c.q&&c.q.e)||'').trim();
   const dPrim=formatDetailExp(c.q.e,c.q.d);
-  const xPrim=String((c.q&&c.q.x)||'').trim();
+  const xPrim=dedupeExtraExp((c.q&&c.q.x)||'',ePrim,dPrim);
   const ePair=pair?String(pair.e||'').trim():'';
-  const dPair=pair?String(pair.d||'').trim():'';
-  const xPair=pair?String(pair.x||'').trim():'';
+  const dPair=pair?formatDetailExp(ePair,pair.d||''):'';
+  const xPair=pair?dedupeExtraExp(pair.x||'',ePair,dPair):'';
   const pickTxt=(prim,sec)=>{
     if(!sec||sec.toLowerCase()===prim.toLowerCase())return {main:prim,sub:''};
     if(LG==='en')return {main:srcIsHi?sec:prim,sub:''};
