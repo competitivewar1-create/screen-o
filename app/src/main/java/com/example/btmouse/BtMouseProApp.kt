@@ -9,25 +9,36 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -179,6 +190,58 @@ fun BtMouseProApp(viewModel: BtMouseViewModel) {
                     onSelectTab = viewModel::selectTab,
                 )
 
+                if (
+                    settings.hidProfileMode == HidProfileMode.PURE_GAMEPAD &&
+                    selectedTab != MouseTab.GAME &&
+                    selectedTab != MouseTab.PAIR
+                ) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = BtPalette.AmberContainer,
+                        border = BorderStroke(1.dp, BtPalette.AmberWarn.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Pure Gamepad mode active",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = BtPalette.AmberWarn,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = BtPalette.SurfaceRaised,
+                                border = BorderStroke(1.dp, BtPalette.AmberWarn.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.setHidProfileMode(HidProfileMode.COMBO) }
+                                    .testTag("switch_to_combo_banner"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                ) {
+                                    Text(
+                                        text = "Use Combo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BtPalette.TextPrimary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -237,6 +300,7 @@ fun BtMouseProApp(viewModel: BtMouseViewModel) {
                         onRecenterSteer = viewModel::recenterSteer,
                         onManualWheelSteer = viewModel::setManualWheelSteer,
                         onToggleFullscreen = viewModel::setGamepadFullscreen,
+                        onSetHidProfileMode = viewModel::setHidProfileMode,
                         onReleaseAll = viewModel::resetGamepadInputs,
                     )
 

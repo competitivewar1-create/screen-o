@@ -23,6 +23,10 @@ class MouseSettingsStore(context: Context) {
         hapticFeedback = prefs.getBoolean(KEY_HAPTICS, true),
         volumeKeysScroll = prefs.getBoolean(KEY_VOLUME_SCROLL, true),
         blackoutScrollOnly = prefs.getBoolean(KEY_BLACKOUT_SCROLL_ONLY, true),
+        hidProfileMode = when (prefs.getString(KEY_HID_PROFILE_MODE, HidProfileMode.COMBO.id)) {
+            HidProfileMode.PURE_GAMEPAD.id -> HidProfileMode.PURE_GAMEPAD
+            else -> HidProfileMode.COMBO
+        },
     )
 
     fun update(transform: (MouseSettings) -> MouseSettings) {
@@ -40,6 +44,7 @@ class MouseSettingsStore(context: Context) {
             .putBoolean(KEY_HAPTICS, next.hapticFeedback)
             .putBoolean(KEY_VOLUME_SCROLL, next.volumeKeysScroll)
             .putBoolean(KEY_BLACKOUT_SCROLL_ONLY, next.blackoutScrollOnly)
+            .putString(KEY_HID_PROFILE_MODE, next.hidProfileMode.id)
             .apply()
     }
 
@@ -56,5 +61,6 @@ class MouseSettingsStore(context: Context) {
         private const val KEY_HAPTICS = "haptics"
         private const val KEY_VOLUME_SCROLL = "volume_scroll"
         private const val KEY_BLACKOUT_SCROLL_ONLY = "blackout_scroll_only"
+        private const val KEY_HID_PROFILE_MODE = "hid_profile_mode"
     }
 }

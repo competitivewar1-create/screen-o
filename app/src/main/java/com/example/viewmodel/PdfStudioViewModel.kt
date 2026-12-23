@@ -31,10 +31,12 @@ import com.example.model.PdfReadingTheme
 import com.example.model.PenStyle
 import com.example.model.ShapeType
 import com.example.model.TextDraftState
+import com.example.platform.ShapeRecognitionEngine
 import com.example.ui.theme.StudioVermilion
 import com.example.util.PdfExportResult
 import com.example.util.PdfUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -139,11 +141,14 @@ class PdfStudioViewModel(
     private var eraseBatchPreSnapshot: List<DrawingElement>? = null
     private var readingModeBeforeAnnotate: PdfReadingMode? = null
     private var maxUndoSteps = 30
+    private var activePageLoadJob: Job? = null
+    private var activePageLoadToken: Long = 0L
     val defaultLayers = listOf(CanvasLayer(id = 1L, name = "Annotations"))
 
     companion object {
         private const val MIN_ZOOM = 0.25f
         private const val MAX_ZOOM = 8.0f
+        private const val MAX_CACHED_PAGES = 16
 
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -230,6 +235,9 @@ class PdfStudioViewModel(
             eraseBatchUndoPushed = false
             eraseBatchPage = null
             eraseBatchPreSnapshot = null
+            activePageLoadJob?.cancel()
+            activePageLoadToken++
+            loadingPagesInFlight.clear()
             _uiState.update { current ->
                 current.copy(
                     documentId = entity.id,
@@ -237,6 +245,7 @@ class PdfStudioViewModel(
                     filePath = entity.filePath,
                     pageCount = entity.pageCount,
                     currentPageIndex = startPage,
+                    renderedPagePhoto = null,
                     annotationsByPage = decodedMap,
                     bookmarks = decodedBookmarks,
                     readingMode = restoredMode,
@@ -252,7 +261,7 @@ class PdfStudioViewModel(
                     eraserCursorWorld = null
                 )
             }
-            loadPageBitmap(entity.filePath, startPage)
+            requestLoadPageBitmap(entity.filePath, startPage)
             onLoaded(true)
         }
     }
@@ -263,10 +272,15 @@ class PdfStudioViewModel(
         val clamped = index.coerceIn(0, state.pageCount - 1)
         if (clamped == state.currentPageIndex) return
         val cached = state.renderedPagesCache[clamped]
+        activePageLoadJob?.cancel()
+        activePageLoadToken++
+        eraseBatchUndoPushed = false
+        eraseBatchPage = null
+        eraseBatchPreSnapshot = null
         _uiState.update {
             it.copy(
                 currentPageIndex = clamped,
-                renderedPagePhoto = cached ?: it.renderedPagePhoto,
+                renderedPagePhoto = cached,
                 activeElement = null,
                 pendingTextDraft = null,
                 eraserCursorWorld = null,
@@ -275,9 +289,7 @@ class PdfStudioViewModel(
         }
         persistCurrentPdf()
         if (cached == null) {
-            viewModelScope.launch {
-                loadPageBitmap(state.filePath, clamped)
-            }
+            requestLoadPageBitmap(state.filePath, clamped)
         } else {
             fitPageToViewport()
         }
@@ -316,8 +328,14 @@ class PdfStudioViewModel(
         persistCurrentPdf()
         if (mode == PdfReadingMode.SINGLE_PAGE) {
             val s = _uiState.value
-            if (s.filePath.isNotBlank() && s.renderedPagesCache[s.currentPageIndex] == null) {
-                viewModelScope.launch { loadPageBitmap(s.filePath, s.currentPageIndex) }
+            if (s.filePath.isNotBlank()) {
+                val cached = s.renderedPagesCache[s.currentPageIndex]
+                if (cached != null) {
+                    _uiState.update { it.copy(renderedPagePhoto = cached, isLoadingPage = false) }
+                    fitPageToViewport()
+                } else {
+                    requestLoadPageBitmap(s.filePath, s.currentPageIndex)
+                }
             }
         }
     }
@@ -333,8 +351,17 @@ class PdfStudioViewModel(
         setReadingTheme(next)
     }
 
-    fun toggleAnnotateMode(enabled: Boolean = !_uiState.value.isAnnotateMode) {
+    fun toggleAnnotateMode(
+        enabled: Boolean = !_uiState.value.isAnnotateMode,
+        targetPageIndex: Int? = null,
+    ) {
         val state = _uiState.value
+        val desiredPage = if (targetPageIndex != null && state.pageCount > 0) {
+            targetPageIndex.coerceIn(0, state.pageCount - 1)
+        } else {
+            state.currentPageIndex
+        }
+        val pageChanged = desiredPage != state.currentPageIndex
         val targetReadingMode = if (enabled) {
             if (!state.isAnnotateMode) {
                 readingModeBeforeAnnotate = state.readingMode
@@ -345,23 +372,32 @@ class PdfStudioViewModel(
             readingModeBeforeAnnotate = null
             restored
         }
+        val cachedForDesired = if (enabled) state.renderedPagesCache[desiredPage] else null
+        eraseBatchUndoPushed = false
+        eraseBatchPage = null
+        eraseBatchPreSnapshot = null
+        if (enabled && pageChanged) {
+            activePageLoadJob?.cancel()
+            activePageLoadToken++
+        }
         _uiState.update {
             it.copy(
+                currentPageIndex = desiredPage,
                 isAnnotateMode = enabled,
                 readingMode = targetReadingMode,
+                renderedPagePhoto = if (enabled) cachedForDesired else it.renderedPagePhoto,
+                isLoadingPage = enabled && state.filePath.isNotBlank() && cachedForDesired == null,
                 activeTool = if (enabled && it.activeTool == DrawingTool.PAN) DrawingTool.PEN else it.activeTool,
-                activeElement = if (!enabled) null else it.activeElement,
-                eraserCursorWorld = if (!enabled) null else it.eraserCursorWorld,
-                pendingTextDraft = if (!enabled) null else it.pendingTextDraft
+                activeElement = null,
+                eraserCursorWorld = null,
+                pendingTextDraft = if (!enabled || pageChanged) null else it.pendingTextDraft
             )
         }
         if (enabled && state.filePath.isNotBlank()) {
-            val cached = state.renderedPagesCache[state.currentPageIndex]
-            if (cached != null) {
-                _uiState.update { it.copy(renderedPagePhoto = cached, isLoadingPage = false) }
+            if (cachedForDesired != null) {
                 fitPageToViewport()
             } else {
-                viewModelScope.launch { loadPageBitmap(state.filePath, state.currentPageIndex) }
+                requestLoadPageBitmap(state.filePath, desiredPage)
             }
         } else if (!enabled) {
             persistCurrentPdf()
@@ -446,12 +482,18 @@ class PdfStudioViewModel(
                     } else null
                     _uiState.update { current ->
                         if (current.filePath == state.filePath) {
+                            val updatedCache = prunePageCache(
+                                cache = current.renderedPagesCache + (pageIndex to photo),
+                                preservePage = current.currentPageIndex
+                            )
+                            val updatedPhoto = if (current.currentPageIndex == pageIndex && current.renderedPagePhoto == null) {
+                                photo
+                            } else current.renderedPagePhoto
                             current.copy(
-                                renderedPagesCache = current.renderedPagesCache + (pageIndex to photo),
+                                renderedPagesCache = updatedCache,
                                 cropBoundsByPage = if (cropRect != null) current.cropBoundsByPage + (pageIndex to cropRect) else current.cropBoundsByPage,
-                                renderedPagePhoto = if (current.currentPageIndex == pageIndex && current.renderedPagePhoto == null) {
-                                    photo
-                                } else current.renderedPagePhoto
+                                renderedPagePhoto = updatedPhoto,
+                                isLoadingPage = if (current.currentPageIndex == pageIndex && updatedPhoto != null) false else current.isLoadingPage
                             )
                         } else current
                     }
@@ -460,6 +502,16 @@ class PdfStudioViewModel(
                 loadingPagesInFlight.remove(pageIndex)
             }
         }
+    }
+
+    private fun prunePageCache(
+        cache: Map<Int, OverlayPhoto>,
+        preservePage: Int,
+    ): Map<Int, OverlayPhoto> {
+        if (cache.size <= MAX_CACHED_PAGES) return cache
+        val sortedByDistance = cache.keys.sortedBy { kotlin.math.abs(it - preservePage) }
+        val keepKeys = sortedByDistance.take(MAX_CACHED_PAGES).toSet()
+        return cache.filterKeys { it in keepKeys }
     }
 
     fun loadThumbnails() {
@@ -484,7 +536,16 @@ class PdfStudioViewModel(
         }
     }
 
-    private suspend fun loadPageBitmap(filePath: String, pageIndex: Int) {
+    private fun requestLoadPageBitmap(filePath: String, pageIndex: Int) {
+        if (filePath.isBlank()) return
+        val token = ++activePageLoadToken
+        activePageLoadJob?.cancel()
+        activePageLoadJob = viewModelScope.launch {
+            loadPageBitmap(filePath, pageIndex, token)
+        }
+    }
+
+    private suspend fun loadPageBitmap(filePath: String, pageIndex: Int, token: Long) {
         val rendered = PdfUtils.renderPdfPage(filePath, pageIndex)
         val photo = rendered?.let { r ->
             val worldW = PdfUtils.PDF_PAGE_WORLD_WIDTH
@@ -498,14 +559,26 @@ class PdfStudioViewModel(
                 isVisible = true
             )
         }
-        _uiState.update {
-            it.copy(
-                renderedPagePhoto = photo,
-                renderedPagesCache = if (photo != null) it.renderedPagesCache + (pageIndex to photo) else it.renderedPagesCache,
-                isLoadingPage = false
-            )
+        var shouldFit = false
+        _uiState.update { current ->
+            if (current.filePath != filePath) return@update current
+            val updatedCache = if (photo != null) {
+                prunePageCache(current.renderedPagesCache + (pageIndex to photo), current.currentPageIndex)
+            } else {
+                current.renderedPagesCache
+            }
+            if (token == activePageLoadToken && current.currentPageIndex == pageIndex) {
+                shouldFit = photo != null
+                current.copy(
+                    renderedPagePhoto = photo,
+                    renderedPagesCache = updatedCache,
+                    isLoadingPage = false
+                )
+            } else {
+                current.copy(renderedPagesCache = updatedCache)
+            }
         }
-        fitPageToViewport()
+        if (shouldFit) fitPageToViewport()
     }
 
     fun onViewportSized(size: IntSize) {
@@ -757,6 +830,50 @@ class PdfStudioViewModel(
         _uiState.update { it.copy(activeElement = updated) }
     }
 
+    fun straightenActiveStroke() {
+        _uiState.update { state ->
+            val stroke = state.activeElement as? DrawingElement.InkStroke ?: return@update state
+            if (stroke.isLaser || stroke.points.size < 2) return@update state
+            val recognized = ShapeRecognitionEngine.recognizeDrawnShape(stroke.points)
+            val shape = if (recognized != null) {
+                DrawingElement.ShapeElement(
+                    id = stroke.id,
+                    layerId = stroke.layerId,
+                    shapeType = recognized.shapeType,
+                    start = recognized.start,
+                    end = recognized.end,
+                    colorArgb = stroke.colorArgb,
+                    strokeWidth = stroke.strokeWidth,
+                    alpha = stroke.alpha,
+                    isFilled = false,
+                    isDashed = stroke.isDashed,
+                    linePattern = stroke.linePattern
+                )
+            } else {
+                val start = stroke.points.first()
+                val end = if (state.angleSnap15) {
+                    DrawingGeometry.snap15Degrees(start, stroke.points.last())
+                } else {
+                    stroke.points.last()
+                }
+                DrawingElement.ShapeElement(
+                    id = stroke.id,
+                    layerId = stroke.layerId,
+                    shapeType = ShapeType.LINE,
+                    start = start,
+                    end = end,
+                    colorArgb = stroke.colorArgb,
+                    strokeWidth = stroke.strokeWidth,
+                    alpha = stroke.alpha,
+                    isFilled = false,
+                    isDashed = stroke.isDashed,
+                    linePattern = stroke.linePattern
+                )
+            }
+            state.copy(activeElement = shape)
+        }
+    }
+
     fun finishStrokeOrErase() {
         val state = _uiState.value
         if (state.activeTool == DrawingTool.ERASER) {
@@ -944,7 +1061,13 @@ class PdfStudioViewModel(
                 this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
             }
             val annMap = state.annotationsByPage.toMutableMap().apply { this[page] = undo.last() }
-            state.copy(annotationsByPage = annMap, pageUndoStacks = undoMap, pageRedoStacks = redoMap)
+            state.copy(
+                annotationsByPage = annMap,
+                pageUndoStacks = undoMap,
+                pageRedoStacks = redoMap,
+                activeElement = null,
+                eraserCursorWorld = null
+            )
         }
         persistCurrentPdf()
     }
@@ -960,7 +1083,13 @@ class PdfStudioViewModel(
                 this[page] = (this[page].orEmpty() + listOf(currentList)).takeLast(maxUndoSteps)
             }
             val annMap = state.annotationsByPage.toMutableMap().apply { this[page] = redo.last() }
-            state.copy(annotationsByPage = annMap, pageUndoStacks = undoMap, pageRedoStacks = redoMap)
+            state.copy(
+                annotationsByPage = annMap,
+                pageUndoStacks = undoMap,
+                pageRedoStacks = redoMap,
+                activeElement = null,
+                eraserCursorWorld = null
+            )
         }
         persistCurrentPdf()
     }

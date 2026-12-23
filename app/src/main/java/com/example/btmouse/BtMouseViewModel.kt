@@ -62,7 +62,7 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
     private var lastSteerSentMs = 0L
 
     init {
-        hidController.start()
+        hidController.start(settings.value.hidProfileMode)
         motionEngine.updateTuning(settings.value)
         viewModelScope.launch {
             settings.collect { current ->
@@ -284,10 +284,31 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
         if (!nextEnabled) hidController.sendGamepadReport(next)
     }
 
+    fun setHidProfileMode(mode: HidProfileMode) {
+        if (settings.value.hidProfileMode == mode) return
+        settingsStore.update { it.copy(hidProfileMode = mode) }
+        if (mode == HidProfileMode.PURE_GAMEPAD) {
+            val cur = _gamepadState.value
+            if (cur.steerMode == SteerMode.ARROWS || cur.steerMode == SteerMode.WASD) {
+                _gamepadState.value = cur.copy(
+                    steerMode = SteerMode.BOTH,
+                    hat = GamepadHat.NEUTRAL,
+                    leftX = 0f,
+                )
+            }
+        }
+        hidController.setProfileMode(mode)
+    }
+
     fun cycleSteerMode() {
-        val modes = SteerMode.entries
+        val modes = if (settings.value.hidProfileMode == HidProfileMode.PURE_GAMEPAD) {
+            listOf(SteerMode.BOTH, SteerMode.STICK, SteerMode.DPAD)
+        } else {
+            SteerMode.entries
+        }
         val cur = _gamepadState.value
-        val nextMode = modes[(modes.indexOf(cur.steerMode) + 1) % modes.size]
+        val curIdx = modes.indexOf(cur.steerMode).let { if (it < 0) 0 else it }
+        val nextMode = modes[(curIdx + 1) % modes.size]
         val cleared = cur.copy(
             steerMode = nextMode,
             hat = GamepadHat.NEUTRAL,
@@ -356,6 +377,10 @@ class BtMouseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun dispatchGamepadOrKeyboard(state: GamepadState) {
+        if (settings.value.hidProfileMode == HidProfileMode.PURE_GAMEPAD) {
+            hidController.sendGamepadReport(state)
+            return
+        }
         when (state.steerMode) {
             SteerMode.ARROWS, SteerMode.WASD -> {
                 val isArrows = state.steerMode == SteerMode.ARROWS

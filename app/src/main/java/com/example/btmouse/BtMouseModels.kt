@@ -60,6 +60,11 @@ enum class SteerMode(val label: String) {
     DPAD("D-Pad Only"),
 }
 
+enum class HidProfileMode(val id: String, val label: String) {
+    COMBO("combo", "Combo (Mouse+KB+GP)"),
+    PURE_GAMEPAD("pure_gamepad", "Pure Gamepad"),
+}
+
 @Immutable
 data class GamepadState(
     val buttons: Int = 0,
@@ -128,6 +133,7 @@ data class MouseSettings(
     val hapticFeedback: Boolean = true,
     val volumeKeysScroll: Boolean = true,
     val blackoutScrollOnly: Boolean = true,
+    val hidProfileMode: HidProfileMode = HidProfileMode.COMBO,
 )
 
 @Immutable

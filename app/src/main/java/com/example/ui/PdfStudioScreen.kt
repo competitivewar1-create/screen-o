@@ -631,8 +631,6 @@ fun PdfEditorScreen(
     var showShortcutRing by remember { mutableStateOf(false) }
     var shortcutRingAnchor by remember { mutableStateOf<Offset?>(null) }
     var containerRootOrigin by remember { mutableStateOf(Offset.Zero) }
-    var pendingAutoFullscreen by remember { mutableStateOf(false) }
-    var lastAnnotationCompletedToken by remember { mutableIntStateOf(0) }
 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = uiState.currentPageIndex.coerceAtLeast(0))
     var continuousZoom by remember { mutableFloatStateOf(1f) }
@@ -648,20 +646,6 @@ fun PdfEditorScreen(
     val composeThemeFilter = remember(androidThemeFilter) {
         androidThemeFilter?.asComposeColorFilter()
     }
-
-    val hasBlockingOverlay = activePopover != ActivePopover.NONE ||
-        showShortcutRing ||
-        showOverflowMenu ||
-        showClearDialog ||
-        showExportDialog ||
-        showPageToolsDialog ||
-        showInsertNotePageDialog ||
-        showJumpDialog ||
-        showThumbnailsSheet ||
-        showBookmarksSheet ||
-        uiState.pendingTextDraft != null
-    val latestHasBlockingOverlay by rememberUpdatedState(hasBlockingOverlay)
-    val latestIsAnnotateMode by rememberUpdatedState(uiState.isAnnotateMode)
 
     // Sync Android system bars with Focus/Fullscreen mode and restore on screen exit
     LaunchedEffect(isUiHidden, activity) {
@@ -680,16 +664,6 @@ fun PdfEditorScreen(
             WindowCompat.getInsetsController(window, window.decorView)
                 .show(WindowInsetsCompat.Type.systemBars())
         }
-    }
-
-    // Automatically enter fullscreen shortly after finishing an annotation stroke/erase/comment
-    LaunchedEffect(pendingAutoFullscreen, lastAnnotationCompletedToken) {
-        if (!pendingAutoFullscreen) return@LaunchedEffect
-        delay(1600L)
-        if (pendingAutoFullscreen && latestIsAnnotateMode && !latestHasBlockingOverlay) {
-            isUiHidden = true
-        }
-        pendingAutoFullscreen = false
     }
 
     // Keep continuous scroll aligned to the page when returning from Annotate mode
@@ -734,15 +708,7 @@ fun PdfEditorScreen(
     }
 
     fun togglePopover(target: ActivePopover) {
-        pendingAutoFullscreen = false
         activePopover = if (activePopover == target) ActivePopover.NONE else target
-    }
-
-    fun scheduleAutoFullscreenAfterAnnotation() {
-        if (uiState.isAnnotateMode && !isUiHidden && uiState.activeTool != DrawingTool.PAN) {
-            pendingAutoFullscreen = true
-            lastAnnotationCompletedToken++
-        }
     }
 
     fun jumpAndScrollToPage(pageIdx: Int) {
@@ -809,26 +775,37 @@ fun PdfEditorScreen(
                         val cropBounds = if (uiState.isSmartCropEnabled) uiState.cropBoundsByPage[pageIdx] else null
                         val pageElements = uiState.annotationsByPage[pageIdx].orEmpty()
                         val isBookmarked = uiState.bookmarks.any { it.pageIndex == pageIdx }
-                        val croppedBitmap = remember(cachedPhoto, cropBounds) {
+                        val cropRegion = remember(cachedPhoto, cropBounds) {
                             if (cachedPhoto != null && cropBounds != null &&
                                 (cropBounds.left > 0.01f || cropBounds.top > 0.01f || cropBounds.right < 0.99f || cropBounds.bottom < 0.99f)
                             ) {
                                 val src = cachedPhoto.bitmap
-                                val cx = (cropBounds.left * src.width).roundToInt().coerceIn(0, src.width - 2)
-                                val cy = (cropBounds.top * src.height).roundToInt().coerceIn(0, src.height - 2)
-                                val cw = ((cropBounds.width() * src.width).roundToInt()).coerceIn(2, src.width - cx)
-                                val ch = ((cropBounds.height() * src.height).roundToInt()).coerceIn(2, src.height - cy)
-                                android.graphics.Bitmap.createBitmap(src, cx, cy, cw, ch).asImageBitmap()
+                                val cx = (cropBounds.left * src.width).roundToInt().coerceIn(0, (src.width - 2).coerceAtLeast(0))
+                                val cy = (cropBounds.top * src.height).roundToInt().coerceIn(0, (src.height - 2).coerceAtLeast(0))
+                                val cw = (cropBounds.width() * src.width).roundToInt().coerceIn(2, (src.width - cx).coerceAtLeast(2))
+                                val ch = (cropBounds.height() * src.height).roundToInt().coerceIn(2, (src.height - cy).coerceAtLeast(2))
+                                val bmp = android.graphics.Bitmap.createBitmap(src, cx, cy, cw, ch).asImageBitmap()
+                                Pair(
+                                    bmp,
+                                    android.graphics.RectF(
+                                        cx.toFloat() / src.width.coerceAtLeast(1),
+                                        cy.toFloat() / src.height.coerceAtLeast(1),
+                                        (cx + cw).toFloat() / src.width.coerceAtLeast(1),
+                                        (cy + ch).toFloat() / src.height.coerceAtLeast(1)
+                                    )
+                                )
                             } else {
-                                cachedPhoto?.imageBitmap
+                                cachedPhoto?.imageBitmap?.let { it to android.graphics.RectF(0f, 0f, 1f, 1f) }
                             }
                         }
+                        val croppedBitmap = cropRegion?.first
+                        val appliedCrop = cropRegion?.second
                         val aspect = if (cachedPhoto != null && cachedPhoto.worldHeight > 0f) {
                             val rawAspect = cachedPhoto.worldWidth / cachedPhoto.worldHeight
-                            val cropRatio = if (cropBounds != null && cropBounds.height() > 0.1f) {
-                                cropBounds.width() / cropBounds.height()
+                            val cropRatio = if (appliedCrop != null && appliedCrop.height() > 0.1f) {
+                                appliedCrop.width() / appliedCrop.height()
                             } else 1f
-                            (rawAspect * cropRatio).coerceIn(0.45f, 2.0f)
+                            (rawAspect * cropRatio).coerceIn(0.25f, 4.0f)
                         } else {
                             0.72f
                         }
@@ -851,13 +828,11 @@ fun PdfEditorScreen(
                                 .pointerInput(pageIdx, settings.penShortcutRingEnabled) {
                                     detectTapGestures(
                                         onTap = {
-                                            pendingAutoFullscreen = false
                                             activePopover = ActivePopover.NONE
                                             isUiHidden = !isUiHidden
                                         },
                                         onLongPress = { localOffset ->
                                             if (settings.penShortcutRingEnabled) {
-                                                pendingAutoFullscreen = false
                                                 activePopover = ActivePopover.NONE
                                                 viewModel.jumpToPage(pageIdx)
                                                 val rootPt = pageCoords?.localToRoot(localOffset)
@@ -894,20 +869,22 @@ fun PdfEditorScreen(
                                 // Vector Annotations Overlay scaled from PDF world width (1000f)
                                 if (pageElements.isNotEmpty() && cachedPhoto != null) {
                                     Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val fullW = if (cropBounds != null && cropBounds.width() > 0.1f) {
-                                            size.width / cropBounds.width()
+                                        val norm = appliedCrop
+                                        val fullW = if (norm != null && norm.width() > 0.1f) {
+                                            size.width / norm.width()
                                         } else size.width
-                                        val fullH = if (cropBounds != null && cropBounds.height() > 0.1f) {
-                                            size.height / cropBounds.height()
+                                        val fullH = if (norm != null && norm.height() > 0.1f) {
+                                            size.height / norm.height()
                                         } else size.height
-                                        val offsetX = if (cropBounds != null) -cropBounds.left * fullW else 0f
-                                        val offsetY = if (cropBounds != null) -cropBounds.top * fullH else 0f
-                                        val scale = fullW / PdfUtils.PDF_PAGE_WORLD_WIDTH
+                                        val offsetX = if (norm != null) -norm.left * fullW else 0f
+                                        val offsetY = if (norm != null) -norm.top * fullH else 0f
+                                        val scaleX = fullW / cachedPhoto.worldWidth.coerceAtLeast(1f)
+                                        val scaleY = fullH / cachedPhoto.worldHeight.coerceAtLeast(1f)
                                         drawIntoCanvas { canvas ->
                                             val native = canvas.nativeCanvas
                                             native.save()
                                             native.translate(offsetX + fullW / 2f, offsetY + fullH / 2f)
-                                            native.scale(scale, scale)
+                                            native.scale(scaleX, scaleY)
                                             for (el in pageElements) {
                                                 if (!(el is DrawingElement.InkStroke && el.isLaser)) {
                                                     ImageUtils.drawElementToAndroidCanvas(native, el, 1f)
@@ -929,9 +906,7 @@ fun PdfEditorScreen(
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
-                                        pendingAutoFullscreen = false
-                                        viewModel.jumpToPage(pageIdx)
-                                        viewModel.toggleAnnotateMode(true)
+                                        viewModel.toggleAnnotateMode(enabled = true, targetPageIndex = pageIdx)
                                     }
                             ) {
                                 Row(
@@ -997,28 +972,22 @@ fun PdfEditorScreen(
                     onViewportSized = viewModel::onViewportSized,
                     onPanZoom = viewModel::panAndZoom,
                     onStartStroke = { pt ->
-                        pendingAutoFullscreen = false
                         if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
                         if (uiState.isAnnotateMode) viewModel.startStrokeOrErase(pt)
                     },
                     onUpdateStrokeBatch = viewModel::updateStrokeBatch,
-                    onFinishStroke = {
-                        viewModel.finishStrokeOrErase()
-                        scheduleAutoFullscreenAfterAnnotation()
-                    },
+                    onFinishStroke = viewModel::finishStrokeOrErase,
                     onCancelStroke = viewModel::cancelActiveStroke,
+                    onTwoFingerUndo = viewModel::undo,
+                    onThreeFingerRedo = viewModel::redo,
+                    onStraightenActiveStroke = viewModel::straightenActiveStroke,
                     onStylusEraseStart = { pt ->
-                        pendingAutoFullscreen = false
                         if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
                         if (uiState.isAnnotateMode) viewModel.stylusEraseStart(pt)
                     },
                     onStylusEraseMove = viewModel::stylusEraseMove,
-                    onStylusEraseFinish = {
-                        viewModel.stylusEraseFinish()
-                        scheduleAutoFullscreenAfterAnnotation()
-                    },
+                    onStylusEraseFinish = viewModel::stylusEraseFinish,
                     onTapText = { pt ->
-                        pendingAutoFullscreen = false
                         if (activePopover != ActivePopover.NONE) activePopover = ActivePopover.NONE
                         if (uiState.isAnnotateMode) viewModel.openTextDraftAt(pt)
                     },
@@ -1030,15 +999,13 @@ fun PdfEditorScreen(
                         }
                     },
                     onOpenShortcutRing = { pt ->
-                        pendingAutoFullscreen = false
                         activePopover = ActivePopover.NONE
                         shortcutRingAnchor = pt
                         showShortcutRing = true
                     },
                     isFullscreen = isUiHidden,
-                    allowFingerLongPressMenu = true,
+                    allowFingerLongPressMenu = !uiState.isAnnotateMode || uiState.activeTool == DrawingTool.PAN,
                     onSingleTapWhenLocked = {
-                        pendingAutoFullscreen = false
                         activePopover = ActivePopover.NONE
                         isUiHidden = !isUiHidden
                     }
@@ -1090,7 +1057,6 @@ fun PdfEditorScreen(
                             icon = Icons.Default.Tune,
                             contentDescription = "Quick Point Menu",
                             onClick = {
-                                pendingAutoFullscreen = false
                                 shortcutRingAnchor = null
                                 showShortcutRing = true
                             },
@@ -1101,7 +1067,6 @@ fun PdfEditorScreen(
                             icon = Icons.Default.FullscreenExit,
                             contentDescription = stringResource(R.string.action_show_ui),
                             onClick = {
-                                pendingAutoFullscreen = false
                                 isUiHidden = false
                             },
                             testTag = "pdf_show_ui_button"
@@ -1447,40 +1412,24 @@ fun PdfEditorScreen(
                             canPrev = uiState.currentPageIndex > 0,
                             canNext = uiState.currentPageIndex < uiState.pageCount - 1,
                             onSelectTool = { tool ->
-                                pendingAutoFullscreen = false
                                 activePopover = ActivePopover.NONE
                                 viewModel.selectTool(tool)
                             },
                             onSelectUnderline = {
-                                pendingAutoFullscreen = false
                                 activePopover = ActivePopover.NONE
                                 viewModel.selectUnderlineTool()
                             },
                             onToggleShapesPopover = { togglePopover(ActivePopover.SHAPES) },
                             onToggleStrokePopover = { togglePopover(ActivePopover.STROKE_SIZE) },
                             onToggleColorPopover = { togglePopover(ActivePopover.COLOR_PALETTE) },
-                            onUndo = {
-                                pendingAutoFullscreen = false
-                                viewModel.undo()
-                            },
-                            onRedo = {
-                                pendingAutoFullscreen = false
-                                viewModel.redo()
-                            },
-                            onPrevPage = {
-                                pendingAutoFullscreen = false
-                                viewModel.previousPage()
-                            },
-                            onNextPage = {
-                                pendingAutoFullscreen = false
-                                viewModel.nextPage()
-                            },
+                            onUndo = viewModel::undo,
+                            onRedo = viewModel::redo,
+                            onPrevPage = viewModel::previousPage,
+                            onNextPage = viewModel::nextPage,
                             onDoneAnnotating = {
-                                pendingAutoFullscreen = false
                                 activePopover = ActivePopover.NONE
                                 viewModel.persistCurrentPdf()
                                 viewModel.toggleAnnotateMode(false)
-                                isUiHidden = true
                             }
                         )
                     } else {
@@ -1501,7 +1450,6 @@ fun PdfEditorScreen(
                             onPrevPage = { jumpAndScrollToPage(uiState.currentPageIndex - 1) },
                             onNextPage = { jumpAndScrollToPage(uiState.currentPageIndex + 1) },
                             onEnterAnnotate = {
-                                pendingAutoFullscreen = false
                                 viewModel.toggleAnnotateMode(true)
                             }
                         )
@@ -1885,7 +1833,6 @@ fun PdfEditorScreen(
 
     if (showShortcutRing) {
         fun activateAnnotation(selectAction: () -> Unit) {
-            pendingAutoFullscreen = false
             activePopover = ActivePopover.NONE
             if (!uiState.isAnnotateMode) {
                 viewModel.toggleAnnotateMode(true)
@@ -1914,28 +1861,13 @@ fun PdfEditorScreen(
                     StylusQuickMenuAction.CIRCLE -> activateAnnotation { viewModel.selectShape(ShapeType.OVAL) }
                     StylusQuickMenuAction.TEXT -> activateAnnotation { viewModel.selectTool(DrawingTool.TEXT) }
                     StylusQuickMenuAction.STICKER -> activateAnnotation { viewModel.selectTool(DrawingTool.STICKER) }
-                    StylusQuickMenuAction.PAN -> {
-                        pendingAutoFullscreen = false
-                        viewModel.selectTool(DrawingTool.PAN)
-                    }
-                    StylusQuickMenuAction.UNDO -> {
-                        pendingAutoFullscreen = false
-                        viewModel.undo()
-                    }
-                    StylusQuickMenuAction.REDO -> {
-                        pendingAutoFullscreen = false
-                        viewModel.redo()
-                    }
-                    StylusQuickMenuAction.TOGGLE_FULLSCREEN -> {
-                        pendingAutoFullscreen = false
-                        isUiHidden = !isUiHidden
-                    }
+                    StylusQuickMenuAction.PAN -> viewModel.selectTool(DrawingTool.PAN)
+                    StylusQuickMenuAction.UNDO -> viewModel.undo()
+                    StylusQuickMenuAction.REDO -> viewModel.redo()
+                    StylusQuickMenuAction.TOGGLE_FULLSCREEN -> isUiHidden = !isUiHidden
                     StylusQuickMenuAction.RULER -> scope.launch { snackbarHostState.showSnackbar("Ruler is available in Whiteboard & Notebook") }
                     StylusQuickMenuAction.AUTO_CORRECT -> scope.launch { snackbarHostState.showSnackbar("Auto-Correct is available in Whiteboard & Notebook") }
-                    StylusQuickMenuAction.CLEAR -> {
-                        pendingAutoFullscreen = false
-                        showClearDialog = true
-                    }
+                    StylusQuickMenuAction.CLEAR -> showClearDialog = true
                 }
             },
             onSelectTool = { tool -> activateAnnotation { viewModel.selectTool(tool) } },
@@ -1954,7 +1886,6 @@ fun PdfEditorScreen(
             draft = draft,
             onConfirm = { text, fontSize, hasBackdrop ->
                 viewModel.commitTextDraft(text, fontSize, hasBackdrop)
-                scheduleAutoFullscreenAfterAnnotation()
             },
             onDismiss = viewModel::dismissTextDraft
         )
@@ -2378,7 +2309,7 @@ private fun AdobeAnnotateBar(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onToggleColorPopover)
                     .testTag("pdf_color_button")

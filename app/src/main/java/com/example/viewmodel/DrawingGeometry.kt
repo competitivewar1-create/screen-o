@@ -235,14 +235,24 @@ internal object DrawingGeometry {
         var anyErased = false
         val survivingSegments = mutableListOf<List<Offset>>()
         var currentRun = mutableListOf<Offset>()
-        for (pt in pts) {
-            val hit = erasePoints.any { ePt -> (pt - ePt).getDistance() <= threshold }
-            if (hit) {
+        for (i in pts.indices) {
+            val pt = pts[i]
+            val vertexHit = erasePoints.any { ePt -> (pt - ePt).getDistance() <= threshold }
+            val segmentHitFromPrev = i > 0 && erasePoints.any { ePt ->
+                distanceToSegment(ePt, pts[i - 1], pt) <= threshold
+            }
+            if (vertexHit) {
                 anyErased = true
                 if (currentRun.size >= 2) {
                     survivingSegments.add(currentRun)
                 }
                 currentRun = mutableListOf()
+            } else if (segmentHitFromPrev) {
+                anyErased = true
+                if (currentRun.size >= 2) {
+                    survivingSegments.add(currentRun)
+                }
+                currentRun = mutableListOf(pt)
             } else {
                 currentRun.add(pt)
             }

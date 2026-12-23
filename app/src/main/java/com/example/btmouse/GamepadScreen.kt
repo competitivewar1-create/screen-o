@@ -99,6 +99,7 @@ fun GamepadScreen(
     onRecenterSteer: () -> Unit,
     onManualWheelSteer: (Float) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onSetHidProfileMode: (HidProfileMode) -> Unit,
     onReleaseAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -160,6 +161,7 @@ fun GamepadScreen(
             PortraitGamepadLayout(
                 state = state,
                 hidTxStatus = hidTxStatus,
+                hidProfileMode = settings.hidProfileMode,
                 hasTiltSensor = hasTiltSensor,
                 onButtonChanged = { m, p -> if (p) buzz(); onButtonChanged(m, p) },
                 onHatChanged = onHatChanged,
@@ -171,6 +173,7 @@ fun GamepadScreen(
                 onSteerSensitivityChanged = onSteerSensitivityChanged,
                 onRecenterSteer = onRecenterSteer,
                 onManualWheelSteer = onManualWheelSteer,
+                onSetHidProfileMode = onSetHidProfileMode,
                 onEnterFullscreen = { onToggleFullscreen(true) },
             )
         }
@@ -411,6 +414,7 @@ private fun LandscapeGamepadLayout(
 private fun PortraitGamepadLayout(
     state: GamepadState,
     hidTxStatus: String,
+    hidProfileMode: HidProfileMode,
     hasTiltSensor: Boolean,
     onButtonChanged: (Int, Boolean) -> Unit,
     onHatChanged: (Int) -> Unit,
@@ -422,6 +426,7 @@ private fun PortraitGamepadLayout(
     onSteerSensitivityChanged: (Float) -> Unit,
     onRecenterSteer: () -> Unit,
     onManualWheelSteer: (Float) -> Unit,
+    onSetHidProfileMode: (HidProfileMode) -> Unit,
     onEnterFullscreen: () -> Unit,
 ) {
     Column(
@@ -454,14 +459,14 @@ private fun PortraitGamepadLayout(
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "HID Gamepad & Keys (v1.2.3)",
+                            text = "BT Gamepad & Keys (v1.2.4)",
                             style = MaterialTheme.typography.titleSmall,
                             color = BtPalette.TextPrimary,
                         )
                         Text(
-                            text = "Unpair & re-pair once. For keyboard car games, switch Output to Arrows ←↑→↓ or WASD Keys.",
+                            text = "Try Pure Gamepad for racing games, or Combo for Arrows/WASD.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = BtPalette.AmberWarn,
+                            color = BtPalette.TextSecondary,
                         )
                     }
                 }
@@ -496,6 +501,12 @@ private fun PortraitGamepadLayout(
                 }
             }
         }
+
+        // Bluetooth HID Profile Mode Switcher (Combo vs Pure Gamepad)
+        HidProfileModeCard(
+            activeMode = hidProfileMode,
+            onSelectMode = onSetHidProfileMode,
+        )
 
         // Dedicated Car Driving Steering Panel (Live Wheel + Tilt + Mode + Invert + Sensitivity)
         Surface(
@@ -904,6 +915,90 @@ private fun SteeringWheelGauge(
 }
 
 @Composable
+private fun HidProfileModeCard(
+    activeMode: HidProfileMode,
+    onSelectMode: (HidProfileMode) -> Unit,
+) {
+    val isPure = activeMode == HidProfileMode.PURE_GAMEPAD
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = BtPalette.SurfaceDark,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isPure) BtPalette.EmeraldLive.copy(alpha = 0.55f) else BtPalette.BorderHairline,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (!isPure) BtPalette.CyanDim else BtPalette.SurfaceRaised,
+                    border = BorderStroke(
+                        1.dp,
+                        if (!isPure) BtPalette.CyanAccent else BtPalette.BorderHairline,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(HidProfileMode.COMBO) }
+                        .testTag("gp_profile_combo"),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(
+                            text = "Combo (Mouse+Keys)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (!isPure) BtPalette.CyanAccent else BtPalette.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isPure) BtPalette.EmeraldContainer else BtPalette.SurfaceRaised,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPure) BtPalette.EmeraldLive else BtPalette.BorderHairline,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectMode(HidProfileMode.PURE_GAMEPAD) }
+                        .testTag("gp_profile_pure"),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(
+                            text = "Pure Gamepad",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isPure) BtPalette.EmeraldLive else BtPalette.TextSecondary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = if (isPure) {
+                    "Pure Gamepad active (SUBCLASS2_GAMEPAD). Unpair & re-pair \"BT Mouse Pro Gamepad\" once in Bluetooth settings."
+                } else {
+                    "If Android tablet or racing game ignores Combo controller, tap Pure Gamepad & re-pair once."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isPure) BtPalette.EmeraldLive else BtPalette.AmberWarn,
+            )
+        }
+    }
+}
+
+@Composable
 private fun HidTxDiagnosticPill(
     status: String,
     compact: Boolean,
@@ -913,17 +1008,17 @@ private fun HidTxDiagnosticPill(
     val isFail = status.startsWith("TX FAIL") ||
         status.contains("Unsupported", ignoreCase = true) ||
         status.contains("Permission", ignoreCase = true)
-    val isDisconnected = status.startsWith("NOT CONNECTED")
+    val isWarning = status.startsWith("NOT CONNECTED") || status.startsWith("Switched")
     val accent = when {
         isOk -> BtPalette.EmeraldLive
         isFail -> BtPalette.CoralError
-        isDisconnected -> BtPalette.AmberWarn
+        isWarning -> BtPalette.AmberWarn
         else -> BtPalette.TextMuted
     }
     val bg = when {
         isOk -> BtPalette.EmeraldContainer
         isFail -> BtPalette.CoralError.copy(alpha = 0.16f)
-        isDisconnected -> BtPalette.AmberContainer
+        isWarning -> BtPalette.AmberContainer
         else -> BtPalette.SurfaceRaised
     }
     Surface(

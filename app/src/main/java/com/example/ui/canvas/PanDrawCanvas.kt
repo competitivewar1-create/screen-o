@@ -322,8 +322,21 @@ fun PanDrawCanvas(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val initialEvent = awaitPointerEvent()
-                    val firstDown = initialEvent.changes.firstOrNull { it.pressed }
-                        ?: awaitFirstDown(requireUnconsumed = false)
+                    val pressedInitial = initialEvent.changes.firstOrNull { it.pressed }
+                    val downEvent: androidx.compose.ui.input.pointer.PointerEvent
+                    val firstDown = if (pressedInitial != null) {
+                        downEvent = initialEvent
+                        pressedInitial
+                    } else {
+                        var foundDown: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                        var candidateEvent = initialEvent
+                        while (foundDown == null) {
+                            candidateEvent = awaitPointerEvent()
+                            foundDown = candidateEvent.changes.firstOrNull { it.pressed }
+                        }
+                        downEvent = candidateEvent
+                        foundDown
+                    }
                     val initialTool = latestTool
                     val locked = latestLocked
                     val nowMs = System.currentTimeMillis()
@@ -333,7 +346,7 @@ fun PanDrawCanvas(
 
                     val isStylusEraser = firstDown.type == PointerType.Eraser ||
                         (firstDown.type == PointerType.Stylus && latestPenBtnEraser &&
-                            (initialEvent.buttons.isSecondaryPressed || initialEvent.buttons.isTertiaryPressed))
+                            (downEvent.buttons.isSecondaryPressed || downEvent.buttons.isTertiaryPressed))
 
                     val isTouchBlockedForInk = firstDown.type == PointerType.Touch && (
                         latestInputMode == InputDrawMode.PEN_ONLY ||
@@ -363,7 +376,7 @@ fun PanDrawCanvas(
                     // Direct object move/resize when tapping a StickyNote or Image in PAN or STICKY_NOTE mode
                     if (!locked && !isStylusEraser &&
                         (initialTool == DrawingTool.PAN || initialTool == DrawingTool.STICKY_NOTE) &&
-                        initialEvent.changes.count { it.pressed } == 1 &&
+                        downEvent.changes.count { it.pressed } == 1 &&
                         latestOnObjectStart(worldFirst)
                     ) {
                         var lastWorld = worldFirst
@@ -403,7 +416,7 @@ fun PanDrawCanvas(
                     if (initialTool == DrawingTool.PAN || locked || (isTouchBlockedForInk && latestFingerScroll)) {
                         var movedDistance = 0f
                         var lastPos = firstDown.position
-                        var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
+                        var maxPointers = downEvent.changes.count { it.pressed }.coerceAtLeast(1)
                         val gestureStartMs = nowMs
                         var ringOpened = false
                         val holdJob: Job? = if (canLongPressMenu) {
@@ -453,7 +466,7 @@ fun PanDrawCanvas(
                         }
                     } else if (isTouchBlockedForInk) {
                         // Ignore accidental palm or non-stylus touch while still tracking multi-finger undo/redo
-                        var maxPointers = initialEvent.changes.count { it.pressed }.coerceAtLeast(1)
+                        var maxPointers = downEvent.changes.count { it.pressed }.coerceAtLeast(1)
                         var moved = 0f
                         val gestureStartMs = nowMs
                         var lastPos = firstDown.position
@@ -577,34 +590,22 @@ fun PanDrawCanvas(
                         var straightened = false
                         var ringOpened = false
 
-                        fun scheduleHoldDetector(currentScreenPos: Offset, forLongPressMenu: Boolean) {
+                        fun scheduleHoldDetector() {
                             holdJob?.cancel()
                             val supportsStraighten = initialTool == DrawingTool.PEN || initialTool == DrawingTool.CALLIGRAPHY
-                            if (!supportsStraighten && !(forLongPressMenu && canLongPressMenu)) return
+                            if (!supportsStraighten) return
                             holdJob = scope.launch {
-                                if (forLongPressMenu && canLongPressMenu && totalSingleDistance <= holdSlopPx) {
-                                    delay(460L)
-                                    if (strokeStarted && !isTransforming && !ringOpened && totalSingleDistance <= holdSlopPx) {
-                                        ringOpened = true
-                                        strokeStarted = false
-                                        latestOnCancel()
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        latestOnOpenRing(lastSinglePos)
-                                    }
-                                } else if (supportsStraighten) {
-                                    delay(500L)
-                                    if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 28f) {
-                                        straightened = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        latestOnStraighten()
-                                    }
+                                delay(500L)
+                                if (strokeStarted && !isTransforming && !straightened && totalSingleDistance > 28f) {
+                                    straightened = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    latestOnStraighten()
                                 }
                             }
                         }
 
                         latestOnStrokePressure(firstDown.pressure)
                         latestOnStart(worldFirst)
-                        scheduleHoldDetector(firstDown.position, forLongPressMenu = true)
                         firstDown.consume()
 
                         do {
@@ -643,7 +644,7 @@ fun PanDrawCanvas(
                                     totalSingleDistance += delta
                                     lastSinglePos = pos
                                     if (!straightened && totalSingleDistance > holdSlopPx && delta > 4f) {
-                                        scheduleHoldDetector(pos, forLongPressMenu = false)
+                                        scheduleHoldDetector()
                                     }
                                     val batch = ArrayList<Offset>(change.historical.size + 1)
                                     for (hist in change.historical) {
