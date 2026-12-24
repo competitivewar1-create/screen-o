@@ -1,6 +1,6 @@
 {
-  "name": "BT Mouse Pro",
-  "description": "Standalone wireless Bluetooth HID Mouse, Trackpad, Air Mouse, and Remote Control for tablets, phones, PCs, Macs, and Chromebooks.",
+  "name": "Atelier",
+  "description": "Digital writing, drawing, PDF annotation, notebooks, screen overlay, HTML apps, and SSC study studio.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

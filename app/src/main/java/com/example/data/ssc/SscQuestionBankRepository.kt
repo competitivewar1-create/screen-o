@@ -114,9 +114,16 @@ object SscQuestionBankRepository {
                 val gRef = ""
                 val gTag = gObj.optString("tag", gName)
                 val gList = ArrayList<SscQuestion>()
+                val topicGroups = ArrayList<SscTopicGroup>()
                 val kArr = gObj.optJSONArray("k") ?: JSONArray()
 
-                fun addQuestion(qObj: JSONObject, subName: String, kName: String, subIdx: Int) {
+                fun addQuestion(
+                    qObj: JSONObject,
+                    subName: String,
+                    kName: String,
+                    subIdx: Int,
+                    topicBucket: MutableList<String>,
+                ) {
                     val optsArr = qObj.optJSONArray("o") ?: return
                     val opts = ArrayList<String>(optsArr.length())
                     for (oi in 0 until optsArr.length()) {
@@ -155,10 +162,13 @@ object SscQuestionBankRepository {
                         isComp = isComp,
                         level = safeLvl,
                         currentLink = qObj.optString("cu", ""),
+                        topicName = kName.trim(),
+                        subTopicName = subName.trim(),
                     )
                     allQuestions.add(q)
                     sList.add(q)
                     gList.add(q)
+                    topicBucket.add(qid)
                     if (!byId.containsKey(qid)) {
                         byId[qid] = q
                     }
@@ -166,24 +176,40 @@ object SscQuestionBankRepository {
 
                 for (ki in 0 until kArr.length()) {
                     val kObj = kArr.optJSONObject(ki) ?: continue
-                    val kName = kObj.optString("n", "")
+                    val kName = kObj.optString("n", "").trim().ifBlank { "Topic ${ki + 1}" }
+                    val topicQIds = ArrayList<String>()
+                    val subTopicNames = LinkedHashSet<String>()
                     val subArr = kObj.optJSONArray("s")
                     if (subArr != null && subArr.length() > 0) {
                         for (xsi in 0 until subArr.length()) {
                             val xObj = subArr.optJSONObject(xsi) ?: continue
-                            val subName = xObj.optString("n", kName)
+                            val subName = xObj.optString("n", kName).trim()
                             val qArr = xObj.optJSONArray("q") ?: continue
+                            if (subName.isNotBlank() && subName != kName && qArr.length() > 0) {
+                                subTopicNames.add(subName)
+                            }
                             for (qi in 0 until qArr.length()) {
                                 val qObj = qArr.optJSONObject(qi) ?: continue
-                                addQuestion(qObj, subName, kName, xsi)
+                                addQuestion(qObj, subName, kName, xsi, topicQIds)
                             }
                         }
                     } else {
                         val qArr = kObj.optJSONArray("q") ?: continue
                         for (qi in 0 until qArr.length()) {
                             val qObj = qArr.optJSONObject(qi) ?: continue
-                            addQuestion(qObj, kName, kName, -1)
+                            addQuestion(qObj, kName, kName, -1, topicQIds)
                         }
+                    }
+                    if (topicQIds.isNotEmpty()) {
+                        topicGroups.add(
+                            SscTopicGroup(
+                                index = topicGroups.size,
+                                name = kName,
+                                subTopicNames = subTopicNames.toList(),
+                                questionIds = topicQIds,
+                                questionCount = topicQIds.size,
+                            )
+                        )
                     }
                 }
 
@@ -197,6 +223,7 @@ object SscQuestionBankRepository {
                         tag = gTag,
                         questionCount = gList.size,
                         isComp = isComp,
+                        topics = topicGroups,
                     )
                 )
                 chapLists.add(gList)

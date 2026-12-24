@@ -483,72 +483,34 @@ fun SscAiExplainPanel(
                     }
                 }
 
-                // Case 1: Instant Pre-loaded Explanation (always visible immediately!)
+                // Case 1: Instant Pre-loaded Explanation formatted into scannable bullets & callouts!
                 if (showingPreloadedQuick) {
                     if (hasPreloadedNotes) {
-                        val headline = preloadedExplanation.ifBlank {
-                            if (correctAnswer.isNotBlank()) "Sahi uttar: $correctAnswer" else ""
-                        }
-                        if (headline.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = StudioSage.copy(alpha = 0.11f),
-                                border = BorderStroke(1.dp, StudioSage.copy(alpha = 0.22f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = headline,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
-                        }
-                        if (cleanDetail.isNotBlank()) {
-                            Text(
-                                text = cleanDetail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        val structuredNotes = remember(
+                            qid,
+                            preloadedExplanation,
+                            cleanDetail,
+                            cleanExtra,
+                            correctAnswer,
+                            smartHook,
+                            currentLink,
+                            secondaryExplanation
+                        ) {
+                            SscFactFormatter.format(
+                                explanation = preloadedExplanation,
+                                detail = cleanDetail,
+                                extra = cleanExtra,
+                                correctAnswer = correctAnswer,
+                                smartHook = smartHook,
+                                currentLink = currentLink,
+                                secondaryExplanation = secondaryExplanation,
                             )
                         }
-                        val hookText = cleanExtra.ifBlank { smartHook }
-                        if (hookText.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF59E0B).copy(alpha = 0.11f),
-                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.3f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "💡 Trick / Smart Hook: $hookText",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(9.dp)
-                                )
-                            }
-                        }
-                        if (currentLink.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF0EA5E9).copy(alpha = 0.10f),
-                                border = BorderStroke(1.dp, Color(0xFF0EA5E9).copy(alpha = 0.28f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "📰 Current / 2025–26 Exam Link: $currentLink",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(9.dp)
-                                )
-                            }
-                        }
-                        if (!secondaryExplanation.isNullOrBlank()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
-                            Text(
-                                text = secondaryExplanation,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
-                            )
-                        }
+                        StructuredBookNotesView(
+                            notes = structuredNotes,
+                            showDirectSummary = true,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                        )
                     } else {
                         Text(
                             text = "Tap 'Deep (AI)' above for a full trick, options comparison & exam trap.",

@@ -162,9 +162,9 @@ object HtmlCloudCodec {
     }
 
     /**
-     * Non-destructive merge for localStorage JSON across devices:
-     * preserves quiz attempt/read/bookmark/known map entries from BOTH local and cloud
-     * so attempting new questions on one device never wipes progress from another device.
+     * Non-destructive, timestamp- and count-aware merge for localStorage JSON across devices:
+     * preserves quiz attempts, memory boxes, spaced recall schedules, daily streaks,
+     * reads, bookmarks, known items, and web section best scores from BOTH phone and web.
      */
     fun mergeLocalStorageJson(
         localJson: String,
@@ -181,16 +181,189 @@ object HtmlCloudCodec {
             val key = keys.next()
             val winVal = winner.opt(key)
             val baseVal = base.opt(key)
-            if (isJsonObjectString(winVal) && isJsonObjectString(baseVal)) {
-                val mergedInner = mergeNestedStringMaps(baseVal as String, winVal as String)
-                base.put(key, mergedInner)
-            } else if (winVal is JSONObject && baseVal is JSONObject) {
-                base.put(key, mergeJsonObjects(baseVal, winVal))
-            } else if (winVal != null) {
-                base.put(key, winVal)
+            when {
+                key == "p1_daily" && isJsonObjectLike(winVal) && isJsonObjectLike(baseVal) -> {
+                    val merged = mergeDailyMaps(asJsonObject(baseVal), asJsonObject(winVal))
+                    base.put(key, merged.toString())
+                }
+                key == "p1_best" -> {
+                    // Preserve web's object-shaped section score map even if an older app wrote a numeric streak string
+                    val bObj = asJsonObjectOrNull(baseVal)
+                    val wObj = asJsonObjectOrNull(winVal)
+                    when {
+                        bObj != null && wObj != null -> base.put(key, mergeBestScoreMaps(bObj, wObj).toString())
+                        bObj != null -> base.put(key, bObj.toString())
+                        wObj != null -> base.put(key, wObj.toString())
+                        winVal != null -> base.put(key, winVal)
+                    }
+                }
+                key == "p1_streak_best" -> {
+                    val bNum = baseVal?.toString()?.toIntOrNull() ?: 0
+                    val wNum = winVal?.toString()?.toIntOrNull() ?: 0
+                    base.put(key, maxOf(bNum, wNum).toString())
+                }
+                key in setOf("p1_att", "p1_mem", "r_box") && isJsonObjectLike(winVal) && isJsonObjectLike(baseVal) -> {
+                    val merged = mergeTimestampedMaps(key, asJsonObject(baseVal), asJsonObject(winVal))
+                    base.put(key, merged.toString())
+                }
+                key in setOf("r_bm", "r_read", "p1_know") && isJsonObjectLike(winVal) && isJsonObjectLike(baseVal) -> {
+                    val merged = mergeFlagMaps(asJsonObject(baseVal), asJsonObject(winVal))
+                    base.put(key, merged.toString())
+                }
+                isJsonObjectString(winVal) && isJsonObjectString(baseVal) -> {
+                    val mergedInner = mergeNestedStringMaps(baseVal as String, winVal as String)
+                    base.put(key, mergedInner)
+                }
+                winVal is JSONObject && baseVal is JSONObject -> {
+                    base.put(key, mergeJsonObjects(baseVal, winVal))
+                }
+                winVal != null -> {
+                    base.put(key, winVal)
+                }
             }
         }
         return base.toString()
+    }
+
+    private fun isJsonObjectLike(value: Any?): Boolean =
+        value is JSONObject || isJsonObjectString(value)
+
+    private fun asJsonObject(value: Any?): JSONObject =
+        asJsonObjectOrNull(value) ?: JSONObject()
+
+    private fun asJsonObjectOrNull(value: Any?): JSONObject? = when (value) {
+        is JSONObject -> value
+        is String -> {
+            val trimmed = value.trim()
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                runCatching { JSONObject(trimmed) }.getOrNull()
+            } else null
+        }
+        else -> null
+    }
+
+    private fun mergeTimestampedMaps(key: String, a: JSONObject, b: JSONObject): JSONObject {
+        val out = JSONObject(a.toString())
+        val iter = b.keys()
+        while (iter.hasNext()) {
+            val qid = iter.next()
+            val bv = b.optJSONObject(qid) ?: continue
+            val av = out.optJSONObject(qid)
+            if (av == null) {
+                out.put(qid, bv)
+                continue
+            }
+            val at = av.optLong("t", 0L)
+            val bt = bv.optLong("t", 0L)
+            when (key) {
+                "p1_att" -> {
+                    val aa = av.optInt("a", 0)
+                    val ba = bv.optInt("a", 0)
+                    val pick = when {
+                        bt > at -> JSONObject(bv.toString())
+                        at > bt -> JSONObject(av.toString())
+                        ba >= aa -> JSONObject(bv.toString())
+                        else -> JSONObject(av.toString())
+                    }
+                    // Never let attempt totals shrink during merge
+                    pick.put("a", maxOf(aa, ba))
+                    pick.put("c", maxOf(av.optInt("c", 0), bv.optInt("c", 0)))
+                    pick.put("w", maxOf(av.optInt("w", 0), bv.optInt("w", 0)))
+                    pick.put("t", maxOf(at, bt))
+                    out.put(qid, pick)
+                }
+                "p1_mem" -> {
+                    val pick = if (bt >= at) JSONObject(bv.toString()) else JSONObject(av.toString())
+                    pick.put("c", maxOf(av.optInt("c", 0), bv.optInt("c", 0)))
+                    pick.put("w", maxOf(av.optInt("w", 0), bv.optInt("w", 0)))
+                    pick.put("t", maxOf(at, bt))
+                    out.put(qid, pick)
+                }
+                else -> {
+                    // r_box: keep the newer review schedule (higher next-due on timestamp tie)
+                    val pick = when {
+                        bt > at -> bv
+                        at > bt -> av
+                        bv.optLong("n", 0L) >= av.optLong("n", 0L) -> bv
+                        else -> av
+                    }
+                    out.put(qid, pick)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun mergeFlagMaps(a: JSONObject, b: JSONObject): JSONObject {
+        val out = JSONObject(a.toString())
+        val iter = b.keys()
+        while (iter.hasNext()) {
+            val k = iter.next()
+            val bv = b.optLong(k, if (b.optBoolean(k, false)) 1L else 0L)
+            val av = out.optLong(k, if (out.optBoolean(k, false)) 1L else 0L)
+            if (bv != 0L || av != 0L) {
+                out.put(k, maxOf(av, bv).takeIf { it > 0L } ?: 1L)
+            }
+        }
+        return out
+    }
+
+    private fun mergeDailyMaps(a: JSONObject, b: JSONObject): JSONObject {
+        val dateRegex = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
+        val merged = JSONObject()
+        fun ingest(obj: JSONObject) {
+            obj.keys().forEach { k ->
+                if (dateRegex.matches(k)) {
+                    val norm = normalizeDateKey(k)
+                    merged.put(norm, maxOf(merged.optInt(norm, 0), obj.optInt(k, 0)))
+                }
+            }
+            val d = obj.optString("d", "")
+            val c = obj.optInt("c", 0)
+            if (d.isNotBlank() && dateRegex.matches(d) && c > 0) {
+                val norm = normalizeDateKey(d)
+                merged.put(norm, maxOf(merged.optInt(norm, 0), c))
+            }
+        }
+        ingest(a)
+        ingest(b)
+        // Mirror latest day into legacy web {d, c} fields so both formats stay in sync
+        val latestKey = merged.keys().asSequence().filter { dateRegex.matches(it) }.maxOrNull()
+        if (latestKey != null) {
+            val parts = latestKey.split("-")
+            val unpadded = if (parts.size == 3) {
+                "${parts[0]}-${parts[1].toIntOrNull() ?: parts[1]}-${parts[2].toIntOrNull() ?: parts[2]}"
+            } else latestKey
+            merged.put("d", unpadded)
+            merged.put("c", merged.optInt(latestKey, 0))
+        }
+        return merged
+    }
+
+    private fun mergeBestScoreMaps(a: JSONObject, b: JSONObject): JSONObject {
+        val out = JSONObject(a.toString())
+        val iter = b.keys()
+        while (iter.hasNext()) {
+            val k = iter.next()
+            val bv = b.optJSONObject(k) ?: continue
+            val av = out.optJSONObject(k)
+            if (av == null) {
+                out.put(k, bv)
+            } else {
+                val aPct = if (av.optInt("n", 0) > 0) av.optDouble("s", 0.0) / av.optDouble("n", 1.0) else 0.0
+                val bPct = if (bv.optInt("n", 0) > 0) bv.optDouble("s", 0.0) / bv.optDouble("n", 1.0) else 0.0
+                if (bPct >= aPct) out.put(k, bv)
+            }
+        }
+        return out
+    }
+
+    private fun normalizeDateKey(raw: String): String {
+        val parts = raw.split("-")
+        if (parts.size != 3) return raw
+        val m = parts[1].toIntOrNull() ?: return raw
+        val d = parts[2].toIntOrNull() ?: return raw
+        return "%s-%02d-%02d".format(parts[0], m, d)
     }
 
     private fun isJsonObjectString(value: Any?): Boolean {

@@ -57,6 +57,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ssc.DayActivityPoint
+import com.example.data.ssc.SscDomain
 import com.example.data.ssc.SscSubScreen
 import com.example.data.ssc.SscSubject
 import com.example.data.ssc.SubjectProgressStats
@@ -99,8 +107,11 @@ fun SscDashboardScreen(
     val ov = state.overallStats
     val fixPack = state.progress.fixPack
     val lastRead = state.progress.lastRead
-    val gkSubjects = bank.subjects.filter { !it.isComp }
-    val compSubjects = bank.subjects.filter { it.isComp }
+    val staticGkSubjects = remember(bank.subjects) { bank.subjects.filter { it.domain == SscDomain.STATIC_GK } }
+    val caSubjects = remember(bank.subjects) { bank.subjects.filter { it.domain == SscDomain.CURRENT_AFFAIRS } }
+    val pyqSubjects = remember(bank.subjects) { bank.subjects.filter { it.domain == SscDomain.PYQ_MOCK } }
+    val compSubjects = remember(bank.subjects) { bank.subjects.filter { it.domain == SscDomain.COMPUTER } }
+    var selectedShelf by remember { mutableStateOf("static") }
     val totalFormatted = remember(bank.allQuestions.size) {
         String.format(Locale.US, "%,d", bank.allQuestions.size)
     }
@@ -533,41 +544,142 @@ fun SscDashboardScreen(
             }
         }
 
-        // GK Subjects Section
+        // Testbook-style Clean Domain Switcher: Static GK | Current Affairs | PYQ & Mock | Computer | All
         item {
-            SectionHeader(
-                title = "SSC GK, CA & PYQ (${gkSubjects.size})",
-                subtitle = "${String.format(Locale.US, "%,d", bank.gkQuestionCount)} Qs",
-                isComp = false
-            )
+            Spacer(Modifier.height(4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Study Library (Zero Clutter)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        Triple("static", "Static GK (${staticGkSubjects.size})", Color(0xFF2563EB)),
+                        Triple("ca", "Current Affairs (${caSubjects.size})", Color(0xFFEA580C)),
+                        Triple("pyq", "PYQ & Mock (${pyqSubjects.size})", Color(0xFFDC2626)),
+                        Triple("comp", "Computer (${compSubjects.size})", Color(0xFF0284C7)),
+                        Triple("all", "All (${bank.subjects.size})", Color(0xFF059669)),
+                    ).forEach { (id, label, color) ->
+                        val active = selectedShelf == id
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) color else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) color else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                            ),
+                            shadowElevation = if (active) 2.dp else 0.dp,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { selectedShelf = id }
+                                .testTag("ssc_shelf_$id")
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
-        items(gkSubjects, key = { "gk_${it.index}" }) { subj ->
-            SubjectRowCard(
-                subject = subj,
-                stats = state.subjectStats[subj.index],
-                lang = state.lang,
-                onOpenChapters = { viewModel.openSubject(subj.index) },
-                onStartQuiz = { viewModel.startSubjectQuiz(subj.index, 20, "smart") }
-            )
+
+        // Static GK Core Section
+        if (selectedShelf == "static" || selectedShelf == "all") {
+            val staticQs = staticGkSubjects.sumOf { it.questionCount }
+            item {
+                SectionHeader(
+                    title = "Static GK Books (${staticGkSubjects.size})",
+                    subtitle = "${String.format(Locale.US, "%,d", staticQs)} Qs • Topic-wise",
+                    isComp = false
+                )
+            }
+            items(staticGkSubjects, key = { "st_${it.index}" }) { subj ->
+                SubjectRowCard(
+                    subject = subj,
+                    stats = state.subjectStats[subj.index],
+                    lang = state.lang,
+                    onOpenChapters = { viewModel.openSubject(subj.index) },
+                    onStartQuiz = { viewModel.startSubjectQuiz(subj.index, 20, "smart") }
+                )
+            }
+        }
+
+        // Current Affairs Section (Cleanly Separated!)
+        if (selectedShelf == "ca" || selectedShelf == "all") {
+            val caQs = caSubjects.sumOf { it.questionCount }
+            item {
+                Spacer(Modifier.height(2.dp))
+                SectionHeader(
+                    title = "Current Affairs 2026 (${caSubjects.size})",
+                    subtitle = "${String.format(Locale.US, "%,d", caQs)} Separate",
+                    isComp = false
+                )
+            }
+            items(caSubjects, key = { "ca_${it.index}" }) { subj ->
+                SubjectRowCard(
+                    subject = subj,
+                    stats = state.subjectStats[subj.index],
+                    lang = state.lang,
+                    onOpenChapters = { viewModel.openSubject(subj.index) },
+                    onStartQuiz = { viewModel.startSubjectQuiz(subj.index, 20, "smart") }
+                )
+            }
+        }
+
+        // PYQ & Mock Combos Section
+        if (selectedShelf == "pyq" || selectedShelf == "all") {
+            val pyqQs = pyqSubjects.sumOf { it.questionCount }
+            item {
+                Spacer(Modifier.height(2.dp))
+                SectionHeader(
+                    title = "PYQ & Exam Combos (${pyqSubjects.size})",
+                    subtitle = "${String.format(Locale.US, "%,d", pyqQs)} Qs",
+                    isComp = false
+                )
+            }
+            items(pyqSubjects, key = { "pyq_${it.index}" }) { subj ->
+                SubjectRowCard(
+                    subject = subj,
+                    stats = state.subjectStats[subj.index],
+                    lang = state.lang,
+                    onOpenChapters = { viewModel.openSubject(subj.index) },
+                    onStartQuiz = { viewModel.startSubjectQuiz(subj.index, 20, "smart") }
+                )
+            }
         }
 
         // Computer Awareness Section
-        item {
-            Spacer(Modifier.height(4.dp))
-            SectionHeader(
-                title = "Computer Awareness (${compSubjects.size})",
-                subtitle = "${String.format(Locale.US, "%,d", bank.compQuestionCount)} Bilingual",
-                isComp = true
-            )
-        }
-        items(compSubjects, key = { "co_${it.index}" }) { subj ->
-            SubjectRowCard(
-                subject = subj,
-                stats = state.subjectStats[subj.index],
-                lang = state.lang,
-                onOpenChapters = { viewModel.openSubject(subj.index) },
-                onStartQuiz = { viewModel.startSubjectQuiz(subj.index, 20, "smart") }
-            )
+        if (selectedShelf == "comp" || selectedShelf == "all") {
+            item {
+                Spacer(Modifier.height(2.dp))
+                SectionHeader(
+                    title = "Computer Awareness (${compSubjects.size})",
+                    subtitle = "${String.format(Locale.US, "%,d", bank.compQuestionCount)} Bilingual",
+                    isComp = true
+                )
+            }
+            items(compSubjects, key = { "co_${it.index}" }) { subj ->
+                SubjectRowCard(
+                    subject = subj,
+                    stats = state.subjectStats[subj.index],
+                    lang = state.lang,
+                    onOpenChapters = { viewModel.openSubject(subj.index) },
+                    onStartQuiz = { viewModel.startSubjectQuiz(subj.index, 20, "smart") }
+                )
+            }
         }
 
         item { Spacer(Modifier.height(24.dp)) }
@@ -995,6 +1107,7 @@ fun SscSubjectChaptersScreen(
     val bank = state.bank ?: return
     val subj = bank.subjects.getOrNull(state.selectedSubjectIndex) ?: return
     val visual = visualForSubject(subj)
+    var expandedChapterIndices by remember(subj.index) { mutableStateOf<Set<Int>>(emptySet()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1026,8 +1139,9 @@ fun SscSubjectChaptersScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold
                             )
+                            val totalTopics = subj.chapters.sumOf { it.topics.size }
                             Text(
-                                "${subj.chapters.size} Chapters • ${subj.questionCount} Questions",
+                                "${subj.chapters.size} Chapters • $totalTopics Topics • ${subj.questionCount} Qs",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1060,24 +1174,26 @@ fun SscSubjectChaptersScreen(
             val chapSec = if (state.lang == "bi" && chap.nameEn.isNotBlank() && chap.nameEn != chapName) chap.nameEn else null
             val chapQs = bank.byChapter.getOrNull(subj.index)?.getOrNull(chap.index).orEmpty()
             val readCnt = chapQs.count { it.id in state.progress.reads }
+            val hasMultiTopics = chap.topics.size > 1
+            val isExpanded = chap.index in expandedChapterIndices
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 1.5.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)),
+                border = BorderStroke(1.dp, if (isExpanded) visual.start.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { viewModel.openChapterReader(subj.index, chap.index) }
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { viewModel.openChapterReader(subj.index, chap.index, studyMode = "notes") }
                     .testTag("ssc_chap_${subj.index}_${chap.index}")
             ) {
-                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     Brush.linearGradient(
                                         listOf(visual.start.copy(alpha = 0.16f), visual.end.copy(alpha = 0.12f))
@@ -1099,20 +1215,24 @@ fun SscSubjectChaptersScreen(
                                 Text(chapSec, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(
-                                text = "$readCnt/${chap.questionCount} read • ${chap.ref}",
+                                text = buildString {
+                                    if (hasMultiTopics) append("${chap.topics.size} topics • ")
+                                    append("$readCnt/${chap.questionCount} read")
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Row {
-                            IconButton(onClick = { viewModel.startChapterRecall(subj.index, chap.index, 25) }) {
-                                Icon(Icons.Default.Psychology, contentDescription = "Recall chapter", tint = StudioSage)
+                            IconButton(onClick = { viewModel.openChapterReader(subj.index, chap.index, studyMode = "oneliner") }) {
+                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "One-liner revision", tint = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(onClick = { viewModel.startChapterQuiz(subj.index, chap.index, 25) }) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = "Quiz chapter", tint = visual.start)
                             }
                         }
                     }
+
                     if (chap.questionCount > 0) {
                         LinearProgressIndicator(
                             progress = { (readCnt.toFloat() / chap.questionCount.toFloat()).coerceIn(0f, 1f) },
@@ -1121,302 +1241,108 @@ fun SscSubjectChaptersScreen(
                             trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
                         )
                     }
-                }
-            }
-        }
-    }
-}
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun SscChapterReaderScreen(
-    state: SscTutorUiState,
-    viewModel: SscTutorViewModel,
-) {
-    val bank = state.bank ?: return
-    val allQs = bank.byChapter.getOrNull(state.selectedSubjectIndex)?.getOrNull(state.selectedChapterIndex).orEmpty()
-    val prefs = state.readerPrefs
-    val context = LocalContext.current
-    val tts = remember(context) { SscTtsHelper(context) }
-    DisposableEffect(Unit) { onDispose { tts.shutdown() } }
-
-    var revealedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-
-    val filteredQs = remember(allQs, prefs.filter, prefs.levelFilter, state.progress) {
-        val snap = state.progress
-        allQs.filter { q ->
-            val levelOk = prefs.levelFilter == "all" || q.level == prefs.levelFilter
-            val statusOk = when (prefs.filter) {
-                "unread" -> q.id !in snap.reads
-                "weak" -> {
-                    val m = snap.memory[q.id]
-                    val a = snap.attempts[q.id]
-                    (m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)
-                }
-                "saved" -> q.id in snap.bookmarks
-                "known" -> q.id in snap.known
-                else -> true
-            }
-            levelOk && statusOk
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Elevated Power Reader Toolbar
-        item {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { viewModel.startChapterQuiz(state.selectedSubjectIndex, state.selectedChapterIndex, 25) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                    // Expandable Topic Micro-Lesson Directory
+                    if (hasMultiTopics) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = visual.start.copy(alpha = 0.08f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    expandedChapterIndices = if (isExpanded) {
+                                        expandedChapterIndices - chap.index
+                                    } else {
+                                        expandedChapterIndices + chap.index
+                                    }
+                                }
                         ) {
-                            Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Quiz (${filteredQs.size})", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.startChapterRecall(state.selectedSubjectIndex, state.selectedChapterIndex, 25) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Recall", maxLines = 1)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = viewModel::toggleHideAnswers) {
-                            Icon(
-                                if (prefs.hideAnswers) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = "Hide/Show answers",
-                                tint = if (prefs.hideAnswers) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = viewModel::toggleReaderBilingual) {
-                            Icon(
-                                Icons.Default.Translate,
-                                contentDescription = "Bilingual inline toggle",
-                                tint = if (state.lang == "bi" || prefs.showBilingual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = viewModel::cycleReaderFontScale) {
-                            Icon(Icons.Default.TextFields, contentDescription = "Font size")
-                        }
-                        IconButton(onClick = { viewModel.batchMarkRead(filteredQs.map { it.id }) }) {
-                            Icon(Icons.Default.DoneAll, contentDescription = "Mark all visible read", tint = StudioSage)
-                        }
-                        IconButton(onClick = {
-                            viewModel.setAiTutorTab(3)
-                            viewModel.navigateTo(SscSubScreen.AI_TUTOR)
-                        }) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "Open Chapter Lab", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    val missingInChapter = remember(filteredQs, state.progress.aiTranslations) {
-                        filteredQs.count { !viewModel.hasPairedLanguage(it.id) }
-                    }
-                    if (missingInChapter > 0) {
-                        SscTranslatePill(
-                            label = if (state.isBatchTranslating) "Translating..." else "Translate next 5 ($missingInChapter left)",
-                            isTranslating = state.isBatchTranslating,
-                            onClick = { viewModel.translateVisibleBatch(filteredQs.map { it.id }, 5) }
-                        )
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("all" to "All", "unread" to "Unread", "weak" to "Weak", "saved" to "Saved", "known" to "Known").forEach { (k, lbl) ->
-                            FilterChip(
-                                selected = prefs.filter == k,
-                                onClick = { viewModel.setReaderFilter(k) },
-                                label = { Text(lbl) }
-                            )
-                        }
-                    }
-                    val eCnt = remember(allQs) { allQs.count { it.level == "easy" } }
-                    val mCnt = remember(allQs) { allQs.count { it.level == "mod" } }
-                    val hCnt = remember(allQs) { allQs.count { it.level == "hard" } }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            "all" to "All Levels",
-                            "easy" to "Easy ($eCnt)",
-                            "mod" to "Mod ($mCnt)",
-                            "hard" to "Hard ($hCnt)"
-                        ).forEach { (lv, lbl) ->
-                            FilterChip(
-                                selected = prefs.levelFilter == lv,
-                                onClick = { viewModel.setReaderLevelFilter(lv) },
-                                label = { Text(lbl) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        items(filteredQs, key = { it.id }) { rawQ ->
-            val q = viewModel.getDisplayQuestion(rawQ)
-            val secPrompt = viewModel.getSecondaryPrompt(rawQ.id, q.prompt)
-            val secAns = viewModel.getSecondaryAnswer(rawQ.id, q.correctAnswer)
-            val secExp = viewModel.getSecondaryExplanation(rawQ.id, listOf(q.explanation, q.detail).filter(String::isNotBlank).joinToString(" • "))
-            val hasPair = viewModel.hasPairedLanguage(rawQ.id)
-            val isBm = q.id in state.progress.bookmarks
-            val isRead = q.id in state.progress.reads
-            val isKnown = q.id in state.progress.known
-            val ansHidden = prefs.hideAnswers && q.id !in revealedIds
-            val depth = state.aiExplainActiveDepth[q.id] ?: "simple"
-            val cache = state.progress.aiExplainCache[q.id]
-            val promptSp = (15f * prefs.fontScaleSp).sp
-            val bodySp = (13.5f * prefs.fontScaleSp).sp
-            val stripeColor = if (isKnown) StudioSage else MaterialTheme.colorScheme.primary
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, if (isKnown) StudioSage.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    // Accent vertical stripe
-                    Box(
-                        modifier = Modifier
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .background(stripeColor.copy(alpha = if (isKnown) 0.9f else 0.7f))
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                SscLevelBadge(level = q.level)
-                                Text(q.prompt, fontSize = promptSp, fontWeight = FontWeight.Bold)
-                                if (secPrompt != null) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
-                                    Text(secPrompt, fontSize = bodySp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
-                                } else if (!hasPair) {
-                                    SscTranslatePill(
-                                        label = "HI / EN",
-                                        isTranslating = rawQ.id in state.translatingIds,
-                                        onClick = { viewModel.translateQuestionById(rawQ.id) }
-                                    )
-                                }
-                            }
-                            Row {
-                                IconButton(onClick = { tts.speak("${q.prompt}. ${if (!ansHidden) q.correctAnswer else ""}", state.lang) }) {
-                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Listen", modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { viewModel.markRead(q.id, !isRead) }) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = if (isRead) "Marked read" else "Mark read",
-                                        tint = if (isRead) StudioSage else MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(onClick = { viewModel.toggleBookmark(q.id) }) {
-                                    Icon(
-                                        if (isBm) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                        contentDescription = "Bookmark",
-                                        tint = if (isBm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (ansHidden) {
-                            OutlinedButton(
-                                onClick = { revealedIds = revealedIds + q.id },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Tap to Reveal Answer")
+                                Text(
+                                    text = if (isExpanded) "Hide ${chap.topics.size} Book Topics" else "Browse ${chap.topics.size} Book Topics (Micro-Lessons)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = visual.start
+                                )
+                                Icon(
+                                    if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = "Toggle topics",
+                                    tint = visual.start,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                        } else {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = StudioSage.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, StudioSage.copy(alpha = 0.28f)),
-                                modifier = Modifier.fillMaxWidth()
+                        }
+
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("✓ ${q.correctAnswer}", fontSize = bodySp, fontWeight = FontWeight.ExtraBold, color = StudioSage)
-                                    if (secAns != null) {
-                                        Text(secAns, fontSize = bodySp * 0.92f, color = StudioSage.copy(alpha = 0.85f), fontWeight = FontWeight.Medium)
+                                chap.topics.forEach { topic ->
+                                    val tRead = topic.questionIds.count { it in state.progress.reads }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.10f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                viewModel.openChapterReader(
+                                                    subjectIndex = subj.index,
+                                                    chapterIndex = chap.index,
+                                                    topicName = topic.name,
+                                                    studyMode = "notes"
+                                                )
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = topic.name,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        append("$tRead/${topic.questionCount} read")
+                                                        if (topic.subTopicNames.isNotEmpty()) {
+                                                            append(" • ${topic.subTopicNames.size} subtopics")
+                                                        }
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Open topic",
+                                                tint = visual.start,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { viewModel.toggleKnown(q.id) },
-                                shape = RoundedCornerShape(11.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(if (isKnown) "Easy ✓" else "I Know This", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { viewModel.markHard(q.id) },
-                                shape = RoundedCornerShape(11.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Mark Hard", color = TerracottaSecondary, maxLines = 1)
-                            }
-                        }
-
-                        AnimatedVisibility(visible = !ansHidden) {
-                            SscAiExplainPanel(
-                                qid = q.id,
-                                activeDepth = depth,
-                                cachedSimple = cache?.get("simple"),
-                                cachedDeep = cache?.get("deep"),
-                                isLoadingSimple = "${q.id}:simple" in state.aiExplainLoadingIds,
-                                isLoadingDeep = "${q.id}:deep" in state.aiExplainLoadingIds,
-                                errorMsg = state.aiExplainErrors[q.id],
-                                onRequestExplain = { d, force -> viewModel.requestAiExplainForBankQuestion(rawQ, d, force) },
-                                preloadedExplanation = q.explanation,
-                                preloadedDetail = q.detail,
-                                preloadedExtra = q.extra,
-                                correctAnswer = q.correctAnswer,
-                                secondaryExplanation = secExp,
-                                topicTag = q.topicTag,
-                                level = q.level,
-                                currentLink = viewModel.currentLinkFor(q.subjectIndex, q.currentLink, q.isComp),
-                                smartHook = viewModel.smartHookFor(q.prompt, q.level, q.subjectIndex, q.isComp),
-                                onRequestNtpcUpgrade = { viewModel.upgradeQuestionToNtpc2026(rawQ) },
-                                isUpgradingNtpc = q.id in state.ntpcUpgradingIds,
-                                ntpcMcq = state.ntpcUpgradedMcqs[q.id],
-                                ntpcError = state.ntpcUpgradeErrors[q.id],
-                                isSavedInQuiz = viewModel.isAiMcqSavedInQuiz(q.id, state.ntpcUpgradedMcqs[q.id]),
-                                onSaveToQuiz = {
-                                    state.ntpcUpgradedMcqs[q.id]?.let { mcq ->
-                                        viewModel.saveAiMcqToQuizBank(q.id, q.subjectIndex, q.chapterIndex, q.isComp, mcq)
-                                    }
-                                },
-                                onRemoveSavedFromQuiz = {
-                                    viewModel.removeSavedAiQuestionBySource(q.id, state.ntpcUpgradedMcqs[q.id])
-                                },
-                            )
-                        }
                     }
                 }
             }
         }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
+

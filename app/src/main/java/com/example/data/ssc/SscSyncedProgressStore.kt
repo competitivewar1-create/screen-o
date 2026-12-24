@@ -167,24 +167,38 @@ class SscSyncedProgressStore(context: Context) {
             root.put(KEY_MEM, mem.toString())
 
             if (bumpDaily) {
-                val daily = getInnerObj(root, KEY_DAILY)
-                val todayKey = todayDateKey()
-                daily.put(todayKey, daily.optInt(todayKey, 0) + 1)
-                root.put(KEY_DAILY, daily.toString())
+                bumpDailyCount(root)
             }
         }
         return snap to newlyMastered
     }
 
+    private fun bumpDailyCount(root: JSONObject, delta: Int = 1) {
+        val daily = getInnerObj(root, KEY_DAILY)
+        val todayKey = todayDateKey()
+        val unpaddedToday = todayUnpaddedKey()
+        val existing = maxOf(
+            daily.optInt(todayKey, 0),
+            daily.optInt(unpaddedToday, 0),
+            if (daily.optString("d") == todayKey || daily.optString("d") == unpaddedToday) daily.optInt("c", 0) else 0,
+        )
+        val next = existing + delta
+        daily.put(todayKey, next)
+        // Keep legacy web {d, c} fields updated too so web daily goal stays in sync
+        daily.put("d", unpaddedToday)
+        daily.put("c", next)
+        root.put(KEY_DAILY, daily.toString())
+    }
+
     suspend fun toggleBookmark(qid: String): SscProgressSnapshot = mutateRawStorage { root ->
         val bm = getInnerObj(root, KEY_BM)
-        if (bm.has(qid)) bm.remove(qid) else bm.put(qid, 1)
+        if (bm.has(qid)) bm.remove(qid) else bm.put(qid, System.currentTimeMillis())
         root.put(KEY_BM, bm.toString())
     }
 
     suspend fun markRead(qid: String, isRead: Boolean = true): SscProgressSnapshot = mutateRawStorage { root ->
         val rd = getInnerObj(root, KEY_READ)
-        if (isRead) rd.put(qid, 1) else rd.remove(qid)
+        if (isRead) rd.put(qid, System.currentTimeMillis()) else rd.remove(qid)
         root.put(KEY_READ, rd.toString())
     }
 
@@ -196,7 +210,7 @@ class SscSyncedProgressStore(context: Context) {
         if (know.has(qid)) {
             know.remove(qid)
         } else {
-            know.put(qid, 1)
+            know.put(qid, now)
             mem.put(qid, JSONObject().put("b", 3).put("w", 0).put("c", 3).put("t", now))
             rbox.put(qid, JSONObject().put("b", 4).put("t", now).put("n", now + 30L * 86_400_000L))
             autoClearFixInRoot(root, qid, now)
@@ -231,7 +245,6 @@ class SscSyncedProgressStore(context: Context) {
         val rbox = getInnerObj(root, KEY_RBOX)
         val mem = getInnerObj(root, KEY_MEM)
         val know = getInnerObj(root, KEY_KNOW)
-        val daily = getInnerObj(root, KEY_DAILY)
         val now = System.currentTimeMillis()
         val prevBox = rbox.optJSONObject(qid)?.optInt("b", 0) ?: 0
         val (nextBox, intervalMs) = when (grade) {
@@ -252,29 +265,36 @@ class SscSyncedProgressStore(context: Context) {
         } else {
             val mb = if (grade >= 3) 3 else nextBox.coerceAtMost(3)
             prevM.put("b", mb).put("c", prevM.optInt("c", 0) + 1)
-            if (grade >= 3) know.put(qid, 1)
+            if (grade >= 3) know.put(qid, now)
             autoClearFixInRoot(root, qid, now)
         }
         prevM.put("t", now)
         mem.put(qid, prevM)
-        val today = todayDateKey()
-        daily.put(today, daily.optInt(today, 0) + 1)
+        bumpDailyCount(root)
         root.put(KEY_RBOX, rbox.toString())
         root.put(KEY_MEM, mem.toString())
         root.put(KEY_KNOW, know.toString())
-        root.put(KEY_DAILY, daily.toString())
     }
 
     suspend fun batchMarkRead(qids: Collection<String>, isRead: Boolean = true): SscProgressSnapshot =
         mutateRawStorage { root ->
             val rd = getInnerObj(root, KEY_READ)
-            qids.forEach { qid -> if (isRead) rd.put(qid, 1) else rd.remove(qid) }
+            val now = System.currentTimeMillis()
+            qids.forEach { qid -> if (isRead) rd.put(qid, now) else rd.remove(qid) }
             root.put(KEY_READ, rd.toString())
         }
 
     suspend fun updateBestStreak(streak: Int): SscProgressSnapshot = mutateRawStorage { root ->
-        val cur = root.optString(KEY_BEST, "0").toIntOrNull() ?: root.optInt(KEY_BEST, 0)
-        if (streak > cur) root.put(KEY_BEST, streak.toString())
+        val curNew = root.optString(KEY_BEST_STREAK, "0").toIntOrNull() ?: root.optInt(KEY_BEST_STREAK, 0)
+        // Read legacy numeric p1_best safely without EVER overwriting web's object-shaped p1_best score map!
+        val legacyRaw = root.opt(KEY_BEST)
+        val curLegacy = when (legacyRaw) {
+            is Number -> legacyRaw.toInt()
+            is String -> legacyRaw.trim().takeIf { !it.startsWith("{") }?.toIntOrNull() ?: 0
+            else -> 0
+        }
+        val best = maxOf(curNew, curLegacy, streak)
+        root.put(KEY_BEST_STREAK, best.toString())
     }
 
     suspend fun saveLastRead(si: Int, gi: Int): SscProgressSnapshot = mutateRawStorage { root ->
@@ -651,7 +671,14 @@ class SscSyncedProgressStore(context: Context) {
         val bookmarks = parseFlagSet(root, KEY_BM)
         val reads = parseFlagSet(root, KEY_READ)
         val known = parseFlagSet(root, KEY_KNOW)
-        val bestStreak = root.optString(KEY_BEST, "").toIntOrNull() ?: root.optInt(KEY_BEST, 0)
+        val legacyBestRaw = root.opt(KEY_BEST)
+        val legacyBest = when (legacyBestRaw) {
+            is Number -> legacyBestRaw.toInt()
+            is String -> legacyBestRaw.trim().takeIf { !it.startsWith("{") }?.toIntOrNull() ?: 0
+            else -> 0
+        }
+        val newBest = root.optString(KEY_BEST_STREAK, "").toIntOrNull() ?: root.optInt(KEY_BEST_STREAK, 0)
+        val bestStreak = maxOf(newBest, legacyBest)
         val lastRead = getInnerObjOrNull(root, KEY_LAST_READ)?.let {
             LastReadPointer(
                 subjectIndex = it.optInt("si", 0),
@@ -662,7 +689,19 @@ class SscSyncedProgressStore(context: Context) {
 
         val dailyCounts = HashMap<String, Int>()
         getInnerObjOrNull(root, KEY_DAILY)?.let { obj ->
-            obj.keys().forEach { k -> dailyCounts[k] = obj.optInt(k, 0) }
+            val dateRegex = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
+            obj.keys().forEach { k ->
+                if (dateRegex.matches(k)) {
+                    val norm = normalizeDateKey(k)
+                    dailyCounts[norm] = maxOf(dailyCounts[norm] ?: 0, obj.optInt(k, 0))
+                }
+            }
+            val legacyDay = obj.optString("d", "")
+            val legacyCount = obj.optInt("c", 0)
+            if (legacyDay.isNotBlank() && dateRegex.matches(legacyDay) && legacyCount > 0) {
+                val norm = normalizeDateKey(legacyDay)
+                dailyCounts[norm] = maxOf(dailyCounts[norm] ?: 0, legacyCount)
+            }
         }
 
         val diagReports = ArrayList<Diag100Report>()
@@ -843,7 +882,15 @@ class SscSyncedProgressStore(context: Context) {
         val obj = getInnerObjOrNull(root, key) ?: return emptySet()
         val set = HashSet<String>(obj.length() + 8)
         obj.keys().forEach { k ->
-            if (obj.opt(k) != null && obj.optInt(k, 1) != 0) set.add(k)
+            val raw = obj.opt(k)
+            val truthy = when (raw) {
+                null, JSONObject.NULL -> false
+                is Boolean -> raw
+                is Number -> raw.toLong() != 0L
+                is String -> raw.isNotBlank() && raw != "0" && !raw.equals("false", ignoreCase = true)
+                else -> true
+            }
+            if (truthy) set.add(k)
         }
         return set
     }
@@ -1288,11 +1335,26 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_AI_TRANS = "p1_ai_trans"
         const val KEY_SAVED_AI_BANK = "p1_saved_ai_bank"
         const val KEY_BEST = "p1_best"
+        const val KEY_BEST_STREAK = "p1_streak_best"
         const val KEY_LAST_READ = "p1_last_read"
 
         fun todayDateKey(): String {
             val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             return fmt.format(Date())
+        }
+
+        fun todayUnpaddedKey(): String {
+            val cal = java.util.Calendar.getInstance()
+            return "${cal.get(java.util.Calendar.YEAR)}-${cal.get(java.util.Calendar.MONTH) + 1}-${cal.get(java.util.Calendar.DAY_OF_MONTH)}"
+        }
+
+        fun normalizeDateKey(raw: String): String {
+            val parts = raw.split("-")
+            if (parts.size != 3) return raw
+            val y = parts[0]
+            val m = parts[1].toIntOrNull() ?: return raw
+            val d = parts[2].toIntOrNull() ?: return raw
+            return String.format(Locale.US, "%s-%02d-%02d", y, m, d)
         }
     }
 }

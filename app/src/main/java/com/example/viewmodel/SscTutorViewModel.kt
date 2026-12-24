@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.SscNativeTutorAiService
 import com.example.cloud.CloudSyncUiState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.example.data.ssc.ActiveDiag100Exam
 import com.example.data.ssc.ActiveQuizSession
 import com.example.data.ssc.ActiveRecallSession
@@ -131,6 +133,30 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             val bank = bankRes.getOrThrow()
             val snap = progressStore.loadSnapshot()
             applyBankAndSnapshot(bank, snap)
+            autoSyncIfSignedIn()
+        }
+    }
+
+    private var lastAutoSyncAttemptAt: Long = 0L
+
+    fun autoSyncIfSignedIn(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoSyncAttemptAt < 45_000L) return
+        val user = Firebase.auth.currentUser ?: return
+        if (user.uid.isBlank() || _uiState.value.isSyncingNow) return
+        lastAutoSyncAttemptAt = now
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingNow = true) }
+            progressStore.syncNow(preferCloudOnly = false)
+                .onSuccess {
+                    val bank = _uiState.value.bank
+                    val mergedSnap = progressStore.loadSnapshot()
+                    if (bank != null) applyBankAndSnapshot(bank, mergedSnap)
+                    _uiState.update { it.copy(isSyncingNow = false) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isSyncingNow = false) }
+                }
         }
     }
 
@@ -340,9 +366,21 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         navigateTo(SscSubScreen.SUBJECT_CHAPTERS)
     }
 
-    fun openChapterReader(subjectIndex: Int, chapterIndex: Int) {
-        _uiState.update {
-            it.copy(selectedSubjectIndex = subjectIndex, selectedChapterIndex = chapterIndex)
+    fun openChapterReader(
+        subjectIndex: Int,
+        chapterIndex: Int,
+        topicName: String = "",
+        studyMode: String? = null,
+    ) {
+        _uiState.update { st ->
+            st.copy(
+                selectedSubjectIndex = subjectIndex,
+                selectedChapterIndex = chapterIndex,
+                readerPrefs = st.readerPrefs.copy(
+                    selectedTopicName = topicName,
+                    studyMode = studyMode ?: st.readerPrefs.studyMode,
+                ),
+            )
         }
         viewModelScope.launch { updateSnapshot(progressStore.saveLastRead(subjectIndex, chapterIndex)) }
         navigateTo(SscSubScreen.READ_CHAPTER)
@@ -439,6 +477,16 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun recordInlinePracticeAttempt(qid: String, isCorrect: Boolean) {
+        viewModelScope.launch {
+            val (snap, newlyMastered) = progressStore.recordAttempt(qid, isCorrect, bumpDaily = true)
+            updateSnapshot(snap)
+            if (newlyMastered) {
+                _uiState.update { it.copy(statusBanner = "Mastered! Moved to Box 3 & synced to cloud.") }
+            }
+        }
+    }
+
     fun batchMarkRead(qids: Collection<String>) {
         if (qids.isEmpty()) return
         viewModelScope.launch {
@@ -471,6 +519,14 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun setReaderLevelFilter(levelFilter: String) {
         _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(levelFilter = levelFilter)) }
+    }
+
+    fun setReaderTopic(topicName: String) {
+        _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(selectedTopicName = topicName)) }
+    }
+
+    fun setReaderStudyMode(studyMode: String) {
+        _uiState.update { it.copy(readerPrefs = it.readerPrefs.copy(studyMode = studyMode)) }
     }
 
     fun smartHookFor(prompt: String, level: String, subjectIndex: Int, isComp: Boolean): String {
@@ -582,6 +638,11 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         if (list.isEmpty()) return
         val name = bank.subjects.getOrNull(si)?.chapters?.getOrNull(gi)?.name ?: "Chapter"
         startRecallSession("Recall · $name", list.shuffled().take(limit))
+    }
+
+    fun startFilteredRecall(title: String, questions: List<SscQuestion>, limit: Int = 30) {
+        if (questions.isEmpty()) return
+        startRecallSession(title, questions.shuffled().take(limit))
     }
 
     private fun startRecallSession(title: String, qs: List<SscQuestion>) {
@@ -1056,6 +1117,15 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         launchQuizSession(
             title = chapName,
             items = chap.shuffled().take(limit).map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
+    fun startFilteredQuiz(title: String, questions: List<SscQuestion>, limit: Int = 25) {
+        if (questions.isEmpty()) return
+        launchQuizSession(
+            title = title,
+            items = questions.shuffled().take(limit).map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
         )
     }

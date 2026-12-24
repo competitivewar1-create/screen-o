@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +75,11 @@ fun SscTutorHostScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshProgressFromStore()
+        viewModel.autoSyncIfSignedIn()
+    }
+
     BackHandler {
         if (!viewModel.navigateBack()) {
             onExitToHome()
@@ -81,14 +87,14 @@ fun SscTutorHostScreen(
     }
 
     val topTitle = when (state.currentScreen) {
-        SscSubScreen.DASHBOARD -> "SSC + Computer Studio"
+        SscSubScreen.DASHBOARD -> "Atelier GK Studio"
         SscSubScreen.SEARCH -> "Global Search (${state.bank?.allQuestions?.size ?: 11181})"
         SscSubScreen.RECALL -> "Spaced Recall"
         SscSubScreen.WEAK_HUB -> "Weak Zone & Triage"
         SscSubScreen.CUSTOM_QUIZ -> "Custom Quiz Builder"
         SscSubScreen.SUBJECT_CHAPTERS -> state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)?.name ?: "Chapters"
         SscSubScreen.READ_CHAPTER -> state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)
-            ?.chapters?.getOrNull(state.selectedChapterIndex)?.name ?: "Power Reader"
+            ?.chapters?.getOrNull(state.selectedChapterIndex)?.name ?: "Study Studio"
         SscSubScreen.QUIZ -> state.activeQuiz?.title ?: "Quiz"
         SscSubScreen.DIAG_SETUP -> "100-Marks Full Test"
         SscSubScreen.DIAG_EXAM -> "Live Mock Exam"

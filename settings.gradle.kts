@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "BT Mouse Pro"
+rootProject.name = "Atelier"
 
 include(":app")

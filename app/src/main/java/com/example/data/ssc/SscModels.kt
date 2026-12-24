@@ -18,6 +18,8 @@ data class SscQuestion(
     val isComp: Boolean,
     val level: String = "mod", // "easy" | "mod" | "hard"
     val currentLink: String = "",
+    val topicName: String = "",
+    val subTopicName: String = "",
 ) {
     val correctAnswer: String get() = options.firstOrNull().orEmpty()
 }
@@ -32,6 +34,21 @@ data class SscEnglishEntry(
     val topicTag: String,
 )
 
+enum class SscDomain {
+    STATIC_GK,
+    CURRENT_AFFAIRS,
+    PYQ_MOCK,
+    COMPUTER,
+}
+
+data class SscTopicGroup(
+    val index: Int,
+    val name: String,
+    val subTopicNames: List<String>,
+    val questionIds: List<String>,
+    val questionCount: Int,
+)
+
 data class SscChapter(
     val index: Int,
     val subjectIndex: Int,
@@ -41,6 +58,7 @@ data class SscChapter(
     val tag: String,
     val questionCount: Int,
     val isComp: Boolean,
+    val topics: List<SscTopicGroup> = emptyList(),
 )
 
 data class SscSubject(
@@ -53,7 +71,17 @@ data class SscSubject(
     val chapters: List<SscChapter>,
     val questionCount: Int,
     val isCombo: Boolean = false,
-)
+) {
+    val domain: SscDomain
+        get() = when {
+            isComp -> SscDomain.COMPUTER
+            isCombo || name.contains("PYQ", ignoreCase = true) -> SscDomain.PYQ_MOCK
+            name.contains("करेंट", ignoreCase = true) ||
+                nameEn.contains("Current Affairs", ignoreCase = true) ||
+                name.contains(" CA", ignoreCase = true) -> SscDomain.CURRENT_AFFAIRS
+            else -> SscDomain.STATIC_GK
+        }
+}
 
 data class SscQuestionBank(
     val subjects: List<SscSubject>,
@@ -485,4 +513,6 @@ data class ReaderPrefs(
     val fontScaleSp: Float = 1f, // 0.9f, 1f, 1.15f, 1.3f
     val filter: String = "all", // "all" | "unread" | "weak" | "saved" | "known"
     val levelFilter: String = "all", // "all" | "easy" | "mod" | "hard"
+    val selectedTopicName: String = "", // "" = All topics inside chapter
+    val studyMode: String = "notes", // "notes" | "oneliner" | "cards" | "practice"
 )
