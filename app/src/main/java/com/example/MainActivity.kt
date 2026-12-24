@@ -37,9 +37,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
+import com.example.data.GitHubUpdateChecker
 import com.example.data.LocalStudySuiteRepository
 import com.example.data.OverlayCaptureRepository
 import com.example.data.ScreenInkSettingsStore
+import com.example.data.UpdateCheckResult
 import com.example.data.WorkspaceStorageStats
 import com.example.data.local.PanDrawDatabase
 import com.example.model.AppDestination
@@ -61,8 +63,10 @@ import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
 import com.example.ui.ScreenAnnotationScreen
 import com.example.ui.SplitWorkspaceHost
+import com.example.ui.components.GitHubUpdatePopupDialog
 import com.example.ui.ssc.SscTutorHostScreen
 import com.example.ui.theme.AtelierTheme
+import com.example.util.AppUpdateNotifier
 import com.example.util.HtmlUtils
 import com.example.util.ImageUtils
 import com.example.viewmodel.HtmlStudioViewModel
@@ -70,6 +74,7 @@ import com.example.viewmodel.NotebookViewModel
 import com.example.viewmodel.PanDrawViewModel
 import com.example.viewmodel.PdfStudioViewModel
 import com.example.viewmodel.SscTutorViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -179,6 +184,9 @@ private fun AtelierAppRoot(
     var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var isSplitViewActive by rememberSaveable { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var shownUpdateDialogTag by rememberSaveable { mutableStateOf("") }
+    var updateCheckTrigger by remember { mutableStateOf(0) }
     var storageStats by remember { mutableStateOf(WorkspaceStorageStats()) }
     var pendingExportHtmlDoc by remember { mutableStateOf<HtmlDocumentSummary?>(null) }
 
@@ -189,10 +197,36 @@ private fun AtelierAppRoot(
                 hasOverlayPermission = Settings.canDrawOverlays(context)
                 captureRepository.reload()
                 panDrawViewModel.setOverlayActive(ScreenDrawOverlayService.isRunning.value)
+                val elapsed = System.currentTimeMillis() - settingsStore.settings.value.lastUpdateCheckAt
+                if (settingsStore.settings.value.autoCheckUpdates && elapsed >= 60 * 60 * 1000L) {
+                    updateCheckTrigger += 1
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val resolvedRepoSlug = remember(settings.githubRepoSlug) {
+        GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
+    }
+
+    LaunchedEffect(settings.autoCheckUpdates, resolvedRepoSlug, updateCheckTrigger) {
+        if (!settings.autoCheckUpdates || resolvedRepoSlug.isBlank()) return@LaunchedEffect
+        delay(800L)
+        val result = GitHubUpdateChecker.checkForUpdate(resolvedRepoSlug)
+        settingsStore.setLastUpdateCheckAt(System.currentTimeMillis())
+        if (result is UpdateCheckResult.UpdateAvailable) {
+            val release = result.release
+            if (release.tagName != settingsStore.settings.value.dismissedReleaseTag) {
+                availableUpdate = release
+                if (shownUpdateDialogTag != release.tagName) {
+                    shownUpdateDialogTag = release.tagName
+                    showUpdateDialog = true
+                }
+                AppUpdateNotifier.notifyOnceIfAllowed(context, release)
+            }
+        }
     }
 
     LaunchedEffect(isOverlayRunning) {
@@ -405,16 +439,10 @@ private fun AtelierAppRoot(
                         onDismissUpdate = {
                             availableUpdate?.tagName?.let(settingsStore::setDismissedReleaseTag)
                             availableUpdate = null
+                            showUpdateDialog = false
                         },
                         onInstallUpdate = { info ->
-                            val targetUrl = info.apkDownloadUrl.ifBlank { info.htmlUrl }
-                            if (targetUrl.isNotBlank()) {
-                                runCatching {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    context.startActivity(intent)
-                                }
-                            }
+                            AppUpdateNotifier.openReleaseInBrowser(context, info)
                         },
                         onOpenCaptureVault = { panDrawViewModel.setDestination(AppDestination.CAPTURE_VAULT) },
                         onOpenPersonalize = { panDrawViewModel.setDestination(AppDestination.PERSONALIZE) },
@@ -853,7 +881,11 @@ private fun AtelierAppRoot(
                             settingsStore.reopenOnboarding()
                             panDrawViewModel.setDestination(AppDestination.ONBOARDING)
                         },
-                        onUpdateAvailable = { release -> availableUpdate = release },
+                        onUpdateAvailable = { release ->
+                            availableUpdate = release
+                            showUpdateDialog = true
+                            AppUpdateNotifier.notifyOnceIfAllowed(context, release)
+                        },
                         onBack = { panDrawViewModel.setDestination(AppDestination.HOME) }
                     )
                 }
@@ -877,6 +909,24 @@ private fun AtelierAppRoot(
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(16.dp)
+                )
+            }
+            val popupRelease = availableUpdate
+            if (showUpdateDialog && popupRelease != null) {
+                GitHubUpdatePopupDialog(
+                    release = popupRelease,
+                    onInstall = {
+                        showUpdateDialog = false
+                        AppUpdateNotifier.openReleaseInBrowser(context, popupRelease)
+                    },
+                    onLater = {
+                        showUpdateDialog = false
+                    },
+                    onSkipVersion = {
+                        settingsStore.setDismissedReleaseTag(popupRelease.tagName)
+                        availableUpdate = null
+                        showUpdateDialog = false
+                    }
                 )
             }
         }
