@@ -514,5 +514,5 @@ data class ReaderPrefs(
     val filter: String = "all", // "all" | "unread" | "weak" | "saved" | "known"
     val levelFilter: String = "all", // "all" | "easy" | "mod" | "hard"
     val selectedTopicName: String = "", // "" = All topics inside chapter
-    val studyMode: String = "notes", // "notes" | "oneliner" | "cards" | "practice"
+    val studyMode: String = "guided", // "guided" | "notes" | "oneliner" | "practice"
 )

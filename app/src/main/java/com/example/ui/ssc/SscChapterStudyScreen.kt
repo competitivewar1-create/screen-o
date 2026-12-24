@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
@@ -95,10 +96,10 @@ private data class StudyModeItem(
 )
 
 private val studyModes = listOf(
+    StudyModeItem("guided", "Learn", Icons.Default.School),
     StudyModeItem("notes", "Notes", Icons.AutoMirrored.Filled.MenuBook),
-    StudyModeItem("oneliner", "One-Liner", Icons.AutoMirrored.Filled.FormatListBulleted),
-    StudyModeItem("cards", "Cards", Icons.Default.Style),
-    StudyModeItem("practice", "Practice", Icons.Default.Quiz),
+    StudyModeItem("oneliner", "1-Liner", Icons.AutoMirrored.Filled.FormatListBulleted),
+    StudyModeItem("practice", "Test", Icons.Default.Quiz),
 )
 
 /**
@@ -424,6 +425,23 @@ fun SscChapterReaderScreen(
             }
         } else {
             when (prefs.studyMode) {
+                "guided", "cards" -> GuidedTeachCheckMode(
+                    items = filteredQs,
+                    chapterTitle = chapter.name,
+                    topicTitle = activeTopicName,
+                    state = state,
+                    viewModel = viewModel,
+                    accent = visual.start,
+                    onSpeak = { text -> tts.speak(text, state.lang) },
+                    onLaunchTimedQuiz = {
+                        viewModel.startFilteredQuiz(
+                            title = activeTopicName.ifBlank { chapter.name },
+                            questions = filteredQs,
+                            limit = filteredQs.size.coerceAtMost(20)
+                        )
+                    },
+                    onSwitchToNotes = { viewModel.setReaderStudyMode("notes") },
+                )
                 "oneliner" -> OneLinerStudyList(
                     items = filteredQs,
                     state = state,
@@ -433,13 +451,6 @@ fun SscChapterReaderScreen(
                     onToggleFact = { qid ->
                         expandedFactIds = if (qid in expandedFactIds) expandedFactIds - qid else expandedFactIds + qid
                     },
-                    onSpeak = { text -> tts.speak(text, state.lang) },
-                )
-                "cards" -> FlashcardStudyMode(
-                    items = filteredQs,
-                    state = state,
-                    viewModel = viewModel,
-                    accent = visual.start,
                     onSpeak = { text -> tts.speak(text, state.lang) },
                 )
                 "practice" -> InlinePracticeMcqMode(

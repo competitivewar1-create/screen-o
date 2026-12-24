@@ -56,7 +56,50 @@ jobs:
           PY
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
-      # Standalone offline BT Mouse Pro requires no google-services.json secret
+      - name: Prepare Google Services Config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, sys
+
+          target = "app/google-services.json"
+          raw_json = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          b64_json = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+
+          if os.path.exists(target) and os.path.getsize(target) > 0:
+              print("Using app/google-services.json already present in repository.")
+              sys.exit(0)
+
+          if raw_json:
+              try:
+                  parsed = json.loads(raw_json)
+              except Exception as exc:
+                  print(f"::error::GOOGLE_SERVICES_JSON secret is not valid JSON: {exc}")
+                  sys.exit(1)
+              os.makedirs(os.path.dirname(target), exist_ok=True)
+              with open(target, "w", encoding="utf-8") as f:
+                  json.dump(parsed, f, indent=2)
+              print("Configured app/google-services.json from GOOGLE_SERVICES_JSON secret.")
+              sys.exit(0)
+
+          if b64_json:
+              try:
+                  decoded = base64.b64decode("".join(b64_json.split())).decode("utf-8")
+                  parsed = json.loads(decoded)
+              except Exception as exc:
+                  print(f"::error::GOOGLE_SERVICES_JSON_BASE64 secret is invalid: {exc}")
+                  sys.exit(1)
+              os.makedirs(os.path.dirname(target), exist_ok=True)
+              with open(target, "w", encoding="utf-8") as f:
+                  json.dump(parsed, f, indent=2)
+              print("Configured app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret.")
+              sys.exit(0)
+
+          print("::error::Missing app/google-services.json! Either commit app/google-services.json from AI Studio (or Firebase Console) OR paste its JSON contents into GitHub Actions secret GOOGLE_SERVICES_JSON.")
+          sys.exit(1)
+          PY
 
       - name: Build APK
         env:
@@ -71,20 +114,20 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
-          name: BT-Mouse-Pro-APK
+          name: Atelier-APK
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Read App Version
         id: app_version
         run: |
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
-          echo "version_name=${VERSION_NAME:-1.2}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME:-1.2.4}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version_name }}+build${{ github.run_number }}
-          name: BT Mouse Pro v${{ steps.app_version.outputs.version_name }} (Build ${{ github.run_number }})
+          name: Atelier v${{ steps.app_version.outputs.version_name }} (Build ${{ github.run_number }})
           generate_release_notes: true
           make_latest: true
           files: app/build/outputs/apk/debug/*.apk
