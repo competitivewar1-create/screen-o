@@ -5,11 +5,5 @@
     <string name="tab_notebooks">Carnets</string>
     <string name="onboarding_continue">Continuer</string>
     <string name="onboarding_skip">Passer</string>
-    <string name="onboarding_allow_start">Autoriser et démarrer</string>
-    <string name="home_subtitle">Écriture, dessin, tableau infini et annotation</string>
-    <string name="home_notebook_title">Studio Carnets</string>
-    <string name="home_notebook_desc">Dossiers, pages et export PDF</string>
-    <string name="home_personalize_title">Paramètres</string>
-    <string name="home_personalize_desc">Thème, stylet, barre et stockage</string>
     <string name="tile_label">Atelier Overlay</string>
 </resources>

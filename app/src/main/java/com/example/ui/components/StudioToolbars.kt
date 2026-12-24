@@ -2892,66 +2892,6 @@ fun ClearCanvasConfirmDialog(
 }
 
 @Composable
-fun OverlayPermissionDialog(
-    onGrantSettings: () -> Unit,
-    onOpenAppInfo: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.overlay_permission_title),
-                style = MaterialTheme.typography.titleLarge
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.overlay_permission_message),
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.overlay_permission_restricted_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onOpenAppInfo,
-                    modifier = Modifier.testTag("overlay_app_info_button")
-                ) {
-                    Text(stringResource(R.string.overlay_permission_app_info))
-                }
-                Button(
-                    onClick = onGrantSettings,
-                    modifier = Modifier.testTag("grant_overlay_permission_button")
-                ) {
-                    Text(stringResource(R.string.overlay_permission_grant))
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("cancel_overlay_permission_button")
-            ) {
-                Text(stringResource(R.string.clear_dialog_cancel))
-            }
-        }
-    )
-}
-
-@Composable
 fun StudioPillSurface(
     modifier: Modifier = Modifier,
     alpha: Float = 0.96f,

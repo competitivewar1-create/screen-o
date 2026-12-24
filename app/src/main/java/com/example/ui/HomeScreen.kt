@@ -790,14 +790,6 @@ private fun DashboardContent(
                                     onDismissRequest = { showNewDocMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Notebook Studio") },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                                        onClick = {
-                                            showNewDocMenu = false
-                                            onOpenNotebookStudio()
-                                        }
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text("Drawing Studio") },
                                         leadingIcon = { Icon(Icons.Default.Brush, contentDescription = null) },
                                         onClick = {
@@ -811,14 +803,6 @@ private fun DashboardContent(
                                         onClick = {
                                             showNewDocMenu = false
                                             onOpenWhiteboard()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Screen Annotation") },
-                                        leadingIcon = { Icon(Icons.Default.Screenshot, contentDescription = null) },
-                                        onClick = {
-                                            showNewDocMenu = false
-                                            onOpenScreenAnnotation()
                                         }
                                     )
                                     HorizontalDivider()
@@ -844,14 +828,6 @@ private fun DashboardContent(
                                         onClick = {
                                             showNewDocMenu = false
                                             onAnnotateScreenshot()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Capture Vault ($captureCount)") },
-                                        leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
-                                        onClick = {
-                                            showNewDocMenu = false
-                                            onOpenCaptureVault()
                                         }
                                     )
                                 }

@@ -5,11 +5,5 @@
     <string name="tab_notebooks">Notizbücher</string>
     <string name="onboarding_continue">Weiter</string>
     <string name="onboarding_skip">Überspringen</string>
-    <string name="onboarding_allow_start">Erlauben &amp; Starten</string>
-    <string name="home_subtitle">Schreiben, Zeichnen, Whiteboard &amp; Bildschirmnotizen</string>
-    <string name="home_notebook_title">Notizbuch-Studio</string>
-    <string name="home_notebook_desc">Ordner, Seiten &amp; PDF-Export</string>
-    <string name="home_personalize_title">Einstellungen</string>
-    <string name="home_personalize_desc">Theme, Stift, Leiste &amp; Speicher</string>
     <string name="tile_label">Atelier Overlay</string>
 </resources>
