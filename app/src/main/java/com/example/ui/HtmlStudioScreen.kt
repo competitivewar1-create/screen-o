@@ -686,6 +686,9 @@ private fun openExternalUrlInBrowser(context: Context, uri: Uri): Boolean {
     }.getOrDefault(false)
 }
 
+private const val MAX_PROGRESS_JSON_CHARS = 2_000_000
+private const val MAX_INTERACTION_DELTA = 50
+
 private class AtelierHtmlBridge(
     private val onStateUpdate: (scrollY: Int, scrollPercent: Float, localStorageJson: String, domStateJson: String, delta: Int) -> Unit,
     private val onFullscreenChange: (Boolean) -> Unit = {},
@@ -695,11 +698,22 @@ private class AtelierHtmlBridge(
     fun postProgress(
         scrollY: Int,
         scrollPercent: Float,
-        localStorageJson: String,
-        domStateJson: String,
+        localStorageJson: String?,
+        domStateJson: String?,
         interactionDelta: Int,
     ) {
-        onStateUpdate(scrollY, scrollPercent, localStorageJson, domStateJson, interactionDelta)
+        val safeScrollY = scrollY.coerceAtLeast(0)
+        val safeScrollPercent = if (scrollPercent.isNaN() || scrollPercent.isInfinite()) {
+            0f
+        } else {
+            scrollPercent.coerceIn(0f, 100f)
+        }
+        val rawLs = localStorageJson.orEmpty()
+        val safeLs = if (rawLs.length <= MAX_PROGRESS_JSON_CHARS) rawLs else ""
+        val rawDom = domStateJson.orEmpty()
+        val safeDom = if (rawDom.length <= MAX_PROGRESS_JSON_CHARS) rawDom else ""
+        val safeDelta = interactionDelta.coerceIn(0, MAX_INTERACTION_DELTA)
+        onStateUpdate(safeScrollY, safeScrollPercent, safeLs, safeDom, safeDelta)
     }
 
     @JavascriptInterface
@@ -903,56 +917,69 @@ fun HtmlViewerScreen(
         webViewRef?.evaluateJavascript(buildThemeInjectJs(uiState.readerTheme), null)
     }
 
-    val allowNativeBridges = uiState.isTrustedBundledAsset
-    val docBaseUrl = if (allowNativeBridges) {
+    val allowAiBridge = uiState.isTrustedBundledAsset
+    val docBaseUrl = if (allowAiBridge) {
         "https://atelier.local/doc_${uiState.documentId ?: 0L}.html"
     } else {
         "https://doc-${uiState.documentId ?: 0L}.untrusted.atelier.invalid/index.html"
     }
 
-    fun isBridgeCallAllowed(): Boolean = viewModel.uiState.value.isTrustedBundledAsset
+    fun isAiBridgeCallAllowed(): Boolean = viewModel.uiState.value.isTrustedBundledAsset
 
-    fun runIfOnTrustedPage(action: (WebView) -> Unit) {
+    fun runIfOnLocalDocument(action: (WebView) -> Unit) {
         val targetView = webViewRef ?: return
         targetView.post {
-            if (isBridgeCallAllowed() && isSameLocalDocumentUrl(targetView.url, docBaseUrl)) {
+            if (isSameLocalDocumentUrl(targetView.url, docBaseUrl)) {
+                action(targetView)
+            }
+        }
+    }
+
+    fun runIfOnTrustedAsset(action: (WebView) -> Unit) {
+        val targetView = webViewRef ?: return
+        targetView.post {
+            if (isAiBridgeCallAllowed() && isSameLocalDocumentUrl(targetView.url, docBaseUrl)) {
                 action(targetView)
             }
         }
     }
 
     val bridge = remember(viewModel, docBaseUrl) {
+        var lastImmediatePersistMs = 0L
         AtelierHtmlBridge(
             onStateUpdate = { scrollY, scrollPct, lsJson, domJson, delta ->
-                if (!isBridgeCallAllowed()) return@AtelierHtmlBridge
-                runIfOnTrustedPage {
+                runIfOnLocalDocument {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val shouldPersistNow = delta > 0 && (now - lastImmediatePersistMs) >= 250L
+                    if (shouldPersistNow) {
+                        lastImmediatePersistMs = now
+                    }
                     viewModel.updateProgressSnapshot(
                         scrollY = scrollY,
                         scrollPercent = scrollPct,
                         localStorageJson = lsJson,
                         domStateJson = domJson,
                         interactionDelta = delta,
-                        persistImmediately = delta > 0
+                        persistImmediately = shouldPersistNow
                     )
                 }
             },
             onFullscreenChange = { full ->
-                if (!isBridgeCallAllowed()) return@AtelierHtmlBridge
-                runIfOnTrustedPage { isFullscreen = full }
+                runIfOnLocalDocument { isFullscreen = full }
             },
-            isFullscreenProvider = { isBridgeCallAllowed() && isFullscreen }
+            isFullscreenProvider = { isFullscreen }
         )
     }
 
     val aiBridge = remember(viewModel, docBaseUrl) {
         AtelierAiBridge(
             onAnalyzeProgress = { statsJson ->
-                if (!isBridgeCallAllowed()) return@AtelierAiBridge
-                runIfOnTrustedPage {
+                if (!isAiBridgeCallAllowed()) return@AtelierAiBridge
+                runIfOnTrustedAsset {
                     viewModel.analyzeStudyProgress(
                         statsJson = statsJson,
                         onSuccessJson = { resultJson ->
-                            runIfOnTrustedPage { v ->
+                            runIfOnTrustedAsset { v ->
                                 v.evaluateJavascript(
                                     "window.__onGeminiCoachResult && window.__onGeminiCoachResult(${JSONObject.quote(resultJson)});",
                                     null
@@ -960,7 +987,7 @@ fun HtmlViewerScreen(
                             }
                         },
                         onErrorMsg = { err ->
-                            runIfOnTrustedPage { v ->
+                            runIfOnTrustedAsset { v ->
                                 v.evaluateJavascript(
                                     "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
                                     null
@@ -971,8 +998,8 @@ fun HtmlViewerScreen(
                 }
             },
             onGenerateChapterFacts = { reqJson ->
-                if (!isBridgeCallAllowed()) return@AtelierAiBridge
-                runIfOnTrustedPage {
+                if (!isAiBridgeCallAllowed()) return@AtelierAiBridge
+                runIfOnTrustedAsset {
                     val obj = runCatching { JSONObject(reqJson) }.getOrNull()
                     val subj = obj?.optString("subjectName", "SSC GS").orEmpty().ifBlank { "SSC GS" }
                     val chap = obj?.optString("chapterName", "General").orEmpty().ifBlank { "General" }
@@ -986,7 +1013,7 @@ fun HtmlViewerScreen(
                         existingFacts = existing,
                         weakSampleQuestions = weakSamples,
                         onSuccessJson = { resultJson ->
-                            runIfOnTrustedPage { v ->
+                            runIfOnTrustedAsset { v ->
                                 v.evaluateJavascript(
                                     "window.__onGeminiChapterResult && window.__onGeminiChapterResult(${JSONObject.quote(resultJson)});",
                                     null
@@ -994,7 +1021,7 @@ fun HtmlViewerScreen(
                             }
                         },
                         onErrorMsg = { err ->
-                            runIfOnTrustedPage { v ->
+                            runIfOnTrustedAsset { v ->
                                 v.evaluateJavascript(
                                     "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
                                     null
@@ -1005,8 +1032,8 @@ fun HtmlViewerScreen(
                 }
             },
             onAskQuestion = { reqJson ->
-                if (!isBridgeCallAllowed()) return@AtelierAiBridge
-                runIfOnTrustedPage {
+                if (!isAiBridgeCallAllowed()) return@AtelierAiBridge
+                runIfOnTrustedAsset {
                     val obj = runCatching { JSONObject(reqJson) }.getOrNull()
                     val title = obj?.optString("title", "AI Help").orEmpty().ifBlank { "AI Help" }
                     val prompt = obj?.optString("prompt", "").orEmpty().ifBlank { reqJson }
@@ -1016,7 +1043,7 @@ fun HtmlViewerScreen(
                         userPrompt = prompt,
                         telemetryContext = ctx,
                         onSuccessText = { ans ->
-                            runIfOnTrustedPage { v ->
+                            runIfOnTrustedAsset { v ->
                                 v.evaluateJavascript(
                                     "window.__onGeminiHelpResult && window.__onGeminiHelpResult(${JSONObject.quote(ans)});",
                                     null
@@ -1024,7 +1051,7 @@ fun HtmlViewerScreen(
                             }
                         },
                         onErrorMsg = { err ->
-                            runIfOnTrustedPage { v ->
+                            runIfOnTrustedAsset { v ->
                                 v.evaluateJavascript(
                                     "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
                                     null
@@ -1398,7 +1425,7 @@ fun HtmlViewerScreen(
                 @Composable
                 fun HtmlWebAndInkPane(paneModifier: Modifier) {
                     Box(modifier = paneModifier) {
-                        key(uiState.documentId, allowNativeBridges) {
+                        key(uiState.documentId, allowAiBridge) {
                             AndroidView(
                                 modifier = Modifier.fillMaxSize(),
                                 factory = { ctx ->
@@ -1418,25 +1445,9 @@ fun HtmlViewerScreen(
                                             settings.safeBrowsingEnabled = true
                                         }
                                         settings.textZoom = uiState.zoomPercent
-                                        if (allowNativeBridges) {
-                                            addJavascriptInterface(bridge, "AtelierBridge")
+                                        addJavascriptInterface(bridge, "AtelierBridge")
+                                        if (allowAiBridge) {
                                             addJavascriptInterface(aiBridge, "AtelierAiBridge")
-                                        } else {
-                                            setOnScrollChangeListener { v, _, scrollY, _, _ ->
-                                                val webView = v as? WebView ?: return@setOnScrollChangeListener
-                                                val totalHeightPx = webView.contentHeight * webView.resources.displayMetrics.density
-                                                val maxScroll = (totalHeightPx - webView.height).coerceAtLeast(1f)
-                                                val pct = ((scrollY / maxScroll) * 100f).coerceIn(0f, 100f)
-                                                val snapshot = viewModel.uiState.value
-                                                viewModel.updateProgressSnapshot(
-                                                    scrollY = scrollY,
-                                                    scrollPercent = pct,
-                                                    localStorageJson = snapshot.savedLocalStorageJson,
-                                                    domStateJson = snapshot.savedDomStateJson,
-                                                    interactionDelta = 0,
-                                                    persistImmediately = false
-                                                )
-                                            }
                                         }
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
@@ -1518,7 +1529,7 @@ fun HtmlViewerScreen(
                                                     return false
                                                 }
                                                 val scheme = uri.scheme?.lowercase().orEmpty()
-                                                if (scheme in EXTERNAL_ALLOWED_SCHEMES) {
+                                                if (request.isForMainFrame && scheme in EXTERNAL_ALLOWED_SCHEMES) {
                                                     openExternalUrlInBrowser(ctx, uri)
                                                 }
                                                 return true
@@ -1550,8 +1561,7 @@ fun HtmlViewerScreen(
                                                     buildStateRestoreAndObserverJs(
                                                         scrollY = snapshot.lastScrollY,
                                                         domStateJson = snapshot.savedDomStateJson,
-                                                        theme = snapshot.readerTheme,
-                                                        enableBridgeObserver = allowNativeBridges
+                                                        theme = snapshot.readerTheme
                                                     ),
                                                     null
                                                 )
@@ -1583,9 +1593,8 @@ fun HtmlViewerScreen(
                                 },
                                 onRelease = { view ->
                                     view.stopLoading()
-                                    view.setOnScrollChangeListener(null)
-                                    if (allowNativeBridges) {
-                                        view.removeJavascriptInterface("AtelierBridge")
+                                    view.removeJavascriptInterface("AtelierBridge")
+                                    if (allowAiBridge) {
                                         view.removeJavascriptInterface("AtelierAiBridge")
                                     }
                                     if (webViewRef === view) {
@@ -2187,11 +2196,10 @@ private fun buildStateRestoreAndObserverJs(
     scrollY: Int,
     domStateJson: String,
     theme: HtmlReaderTheme,
-    enableBridgeObserver: Boolean,
 ): String {
     val quotedDom = JSONObject.quote(domStateJson.ifBlank { "{}" })
     val themeJs = buildThemeInjectJs(theme)
-    val baseRestore = """
+    return """
         (function(){
           $themeJs
           try {
@@ -2214,12 +2222,6 @@ private fun buildStateRestoreAndObserverJs(
           if ($scrollY > 0) {
             setTimeout(function(){ window.scrollTo(0, $scrollY); }, 80);
           }
-    """.trimIndent()
-    if (!enableBridgeObserver) {
-        return "$baseRestore\n})();"
-    }
-    return """
-          $baseRestore
 
           if (window.__atelierObserved) return;
           window.__atelierObserved = true;
