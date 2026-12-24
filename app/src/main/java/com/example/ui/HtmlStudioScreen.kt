@@ -1489,7 +1489,7 @@ fun HtmlViewerScreen(
                                                         ): Boolean {
                                                             request?.url?.let { openExternalUrlInBrowser(ctx, it) }
                                                             popupView?.stopLoading()
-                                                            popupView?.destroy()
+                                                            popupView?.post { runCatching { popupView.destroy() } }
                                                             return true
                                                         }
                                                     }

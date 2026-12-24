@@ -381,7 +381,7 @@ class ScreenDrawOverlayService : Service() {
                 getString(R.string.overlay_notification_channel),
                 NotificationManager.IMPORTANCE_LOW
             )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
         val openIntent = PendingIntent.getActivity(
             this, 0,

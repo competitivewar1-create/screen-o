@@ -1003,7 +1003,11 @@ internal fun ScreenDrawOverlayService.attachPopupPanelNearView(panel: LinearLayo
         }
     }
     activePopupView = panel
-    windowManager.addView(panel, params)
+    runCatching { windowManager.addView(panel, params) }
+        .onFailure {
+            activePopupView = null
+            showToast("Could not open overlay menu")
+        }
 }
 
 internal fun ScreenDrawOverlayService.attachPopupPanelAt(panel: LinearLayout, anchorX: Float?, anchorY: Float?) {
@@ -1029,7 +1033,11 @@ internal fun ScreenDrawOverlayService.attachPopupPanelAt(panel: LinearLayout, an
         }
     }
     activePopupView = panel
-    windowManager.addView(panel, params)
+    runCatching { windowManager.addView(panel, params) }
+        .onFailure {
+            activePopupView = null
+            showToast("Could not open overlay menu")
+        }
 }
 
 internal fun ScreenDrawOverlayService.dismissAllPopups() {

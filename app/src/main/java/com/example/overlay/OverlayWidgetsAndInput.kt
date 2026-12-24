@@ -66,7 +66,8 @@ internal fun ScreenDrawOverlayService.buildLassoFloatingBar() {
         y = dp(32)
     }
     lassoActionBar = bar
-    windowManager.addView(bar, params)
+    runCatching { windowManager.addView(bar, params) }
+        .onFailure { lassoActionBar = null }
 }
 
 internal fun ScreenDrawOverlayService.updateLassoBarVisibility(hasSelection: Boolean) {
@@ -158,7 +159,12 @@ internal fun ScreenDrawOverlayService.toggleTimerOverlay() {
         y = dp(48)
     }
     timerOverlayView = box
-    windowManager.addView(box, params)
+    runCatching { windowManager.addView(box, params) }
+        .onFailure {
+            timerOverlayView = null
+            timerDisplayView = null
+            showToast("Could not show overlay timer")
+        }
 }
 
 internal fun ScreenDrawOverlayService.startOverlayTimerTick() {
@@ -246,8 +252,13 @@ internal fun ScreenDrawOverlayService.showAddStickerPopup() {
         PixelFormat.TRANSLUCENT
     ).apply { gravity = Gravity.CENTER }
     textInputOverlay = container
-    windowManager.addView(container, params)
-    input.requestFocus()
+    runCatching {
+        windowManager.addView(container, params)
+        input.requestFocus()
+    }.onFailure {
+        textInputOverlay = null
+        showToast("Could not open sticker input")
+    }
 }
 
 internal fun ScreenDrawOverlayService.showTextEntryPopup(worldX: Float, worldY: Float) {
@@ -306,6 +317,11 @@ internal fun ScreenDrawOverlayService.showTextEntryPopup(worldX: Float, worldY: 
         PixelFormat.TRANSLUCENT
     ).apply { gravity = Gravity.CENTER }
     textInputOverlay = container
-    windowManager.addView(container, params)
-    input.requestFocus()
+    runCatching {
+        windowManager.addView(container, params)
+        input.requestFocus()
+    }.onFailure {
+        textInputOverlay = null
+        showToast("Could not open text input")
+    }
 }
