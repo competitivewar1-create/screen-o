@@ -142,7 +142,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     fun autoSyncIfSignedIn(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastAutoSyncAttemptAt < 45_000L) return
-        val user = Firebase.auth.currentUser ?: return
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
         if (user.uid.isBlank() || _uiState.value.isSyncingNow) return
         lastAutoSyncAttemptAt = now
         viewModelScope.launch {

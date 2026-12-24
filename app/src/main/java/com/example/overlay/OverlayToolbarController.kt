@@ -57,6 +57,7 @@ internal fun ScreenDrawOverlayService.wakeSmartToolbar() {
 
 internal fun ScreenDrawOverlayService.scheduleSmartAutoFade() {
     smartFadeJob?.cancel()
+    if (isServiceDestroyed || controlPill == null) return
     val s = settingsStore.settings.value
     if (!s.smartAutoFadeToolbar) {
         controlPill?.alpha = 1f
@@ -72,6 +73,7 @@ internal fun ScreenDrawOverlayService.scheduleSmartAutoFade() {
 
 internal fun ScreenDrawOverlayService.scheduleAutoTuck() {
     autoTuckJob?.cancel()
+    if (isServiceDestroyed || controlPill == null) return
     val s = settingsStore.settings.value
     if (!s.autoTuckEdgeHandle || (!isMinimized && !isHandPassThrough) || isEdgeTucked) return
     if (activePopupView != null || textInputOverlay != null || cropOverlayView != null) return

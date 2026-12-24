@@ -131,6 +131,8 @@ class ScreenDrawOverlayService : Service() {
     internal lateinit var settingsStore: ScreenInkSettingsStore
     private lateinit var handwritingEngine: HandwritingAutoCorrectEngine
     internal lateinit var captureRepo: OverlayCaptureRepository
+    internal var isServiceDestroyed = false
+    internal var isOverlayReady = false
     internal var isScreenCapturing = false
     internal var pendingCropRect: Rect? = null
     internal var cropOverlayView: RegionCropOverlayView? = null
@@ -255,11 +257,15 @@ class ScreenDrawOverlayService : Service() {
         captureRepo = OverlayCaptureRepository.getInstance(this)
         autoCorrectPenEnabled = settingsStore.settings.value.autoCorrectHandwriting
         customScrollWidthPx = overlayPrefs.getInt("bar_custom_w", -1)
-        startForegroundWithNotification()
+        if (!startForegroundWithNotification()) {
+            stopSelf()
+            return
+        }
         if (!attachOverlayViews()) {
             stopSelf()
             return
         }
+        isOverlayReady = true
         _isRunning.value = true
         requestTileSync()
         serviceScope.launch {
@@ -278,6 +284,10 @@ class ScreenDrawOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!isOverlayReady || isServiceDestroyed) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
@@ -339,6 +349,7 @@ class ScreenDrawOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        isServiceDestroyed = true
         super.onDestroy()
         _isRunning.value = false
         requestTileSync()
@@ -353,7 +364,7 @@ class ScreenDrawOverlayService : Service() {
         timerJob?.cancel()
         recordingTickJob?.cancel()
         serviceScope.cancel()
-        dismissAllPopups()
+        dismissAllPopups(reschedule = false)
         canvasView?.let { runCatching { windowManager.removeView(it) } }
         controlPill?.let { runCatching { windowManager.removeView(it) } }
         lassoActionBar?.let { runCatching { windowManager.removeView(it) } }
@@ -460,13 +471,16 @@ class ScreenDrawOverlayService : Service() {
         }
     }
 
-    private fun startForegroundWithNotification() {
-        val notification = buildOverlayNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+    private fun startForegroundWithNotification(): Boolean {
+        return runCatching {
+            val notification = buildOverlayNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     internal fun overlayWindowType(): Int =

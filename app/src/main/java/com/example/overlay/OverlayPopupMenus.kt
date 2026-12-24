@@ -1040,11 +1040,13 @@ internal fun ScreenDrawOverlayService.attachPopupPanelAt(panel: LinearLayout, an
         }
 }
 
-internal fun ScreenDrawOverlayService.dismissAllPopups() {
+internal fun ScreenDrawOverlayService.dismissAllPopups(reschedule: Boolean = true) {
     activePopupView?.let { runCatching { windowManager.removeView(it) } }
     activePopupView = null
     textInputOverlay?.let { runCatching { windowManager.removeView(it) } }
     textInputOverlay = null
-    scheduleSmartAutoFade()
-    scheduleAutoTuck()
+    if (reschedule && !isServiceDestroyed) {
+        scheduleSmartAutoFade()
+        scheduleAutoTuck()
+    }
 }
