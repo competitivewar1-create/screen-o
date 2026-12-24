@@ -26,35 +26,50 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Prepare Debug Keystore
+      - name: Prepare Release Keystore
         env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           python3 - <<'PY'
           import base64, os, sys
 
-          secret_b64 = os.environ.get("DEBUG_KEYSTORE_BASE64", "").strip()
-          if secret_b64:
-              cleaned = "".join(secret_b64.split())
-              try:
-                  raw = base64.b64decode(cleaned)
-              except Exception as exc:
-                  print(f"::error::DEBUG_KEYSTORE_BASE64 secret is invalid base64: {exc}")
-                  sys.exit(1)
-              with open("debug.keystore", "wb") as f:
-                  f.write(raw)
-              print("Configured debug.keystore from DEBUG_KEYSTORE_BASE64 secret.")
-          elif os.path.exists("debug.keystore.base64"):
-              with open("debug.keystore.base64", "r", encoding="utf-8") as src:
-                  cleaned = "".join(src.read().split())
-              with open("debug.keystore", "wb") as dst:
-                  dst.write(base64.b64decode(cleaned))
-              print("Configured debug.keystore from committed debug.keystore.base64.")
-          else:
-              print("::error::Missing debug.keystore.base64 AND DEBUG_KEYSTORE_BASE64 secret! Generating a random keystore breaks app updates ('App not installed as package conflicts with an existing package'). Push debug.keystore.base64 from your project root OR paste its text into the DEBUG_KEYSTORE_BASE64 repository secret.")
+          keystore_b64 = os.environ.get("RELEASE_KEYSTORE_BASE64", "").strip()
+          store_pw = os.environ.get("RELEASE_STORE_PASSWORD", "").strip()
+          key_pw = os.environ.get("RELEASE_KEY_PASSWORD", "").strip()
+
+          missing = []
+          if not keystore_b64:
+              missing.append("RELEASE_KEYSTORE_BASE64")
+          if not store_pw:
+              missing.append("RELEASE_STORE_PASSWORD")
+          if not key_pw:
+              missing.append("RELEASE_KEY_PASSWORD")
+
+          if missing:
+              print(
+                  "::error::Missing required GitHub Secrets for signed release APK: "
+                  + ", ".join(missing)
+                  + ". Generate an upload keystore with alias 'upload' (keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000), "
+                  "base64-encode it into RELEASE_KEYSTORE_BASE64, and add RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD in Settings -> Secrets and variables -> Actions."
+              )
               sys.exit(1)
+
+          cleaned = "".join(keystore_b64.split())
+          try:
+              raw = base64.b64decode(cleaned, validate=True)
+          except Exception as exc:
+              print(f"::error::RELEASE_KEYSTORE_BASE64 secret is invalid base64: {exc}")
+              sys.exit(1)
+
+          out_path = "my-upload-key.jks"
+          with open(out_path, "wb") as f:
+              f.write(raw)
+          os.chmod(out_path, 0o600)
+          print("Configured release keystore from RELEASE_KEYSTORE_BASE64 secret.")
           PY
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
+          keytool -list -v -keystore my-upload-key.jks -storepass "$RELEASE_STORE_PASSWORD" -alias upload | grep -E "Alias name:|Valid from:|SHA1:|SHA256:" || true
 
       - name: Prepare Google Services Config
         env:
@@ -101,21 +116,28 @@ jobs:
           sys.exit(1)
           PY
 
-      - name: Build APK
+      - name: Build Signed Release APK
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           GITHUB_SHA: ${{ github.sha }}
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          echo "Building for repo=$GITHUB_REPOSITORY build=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA"
-          ./gradlew assembleDebug
+          echo "Building signed release for repo=$GITHUB_REPOSITORY build=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA"
+          ./gradlew assembleRelease
 
-      - name: Upload APK
+      - name: Cleanup Release Keystore
+        if: always()
+        run: rm -f my-upload-key.jks
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v6
         with:
-          name: Atelier-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: Atelier-Release-APK
+          path: app/build/outputs/apk/release/*.apk
 
       - name: Read App Version
         id: app_version
@@ -130,4 +152,4 @@ jobs:
           name: Atelier v${{ steps.app_version.outputs.version_name }} (Build ${{ github.run_number }})
           generate_release_notes: true
           make_latest: true
-          files: app/build/outputs/apk/debug/*.apk
+          files: app/build/outputs/apk/release/*.apk

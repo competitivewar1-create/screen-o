@@ -66,11 +66,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.ssc.CoachActionType
 import com.example.data.ssc.CoachMissionStep
 import com.example.data.ssc.CoachRecommendation
@@ -178,12 +180,12 @@ fun SscDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Coach Diagnosis",
+                            text = stringResource(R.string.ssc_dash_coach_diagnosis),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            text = "${ov.masteredCount} mastered • ${ov.weakCount} weak",
+                            text = stringResource(R.string.ssc_dash_mastered_weak, ov.masteredCount, ov.weakCount),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -213,27 +215,30 @@ fun SscDashboardScreen(
         }
 
         // 4. Saved AI Questions / Latest Fixes Contextual Banner (only when active)
-        if (state.progress.fixPack != null && state.progress.fixPack.pendingCount > 0) {
-            val pending = state.progress.fixPack.pendingCount
+        val activeFixPack = state.progress.fixPack
+        if (activeFixPack != null && activeFixPack.pendingCount > 0) {
+            val pending = activeFixPack.pendingCount
+            val score = activeFixPack.score
             item {
                 ContextualBanner(
                     icon = Icons.Default.Build,
                     accent = StudioAmber,
-                    title = "$pending Test Mistakes Pending",
-                    subtitle = "Last mock ${state.progress.fixPack.score}/100 — fix now for quick marks boost",
-                    tag = "FIX",
+                    title = stringResource(R.string.ssc_dash_mistakes_pending, pending),
+                    subtitle = stringResource(R.string.ssc_dash_mistakes_subtitle, score),
+                    tag = stringResource(R.string.ssc_dash_tag_fix),
                     onClick = { viewModel.navigateTo(SscSubScreen.FIXES) }
                 )
             }
         }
         if (state.progress.savedAiBank.isNotEmpty()) {
+            val savedCount = state.progress.savedAiBank.size
             item {
                 ContextualBanner(
                     icon = Icons.Default.AutoAwesome,
                     accent = StudioSage,
-                    title = "Saved AI Questions (${state.progress.savedAiBank.size})",
-                    subtitle = "Cloud-synced custom quiz set — tap to practice",
-                    tag = "PLAY",
+                    title = stringResource(R.string.ssc_dash_saved_ai_title, savedCount),
+                    subtitle = stringResource(R.string.ssc_dash_saved_ai_subtitle),
+                    tag = stringResource(R.string.ssc_dash_tag_play),
                     onClick = { viewModel.startSavedAiQuiz() }
                 )
             }
@@ -247,25 +252,25 @@ fun SscDashboardScreen(
             ) {
                 QuickToolTile(
                     icon = Icons.Default.EmojiEvents,
-                    label = "Mock Test",
+                    label = stringResource(R.string.ssc_dash_quick_mock),
                     modifier = Modifier.weight(1f).testTag("ssc_open_diag100_btn"),
                     onClick = { viewModel.navigateTo(SscSubScreen.DIAG_SETUP) }
                 )
                 QuickToolTile(
                     icon = Icons.Default.AutoAwesome,
-                    label = "AI Tutor",
+                    label = stringResource(R.string.ssc_dash_quick_ai_tutor),
                     modifier = Modifier.weight(1f).testTag("ssc_open_ai_tutor_btn"),
                     onClick = { viewModel.navigateTo(SscSubScreen.AI_TUTOR) }
                 )
                 QuickToolTile(
                     icon = Icons.Default.Tune,
-                    label = "Custom",
+                    label = stringResource(R.string.ssc_dash_quick_custom),
                     modifier = Modifier.weight(1f).testTag("ssc_open_custom_quiz_btn"),
                     onClick = { viewModel.navigateTo(SscSubScreen.CUSTOM_QUIZ) }
                 )
                 QuickToolTile(
                     icon = Icons.Default.Search,
-                    label = "Search",
+                    label = stringResource(R.string.ssc_dash_quick_search),
                     modifier = Modifier.weight(1f).testTag("ssc_open_search_btn"),
                     onClick = { viewModel.navigateTo(SscSubScreen.SEARCH) }
                 )
@@ -281,12 +286,12 @@ fun SscDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Study Library",
+                        text = stringResource(R.string.ssc_dash_study_library),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Text(
-                        text = "${String.format(Locale.US, "%,d", bank.allQuestions.size)} Qs • All Synced",
+                        text = stringResource(R.string.ssc_dash_qs_synced, String.format(Locale.US, "%,d", bank.allQuestions.size)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -298,11 +303,11 @@ fun SscDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "static" to "Static GK (${staticGkSubjects.size})",
-                        "ca" to "Current Affairs (${caSubjects.size})",
-                        "pyq" to "PYQ & Mock (${pyqSubjects.size})",
-                        "comp" to "Computer (${compSubjects.size})",
-                        "all" to "All (${bank.subjects.size})",
+                        "static" to stringResource(R.string.ssc_dash_shelf_static, staticGkSubjects.size),
+                        "ca" to stringResource(R.string.ssc_dash_shelf_ca, caSubjects.size),
+                        "pyq" to stringResource(R.string.ssc_dash_shelf_pyq, pyqSubjects.size),
+                        "comp" to stringResource(R.string.ssc_dash_shelf_comp, compSubjects.size),
+                        "all" to stringResource(R.string.ssc_dash_shelf_all, bank.subjects.size),
                     ).forEach { (id, label) ->
                         val active = selectedShelf == id
                         Surface(
@@ -334,7 +339,10 @@ fun SscDashboardScreen(
 
         if (selectedShelf == "static" || selectedShelf == "all") {
             item {
-                CleanSectionLabel("Static GK Core", "${staticGkSubjects.sumOf { it.questionCount }} Qs • Book Chapters")
+                CleanSectionLabel(
+                    stringResource(R.string.ssc_dash_sec_static_title),
+                    stringResource(R.string.ssc_dash_sec_static_meta, staticGkSubjects.sumOf { it.questionCount })
+                )
             }
             items(staticGkSubjects, key = { "st_${it.index}" }) { subj ->
                 CleanSubjectCard(
@@ -349,7 +357,10 @@ fun SscDashboardScreen(
 
         if (selectedShelf == "ca" || selectedShelf == "all") {
             item {
-                CleanSectionLabel("Current Affairs 2026", "${caSubjects.sumOf { it.questionCount }} Qs • Separate from Static")
+                CleanSectionLabel(
+                    stringResource(R.string.ssc_dash_sec_ca_title),
+                    stringResource(R.string.ssc_dash_sec_ca_meta, caSubjects.sumOf { it.questionCount })
+                )
             }
             items(caSubjects, key = { "ca_${it.index}" }) { subj ->
                 CleanSubjectCard(
@@ -364,7 +375,10 @@ fun SscDashboardScreen(
 
         if (selectedShelf == "pyq" || selectedShelf == "all") {
             item {
-                CleanSectionLabel("PYQ & Exam Combos", "${pyqSubjects.sumOf { it.questionCount }} Qs")
+                CleanSectionLabel(
+                    stringResource(R.string.ssc_dash_sec_pyq_title),
+                    stringResource(R.string.ssc_dash_sec_pyq_meta, pyqSubjects.sumOf { it.questionCount })
+                )
             }
             items(pyqSubjects, key = { "pyq_${it.index}" }) { subj ->
                 CleanSubjectCard(
@@ -379,7 +393,10 @@ fun SscDashboardScreen(
 
         if (selectedShelf == "comp" || selectedShelf == "all") {
             item {
-                CleanSectionLabel("Computer Awareness", "${bank.compQuestionCount} Bilingual Qs")
+                CleanSectionLabel(
+                    stringResource(R.string.ssc_dash_sec_comp_title),
+                    stringResource(R.string.ssc_dash_sec_comp_meta, bank.compQuestionCount)
+                )
             }
             items(compSubjects, key = { "co_${it.index}" }) { subj ->
                 CleanSubjectCard(
@@ -480,7 +497,7 @@ private fun CoachHeroCard(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Today $todayDone/$dailyGoal",
+                                text = stringResource(R.string.ssc_dash_today_progress, todayDone, dailyGoal),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF93C5FD),
@@ -491,7 +508,7 @@ private fun CoachHeroCard(
                                 color = Color.White.copy(alpha = 0.35f)
                             )
                             Text(
-                                text = "${streakDays}d streak",
+                                text = stringResource(R.string.ssc_dash_streak_days, streakDays),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF6EE7B7),
@@ -596,12 +613,12 @@ private fun TodayMissionCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = "Today's Guided Plan",
+                        text = stringResource(R.string.ssc_dash_guided_plan),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Text(
-                        text = "Follow in order — app tracks & checks you automatically",
+                        text = stringResource(R.string.ssc_dash_guided_plan_sub),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
