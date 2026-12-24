@@ -10,6 +10,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 data class HtmlImportResult(
     val title: String,
@@ -28,6 +30,41 @@ enum class HtmlStarterTemplate(
 }
 
 object HtmlUtils {
+
+    val BUNDLED_ASSET_MAP: Map<String, String> = mapOf(
+        "asset://ssc_master_workspace.html" to "ssc_master_workspace.html",
+        "asset://computer_master_workspace.html" to "computer_master_workspace.html",
+    )
+
+    private val bundledAssetShaCache = ConcurrentHashMap<String, String>()
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val chars = CharArray(digest.size * 2)
+        val hex = "0123456789abcdef"
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            chars[i * 2] = hex[v ushr 4]
+            chars[i * 2 + 1] = hex[v and 0x0F]
+        }
+        return String(chars)
+    }
+
+    suspend fun isTrustedBundledAssetContent(
+        context: Context?,
+        sourceUri: String?,
+        htmlContent: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (context == null || htmlContent.isBlank()) return@withContext false
+        val assetName = BUNDLED_ASSET_MAP[sourceUri?.trim()] ?: return@withContext false
+        val expectedHash = bundledAssetShaCache[assetName] ?: runCatching {
+            context.assets.open(assetName).use { input ->
+                sha256Hex(input.readBytes())
+            }
+        }.getOrNull()?.also { bundledAssetShaCache[assetName] = it } ?: return@withContext false
+        val actualHash = sha256Hex(htmlContent.toByteArray(Charsets.UTF_8))
+        actualHash == expectedHash
+    }
 
     fun sanitizeHtmlFileName(title: String): String {
         val cleaned = title

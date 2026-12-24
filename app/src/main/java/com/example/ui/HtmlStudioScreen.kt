@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Message
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
@@ -122,6 +125,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -655,6 +659,33 @@ private tailrec fun findHostActivity(context: Context): Activity? = when (contex
     else -> null
 }
 
+private val EXTERNAL_ALLOWED_SCHEMES = setOf("http", "https", "mailto", "tel", "sms")
+
+private fun isSameLocalDocumentUrl(rawUrl: String?, expectedDocUrl: String): Boolean {
+    if (rawUrl.isNullOrBlank()) return false
+    val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+    val expected = runCatching { Uri.parse(expectedDocUrl) }.getOrNull() ?: return false
+    return uri.scheme.equals(expected.scheme, ignoreCase = true) &&
+        uri.host.equals(expected.host, ignoreCase = true) &&
+        uri.path == expected.path &&
+        uri.port == expected.port
+}
+
+private fun openExternalUrlInBrowser(context: Context, uri: Uri): Boolean {
+    val scheme = uri.scheme?.lowercase().orEmpty()
+    if (scheme !in EXTERNAL_ALLOWED_SCHEMES) return false
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        if (scheme == "http" || scheme == "https") {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
+
 private class AtelierHtmlBridge(
     private val onStateUpdate: (scrollY: Int, scrollPercent: Float, localStorageJson: String, domStateJson: String, delta: Int) -> Unit,
     private val onFullscreenChange: (Boolean) -> Unit = {},
@@ -872,107 +903,136 @@ fun HtmlViewerScreen(
         webViewRef?.evaluateJavascript(buildThemeInjectJs(uiState.readerTheme), null)
     }
 
-    val bridge = remember(viewModel) {
+    val allowNativeBridges = uiState.isTrustedBundledAsset
+    val docBaseUrl = if (allowNativeBridges) {
+        "https://atelier.local/doc_${uiState.documentId ?: 0L}.html"
+    } else {
+        "https://doc-${uiState.documentId ?: 0L}.untrusted.atelier.invalid/index.html"
+    }
+
+    fun isBridgeCallAllowed(): Boolean = viewModel.uiState.value.isTrustedBundledAsset
+
+    fun runIfOnTrustedPage(action: (WebView) -> Unit) {
+        val targetView = webViewRef ?: return
+        targetView.post {
+            if (isBridgeCallAllowed() && isSameLocalDocumentUrl(targetView.url, docBaseUrl)) {
+                action(targetView)
+            }
+        }
+    }
+
+    val bridge = remember(viewModel, docBaseUrl) {
         AtelierHtmlBridge(
             onStateUpdate = { scrollY, scrollPct, lsJson, domJson, delta ->
-                viewModel.updateProgressSnapshot(
-                    scrollY = scrollY,
-                    scrollPercent = scrollPct,
-                    localStorageJson = lsJson,
-                    domStateJson = domJson,
-                    interactionDelta = delta,
-                    persistImmediately = delta > 0
-                )
-            },
-            onFullscreenChange = { full ->
-                webViewRef?.post { isFullscreen = full } ?: run {
-                    scope.launch { isFullscreen = full }
+                if (!isBridgeCallAllowed()) return@AtelierHtmlBridge
+                runIfOnTrustedPage {
+                    viewModel.updateProgressSnapshot(
+                        scrollY = scrollY,
+                        scrollPercent = scrollPct,
+                        localStorageJson = lsJson,
+                        domStateJson = domJson,
+                        interactionDelta = delta,
+                        persistImmediately = delta > 0
+                    )
                 }
             },
-            isFullscreenProvider = { isFullscreen }
+            onFullscreenChange = { full ->
+                if (!isBridgeCallAllowed()) return@AtelierHtmlBridge
+                runIfOnTrustedPage { isFullscreen = full }
+            },
+            isFullscreenProvider = { isBridgeCallAllowed() && isFullscreen }
         )
     }
 
-    val aiBridge = remember(viewModel) {
+    val aiBridge = remember(viewModel, docBaseUrl) {
         AtelierAiBridge(
             onAnalyzeProgress = { statsJson ->
-                viewModel.analyzeStudyProgress(
-                    statsJson = statsJson,
-                    onSuccessJson = { resultJson ->
-                        webViewRef?.post {
-                            webViewRef?.evaluateJavascript(
-                                "window.__onGeminiCoachResult && window.__onGeminiCoachResult(${JSONObject.quote(resultJson)});",
-                                null
-                            )
+                if (!isBridgeCallAllowed()) return@AtelierAiBridge
+                runIfOnTrustedPage {
+                    viewModel.analyzeStudyProgress(
+                        statsJson = statsJson,
+                        onSuccessJson = { resultJson ->
+                            runIfOnTrustedPage { v ->
+                                v.evaluateJavascript(
+                                    "window.__onGeminiCoachResult && window.__onGeminiCoachResult(${JSONObject.quote(resultJson)});",
+                                    null
+                                )
+                            }
+                        },
+                        onErrorMsg = { err ->
+                            runIfOnTrustedPage { v ->
+                                v.evaluateJavascript(
+                                    "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
+                                    null
+                                )
+                            }
                         }
-                    },
-                    onErrorMsg = { err ->
-                        webViewRef?.post {
-                            webViewRef?.evaluateJavascript(
-                                "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
-                                null
-                            )
-                        }
-                    }
-                )
+                    )
+                }
             },
             onGenerateChapterFacts = { reqJson ->
-                val obj = runCatching { JSONObject(reqJson) }.getOrNull()
-                val subj = obj?.optString("subjectName", "SSC GS").orEmpty().ifBlank { "SSC GS" }
-                val chap = obj?.optString("chapterName", "General").orEmpty().ifBlank { "General" }
-                val existingArr = obj?.optJSONArray("existingFacts") ?: JSONArray()
-                val existing = (0 until existingArr.length()).mapNotNull { existingArr.optString(it).takeIf { s -> s.isNotBlank() } }
-                val weakArr = obj?.optJSONArray("weakSamples") ?: JSONArray()
-                val weakSamples = (0 until weakArr.length()).mapNotNull { weakArr.optString(it).takeIf { s -> s.isNotBlank() } }
-                viewModel.generateLineFactsAndQuiz(
-                    subjectName = subj,
-                    chapterName = chap,
-                    existingFacts = existing,
-                    weakSampleQuestions = weakSamples,
-                    onSuccessJson = { resultJson ->
-                        webViewRef?.post {
-                            webViewRef?.evaluateJavascript(
-                                "window.__onGeminiChapterResult && window.__onGeminiChapterResult(${JSONObject.quote(resultJson)});",
-                                null
-                            )
+                if (!isBridgeCallAllowed()) return@AtelierAiBridge
+                runIfOnTrustedPage {
+                    val obj = runCatching { JSONObject(reqJson) }.getOrNull()
+                    val subj = obj?.optString("subjectName", "SSC GS").orEmpty().ifBlank { "SSC GS" }
+                    val chap = obj?.optString("chapterName", "General").orEmpty().ifBlank { "General" }
+                    val existingArr = obj?.optJSONArray("existingFacts") ?: JSONArray()
+                    val existing = (0 until existingArr.length()).mapNotNull { existingArr.optString(it).takeIf { s -> s.isNotBlank() } }
+                    val weakArr = obj?.optJSONArray("weakSamples") ?: JSONArray()
+                    val weakSamples = (0 until weakArr.length()).mapNotNull { weakArr.optString(it).takeIf { s -> s.isNotBlank() } }
+                    viewModel.generateLineFactsAndQuiz(
+                        subjectName = subj,
+                        chapterName = chap,
+                        existingFacts = existing,
+                        weakSampleQuestions = weakSamples,
+                        onSuccessJson = { resultJson ->
+                            runIfOnTrustedPage { v ->
+                                v.evaluateJavascript(
+                                    "window.__onGeminiChapterResult && window.__onGeminiChapterResult(${JSONObject.quote(resultJson)});",
+                                    null
+                                )
+                            }
+                        },
+                        onErrorMsg = { err ->
+                            runIfOnTrustedPage { v ->
+                                v.evaluateJavascript(
+                                    "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
+                                    null
+                                )
+                            }
                         }
-                    },
-                    onErrorMsg = { err ->
-                        webViewRef?.post {
-                            webViewRef?.evaluateJavascript(
-                                "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
-                                null
-                            )
-                        }
-                    }
-                )
+                    )
+                }
             },
             onAskQuestion = { reqJson ->
-                val obj = runCatching { JSONObject(reqJson) }.getOrNull()
-                val title = obj?.optString("title", "AI Help").orEmpty().ifBlank { "AI Help" }
-                val prompt = obj?.optString("prompt", "").orEmpty().ifBlank { reqJson }
-                val ctx = obj?.optString("context", "").orEmpty()
-                viewModel.askStudyCoach(
-                    title = title,
-                    userPrompt = prompt,
-                    telemetryContext = ctx,
-                    onSuccessText = { ans ->
-                        webViewRef?.post {
-                            webViewRef?.evaluateJavascript(
-                                "window.__onGeminiHelpResult && window.__onGeminiHelpResult(${JSONObject.quote(ans)});",
-                                null
-                            )
+                if (!isBridgeCallAllowed()) return@AtelierAiBridge
+                runIfOnTrustedPage {
+                    val obj = runCatching { JSONObject(reqJson) }.getOrNull()
+                    val title = obj?.optString("title", "AI Help").orEmpty().ifBlank { "AI Help" }
+                    val prompt = obj?.optString("prompt", "").orEmpty().ifBlank { reqJson }
+                    val ctx = obj?.optString("context", "").orEmpty()
+                    viewModel.askStudyCoach(
+                        title = title,
+                        userPrompt = prompt,
+                        telemetryContext = ctx,
+                        onSuccessText = { ans ->
+                            runIfOnTrustedPage { v ->
+                                v.evaluateJavascript(
+                                    "window.__onGeminiHelpResult && window.__onGeminiHelpResult(${JSONObject.quote(ans)});",
+                                    null
+                                )
+                            }
+                        },
+                        onErrorMsg = { err ->
+                            runIfOnTrustedPage { v ->
+                                v.evaluateJavascript(
+                                    "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
+                                    null
+                                )
+                            }
                         }
-                    },
-                    onErrorMsg = { err ->
-                        webViewRef?.post {
-                            webViewRef?.evaluateJavascript(
-                                "window.__onGeminiAiError && window.__onGeminiAiError(${JSONObject.quote(err)});",
-                                null
-                            )
-                        }
-                    }
-                )
+                    )
+                }
             }
         )
     }
@@ -1338,105 +1398,203 @@ fun HtmlViewerScreen(
                 @Composable
                 fun HtmlWebAndInkPane(paneModifier: Modifier) {
                     Box(modifier = paneModifier) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                WebView(ctx).apply {
-                                    settings.javaScriptEnabled = true
-                                    settings.domStorageEnabled = true
-                                    settings.databaseEnabled = true
-                                    settings.useWideViewPort = true
-                                    settings.loadWithOverviewMode = true
-                                    settings.builtInZoomControls = true
-                                    settings.displayZoomControls = false
-                                    settings.allowFileAccess = false
-                                    settings.allowContentAccess = false
-                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                    settings.textZoom = uiState.zoomPercent
-                                    addJavascriptInterface(bridge, "AtelierBridge")
-                                    addJavascriptInterface(aiBridge, "AtelierAiBridge")
-                                    webChromeClient = object : WebChromeClient() {
-                                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                            if (view != null) {
-                                                customFullscreenView = view
-                                                customViewCallback = callback
-                                                isFullscreen = true
-                                            }
+                        key(uiState.documentId, allowNativeBridges) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.databaseEnabled = true
+                                        settings.useWideViewPort = true
+                                        settings.loadWithOverviewMode = true
+                                        settings.builtInZoomControls = true
+                                        settings.displayZoomControls = false
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.setSupportMultipleWindows(true)
+                                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                            settings.safeBrowsingEnabled = true
                                         }
-
-                                        override fun onHideCustomView() {
-                                            customFullscreenView = null
-                                            customViewCallback = null
-                                            isFullscreen = false
-                                        }
-
-                                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                            if (consoleMessage != null) {
-                                                val lvl = when (consoleMessage.messageLevel()) {
-                                                    ConsoleMessage.MessageLevel.ERROR -> "ERR"
-                                                    ConsoleMessage.MessageLevel.WARNING -> "WARN"
-                                                    else -> "LOG"
-                                                }
-                                                consoleLogs.add(
-                                                    HtmlConsoleEntry(
-                                                        level = lvl,
-                                                        message = consoleMessage.message(),
-                                                        line = consoleMessage.lineNumber()
-                                                    )
-                                                )
-                                                if (consoleLogs.size > 120) consoleLogs.removeAt(0)
-                                            }
-                                            return super.onConsoleMessage(consoleMessage)
-                                        }
-                                    }
-                                    webViewClient = object : WebViewClient() {
-                                        override fun shouldOverrideUrlLoading(
-                                            view: WebView?,
-                                            request: WebResourceRequest?,
-                                        ): Boolean {
-                                            val url = request?.url?.toString().orEmpty()
-                                            return url.startsWith("file:", ignoreCase = true) ||
-                                                url.startsWith("content:", ignoreCase = true)
-                                        }
-
-                                        override fun onPageFinished(view: WebView?, url: String?) {
-                                            super.onPageFinished(view, url)
-                                            val snapshot = viewModel.uiState.value
-                                            view?.evaluateJavascript(
-                                                buildStateRestoreAndObserverJs(
-                                                    scrollY = snapshot.lastScrollY,
+                                        settings.textZoom = uiState.zoomPercent
+                                        if (allowNativeBridges) {
+                                            addJavascriptInterface(bridge, "AtelierBridge")
+                                            addJavascriptInterface(aiBridge, "AtelierAiBridge")
+                                        } else {
+                                            setOnScrollChangeListener { v, _, scrollY, _, _ ->
+                                                val webView = v as? WebView ?: return@setOnScrollChangeListener
+                                                val totalHeightPx = webView.contentHeight * webView.resources.displayMetrics.density
+                                                val maxScroll = (totalHeightPx - webView.height).coerceAtLeast(1f)
+                                                val pct = ((scrollY / maxScroll) * 100f).coerceIn(0f, 100f)
+                                                val snapshot = viewModel.uiState.value
+                                                viewModel.updateProgressSnapshot(
+                                                    scrollY = scrollY,
+                                                    scrollPercent = pct,
+                                                    localStorageJson = snapshot.savedLocalStorageJson,
                                                     domStateJson = snapshot.savedDomStateJson,
-                                                    theme = snapshot.readerTheme
-                                                ),
-                                                null
-                                            )
+                                                    interactionDelta = 0,
+                                                    persistImmediately = false
+                                                )
+                                            }
                                         }
+                                        webChromeClient = object : WebChromeClient() {
+                                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                                if (view != null) {
+                                                    customFullscreenView = view
+                                                    customViewCallback = callback
+                                                    isFullscreen = true
+                                                }
+                                            }
+
+                                            override fun onHideCustomView() {
+                                                customFullscreenView = null
+                                                customViewCallback = null
+                                                isFullscreen = false
+                                            }
+
+                                            override fun onCreateWindow(
+                                                view: WebView?,
+                                                isDialog: Boolean,
+                                                isUserGesture: Boolean,
+                                                resultMsg: Message?,
+                                            ): Boolean {
+                                                val hitExtra = view?.hitTestResult?.extra
+                                                if (!hitExtra.isNullOrBlank()) {
+                                                    val uri = runCatching { Uri.parse(hitExtra) }.getOrNull()
+                                                    if (uri != null && openExternalUrlInBrowser(ctx, uri)) {
+                                                        return false
+                                                    }
+                                                }
+                                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                                val tempWebView = WebView(ctx).apply {
+                                                    settings.javaScriptEnabled = false
+                                                    settings.allowFileAccess = false
+                                                    settings.allowContentAccess = false
+                                                    webViewClient = object : WebViewClient() {
+                                                        override fun shouldOverrideUrlLoading(
+                                                            popupView: WebView?,
+                                                            request: WebResourceRequest?,
+                                                        ): Boolean {
+                                                            request?.url?.let { openExternalUrlInBrowser(ctx, it) }
+                                                            popupView?.stopLoading()
+                                                            popupView?.destroy()
+                                                            return true
+                                                        }
+                                                    }
+                                                }
+                                                transport.webView = tempWebView
+                                                resultMsg.sendToTarget()
+                                                return true
+                                            }
+
+                                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                                if (consoleMessage != null) {
+                                                    val lvl = when (consoleMessage.messageLevel()) {
+                                                        ConsoleMessage.MessageLevel.ERROR -> "ERR"
+                                                        ConsoleMessage.MessageLevel.WARNING -> "WARN"
+                                                        else -> "LOG"
+                                                    }
+                                                    consoleLogs.add(
+                                                        HtmlConsoleEntry(
+                                                            level = lvl,
+                                                            message = consoleMessage.message(),
+                                                            line = consoleMessage.lineNumber()
+                                                        )
+                                                    )
+                                                    if (consoleLogs.size > 120) consoleLogs.removeAt(0)
+                                                }
+                                                return super.onConsoleMessage(consoleMessage)
+                                            }
+                                        }
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: WebView?,
+                                                request: WebResourceRequest?,
+                                            ): Boolean {
+                                                val uri = request?.url ?: return true
+                                                val url = uri.toString()
+                                                if (isSameLocalDocumentUrl(url, docBaseUrl)) {
+                                                    return false
+                                                }
+                                                val scheme = uri.scheme?.lowercase().orEmpty()
+                                                if (scheme in EXTERNAL_ALLOWED_SCHEMES) {
+                                                    openExternalUrlInBrowser(ctx, uri)
+                                                }
+                                                return true
+                                            }
+
+                                            override fun onPageStarted(
+                                                view: WebView?,
+                                                url: String?,
+                                                favicon: android.graphics.Bitmap?,
+                                            ) {
+                                                super.onPageStarted(view, url, favicon)
+                                                if (!url.isNullOrBlank() &&
+                                                    !url.equals("about:blank", ignoreCase = true) &&
+                                                    !isSameLocalDocumentUrl(url, docBaseUrl)
+                                                ) {
+                                                    view?.stopLoading()
+                                                    val uri = runCatching { Uri.parse(url) }.getOrNull()
+                                                    if (uri != null) {
+                                                        openExternalUrlInBrowser(ctx, uri)
+                                                    }
+                                                }
+                                            }
+
+                                            override fun onPageFinished(view: WebView?, url: String?) {
+                                                super.onPageFinished(view, url)
+                                                if (!isSameLocalDocumentUrl(url, docBaseUrl)) return
+                                                val snapshot = viewModel.uiState.value
+                                                view?.evaluateJavascript(
+                                                    buildStateRestoreAndObserverJs(
+                                                        scrollY = snapshot.lastScrollY,
+                                                        domStateJson = snapshot.savedDomStateJson,
+                                                        theme = snapshot.readerTheme,
+                                                        enableBridgeObserver = allowNativeBridges
+                                                    ),
+                                                    null
+                                                )
+                                            }
+                                        }
+                                        webViewRef = this
+                                        loadDataWithBaseURL(
+                                            docBaseUrl,
+                                            preparedHtml,
+                                            "text/html",
+                                            "UTF-8",
+                                            null
+                                        )
+                                        tag = uiState.reloadGeneration
                                     }
-                                    webViewRef = this
-                                    loadDataWithBaseURL(
-                                        "https://atelier.local/doc_${uiState.documentId ?: 0L}.html",
-                                        preparedHtml,
-                                        "text/html",
-                                        "UTF-8",
-                                        null
-                                    )
-                                    tag = uiState.reloadGeneration
+                                },
+                                update = { view ->
+                                    view.settings.textZoom = uiState.zoomPercent
+                                    if (view.tag != uiState.reloadGeneration) {
+                                        view.tag = uiState.reloadGeneration
+                                        view.loadDataWithBaseURL(
+                                            docBaseUrl,
+                                            preparedHtml,
+                                            "text/html",
+                                            "UTF-8",
+                                            null
+                                        )
+                                    }
+                                },
+                                onRelease = { view ->
+                                    view.stopLoading()
+                                    view.setOnScrollChangeListener(null)
+                                    if (allowNativeBridges) {
+                                        view.removeJavascriptInterface("AtelierBridge")
+                                        view.removeJavascriptInterface("AtelierAiBridge")
+                                    }
+                                    if (webViewRef === view) {
+                                        webViewRef = null
+                                    }
+                                    view.destroy()
                                 }
-                            },
-                            update = { view ->
-                                view.settings.textZoom = uiState.zoomPercent
-                                if (view.tag != uiState.reloadGeneration) {
-                                    view.tag = uiState.reloadGeneration
-                                    view.loadDataWithBaseURL(
-                                        "https://atelier.local/doc_${uiState.documentId ?: 0L}.html",
-                                        preparedHtml,
-                                        "text/html",
-                                        "UTF-8",
-                                        null
-                                    )
-                                }
-                            }
-                        )
+                            )
+                        }
 
                         // Render Ink Strokes over HTML WebView
                         if (showInkStrokes && (committedInkStrokes.isNotEmpty() || liveInkPoints.isNotEmpty() || isInkOverlayActive)) {
@@ -2029,10 +2187,11 @@ private fun buildStateRestoreAndObserverJs(
     scrollY: Int,
     domStateJson: String,
     theme: HtmlReaderTheme,
+    enableBridgeObserver: Boolean,
 ): String {
     val quotedDom = JSONObject.quote(domStateJson.ifBlank { "{}" })
     val themeJs = buildThemeInjectJs(theme)
-    return """
+    val baseRestore = """
         (function(){
           $themeJs
           try {
@@ -2055,6 +2214,12 @@ private fun buildStateRestoreAndObserverJs(
           if ($scrollY > 0) {
             setTimeout(function(){ window.scrollTo(0, $scrollY); }, 80);
           }
+    """.trimIndent()
+    if (!enableBridgeObserver) {
+        return "$baseRestore\n})();"
+    }
+    return """
+          $baseRestore
 
           if (window.__atelierObserved) return;
           window.__atelierObserved = true;

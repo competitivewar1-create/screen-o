@@ -51,6 +51,8 @@ data class HtmlViewerUiState(
     val lastSavedAt: Long? = null,
     val undoEditCount: Int = 0,
     val lastAiEditLabel: String? = null,
+    val sourceUri: String? = null,
+    val isTrustedBundledAsset: Boolean = false,
 )
 
 class HtmlStudioViewModel(
@@ -157,6 +159,7 @@ class HtmlStudioViewModel(
             val theme = runCatching { HtmlReaderTheme.valueOf(entity.readerTheme) }
                 .getOrDefault(HtmlReaderTheme.DAY)
             val bookmarks = HtmlUtils.decodeHtmlBookmarks(entity.bookmarksJson)
+            val isTrustedAsset = HtmlUtils.isTrustedBundledAssetContent(appContext, entity.sourceUri, content)
 
             _uiState.update { cur ->
                 cur.copy(
@@ -177,7 +180,9 @@ class HtmlStudioViewModel(
                     isLoading = false,
                     lastSavedAt = entity.updatedAt,
                     undoEditCount = htmlUndoHistory[entity.id]?.size ?: 0,
-                    lastAiEditLabel = htmlUndoHistory[entity.id]?.lastOrNull()?.label
+                    lastAiEditLabel = htmlUndoHistory[entity.id]?.lastOrNull()?.label,
+                    sourceUri = entity.sourceUri,
+                    isTrustedBundledAsset = isTrustedAsset
                 )
             }
             onLoaded(true)
@@ -276,12 +281,14 @@ class HtmlStudioViewModel(
             }
             val ok = repo.updateHtmlContent(docId, newSource)
             if (ok) {
+                val isTrustedAsset = HtmlUtils.isTrustedBundledAssetContent(appContext, cur.sourceUri, newSource)
                 _uiState.update {
                     it.copy(
                         htmlContent = newSource,
                         reloadGeneration = it.reloadGeneration + 1,
                         undoEditCount = htmlUndoHistory[docId]?.size ?: 0,
-                        lastAiEditLabel = htmlUndoHistory[docId]?.lastOrNull()?.label
+                        lastAiEditLabel = htmlUndoHistory[docId]?.lastOrNull()?.label,
+                        isTrustedBundledAsset = isTrustedAsset
                     )
                 }
                 persistCurrentHtml()
@@ -401,7 +408,8 @@ class HtmlStudioViewModel(
                     reloadGeneration = it.reloadGeneration + 1,
                     isImporting = false,
                     undoEditCount = htmlUndoHistory[docId]?.size ?: 0,
-                    lastAiEditLabel = "Imported $fileTitle"
+                    lastAiEditLabel = "Imported $fileTitle",
+                    isTrustedBundledAsset = false
                 )
             }
             persistCurrentHtml()
@@ -428,12 +436,18 @@ class HtmlStudioViewModel(
                 htmlEditTurns[docId]?.let { turns ->
                     if (turns.isNotEmpty()) turns.removeAt(turns.lastIndex)
                 }
+                val isTrustedAsset = HtmlUtils.isTrustedBundledAssetContent(
+                    appContext,
+                    _uiState.value.sourceUri,
+                    entry.previousHtml
+                )
                 _uiState.update {
                     it.copy(
                         htmlContent = entry.previousHtml,
                         reloadGeneration = it.reloadGeneration + 1,
                         undoEditCount = stack.size,
-                        lastAiEditLabel = stack.lastOrNull()?.label
+                        lastAiEditLabel = stack.lastOrNull()?.label,
+                        isTrustedBundledAsset = isTrustedAsset
                     )
                 }
                 persistCurrentHtml()
@@ -648,12 +662,14 @@ class HtmlStudioViewModel(
                 turnList.add(HtmlEditTurn(userPrompt = cleanInstruction, assistantSummary = outcome.summary))
                 while (turnList.size > 8) turnList.removeAt(0)
 
+                val isTrustedAsset = HtmlUtils.isTrustedBundledAssetContent(appContext, cur.sourceUri, updatedHtml)
                 _uiState.update {
                     it.copy(
                         htmlContent = updatedHtml,
                         reloadGeneration = it.reloadGeneration + 1,
                         undoEditCount = htmlUndoHistory[docId]?.size ?: 0,
-                        lastAiEditLabel = outcome.summary
+                        lastAiEditLabel = outcome.summary,
+                        isTrustedBundledAsset = isTrustedAsset
                     )
                 }
                 persistCurrentHtml()
