@@ -26,50 +26,87 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Prepare Release Keystore
+      - name: Prepare Signing Keystore
+        id: signing
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           python3 - <<'PY'
           import base64, os, sys
 
-          keystore_b64 = os.environ.get("RELEASE_KEYSTORE_BASE64", "").strip()
+          release_b64 = os.environ.get("RELEASE_KEYSTORE_BASE64", "").strip()
           store_pw = os.environ.get("RELEASE_STORE_PASSWORD", "").strip()
           key_pw = os.environ.get("RELEASE_KEY_PASSWORD", "").strip()
+          debug_b64 = os.environ.get("DEBUG_KEYSTORE_BASE64", "").strip()
+          gh_out = os.environ["GITHUB_OUTPUT"]
 
-          missing = []
-          if not keystore_b64:
-              missing.append("RELEASE_KEYSTORE_BASE64")
-          if not store_pw:
-              missing.append("RELEASE_STORE_PASSWORD")
-          if not key_pw:
-              missing.append("RELEASE_KEY_PASSWORD")
+          present = [name for name, val in [
+              ("RELEASE_KEYSTORE_BASE64", release_b64),
+              ("RELEASE_STORE_PASSWORD", store_pw),
+              ("RELEASE_KEY_PASSWORD", key_pw),
+          ] if val]
 
-          if missing:
-              print(
-                  "::error::Missing required GitHub Secrets for signed release APK: "
-                  + ", ".join(missing)
-                  + ". Generate an upload keystore with alias 'upload' (keytool -genkeypair -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000), "
-                  "base64-encode it into RELEASE_KEYSTORE_BASE64, and add RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD in Settings -> Secrets and variables -> Actions."
-              )
+          def write_output(key, value):
+              with open(gh_out, "a", encoding="utf-8") as f:
+                  f.write(f"{key}={value}\n")
+
+          if len(present) == 3:
+              cleaned = "".join(release_b64.split())
+              try:
+                  raw = base64.b64decode(cleaned, validate=True)
+              except Exception as exc:
+                  print(f"::error::RELEASE_KEYSTORE_BASE64 secret is invalid base64: {exc}")
+                  sys.exit(1)
+              out_path = "my-upload-key.jks"
+              with open(out_path, "wb") as f:
+                  f.write(raw)
+              os.chmod(out_path, 0o600)
+              write_output("build_mode", "release")
+              write_output("artifact_name", "Atelier-Release-APK")
+              write_output("apk_glob", "app/build/outputs/apk/release/*.apk")
+              write_output("release_suffix", "")
+              print("All release secrets found. Building SIGNED RELEASE APK.")
+          elif len(present) > 0:
+              missing = [n for n in (
+                  "RELEASE_KEYSTORE_BASE64",
+                  "RELEASE_STORE_PASSWORD",
+                  "RELEASE_KEY_PASSWORD",
+              ) if n not in present]
+              print("::error::Partial release secrets found. Missing: " + ", ".join(missing))
               sys.exit(1)
-
-          cleaned = "".join(keystore_b64.split())
-          try:
-              raw = base64.b64decode(cleaned, validate=True)
-          except Exception as exc:
-              print(f"::error::RELEASE_KEYSTORE_BASE64 secret is invalid base64: {exc}")
-              sys.exit(1)
-
-          out_path = "my-upload-key.jks"
-          with open(out_path, "wb") as f:
-              f.write(raw)
-          os.chmod(out_path, 0o600)
-          print("Configured release keystore from RELEASE_KEYSTORE_BASE64 secret.")
+          else:
+              print("::warning::Release secrets not configured yet. Falling back to DEBUG APK until RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, and RELEASE_KEY_PASSWORD are added in GitHub Settings -> Secrets and variables -> Actions.")
+              if os.path.exists("debug.keystore") and os.path.getsize("debug.keystore") > 0:
+                  print("Using existing debug.keystore in workspace.")
+              else:
+                  b64_source = debug_b64
+                  if not b64_source and os.path.exists("debug.keystore.base64"):
+                      with open("debug.keystore.base64", "r", encoding="utf-8") as f:
+                          b64_source = f.read().strip()
+                  if not b64_source:
+                      print("::error::Neither release secrets nor debug.keystore.base64 were found.")
+                      sys.exit(1)
+                  cleaned = "".join(b64_source.split())
+                  try:
+                      raw = base64.b64decode(cleaned, validate=True)
+                  except Exception as exc:
+                      print(f"::error::debug keystore base64 is invalid: {exc}")
+                      sys.exit(1)
+                  with open("debug.keystore", "wb") as f:
+                      f.write(raw)
+                  os.chmod("debug.keystore", 0o600)
+                  print("Prepared debug.keystore for fallback debug APK build.")
+              write_output("build_mode", "debug")
+              write_output("artifact_name", "Atelier-Debug-APK")
+              write_output("apk_glob", "app/build/outputs/apk/debug/*.apk")
+              write_output("release_suffix", " - Debug")
           PY
-          keytool -list -v -keystore my-upload-key.jks -storepass "$RELEASE_STORE_PASSWORD" -alias upload | grep -E "Alias name:|Valid from:|SHA1:|SHA256:" || true
+          if [ "$(grep '^build_mode=' "$GITHUB_OUTPUT" | tail -n1 | cut -d= -f2)" = "release" ]; then
+            keytool -list -v -keystore my-upload-key.jks -storepass "$RELEASE_STORE_PASSWORD" -alias upload | grep -E "Alias name:|Valid from:|SHA1:|SHA256:" || true
+          fi
 
       - name: Prepare Google Services Config
         env:
@@ -116,28 +153,33 @@ jobs:
           sys.exit(1)
           PY
 
-      - name: Build Signed Release APK
+      - name: Build Android APK
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           GITHUB_SHA: ${{ github.sha }}
+          BUILD_MODE: ${{ steps.signing.outputs.build_mode }}
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          echo "Building signed release for repo=$GITHUB_REPOSITORY build=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA"
-          ./gradlew assembleRelease
+          echo "Building mode=$BUILD_MODE for repo=$GITHUB_REPOSITORY build=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA"
+          if [ "$BUILD_MODE" = "release" ]; then
+            ./gradlew assembleRelease
+          else
+            ./gradlew assembleDebug
+          fi
 
       - name: Cleanup Release Keystore
         if: always()
         run: rm -f my-upload-key.jks
 
-      - name: Upload Release APK
+      - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
-          name: Atelier-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: ${{ steps.signing.outputs.artifact_name }}
+          path: ${{ steps.signing.outputs.apk_glob }}
 
       - name: Read App Version
         id: app_version
@@ -149,7 +191,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version_name }}+build${{ github.run_number }}
-          name: Atelier v${{ steps.app_version.outputs.version_name }} (Build ${{ github.run_number }})
+          name: Atelier v${{ steps.app_version.outputs.version_name }} (Build ${{ github.run_number }}${{ steps.signing.outputs.release_suffix }})
           generate_release_notes: true
           make_latest: true
-          files: app/build/outputs/apk/release/*.apk
+          files: ${{ steps.signing.outputs.apk_glob }}
