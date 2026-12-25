@@ -79,21 +79,55 @@ object SscSmartCoachEngine {
         val now = System.currentTimeMillis()
         val pendingFixes = snap.fixPack?.items?.filter { !it.fixed }.orEmpty()
 
-        // 1. Diagnose every subject (static GK prioritized cleanly)
+        // 1. Diagnose every subject and find weakest chapter in a SINGLE pass
+        var weakestChapterInfo: WeakChapterRef? = null
         val diagnoses = bank.subjects.mapNotNull { subj ->
             val st = subjectStats[subj.index] ?: return@mapNotNull null
             val qs = bank.bySubject.getOrNull(subj.index).orEmpty()
             if (qs.isEmpty()) return@mapNotNull null
 
-            val chapScores = subj.chapters.map { ch ->
-                val chQs = bank.byChapter.getOrNull(subj.index)?.getOrNull(ch.index).orEmpty()
-                val weakCnt = chQs.count { isQuestionWeak(it.id, snap) }
-                val unreadCnt = chQs.count { it.id !in snap.reads }
-                Triple(ch, weakCnt, unreadCnt)
+            var worstChap: SscChapter? = null
+            var worstWeak = -1
+            var worstUnread = -1
+            val subjChapters = bank.byChapter.getOrNull(subj.index)
+            for (ch in subj.chapters) {
+                val chQs = subjChapters?.getOrNull(ch.index).orEmpty()
+                var weakCnt = 0
+                var unreadCnt = 0
+                for (q in chQs) {
+                    if (isQuestionWeak(q.id, snap)) weakCnt++
+                    if (q.id !in snap.reads) unreadCnt++
+                }
+                if (weakCnt > worstWeak || (weakCnt == worstWeak && unreadCnt > worstUnread)) {
+                    worstWeak = weakCnt
+                    worstUnread = unreadCnt
+                    worstChap = ch
+                }
+                val prevWeakest = weakestChapterInfo
+                if (weakCnt > 0 && (prevWeakest == null || weakCnt > prevWeakest.weakCount)) {
+                    val topicCounts = HashMap<String, Int>()
+                    var topTopic = ""
+                    var topTopicCount = 0
+                    for (q in chQs) {
+                        if (isQuestionWeak(q.id, snap)) {
+                            val nextCnt = (topicCounts[q.topicName] ?: 0) + 1
+                            topicCounts[q.topicName] = nextCnt
+                            if (nextCnt > topTopicCount) {
+                                topTopicCount = nextCnt
+                                topTopic = q.topicName
+                            }
+                        }
+                    }
+                    weakestChapterInfo = WeakChapterRef(
+                        si = subj.index,
+                        gi = ch.index,
+                        subjectName = subj.nameEn.ifBlank { subj.name },
+                        chapterName = ch.nameEn.ifBlank { ch.name },
+                        topicName = topTopic,
+                        weakCount = weakCnt,
+                    )
+                }
             }
-            val worstChap = chapScores
-                .sortedWith(compareByDescending<Triple<SscChapter, Int, Int>> { it.second }.thenByDescending { it.third })
-                .firstOrNull()?.first
 
             val status = when {
                 st.attempted == 0 && st.read == 0 -> "New"
@@ -128,11 +162,8 @@ object SscSmartCoachEngine {
             }
             .take(3)
 
-        // 2. Find next natural unread lesson (continue after lastRead, else core Polity/History/Science)
+        // 2. Find next natural unread lesson (stops immediately on first unread chapter)
         val nextLesson = findNextUnreadLesson(bank, snap, lang)
-
-        // 3. Find weakest chapter across all subjects if weak questions exist
-        val weakestChapterInfo = findWeakestChapter(bank, snap)
 
         // 4. Decide #1 Next Best Action
         val primaryAction = when {
@@ -282,66 +313,61 @@ object SscSmartCoachEngine {
         val weakCount: Int,
     )
 
-    private fun findWeakestChapter(bank: SscQuestionBank, snap: SscProgressSnapshot): WeakChapterRef? {
-        var best: WeakChapterRef? = null
-        for (subj in bank.subjects) {
-            for (ch in subj.chapters) {
-                val qs = bank.byChapter.getOrNull(subj.index)?.getOrNull(ch.index).orEmpty()
-                val weakQs = qs.filter { isQuestionWeak(it.id, snap) }
-                if (weakQs.isEmpty()) continue
-                if (best == null || weakQs.size > best.weakCount) {
-                    val topTopic = weakQs.groupingBy { it.topicName }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
-                    best = WeakChapterRef(
-                        si = subj.index,
-                        gi = ch.index,
-                        subjectName = subj.nameEn.ifBlank { subj.name },
-                        chapterName = ch.nameEn.ifBlank { ch.name },
-                        topicName = topTopic,
-                        weakCount = weakQs.size,
-                    )
-                }
-            }
-        }
-        return best
-    }
-
     private fun findNextUnreadLesson(
         bank: SscQuestionBank,
         snap: SscProgressSnapshot,
         lang: String,
     ): CoachRecommendation {
-        val preferredOrder = buildList {
-            snap.lastRead?.let { add(it.subjectIndex to it.chapterIndex) }
-            // Prioritise static GK foundations sequentially
-            bank.subjects.filter { it.domain == SscDomain.STATIC_GK }.forEach { s ->
-                s.chapters.forEach { c -> add(s.index to c.index) }
-            }
-            bank.subjects.forEach { s ->
-                s.chapters.forEach { c -> add(s.index to c.index) }
-            }
-        }.distinct()
+        val seen = HashSet<Long>(64)
 
-        for ((si, gi) in preferredOrder) {
-            val subj = bank.subjects.getOrNull(si) ?: continue
-            val chap = subj.chapters.getOrNull(gi) ?: continue
+        fun tryChapter(si: Int, gi: Int): CoachRecommendation? {
+            val packKey = (si.toLong() shl 32) or (gi.toLong() and 0xffffffffL)
+            if (!seen.add(packKey)) return null
+            val subj = bank.subjects.getOrNull(si) ?: return null
+            val chap = subj.chapters.getOrNull(gi) ?: return null
             val qs = bank.byChapter.getOrNull(si)?.getOrNull(gi).orEmpty()
-            val unread = qs.filter { it.id !in snap.reads }
-            if (unread.isNotEmpty()) {
-                val firstTopic = unread.first().topicName
-                val unreadInTopic = if (firstTopic.isNotBlank()) unread.count { it.topicName == firstTopic } else unread.size
-                val chLabel = if (lang == "en" && chap.nameEn.isNotBlank()) chap.nameEn else chap.name
-                val sLabel = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
-                return CoachRecommendation(
-                    type = CoachActionType.LEARN_NEXT_TOPIC,
-                    badge = "NEXT LESSON • ${sLabel.uppercase(Locale.ROOT)}",
-                    title = if (firstTopic.isNotBlank()) firstTopic else chLabel,
-                    reason = "From $chLabel — bite-sized Teach → Check lesson ($unreadInTopic unread left).",
-                    durationLabel = "~8 min • ${unreadInTopic.coerceAtMost(8)} concepts",
-                    ctaLabel = "Start Guided Lesson",
-                    subjectIndex = si,
-                    chapterIndex = gi,
-                    topicName = firstTopic,
-                )
+            var firstUnread: SscQuestion? = null
+            var unreadInTopic = 0
+            for (q in qs) {
+                if (q.id !in snap.reads) {
+                    if (firstUnread == null) {
+                        firstUnread = q
+                        unreadInTopic = 1
+                    } else if (firstUnread.topicName.isBlank() || q.topicName == firstUnread.topicName) {
+                        unreadInTopic++
+                    }
+                }
+            }
+            val unreadQ = firstUnread ?: return null
+            val firstTopic = unreadQ.topicName
+            val chLabel = if (lang == "en" && chap.nameEn.isNotBlank()) chap.nameEn else chap.name
+            val sLabel = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
+            return CoachRecommendation(
+                type = CoachActionType.LEARN_NEXT_TOPIC,
+                badge = "NEXT LESSON • ${sLabel.uppercase(Locale.ROOT)}",
+                title = if (firstTopic.isNotBlank()) firstTopic else chLabel,
+                reason = "From $chLabel — bite-sized Teach → Check lesson ($unreadInTopic unread left).",
+                durationLabel = "~8 min • ${unreadInTopic.coerceAtMost(8)} concepts",
+                ctaLabel = "Start Guided Lesson",
+                subjectIndex = si,
+                chapterIndex = gi,
+                topicName = firstTopic,
+            )
+        }
+
+        snap.lastRead?.let { lr ->
+            tryChapter(lr.subjectIndex, lr.chapterIndex)?.let { return it }
+        }
+        for (s in bank.subjects) {
+            if (s.domain == SscDomain.STATIC_GK) {
+                for (c in s.chapters) {
+                    tryChapter(s.index, c.index)?.let { return it }
+                }
+            }
+        }
+        for (s in bank.subjects) {
+            for (c in s.chapters) {
+                tryChapter(s.index, c.index)?.let { return it }
             }
         }
 

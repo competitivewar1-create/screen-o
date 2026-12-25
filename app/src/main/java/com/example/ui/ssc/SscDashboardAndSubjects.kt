@@ -98,7 +98,7 @@ fun SscDashboardScreen(
 ) {
     val bank = state.bank ?: return
     val ov = state.overallStats
-    val coachBrief = remember(bank, state.progress, state.subjectStats, ov, state.dueRecallCount, state.lang) {
+    val coachBrief = state.coachBrief ?: remember(bank, state.progress, state.subjectStats, ov, state.dueRecallCount, state.lang) {
         SscSmartCoachEngine.buildBrief(
             bank = bank,
             snap = state.progress,

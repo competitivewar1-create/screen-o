@@ -32,8 +32,11 @@ import com.example.data.ssc.SscQuestionBank
 import com.example.data.ssc.SscQuestionBankRepository
 import com.example.data.ssc.SscSubScreen
 import com.example.data.ssc.SscSyncedProgressStore
+import com.example.data.ssc.DailyCoachBrief
+import com.example.data.ssc.SscSmartCoachEngine
 import com.example.data.ssc.SubjectProgressStats
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -56,6 +60,7 @@ data class SscTutorUiState(
     val progress: SscProgressSnapshot = SscProgressSnapshot(),
     val overallStats: OverallProgressStats = OverallProgressStats(),
     val subjectStats: Map<Int, SubjectProgressStats> = emptyMap(),
+    val coachBrief: DailyCoachBrief? = null,
     val currentScreen: SscSubScreen = SscSubScreen.DASHBOARD,
     val screenStack: List<SscSubScreen> = emptyList(),
     val selectedSubjectIndex: Int = 0,
@@ -112,6 +117,9 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     private var timerJob: Job? = null
     private var autoAdvanceJob: Job? = null
+    private var statsJob: Job? = null
+    private var searchJob: Job? = null
+    private var lastLoadedAtMs: Long = 0L
 
     init {
         loadInitialData()
@@ -162,8 +170,10 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun retryLoad() = loadInitialData()
 
-    fun refreshProgressFromStore() {
+    fun refreshProgressFromStore(force: Boolean = false) {
         val bank = _uiState.value.bank ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastLoadedAtMs < 1_500L) return
         viewModelScope.launch {
             val snap = progressStore.loadSnapshot()
             applyBankAndSnapshot(bank, snap)
@@ -171,60 +181,106 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun applyBankAndSnapshot(bank: SscQuestionBank, snap: SscProgressSnapshot) {
-        val subjStats = computeSubjectStats(bank, snap)
-        val overall = computeOverallStats(bank, snap)
-        val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
-        val due = computeDueRecallCount(bank, snap)
-        _uiState.update {
-            it.copy(
-                isLoadingBank = false,
-                bank = bank,
-                progress = snap,
-                subjectStats = subjStats,
-                overallStats = overall,
-                last7Days = days7,
-                studyStreakDays = streak,
-                dueRecallCount = due,
-            )
+        lastLoadedAtMs = System.currentTimeMillis()
+        val lang = _uiState.value.lang
+        // Update snapshot reference immediately only if bank wasn't loaded yet
+        statsJob?.cancel()
+        statsJob = viewModelScope.launch {
+            val computed = withContext(Dispatchers.Default) {
+                val subjStats = computeSubjectStats(bank, snap)
+                val overall = computeOverallStats(bank, snap)
+                val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
+                val due = computeDueRecallCount(bank, snap)
+                val brief = SscSmartCoachEngine.buildBrief(
+                    bank = bank,
+                    snap = snap,
+                    subjectStats = subjStats,
+                    overall = overall,
+                    dueRecallCount = due,
+                    lang = lang,
+                )
+                ComputedStatsBundle(subjStats, overall, days7, streak, due, brief)
+            }
+            _uiState.update {
+                it.copy(
+                    isLoadingBank = false,
+                    bank = bank,
+                    progress = snap,
+                    subjectStats = computed.subjStats,
+                    overallStats = computed.overall,
+                    last7Days = computed.days7,
+                    studyStreakDays = computed.streak,
+                    dueRecallCount = computed.due,
+                    coachBrief = computed.brief,
+                )
+            }
         }
     }
 
     private fun updateSnapshot(snap: SscProgressSnapshot) {
         val bank = _uiState.value.bank ?: return
-        val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
-        val due = computeDueRecallCount(bank, snap)
-        _uiState.update {
-            it.copy(
-                progress = snap,
-                subjectStats = computeSubjectStats(bank, snap),
-                overallStats = computeOverallStats(bank, snap),
-                last7Days = days7,
-                studyStreakDays = streak,
-                dueRecallCount = due,
-            )
+        val lang = _uiState.value.lang
+        lastLoadedAtMs = System.currentTimeMillis()
+        // Immediately reflect snap so toggles feel instant, while heavy stats run on Default
+        _uiState.update { it.copy(progress = snap) }
+        statsJob?.cancel()
+        statsJob = viewModelScope.launch {
+            val computed = withContext(Dispatchers.Default) {
+                val subjStats = computeSubjectStats(bank, snap)
+                val overall = computeOverallStats(bank, snap)
+                val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
+                val due = computeDueRecallCount(bank, snap)
+                val brief = SscSmartCoachEngine.buildBrief(
+                    bank = bank,
+                    snap = snap,
+                    subjectStats = subjStats,
+                    overall = overall,
+                    dueRecallCount = due,
+                    lang = lang,
+                )
+                ComputedStatsBundle(subjStats, overall, days7, streak, due, brief)
+            }
+            _uiState.update {
+                it.copy(
+                    subjectStats = computed.subjStats,
+                    overallStats = computed.overall,
+                    last7Days = computed.days7,
+                    studyStreakDays = computed.streak,
+                    dueRecallCount = computed.due,
+                    coachBrief = computed.brief,
+                )
+            }
         }
     }
+
+    private data class ComputedStatsBundle(
+        val subjStats: Map<Int, SubjectProgressStats>,
+        val overall: OverallProgressStats,
+        val days7: List<DayActivityPoint>,
+        val streak: Int,
+        val due: Int,
+        val brief: DailyCoachBrief,
+    )
 
     private fun computeActivityAndStreak(daily: Map<String, Int>): Pair<List<DayActivityPoint>, Int> {
         val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val lblFmt = SimpleDateFormat("EEE", Locale.US)
-        val cal = Calendar.getInstance()
+        val todayCal = Calendar.getInstance()
+        val cal = todayCal.clone() as Calendar
         val points = ArrayList<DayActivityPoint>(7)
-        for (offset in 6 downTo 0) {
-            val c = cal.clone() as Calendar
-            c.add(Calendar.DAY_OF_YEAR, -offset)
-            val key = keyFmt.format(c.time)
-            val lbl = lblFmt.format(c.time).take(2)
-            points.add(DayActivityPoint(key, lbl, daily[key] ?: 0))
+        cal.add(Calendar.DAY_OF_YEAR, -6)
+        for (i in 0..6) {
+            val time = cal.time
+            points.add(DayActivityPoint(keyFmt.format(time), lblFmt.format(time).take(2), daily[keyFmt.format(time)] ?: 0))
+            cal.add(Calendar.DAY_OF_YEAR, 1)
         }
         var streak = 0
+        val streakCal = todayCal
         for (offset in 0..90) {
-            val c = cal.clone() as Calendar
-            c.add(Calendar.DAY_OF_YEAR, -offset)
-            val cnt = daily[keyFmt.format(c.time)] ?: 0
+            val cnt = daily[keyFmt.format(streakCal.time)] ?: 0
             if (cnt > 0) streak++
-            else if (offset == 0) continue // allow today not started yet
-            else break
+            else if (offset > 0) break
+            streakCal.add(Calendar.DAY_OF_YEAR, -1)
         }
         return points to streak
     }
@@ -397,13 +453,29 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleLanguage() {
+        var nextLang = "bi"
         _uiState.update {
-            val next = when (it.lang) {
+            nextLang = when (it.lang) {
                 "bi" -> "hi"
                 "hi" -> "en"
                 else -> "bi"
             }
-            it.copy(lang = next)
+            it.copy(lang = nextLang)
+        }
+        val st = _uiState.value
+        val bank = st.bank ?: return
+        viewModelScope.launch {
+            val brief = withContext(Dispatchers.Default) {
+                SscSmartCoachEngine.buildBrief(
+                    bank = bank,
+                    snap = st.progress,
+                    subjectStats = st.subjectStats,
+                    overall = st.overallStats,
+                    dueRecallCount = st.dueRecallCount,
+                    lang = nextLang,
+                )
+            }
+            _uiState.update { if (it.lang == nextLang) it.copy(coachBrief = brief) else it }
         }
     }
 
@@ -553,43 +625,50 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
-        recomputeSearch()
+        recomputeSearch(debounceMs = 120L)
     }
 
     fun setSearchFilter(filter: String) {
         _uiState.update { it.copy(searchFilter = filter) }
-        recomputeSearch()
+        recomputeSearch(debounceMs = 0L)
     }
 
-    private fun recomputeSearch() {
+    private fun recomputeSearch(debounceMs: Long = 0L) {
         val st = _uiState.value
         val bank = st.bank ?: return
-        val qLower = st.searchQuery.trim().lowercase()
+        val qLower = st.searchQuery.trim().lowercase(Locale.ROOT)
+        val filter = st.searchFilter
         val snap = st.progress
-        val filtered = bank.allQuestions.asSequence().filter { q ->
-            val scopeOk = when (st.searchFilter) {
-                "gk" -> !q.isComp
-                "comp" -> q.isComp
-                "weak" -> {
-                    val m = snap.memory[q.id]
-                    val a = snap.attempts[q.id]
-                    (m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)
-                }
-                "saved" -> q.id in snap.bookmarks
-                "unread" -> q.id !in snap.reads
-                else -> true
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            val filtered = withContext(Dispatchers.Default) {
+                bank.allQuestions.asSequence().filter { q ->
+                    val scopeOk = when (filter) {
+                        "gk" -> !q.isComp
+                        "comp" -> q.isComp
+                        "weak" -> {
+                            val m = snap.memory[q.id]
+                            val a = snap.attempts[q.id]
+                            (m != null && (m.box == 0 || m.wrong > 0)) || (a != null && a.wrong > a.correct / 2)
+                        }
+                        "saved" -> q.id in snap.bookmarks
+                        "unread" -> q.id !in snap.reads
+                        else -> true
+                    }
+                    if (!scopeOk) return@filter false
+                    if (qLower.length < 2) return@filter true
+                    val en = getPairedEntry(q.id)
+                    q.prompt.lowercase(Locale.ROOT).contains(qLower) ||
+                        q.correctAnswer.lowercase(Locale.ROOT).contains(qLower) ||
+                        q.explanation.lowercase(Locale.ROOT).contains(qLower) ||
+                        q.topicTag.lowercase(Locale.ROOT).contains(qLower) ||
+                        q.sectionLabel.lowercase(Locale.ROOT).contains(qLower) ||
+                        (en != null && (en.prompt.lowercase(Locale.ROOT).contains(qLower) || en.answer.lowercase(Locale.ROOT).contains(qLower)))
+                }.take(80).toList()
             }
-            if (!scopeOk) return@filter false
-            if (qLower.length < 2) return@filter true
-            val en = getPairedEntry(q.id)
-            q.prompt.lowercase().contains(qLower) ||
-                q.correctAnswer.lowercase().contains(qLower) ||
-                q.explanation.lowercase().contains(qLower) ||
-                q.topicTag.lowercase().contains(qLower) ||
-                q.sectionLabel.lowercase().contains(qLower) ||
-                (en != null && (en.prompt.lowercase().contains(qLower) || en.answer.lowercase().contains(qLower)))
-        }.take(80).toList()
-        _uiState.update { it.copy(searchResults = filtered) }
+            _uiState.update { it.copy(searchResults = filtered) }
+        }
     }
 
     fun launchQuizFromSearchResults() {

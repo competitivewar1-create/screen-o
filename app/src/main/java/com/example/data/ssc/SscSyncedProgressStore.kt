@@ -36,6 +36,12 @@ class SscSyncedProgressStore(context: Context) {
     val syncState: StateFlow<CloudSyncUiState> = syncManager.syncState
     val lastCloudSyncAt: StateFlow<Long> = syncManager.lastCloudSyncAt
 
+    @Volatile
+    private var cachedJson: String? = null
+
+    @Volatile
+    private var cachedSnapshot: SscProgressSnapshot? = null
+
     private suspend fun ensureEntity(): HtmlDocumentEntity {
         val existing = htmlDao.getBySourceUri(SscQuestionBankRepository.BUNDLED_SOURCE_URI)
         if (existing != null) return existing
@@ -74,7 +80,16 @@ class SscSyncedProgressStore(context: Context) {
 
     suspend fun loadSnapshot(): SscProgressSnapshot = withContext(Dispatchers.IO) {
         val entity = ensureEntity()
-        decodeSnapshot(entity.savedLocalStorageJson)
+        val raw = entity.savedLocalStorageJson
+        val prevJson = cachedJson
+        val prevSnap = cachedSnapshot
+        if (prevJson != null && prevSnap != null && raw == prevJson) {
+            return@withContext prevSnap
+        }
+        decodeSnapshot(raw).also {
+            cachedJson = raw
+            cachedSnapshot = it
+        }
     }
 
     suspend fun syncNow(preferCloudOnly: Boolean = false): Result<CloudSyncSummary> = withContext(Dispatchers.IO) {
@@ -111,7 +126,10 @@ class SscSyncedProgressStore(context: Context) {
                     updatedAt = now,
                 )
                 syncManager.scheduleUpload(updated)
-                decodeSnapshot(nextJson)
+                decodeSnapshotFromRoot(root).also {
+                    cachedJson = nextJson
+                    cachedSnapshot = it
+                }
             }
         }
 
@@ -619,6 +637,10 @@ class SscSyncedProgressStore(context: Context) {
 
     private fun decodeSnapshot(json: String): SscProgressSnapshot {
         val root = runCatching { JSONObject(json.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+        return decodeSnapshotFromRoot(root)
+    }
+
+    private fun decodeSnapshotFromRoot(root: JSONObject): SscProgressSnapshot {
         val attempts = HashMap<String, AttemptStat>()
         getInnerObjOrNull(root, KEY_ATT)?.let { obj ->
             obj.keys().forEach { k ->
@@ -689,16 +711,15 @@ class SscSyncedProgressStore(context: Context) {
 
         val dailyCounts = HashMap<String, Int>()
         getInnerObjOrNull(root, KEY_DAILY)?.let { obj ->
-            val dateRegex = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
             obj.keys().forEach { k ->
-                if (dateRegex.matches(k)) {
+                if (DATE_REGEX.matches(k)) {
                     val norm = normalizeDateKey(k)
                     dailyCounts[norm] = maxOf(dailyCounts[norm] ?: 0, obj.optInt(k, 0))
                 }
             }
             val legacyDay = obj.optString("d", "")
             val legacyCount = obj.optInt("c", 0)
-            if (legacyDay.isNotBlank() && dateRegex.matches(legacyDay) && legacyCount > 0) {
+            if (legacyDay.isNotBlank() && DATE_REGEX.matches(legacyDay) && legacyCount > 0) {
                 val norm = normalizeDateKey(legacyDay)
                 dailyCounts[norm] = maxOf(dailyCounts[norm] ?: 0, legacyCount)
             }
@@ -1337,6 +1358,7 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_BEST = "p1_best"
         const val KEY_BEST_STREAK = "p1_streak_best"
         const val KEY_LAST_READ = "p1_last_read"
+        private val DATE_REGEX = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
 
         fun todayDateKey(): String {
             val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
