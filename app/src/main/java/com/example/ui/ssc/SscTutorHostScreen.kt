@@ -49,9 +49,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.cloud.CloudSyncUiState
 import com.example.data.ssc.SscSubScreen
+import com.example.ui.ssc.naya.NayaAiTutorScreen
+import com.example.ui.ssc.naya.NayaChapterReaderScreen
+import com.example.ui.ssc.naya.NayaCustomQuizScreen
+import com.example.ui.ssc.naya.NayaDiag100ExamScreen
+import com.example.ui.ssc.naya.NayaDiag100ReportScreen
+import com.example.ui.ssc.naya.NayaDiag100SetupScreen
+import com.example.ui.ssc.naya.NayaFixesScreen
 import com.example.ui.ssc.naya.NayaHomeScreen
+import com.example.ui.ssc.naya.NayaQuizScreen
+import com.example.ui.ssc.naya.NayaRecallScreen
+import com.example.ui.ssc.naya.NayaSearchScreen
+import com.example.ui.ssc.naya.NayaSubjectChaptersScreen
 import com.example.ui.ssc.naya.NayaTheme
 import com.example.ui.ssc.naya.NayaTokens
+import com.example.ui.ssc.naya.NayaWeakHubScreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.SscTutorViewModel
 
@@ -419,18 +431,18 @@ fun SscTutorHostScreen(
                             ) { screen ->
                                 when (screen) {
                                     SscSubScreen.DASHBOARD -> NayaHomeScreen(state, syncState, viewModel, onOpenPdfViewer, onOpenSettings)
-                                    SscSubScreen.SEARCH -> SscSearchScreen(state, viewModel)
-                                    SscSubScreen.RECALL -> SscRecallScreen(state, viewModel)
-                                    SscSubScreen.WEAK_HUB -> SscWeakHubScreen(state, viewModel)
-                                    SscSubScreen.CUSTOM_QUIZ -> SscCustomQuizScreen(state, viewModel)
-                                    SscSubScreen.SUBJECT_CHAPTERS -> SscSubjectChaptersScreen(state, viewModel)
-                                    SscSubScreen.READ_CHAPTER -> SscChapterReaderScreen(state, viewModel)
-                                    SscSubScreen.QUIZ -> SscQuizScreen(state, viewModel)
-                                    SscSubScreen.DIAG_SETUP -> SscDiag100SetupScreen(state, viewModel)
-                                    SscSubScreen.DIAG_EXAM -> SscDiag100ExamScreen(state, viewModel)
-                                    SscSubScreen.DIAG_REPORT -> SscDiag100ReportScreen(state, viewModel)
-                                    SscSubScreen.FIXES -> SscFixesScreen(state, viewModel)
-                                    SscSubScreen.AI_TUTOR -> SscAiTutorScreen(state, viewModel)
+                                    SscSubScreen.SEARCH -> NayaSearchScreen(state, viewModel)
+                                    SscSubScreen.RECALL -> NayaRecallScreen(state, viewModel)
+                                    SscSubScreen.WEAK_HUB -> NayaWeakHubScreen(state, viewModel)
+                                    SscSubScreen.CUSTOM_QUIZ -> NayaCustomQuizScreen(state, viewModel)
+                                    SscSubScreen.SUBJECT_CHAPTERS -> NayaSubjectChaptersScreen(state, viewModel)
+                                    SscSubScreen.READ_CHAPTER -> NayaChapterReaderScreen(state, viewModel)
+                                    SscSubScreen.QUIZ -> NayaQuizScreen(state, viewModel)
+                                    SscSubScreen.DIAG_SETUP -> NayaDiag100SetupScreen(state, viewModel)
+                                    SscSubScreen.DIAG_EXAM -> NayaDiag100ExamScreen(state, viewModel)
+                                    SscSubScreen.DIAG_REPORT -> NayaDiag100ReportScreen(state, viewModel)
+                                    SscSubScreen.FIXES -> NayaFixesScreen(state, viewModel)
+                                    SscSubScreen.AI_TUTOR -> NayaAiTutorScreen(state, viewModel)
                                 }
                             }
                         }
