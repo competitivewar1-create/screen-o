@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
@@ -98,8 +99,6 @@ class MainActivity : ComponentActivity() {
     private val htmlViewModel: HtmlStudioViewModel by viewModels {
         HtmlStudioViewModel.factory(applicationContext)
     }
-    private val sscTutorViewModel: SscTutorViewModel by viewModels()
-
     private val pendingIntentAction = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,7 +113,6 @@ class MainActivity : ComponentActivity() {
                 notebookViewModel = notebookViewModel,
                 pdfViewModel = pdfViewModel,
                 htmlViewModel = htmlViewModel,
-                sscTutorViewModel = sscTutorViewModel,
                 pendingAction = pendingIntentAction.value,
                 onActionHandled = { pendingIntentAction.value = null }
             )
@@ -143,7 +141,6 @@ private fun AtelierAppRoot(
     notebookViewModel: NotebookViewModel,
     pdfViewModel: PdfStudioViewModel,
     htmlViewModel: HtmlStudioViewModel,
-    sscTutorViewModel: SscTutorViewModel,
     pendingAction: String?,
     onActionHandled: () -> Unit,
 ) {
@@ -891,6 +888,7 @@ private fun AtelierAppRoot(
                 }
 
                 AppDestination.SSC_TUTOR -> {
+                    val sscTutorViewModel: SscTutorViewModel = viewModel()
                     SscTutorHostScreen(
                         viewModel = sscTutorViewModel,
                         onExitToHome = { panDrawViewModel.setDestination(AppDestination.HOME) }
