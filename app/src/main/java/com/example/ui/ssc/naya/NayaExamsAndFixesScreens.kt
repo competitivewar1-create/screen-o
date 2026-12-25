@@ -466,7 +466,7 @@ fun NayaDiag100ReportScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(s.name, color = NayaTokens.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text(nayaCleanText(s.name), color = NayaTokens.Ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         Text(
                             "${s.correct}/${s.total} • ${s.accuracy}%",
                             color = NayaTokens.InkMuted,

@@ -64,6 +64,7 @@ import com.example.ui.ssc.naya.NayaSubjectChaptersScreen
 import com.example.ui.ssc.naya.NayaTheme
 import com.example.ui.ssc.naya.NayaTokens
 import com.example.ui.ssc.naya.NayaWeakHubScreen
+import com.example.ui.ssc.naya.nayaCleanText
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.SscTutorViewModel
 
@@ -106,9 +107,9 @@ fun SscTutorHostScreen(
 
         val isEn = state.lang == "en"
         val subj = state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)
-        val subjTitle = if (isEn && !subj?.nameEn.isNullOrBlank()) subj?.nameEn.orEmpty() else subj?.name.orEmpty()
+        val subjTitle = nayaCleanText(if (isEn && !subj?.nameEn.isNullOrBlank()) subj?.nameEn.orEmpty() else subj?.name.orEmpty())
         val chap = subj?.chapters?.getOrNull(state.selectedChapterIndex)
-        val chapTitle = if (isEn && !chap?.nameEn.isNullOrBlank()) chap?.nameEn.orEmpty() else chap?.name.orEmpty()
+        val chapTitle = nayaCleanText(if (isEn && !chap?.nameEn.isNullOrBlank()) chap?.nameEn.orEmpty() else chap?.name.orEmpty())
 
         val topTitle = when (state.currentScreen) {
             SscSubScreen.DASHBOARD -> if (isEn) "Study" else "स्वाध्याय"

@@ -76,13 +76,13 @@ fun NayaHomeScreen(
     val primary = state.coachBrief?.primaryAction
     var showSubjects by remember { mutableStateOf(false) }
 
-    val focusTitle = when {
+    val focusTitle = nayaCleanText(when {
         pendingFixes > 0 -> if (isEn) "Fix $pendingFixes mistakes" else "$pendingFixes गलतियाँ सुधारें"
         primary?.type == CoachActionType.REVIEW_DUE_RECALL -> if (isEn) "Review due cards" else "याद कार्ड दोहराएँ"
         primary?.type == CoachActionType.RESCUE_WEAK_CHAPTER -> primary.title.removePrefix("Re-learn: ")
         primary != null && primary.title.isNotBlank() -> primary.title
         else -> if (isEn) "Start with Polity" else "संविधान से शुरू करें"
-    }
+    })
 
     val focusSubtitle = when {
         pendingFixes > 0 -> if (isEn) "Wrong questions from your last mock test" else "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं"
@@ -358,7 +358,7 @@ fun NayaHomeScreen(
                             .padding(horizontal = 18.dp, vertical = 6.dp)
                     ) {
                         subjects.forEach { subj ->
-                            val label = if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
+                            val label = nayaCleanText(if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name)
                             val st = state.subjectStats[subj.index]
                             Row(
                                 modifier = Modifier

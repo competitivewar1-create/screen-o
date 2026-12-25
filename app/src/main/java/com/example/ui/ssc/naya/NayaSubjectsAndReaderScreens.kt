@@ -46,7 +46,7 @@ fun NayaSubjectChaptersScreen(
         return
     }
     val st = state.subjectStats[subj.index]
-    val title = if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
+    val title = nayaCleanText(if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name)
     val readCount = st?.read ?: 0
     val acc = st?.accuracy ?: 0
 
@@ -94,7 +94,7 @@ fun NayaSubjectChaptersScreen(
             val chapQs = state.bank.byChapter.getOrNull(subj.index)?.getOrNull(chap.index).orEmpty()
             val chapRead = chapQs.count { it.id in state.progress.reads }
             val frac = if (chapQs.isNotEmpty()) chapRead.toFloat() / chapQs.size else 0f
-            val chName = if (isEn && chap.nameEn.isNotBlank()) chap.nameEn else chap.name
+            val chName = nayaCleanText(if (isEn && chap.nameEn.isNotBlank()) chap.nameEn else chap.name)
             NayaListRow(
                 leadingIndex = (idx + 1).toString().padStart(2, '0'),
                 title = chName,
@@ -137,7 +137,7 @@ fun NayaChapterReaderScreen(
     }
 
     val readInChap = allQs.count { it.id in state.progress.reads }
-    val chapName = if (isEn && chap.nameEn.isNotBlank()) chap.nameEn else chap.name
+    val chapName = nayaCleanText(if (isEn && chap.nameEn.isNotBlank()) chap.nameEn else chap.name)
     val fontScale = prefs.fontScaleSp.coerceIn(0.9f, 1.3f)
 
     LazyColumn(

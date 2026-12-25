@@ -350,7 +350,7 @@ fun NayaWeakHubScreen(
             }
         }
         itemsIndexed(subjects, key = { i, p -> "naya_wk_${i}_${p.first.index}" }) { _, (subj, st) ->
-            val title = if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
+            val title = nayaCleanText(if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name)
             NayaListRow(
                 title = title,
                 subtitle = if (isEn) "Accuracy ${st.accuracy}%" else "सटीकता ${st.accuracy}%",

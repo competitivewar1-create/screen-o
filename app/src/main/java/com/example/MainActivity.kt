@@ -43,12 +43,10 @@ import com.example.data.local.PanDrawDatabase
 import com.example.model.AppThemeMode
 import com.example.model.GitHubReleaseInfo
 import com.example.ui.PdfEditorScreen
-import com.example.ui.PdfLibraryTab
 import com.example.ui.PersonalizeScreen
-import com.example.ui.StudyHomeScreen
-import com.example.ui.StudyHomeTab
 import com.example.ui.components.GitHubUpdatePopupDialog
 import com.example.ui.ssc.SscTutorHostScreen
+import com.example.ui.ssc.naya.NayaPdfLibraryScreen
 import com.example.ui.theme.AtelierTheme
 import com.example.util.AppUpdateNotifier
 import com.example.viewmodel.PdfStudioViewModel
@@ -57,8 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class StudyRoute {
-    HOME,
     GK_STUDIO,
+    PDF_LIBRARY,
     PDF_EDITOR,
     SETTINGS,
 }
@@ -122,7 +120,6 @@ private fun AtelierStudyRoot(
     val pdfUiState by pdfViewModel.uiState.collectAsStateWithLifecycle()
 
     var route by rememberSaveable { mutableStateOf(StudyRoute.GK_STUDIO) }
-    var homeTab by rememberSaveable { mutableStateOf(StudyHomeTab.GK_STUDIO) }
     var availableUpdate by remember { mutableStateOf<GitHubReleaseInfo?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var shownUpdateDialogTag by rememberSaveable { mutableStateOf("") }
@@ -204,67 +201,27 @@ private fun AtelierStudyRoot(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when (route) {
-                StudyRoute.HOME -> {
-                    StudyHomeScreen(
-                        activeTab = homeTab,
-                        themeMode = settings.themeMode,
-                        pdfDocuments = pdfDocuments,
-                        availableUpdate = availableUpdate,
-                        snackbarHostState = snackbarHostState,
-                        onSelectTab = { homeTab = it },
-                        onToggleTheme = {
-                            val next = if (darkTheme) AppThemeMode.LIGHT else AppThemeMode.DARK
-                            settingsStore.setThemeMode(next)
-                        },
+                StudyRoute.GK_STUDIO -> {
+                    SscTutorHostScreen(
+                        viewModel = sscTutorViewModel,
+                        onExitToHome = {},
+                        onOpenPdfViewer = { route = StudyRoute.PDF_LIBRARY },
                         onOpenSettings = { route = StudyRoute.SETTINGS },
-                        onOpenGkStudio = { route = StudyRoute.GK_STUDIO },
+                    )
+                }
+
+                StudyRoute.PDF_LIBRARY -> {
+                    NayaPdfLibraryScreen(
+                        documents = pdfDocuments,
+                        isImporting = pdfUiState.isImporting,
                         onImportPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
                         onOpenPdf = { id ->
                             pdfViewModel.openPdf(id) { ok ->
                                 if (ok) route = StudyRoute.PDF_EDITOR
                             }
                         },
-                        onInstallUpdate = { info ->
-                            AppUpdateNotifier.openReleaseInBrowser(context, info)
-                        },
-                        onDismissUpdate = {
-                            availableUpdate?.tagName?.let(settingsStore::setDismissedReleaseTag)
-                            availableUpdate = null
-                            showUpdateDialog = false
-                        },
-                        pdfContent = {
-                            PdfLibraryTab(
-                                documents = pdfDocuments,
-                                isImporting = pdfUiState.isImporting,
-                                onImportPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                                onOpenPdf = { id ->
-                                    pdfViewModel.openPdf(id) { ok ->
-                                        if (ok) route = StudyRoute.PDF_EDITOR
-                                    }
-                                },
-                                onRenamePdf = pdfViewModel::renamePdf,
-                                onMovePdfToFolder = pdfViewModel::movePdfToFolder,
-                                onToggleFavoritePdf = pdfViewModel::toggleFavoritePdf,
-                                onDeletePdf = pdfViewModel::deletePdf,
-                            )
-                        },
-                    )
-                }
-
-                StudyRoute.GK_STUDIO -> {
-                    SscTutorHostScreen(
-                        viewModel = sscTutorViewModel,
-                        onExitToHome = {
-                            homeTab = StudyHomeTab.GK_STUDIO
-                            route = StudyRoute.HOME
-                        },
-                        onOpenPdfViewer = {
-                            homeTab = StudyHomeTab.PDF_VIEWER
-                            route = StudyRoute.HOME
-                        },
-                        onOpenSettings = {
-                            route = StudyRoute.SETTINGS
-                        },
+                        onDeletePdf = pdfViewModel::deletePdf,
+                        onBack = { route = StudyRoute.GK_STUDIO },
                     )
                 }
 
@@ -272,10 +229,7 @@ private fun AtelierStudyRoot(
                     PdfEditorScreen(
                         viewModel = pdfViewModel,
                         snackbarHostState = snackbarHostState,
-                        onNavigateBack = {
-                            homeTab = StudyHomeTab.PDF_VIEWER
-                            route = StudyRoute.HOME
-                        },
+                        onNavigateBack = { route = StudyRoute.PDF_LIBRARY },
                         settings = settings,
                         isSplitViewActive = false,
                         onToggleSplitView = null,
@@ -299,12 +253,12 @@ private fun AtelierStudyRoot(
                             showUpdateDialog = true
                             AppUpdateNotifier.notifyOnceIfAllowed(context, release)
                         },
-                        onBack = { route = StudyRoute.HOME },
+                        onBack = { route = StudyRoute.GK_STUDIO },
                     )
                 }
             }
 
-            if (route == StudyRoute.SETTINGS || route == StudyRoute.GK_STUDIO) {
+            if (route == StudyRoute.SETTINGS || route == StudyRoute.GK_STUDIO || route == StudyRoute.PDF_LIBRARY) {
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier

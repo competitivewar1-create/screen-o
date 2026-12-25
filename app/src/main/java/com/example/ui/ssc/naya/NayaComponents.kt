@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
+private val LEADING_EMOJI_REGEX = Regex("^[\\p{So}\\p{Cs}\\uFE0F\\u200D\\s]+")
+
+fun nayaCleanText(raw: String): String = raw.replace(LEADING_EMOJI_REGEX, "").trim().ifBlank { raw.trim() }
+
 @Composable
 fun NayaRule(modifier: Modifier = Modifier) {
     HorizontalDivider(

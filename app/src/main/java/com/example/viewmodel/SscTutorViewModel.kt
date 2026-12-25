@@ -891,14 +891,25 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         return paired.options
     }
 
+    private fun normExpText(s: String): String =
+        s.lowercase().replace(Regex("[\\s.,;:!?•\\-–—()\\[\\]]+"), " ").trim()
+
+    private fun dedupeExplanationDetail(explanation: String, detail: String): String {
+        val det = detail.trim()
+        if (det.isEmpty()) return ""
+        val nExp = normExpText(explanation)
+        val nDet = normExpText(det)
+        return if (nDet.isEmpty() || nExp.contains(nDet)) "" else det
+    }
+
     fun getSecondaryExplanation(qId: String, primaryExplanation: String): String? {
         val st = _uiState.value
         if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
         val paired = getPairedEntry(qId) ?: return null
-        val cleanPairedDet = com.example.ui.ssc.dedupeExplanationDetail(paired.explanation, paired.detail)
+        val cleanPairedDet = dedupeExplanationDetail(paired.explanation, paired.detail)
         val sec = listOf(paired.explanation.trim(), cleanPairedDet).filter(String::isNotBlank).joinToString(" • ").trim()
-        val nSec = com.example.ui.ssc.normExpText(sec)
-        val nPrim = com.example.ui.ssc.normExpText(primaryExplanation)
+        val nSec = normExpText(sec)
+        val nPrim = normExpText(primaryExplanation)
         return if (sec.isNotBlank() && nSec != nPrim) sec else null
     }
 
