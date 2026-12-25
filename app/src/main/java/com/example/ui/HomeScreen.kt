@@ -217,83 +217,51 @@ fun StudyHomeScreen(
                             ) {
                                 item {
                                     Surface(
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = Color.Transparent,
-                                        shadowElevation = 4.dp,
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(24.dp))
+                                            .clip(RoundedCornerShape(12.dp))
                                             .clickable(onClick = onOpenGkStudio)
                                             .testTag("home_open_gk_studio_card"),
                                     ) {
-                                        Box(
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))
-                                                    )
-                                                )
                                                 .padding(22.dp),
+                                            verticalArrangement = Arrangement.spacedBy(14.dp),
                                         ) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(48.dp)
-                                                            .clip(RoundedCornerShape(14.dp))
-                                                            .background(Color.White.copy(alpha = 0.14f)),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.School,
-                                                            contentDescription = null,
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(26.dp),
-                                                        )
-                                                    }
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = "Atelier GK Studio",
-                                                            style = MaterialTheme.typography.headlineSmall,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            color = Color.White,
-                                                        )
-                                                        Text(
-                                                            text = "SSC + Current Affairs + Computer • 11,181 Qs",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = Color.White.copy(alpha = 0.8f),
-                                                        )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = "Daily Guided Plan, Notes, 1-Liner Revision, 100-Marks Mock Tests, Spaced Recall & AI Tutor.",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = Color.White.copy(alpha = 0.88f),
+                                            Text(
+                                                text = "स्वाध्याय",
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "SSC + करंट अफेयर्स + कंप्यूटर • 11,181 प्रश्न",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Button(
+                                                onClick = onOpenGkStudio,
+                                                shape = RoundedCornerShape(6.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(52.dp)
+                                                    .testTag("home_open_gk_studio_btn"),
+                                            ) {
+                                                Text("पढ़ना शुरू करें", fontWeight = FontWeight.Bold)
+                                                Spacer(Modifier.width(8.dp))
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
                                                 )
-                                                Button(
-                                                    onClick = onOpenGkStudio,
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = Color.White,
-                                                        contentColor = Color(0xFF0F172A),
-                                                    ),
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(48.dp)
-                                                        .testTag("home_open_gk_studio_btn"),
-                                                ) {
-                                                    Text("Open GK Studio", fontWeight = FontWeight.ExtraBold)
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Icon(
-                                                        Icons.AutoMirrored.Filled.ArrowForward,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                }
                                             }
                                         }
                                     }

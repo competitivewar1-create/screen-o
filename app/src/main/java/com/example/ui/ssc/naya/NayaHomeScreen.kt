@@ -63,9 +63,11 @@ fun NayaHomeScreen(
     syncState: CloudSyncUiState,
     viewModel: SscTutorViewModel,
     onOpenPdfViewer: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ov = state.overallStats
+    val isEn = state.lang == "en"
     val pendingFixes = state.progress.fixPack?.pendingCount ?: 0
     val dueRecall = state.dueRecallCount
     val weakCount = ov.weakCount
@@ -75,24 +77,24 @@ fun NayaHomeScreen(
     var showSubjects by remember { mutableStateOf(false) }
 
     val focusTitle = when {
-        pendingFixes > 0 -> "$pendingFixes गलतियाँ सुधारें"
-        primary?.type == CoachActionType.REVIEW_DUE_RECALL -> "याद कार्ड दोहराएँ"
+        pendingFixes > 0 -> if (isEn) "Fix $pendingFixes mistakes" else "$pendingFixes गलतियाँ सुधारें"
+        primary?.type == CoachActionType.REVIEW_DUE_RECALL -> if (isEn) "Review due cards" else "याद कार्ड दोहराएँ"
         primary?.type == CoachActionType.RESCUE_WEAK_CHAPTER -> primary.title.removePrefix("Re-learn: ")
         primary != null && primary.title.isNotBlank() -> primary.title
-        else -> "संविधान से शुरू करें"
+        else -> if (isEn) "Start with Polity" else "संविधान से शुरू करें"
     }
 
     val focusSubtitle = when {
-        pendingFixes > 0 -> "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं"
-        dueRecall >= 5 -> "$dueRecall प्रश्न दोहराने के लिए तैयार हैं"
-        ov.todayCount > 0 -> "आज ${ov.todayCount} प्रश्न हुए • कुल $totalRead पढ़े"
-        else -> "आज का एक छोटा पाठ आपका इंतज़ार कर रहा है"
+        pendingFixes > 0 -> if (isEn) "Wrong questions from your last mock test" else "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं"
+        dueRecall >= 5 -> if (isEn) "$dueRecall cards ready to recall" else "$dueRecall प्रश्न दोहराने के लिए तैयार हैं"
+        ov.todayCount > 0 -> if (isEn) "${ov.todayCount} today • $totalRead read" else "आज ${ov.todayCount} प्रश्न हुए • कुल $totalRead पढ़े"
+        else -> if (isEn) "One short lesson is waiting for you" else "आज का एक छोटा पाठ आपका इंतज़ार कर रहा है"
     }
 
     val primaryButtonLabel = when {
-        pendingFixes > 0 -> "अभी सुधारें"
-        dueRecall >= 5 -> "दोहराना शुरू करें"
-        else -> "पढ़ना शुरू करें"
+        pendingFixes > 0 -> if (isEn) "Fix now" else "अभी सुधारें"
+        dueRecall >= 5 -> if (isEn) "Start review" else "दोहराना शुरू करें"
+        else -> if (isEn) "Start reading" else "पढ़ना शुरू करें"
     }
 
     val langLabel = when (state.lang) {
@@ -186,7 +188,7 @@ fun NayaHomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "स्वाध्याय",
+                        text = if (isEn) "STUDY" else "स्वाध्याय",
                         color = NayaTokens.InkMuted,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -263,7 +265,11 @@ fun NayaHomeScreen(
             // Quiet single-line progress truth (no gauge, no badges)
             item {
                 Text(
-                    text = "$totalRead / $totalQs पढ़े  •  सटीकता ${ov.accuracy}%  •  ${state.studyStreakDays} दिन लगातार",
+                    text = if (isEn) {
+                        "$totalRead / $totalQs read  •  ${ov.accuracy}% acc  •  ${state.studyStreakDays}d streak"
+                    } else {
+                        "$totalRead / $totalQs पढ़े  •  सटीकता ${ov.accuracy}%  •  ${state.studyStreakDays} दिन लगातार"
+                    },
                     color = NayaTokens.InkFaint,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.5.sp,
@@ -337,8 +343,8 @@ fun NayaHomeScreen(
 
             item {
                 NayaIndexRow(
-                    title = "विषय",
-                    meta = if (showSubjects) "छुपाएँ" else "${state.bank?.subjects?.size ?: 20}",
+                    title = if (isEn) "Subjects" else "विषय",
+                    meta = if (showSubjects) (if (isEn) "Hide" else "छुपाएँ") else "${state.bank?.subjects?.size ?: 20}",
                     metaAccent = showSubjects,
                     tag = "naya_row_subjects",
                     onClick = { showSubjects = !showSubjects },
@@ -352,7 +358,7 @@ fun NayaHomeScreen(
                             .padding(horizontal = 18.dp, vertical = 6.dp)
                     ) {
                         subjects.forEach { subj ->
-                            val label = if (state.lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
+                            val label = if (isEn && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
                             val st = state.subjectStats[subj.index]
                             Row(
                                 modifier = Modifier
@@ -392,7 +398,7 @@ fun NayaHomeScreen(
             if (pendingFixes > 0) {
                 item {
                     NayaIndexRow(
-                        title = "गलतियाँ सुधारें",
+                        title = if (isEn) "Fix Mistakes" else "गलतियाँ सुधारें",
                         meta = "$pendingFixes",
                         metaAccent = true,
                         tag = "naya_row_fixes",
@@ -402,23 +408,27 @@ fun NayaHomeScreen(
             }
             item {
                 NayaIndexRow(
-                    title = "मॉक परीक्षा",
-                    meta = if (state.progress.diagReports.isNotEmpty()) "${state.progress.diagReports.size} दिए" else "100 अंक",
+                    title = if (isEn) "Mock Test" else "मॉक परीक्षा",
+                    meta = if (state.progress.diagReports.isNotEmpty()) {
+                        if (isEn) "${state.progress.diagReports.size} done" else "${state.progress.diagReports.size} दिए"
+                    } else if (isEn) "100 marks" else "100 अंक",
                     tag = "naya_row_mock",
                     onClick = { viewModel.navigateTo(SscSubScreen.DIAG_SETUP) },
                 )
             }
             item {
                 NayaIndexRow(
-                    title = "याद कार्ड",
-                    meta = if (dueRecall > 0) "$dueRecall बाकी" else "सब याद",
+                    title = if (isEn) "Recall Cards" else "याद कार्ड",
+                    meta = if (dueRecall > 0) {
+                        if (isEn) "$dueRecall due" else "$dueRecall बाकी"
+                    } else if (isEn) "All clear" else "सब याद",
                     tag = "naya_row_recall",
                     onClick = { viewModel.navigateTo(SscSubScreen.RECALL) },
                 )
             }
             item {
                 NayaIndexRow(
-                    title = "कमज़ोर प्रश्न",
+                    title = if (isEn) "Weak Questions" else "कमज़ोर प्रश्न",
                     meta = if (weakCount > 0) "$weakCount" else "",
                     tag = "naya_row_weak",
                     onClick = { viewModel.navigateTo(SscSubScreen.WEAK_HUB) },
@@ -426,7 +436,7 @@ fun NayaHomeScreen(
             }
             item {
                 NayaIndexRow(
-                    title = "अपना टेस्ट",
+                    title = if (isEn) "Custom Test" else "अपना टेस्ट",
                     meta = "",
                     tag = "naya_row_custom",
                     onClick = { viewModel.navigateTo(SscSubScreen.CUSTOM_QUIZ) },
@@ -434,7 +444,7 @@ fun NayaHomeScreen(
             }
             item {
                 NayaIndexRow(
-                    title = "खोजें",
+                    title = if (isEn) "Search" else "खोजें",
                     meta = "",
                     tag = "naya_row_search",
                     onClick = { viewModel.navigateTo(SscSubScreen.SEARCH) },
@@ -442,7 +452,7 @@ fun NayaHomeScreen(
             }
             item {
                 NayaIndexRow(
-                    title = "AI गुरु",
+                    title = if (isEn) "AI Tutor" else "AI गुरु",
                     meta = "",
                     tag = "naya_row_ai",
                     onClick = { viewModel.navigateTo(SscSubScreen.AI_TUTOR) },
@@ -450,10 +460,18 @@ fun NayaHomeScreen(
             }
             item {
                 NayaIndexRow(
-                    title = "PDF पढ़ें",
+                    title = if (isEn) "PDF Reader" else "PDF पढ़ें",
                     meta = "",
                     tag = "naya_row_pdf",
                     onClick = onOpenPdfViewer,
+                )
+            }
+            item {
+                NayaIndexRow(
+                    title = if (isEn) "Settings" else "सेटिंग",
+                    meta = "",
+                    tag = "naya_row_settings",
+                    onClick = onOpenSettings,
                 )
             }
 

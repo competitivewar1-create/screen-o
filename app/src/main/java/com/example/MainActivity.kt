@@ -262,6 +262,9 @@ private fun AtelierStudyRoot(
                             homeTab = StudyHomeTab.PDF_VIEWER
                             route = StudyRoute.HOME
                         },
+                        onOpenSettings = {
+                            route = StudyRoute.SETTINGS
+                        },
                     )
                 }
 

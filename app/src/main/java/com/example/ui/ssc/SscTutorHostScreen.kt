@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,35 +20,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,12 +45,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.cloud.CloudSyncUiState
 import com.example.data.ssc.SscSubScreen
-import com.example.ui.theme.StudioSage
-import com.example.ui.theme.TerracottaSecondary
 import com.example.ui.ssc.naya.NayaHomeScreen
+import com.example.ui.ssc.naya.NayaTheme
+import com.example.ui.ssc.naya.NayaTokens
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.SscTutorViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,6 +61,7 @@ fun SscTutorHostScreen(
     viewModel: SscTutorViewModel,
     onExitToHome: () -> Unit,
     onOpenPdfViewer: () -> Unit = onExitToHome,
+    onOpenSettings: () -> Unit = onExitToHome,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -88,323 +78,412 @@ fun SscTutorHostScreen(
         }
     }
 
-    // New Saffron Editorial Home screen (Screen 1) — completely separate from legacy chrome
-    if (state.currentScreen == SscSubScreen.DASHBOARD) {
-        NayaHomeScreen(
-            state = state,
-            syncState = syncState,
-            viewModel = viewModel,
-            onOpenPdfViewer = onOpenPdfViewer,
-            modifier = modifier,
-        )
-        return
-    }
+    NayaTheme {
+        // Screen 1 — Saffron Editorial Home
+        if (state.currentScreen == SscSubScreen.DASHBOARD) {
+            NayaHomeScreen(
+                state = state,
+                syncState = syncState,
+                viewModel = viewModel,
+                onOpenPdfViewer = onOpenPdfViewer,
+                onOpenSettings = onOpenSettings,
+                modifier = modifier,
+            )
+            return@NayaTheme
+        }
 
-    val topTitle = when (state.currentScreen) {
-        SscSubScreen.DASHBOARD -> "Atelier GK Studio"
-        SscSubScreen.SEARCH -> "Global Search (${state.bank?.allQuestions?.size ?: 11181})"
-        SscSubScreen.RECALL -> "Spaced Recall"
-        SscSubScreen.WEAK_HUB -> "Weak Zone & Triage"
-        SscSubScreen.CUSTOM_QUIZ -> "Custom Quiz Builder"
-        SscSubScreen.SUBJECT_CHAPTERS -> state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)?.name ?: "Chapters"
-        SscSubScreen.READ_CHAPTER -> state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)
-            ?.chapters?.getOrNull(state.selectedChapterIndex)?.name ?: "Study Studio"
-        SscSubScreen.QUIZ -> state.activeQuiz?.title ?: "Quiz"
-        SscSubScreen.DIAG_SETUP -> "100-Marks Full Test"
-        SscSubScreen.DIAG_EXAM -> "Live Mock Exam"
-        SscSubScreen.DIAG_REPORT -> "Score & AI Report"
-        SscSubScreen.FIXES -> "Latest Test Fixes"
-        SscSubScreen.AI_TUTOR -> "AI GK Tutor"
-    }
+        val isEn = state.lang == "en"
+        val subj = state.bank?.subjects?.getOrNull(state.selectedSubjectIndex)
+        val subjTitle = if (isEn && !subj?.nameEn.isNullOrBlank()) subj?.nameEn.orEmpty() else subj?.name.orEmpty()
+        val chap = subj?.chapters?.getOrNull(state.selectedChapterIndex)
+        val chapTitle = if (isEn && !chap?.nameEn.isNullOrBlank()) chap?.nameEn.orEmpty() else chap?.name.orEmpty()
 
-    val showBottomBar = state.currentScreen !in setOf(SscSubScreen.DIAG_EXAM, SscSubScreen.QUIZ) &&
-        !(state.currentScreen == SscSubScreen.RECALL && state.activeRecall != null)
+        val topTitle = when (state.currentScreen) {
+            SscSubScreen.DASHBOARD -> if (isEn) "Study" else "स्वाध्याय"
+            SscSubScreen.SEARCH -> if (isEn) "Search (${state.bank?.allQuestions?.size ?: 11181})" else "खोजें (${state.bank?.allQuestions?.size ?: 11181})"
+            SscSubScreen.RECALL -> if (isEn) "Recall Cards" else "याद कार्ड"
+            SscSubScreen.WEAK_HUB -> if (isEn) "Weak Questions" else "कमज़ोर प्रश्न"
+            SscSubScreen.CUSTOM_QUIZ -> if (isEn) "Custom Test" else "अपना टेस्ट"
+            SscSubScreen.SUBJECT_CHAPTERS -> subjTitle.ifBlank { if (isEn) "Chapters" else "अध्याय" }
+            SscSubScreen.READ_CHAPTER -> chapTitle.ifBlank { if (isEn) "Study" else "अध्ययन" }
+            SscSubScreen.QUIZ -> state.activeQuiz?.title ?: if (isEn) "Quiz" else "प्रश्नोत्तरी"
+            SscSubScreen.DIAG_SETUP -> if (isEn) "Mock Test (100 Marks)" else "मॉक परीक्षा (100 अंक)"
+            SscSubScreen.DIAG_EXAM -> if (isEn) "Live Mock Test" else "मॉक परीक्षा जारी"
+            SscSubScreen.DIAG_REPORT -> if (isEn) "Test Report" else "परीक्षा परिणाम"
+            SscSubScreen.FIXES -> if (isEn) "Fix Mistakes" else "गलतियाँ सुधारें"
+            SscSubScreen.AI_TUTOR -> if (isEn) "AI Tutor" else "AI गुरु"
+        }
 
-    val pendingFixes = state.progress.fixPack?.pendingCount ?: 0
+        val showBottomBar = state.currentScreen !in setOf(SscSubScreen.DIAG_EXAM, SscSubScreen.QUIZ) &&
+            !(state.currentScreen == SscSubScreen.RECALL && state.activeRecall != null)
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                if (!viewModel.navigateBack()) onExitToHome()
-                            },
-                            modifier = Modifier.testTag("ssc_top_back_btn")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    title = {
-                        Column {
-                            Text(
-                                text = topTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val subtitle = when (syncState) {
-                                is CloudSyncUiState.Syncing -> "Cloud syncing..."
-                                is CloudSyncUiState.Success -> "Synced with Web & HTML"
-                                is CloudSyncUiState.Error -> "Offline / Sign in to sync"
-                                CloudSyncUiState.Idle -> "${state.overallStats.todayCount} today • 🔥 ${state.studyStreakDays}d streak"
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+        val pendingFixes = state.progress.fixPack?.pendingCount ?: 0
+        val isSyncing = state.isSyncingNow || syncState is CloudSyncUiState.Syncing
+        val langLabel = when (state.lang) {
+            "hi" -> "हिं"
+            "en" -> "EN"
+            else -> "हिं+EN"
+        }
+
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = NayaTokens.Bg,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Column(modifier = Modifier.background(NayaTokens.Bg)) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = NayaTokens.Bg,
+                            navigationIconContentColor = NayaTokens.Ink,
+                            titleContentColor = NayaTokens.Ink,
+                        ),
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    if (!viewModel.navigateBack()) onExitToHome()
+                                },
+                                modifier = Modifier.testTag("ssc_top_back_btn")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when (syncState) {
-                                                is CloudSyncUiState.Success -> StudioSage
-                                                is CloudSyncUiState.Error -> TerracottaSecondary
-                                                is CloudSyncUiState.Syncing -> MaterialTheme.colorScheme.primary
-                                                CloudSyncUiState.Idle -> MaterialTheme.colorScheme.outline
-                                            }
-                                        )
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = if (isEn) "Back" else "वापस",
+                                    tint = NayaTokens.Ink,
                                 )
+                            }
+                        },
+                        title = {
+                            Column {
                                 Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = topTitle,
+                                    color = NayaTokens.Ink,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                val subtitle = when (syncState) {
+                                    is CloudSyncUiState.Syncing -> if (isEn) "Syncing..." else "सिंक हो रहा है..."
+                                    is CloudSyncUiState.Success -> if (isEn) "Synced" else "सिंक है"
+                                    is CloudSyncUiState.Error -> if (isEn) "Offline" else "ऑफ़लाइन"
+                                    CloudSyncUiState.Idle -> if (isEn) {
+                                        "${state.overallStats.todayCount} today • ${state.studyStreakDays}d streak"
+                                    } else {
+                                        "आज ${state.overallStats.todayCount} • ${state.studyStreakDays} दिन लगातार"
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when (syncState) {
+                                                    is CloudSyncUiState.Success -> NayaTokens.Sage
+                                                    is CloudSyncUiState.Error -> NayaTokens.Danger
+                                                    is CloudSyncUiState.Syncing -> NayaTokens.Saffron
+                                                    CloudSyncUiState.Idle -> NayaTokens.InkFaint
+                                                }
+                                            )
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        color = NayaTokens.InkFaint,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
-                    },
-                    actions = {
-                        Surface(
-                            onClick = viewModel::toggleLanguage,
-                            shape = CircleShape,
-                            color = if (state.lang == "bi") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(
-                                1.dp,
-                                if (state.lang == "bi") MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                            ),
-                            modifier = Modifier
-                                .padding(end = 2.dp)
-                                .testTag("ssc_lang_toggle_btn")
-                        ) {
+                        },
+                        actions = {
                             Box(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = viewModel::toggleLanguage)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .testTag("ssc_lang_toggle_btn"),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = when (state.lang) {
-                                        "bi" -> "HI+EN"
-                                        "hi" -> "हिंदी"
-                                        else -> "EN"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (state.lang == "bi") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    text = langLabel,
+                                    color = if (state.lang == "bi") NayaTokens.Saffron else NayaTokens.InkMuted,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = !isSyncing) { viewModel.syncNow(false) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .testTag("ssc_sync_now_btn"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isSyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = NayaTokens.Saffron,
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when (syncState) {
+                                                    is CloudSyncUiState.Success -> NayaTokens.Sage
+                                                    is CloudSyncUiState.Error -> NayaTokens.Danger
+                                                    else -> NayaTokens.InkFaint
+                                                }
+                                            )
+                                    )
+                                }
+                            }
                         }
-                        IconButton(
-                            onClick = { viewModel.syncNow(false) },
-                            enabled = !state.isSyncingNow && syncState !is CloudSyncUiState.Syncing,
-                            modifier = Modifier.testTag("ssc_sync_now_btn")
+                    )
+                    HorizontalDivider(color = NayaTokens.Hairline, thickness = 1.dp)
+                }
+            },
+            bottomBar = {
+                if (showBottomBar) {
+                    Column(modifier = Modifier.background(NayaTokens.Bg)) {
+                        HorizontalDivider(color = NayaTokens.Hairline, thickness = 1.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            when {
-                                state.isSyncingNow || syncState is CloudSyncUiState.Syncing ->
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                syncState is CloudSyncUiState.Success ->
-                                    Icon(Icons.Default.CloudDone, contentDescription = "Synced", tint = StudioSage)
-                                syncState is CloudSyncUiState.Error ->
-                                    Icon(Icons.Default.CloudOff, contentDescription = "Sync error", tint = TerracottaSecondary)
-                                else ->
-                                    Icon(Icons.Default.CloudSync, contentDescription = "Sync now")
-                            }
+                            NayaNavItem(
+                                label = if (isEn) "Home" else "होम",
+                                selected = state.currentScreen in setOf(
+                                    SscSubScreen.DASHBOARD,
+                                    SscSubScreen.SUBJECT_CHAPTERS,
+                                    SscSubScreen.READ_CHAPTER,
+                                ),
+                                badge = null,
+                                tag = "ssc_nav_home",
+                                onClick = { viewModel.navigateTo(SscSubScreen.DASHBOARD, clearStack = true) },
+                            )
+                            NayaNavItem(
+                                label = if (isEn) "Search" else "खोज",
+                                selected = state.currentScreen == SscSubScreen.SEARCH,
+                                badge = null,
+                                tag = "ssc_nav_search",
+                                onClick = { viewModel.navigateTo(SscSubScreen.SEARCH, clearStack = true) },
+                            )
+                            NayaNavItem(
+                                label = if (isEn) "Recall" else "याद",
+                                selected = state.currentScreen in setOf(
+                                    SscSubScreen.RECALL,
+                                    SscSubScreen.CUSTOM_QUIZ,
+                                    SscSubScreen.WEAK_HUB,
+                                ),
+                                badge = state.dueRecallCount.takeIf { it > 0 }?.coerceAtMost(99)?.toString(),
+                                tag = "ssc_nav_recall",
+                                onClick = { viewModel.navigateTo(SscSubScreen.RECALL, clearStack = true) },
+                            )
+                            NayaNavItem(
+                                label = if (isEn) "Tests" else "टेस्ट",
+                                selected = state.currentScreen in setOf(
+                                    SscSubScreen.DIAG_SETUP,
+                                    SscSubScreen.DIAG_REPORT,
+                                    SscSubScreen.FIXES,
+                                ),
+                                badge = pendingFixes.takeIf { it > 0 }?.coerceAtMost(99)?.toString(),
+                                tag = "ssc_nav_tests",
+                                onClick = { viewModel.navigateTo(SscSubScreen.DIAG_SETUP, clearStack = true) },
+                            )
+                            NayaNavItem(
+                                label = if (isEn) "AI" else "AI गुरु",
+                                selected = state.currentScreen == SscSubScreen.AI_TUTOR,
+                                badge = null,
+                                tag = "ssc_nav_ai",
+                                onClick = { viewModel.navigateTo(SscSubScreen.AI_TUTOR, clearStack = true) },
+                            )
                         }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f), thickness = 1.dp)
-            }
-        },
-        bottomBar = {
-            if (showBottomBar) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f), thickness = 1.dp)
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 6.dp
-                    ) {
-                    NavigationBarItem(
-                        selected = state.currentScreen in setOf(SscSubScreen.DASHBOARD, SscSubScreen.SUBJECT_CHAPTERS, SscSubScreen.READ_CHAPTER),
-                        onClick = { viewModel.navigateTo(SscSubScreen.DASHBOARD, clearStack = true) },
-                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                        label = { Text("Home", maxLines = 1) },
-                        modifier = Modifier.testTag("ssc_nav_home")
-                    )
-                    NavigationBarItem(
-                        selected = state.currentScreen == SscSubScreen.SEARCH,
-                        onClick = { viewModel.navigateTo(SscSubScreen.SEARCH, clearStack = true) },
-                        icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                        label = { Text("Search", maxLines = 1) },
-                        modifier = Modifier.testTag("ssc_nav_search")
-                    )
-                    NavigationBarItem(
-                        selected = state.currentScreen in setOf(SscSubScreen.RECALL, SscSubScreen.CUSTOM_QUIZ, SscSubScreen.WEAK_HUB),
-                        onClick = { viewModel.navigateTo(SscSubScreen.RECALL, clearStack = true) },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (state.dueRecallCount > 0) {
-                                        Badge { Text(state.dueRecallCount.coerceAtMost(99).toString()) }
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Default.Psychology, contentDescription = "Recall")
-                            }
-                        },
-                        label = { Text("Recall", maxLines = 1) },
-                        modifier = Modifier.testTag("ssc_nav_recall")
-                    )
-                    NavigationBarItem(
-                        selected = state.currentScreen in setOf(SscSubScreen.DIAG_SETUP, SscSubScreen.DIAG_REPORT, SscSubScreen.FIXES),
-                        onClick = { viewModel.navigateTo(SscSubScreen.DIAG_SETUP, clearStack = true) },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (pendingFixes > 0) {
-                                        Badge(containerColor = TerracottaSecondary) {
-                                            Text(pendingFixes.coerceAtMost(99).toString())
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Default.EmojiEvents, contentDescription = "Tests")
-                            }
-                        },
-                        label = { Text("Tests", maxLines = 1) },
-                        modifier = Modifier.testTag("ssc_nav_tests")
-                    )
-                    NavigationBarItem(
-                        selected = state.currentScreen == SscSubScreen.AI_TUTOR,
-                        onClick = { viewModel.navigateTo(SscSubScreen.AI_TUTOR, clearStack = true) },
-                        icon = { Icon(Icons.Default.AutoAwesome, contentDescription = "AI Tutor") },
-                        label = { Text("AI Tutor", maxLines = 1) },
-                        modifier = Modifier.testTag("ssc_nav_ai")
-                    )
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
+        ) { innerPadding ->
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 880.dp)
+                    .background(NayaTokens.Bg)
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                AnimatedVisibility(visible = !state.statusBanner.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 880.dp)
+                ) {
+                    AnimatedVisibility(visible = !state.statusBanner.isNullOrBlank()) {
+                        Surface(
+                            color = NayaTokens.Surface,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Text(
-                                text = state.statusBanner.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (state.lastKnownUndoId != null) {
-                                TextButton(onClick = viewModel::undoLastKnown) {
-                                    Text("UNDO", fontWeight = FontWeight.ExtraBold)
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = state.statusBanner.orEmpty(),
+                                    color = NayaTokens.Ink,
+                                    fontSize = 13.5.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (state.lastKnownUndoId != null) {
+                                    TextButton(onClick = viewModel::undoLastKnown) {
+                                        Text(
+                                            if (isEn) "UNDO" else "पूर्ववत",
+                                            color = NayaTokens.Saffron,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
-                            }
-                            IconButton(onClick = viewModel::dismissBanner) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
+                                IconButton(onClick = viewModel::dismissBanner) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Dismiss",
+                                        tint = NayaTokens.InkMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                when {
-                    state.isLoadingBank -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CircularProgressIndicator()
-                                Text(
-                                    text = "Loading 11,181 SSC + CA + Computer questions...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                    state.bankError != null -> {
-                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = state.bankError.orEmpty(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                Button(onClick = viewModel::retryLoad) {
-                                    Text("Retry")
+                    when {
+                        state.isLoadingBank -> {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    CircularProgressIndicator(color = NayaTokens.Saffron, strokeWidth = 2.5.dp)
+                                    Text(
+                                        text = if (isEn) "Loading questions..." else "प्रश्न तैयार हो रहे हैं...",
+                                        color = NayaTokens.InkMuted,
+                                        fontSize = 16.sp,
+                                    )
                                 }
                             }
                         }
-                    }
-                    else -> {
-                        Crossfade(
-                            targetState = state.currentScreen,
-                            label = "ssc_screen_fade",
-                            modifier = Modifier.weight(1f)
-                        ) { screen ->
-                            when (screen) {
-                                SscSubScreen.DASHBOARD -> SscDashboardScreen(state, viewModel)
-                                SscSubScreen.SEARCH -> SscSearchScreen(state, viewModel)
-                                SscSubScreen.RECALL -> SscRecallScreen(state, viewModel)
-                                SscSubScreen.WEAK_HUB -> SscWeakHubScreen(state, viewModel)
-                                SscSubScreen.CUSTOM_QUIZ -> SscCustomQuizScreen(state, viewModel)
-                                SscSubScreen.SUBJECT_CHAPTERS -> SscSubjectChaptersScreen(state, viewModel)
-                                SscSubScreen.READ_CHAPTER -> SscChapterReaderScreen(state, viewModel)
-                                SscSubScreen.QUIZ -> SscQuizScreen(state, viewModel)
-                                SscSubScreen.DIAG_SETUP -> SscDiag100SetupScreen(state, viewModel)
-                                SscSubScreen.DIAG_EXAM -> SscDiag100ExamScreen(state, viewModel)
-                                SscSubScreen.DIAG_REPORT -> SscDiag100ReportScreen(state, viewModel)
-                                SscSubScreen.FIXES -> SscFixesScreen(state, viewModel)
-                                SscSubScreen.AI_TUTOR -> SscAiTutorScreen(state, viewModel)
+                        state.bankError != null -> {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    Text(
+                                        text = state.bankError.orEmpty(),
+                                        color = NayaTokens.Danger,
+                                        fontSize = 15.sp,
+                                    )
+                                    Button(
+                                        onClick = viewModel::retryLoad,
+                                        shape = RoundedCornerShape(6.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = NayaTokens.Saffron,
+                                            contentColor = NayaTokens.SaffronInk,
+                                        ),
+                                    ) {
+                                        Text(if (isEn) "Retry" else "दोबारा कोशिश करें", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            Crossfade(
+                                targetState = state.currentScreen,
+                                label = "ssc_screen_fade",
+                                modifier = Modifier.weight(1f),
+                            ) { screen ->
+                                when (screen) {
+                                    SscSubScreen.DASHBOARD -> NayaHomeScreen(state, syncState, viewModel, onOpenPdfViewer, onOpenSettings)
+                                    SscSubScreen.SEARCH -> SscSearchScreen(state, viewModel)
+                                    SscSubScreen.RECALL -> SscRecallScreen(state, viewModel)
+                                    SscSubScreen.WEAK_HUB -> SscWeakHubScreen(state, viewModel)
+                                    SscSubScreen.CUSTOM_QUIZ -> SscCustomQuizScreen(state, viewModel)
+                                    SscSubScreen.SUBJECT_CHAPTERS -> SscSubjectChaptersScreen(state, viewModel)
+                                    SscSubScreen.READ_CHAPTER -> SscChapterReaderScreen(state, viewModel)
+                                    SscSubScreen.QUIZ -> SscQuizScreen(state, viewModel)
+                                    SscSubScreen.DIAG_SETUP -> SscDiag100SetupScreen(state, viewModel)
+                                    SscSubScreen.DIAG_EXAM -> SscDiag100ExamScreen(state, viewModel)
+                                    SscSubScreen.DIAG_REPORT -> SscDiag100ReportScreen(state, viewModel)
+                                    SscSubScreen.FIXES -> SscFixesScreen(state, viewModel)
+                                    SscSubScreen.AI_TUTOR -> SscAiTutorScreen(state, viewModel)
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NayaNavItem(
+    label: String,
+    selected: Boolean,
+    badge: String?,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                color = if (selected) NayaTokens.Saffron else NayaTokens.InkMuted,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+            )
+            if (badge != null) {
+                Text(
+                    text = badge,
+                    color = if (selected) NayaTokens.Saffron else NayaTokens.InkFaint,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(width = if (selected) 18.dp else 0.dp, height = 2.dp)
+                .background(NayaTokens.Saffron)
+        )
     }
 }

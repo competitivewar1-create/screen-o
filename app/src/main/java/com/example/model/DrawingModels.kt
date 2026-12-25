@@ -616,7 +616,7 @@ enum class AutoBackupFrequency(val label: String, val intervalMs: Long) {
 }
 
 data class PersonalizationSettings(
-    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
     val language: AppLanguage = AppLanguage.EN,
     val inputDrawMode: InputDrawMode = InputDrawMode.FINGER_AND_PEN,
     val palmRejectionEnabled: Boolean = true,

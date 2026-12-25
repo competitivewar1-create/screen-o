@@ -65,7 +65,7 @@ data class SscTutorUiState(
     val screenStack: List<SscSubScreen> = emptyList(),
     val selectedSubjectIndex: Int = 0,
     val selectedChapterIndex: Int = 0,
-    val lang: String = "bi", // "bi" (HI+EN) | "hi" | "en"
+    val lang: String = "hi", // "hi" | "en" | "bi" (HI+EN)
     val activeQuiz: ActiveQuizSession? = null,
     val diagSetup: Diag100SetupConfig = Diag100SetupConfig(),
     val activeDiagExam: ActiveDiag100Exam? = null,
@@ -121,7 +121,11 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private var searchJob: Job? = null
     private var lastLoadedAtMs: Long = 0L
 
+    private val uiPrefs = application.getSharedPreferences("ssc_ui_prefs", android.content.Context.MODE_PRIVATE)
+
     init {
+        val savedLang = uiPrefs.getString("ui_lang", "hi")?.takeIf { it in setOf("hi", "en", "bi") } ?: "hi"
+        _uiState.update { it.copy(lang = savedLang) }
         loadInitialData()
     }
 
@@ -453,15 +457,16 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleLanguage() {
-        var nextLang = "bi"
+        var nextLang = "hi"
         _uiState.update {
             nextLang = when (it.lang) {
-                "bi" -> "hi"
                 "hi" -> "en"
-                else -> "bi"
+                "en" -> "bi"
+                else -> "hi"
             }
             it.copy(lang = nextLang)
         }
+        uiPrefs.edit().putString("ui_lang", nextLang).apply()
         val st = _uiState.value
         val bank = st.bank ?: return
         viewModelScope.launch {

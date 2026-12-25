@@ -10,34 +10,39 @@ data class SscSubjectVisual(
     val badge: String? = null,
 )
 
+private val editorialStart = Color(0xFF1E1C19)
+private val editorialEnd = Color(0xFF141311)
+private val editorialWarmStart = Color(0xFF281A13)
+private val editorialWarmEnd = Color(0xFF161311)
+
 private val subjectVisuals = mapOf(
-    0 to SscSubjectVisual("📜", Color(0xFF2563EB), Color(0xFF4F46E5)), // Polity
-    1 to SscSubjectVisual("🔬", Color(0xFF059669), Color(0xFF0D9488)), // Science
-    2 to SscSubjectVisual("🌍", Color(0xFF0284C7), Color(0xFF0891B2)), // Geography
-    3 to SscSubjectVisual("🏛️", Color(0xFFD97706), Color(0xFFEA580C)), // History
-    4 to SscSubjectVisual("🧠", Color(0xFF7C3AED), Color(0xFF9333EA)), // Static GK
-    5 to SscSubjectVisual("🌿", Color(0xFF16A34A), Color(0xFF059669)), // Environment
-    6 to SscSubjectVisual("💰", Color(0xFFCA8A04), Color(0xFFD97706)), // Economy
-    7 to SscSubjectVisual("🚂", Color(0xFFDC2626), Color(0xFFE11D48), "PYQ"), // NTPC 2025 PYQ
-    8 to SscSubjectVisual("📰", Color(0xFF4F46E5), Color(0xFF2563EB), "2026"), // Monthly CA
-    18 to SscSubjectVisual("⚡", Color(0xFFEA580C), Color(0xFFE11D48), "NEW"), // RRB NTPC 2026 CA
-    9 to SscSubjectVisual("💻", Color(0xFF0369A1), Color(0xFF2563EB)),
-    10 to SscSubjectVisual("⚙️", Color(0xFF334155), Color(0xFF0F766E)),
-    11 to SscSubjectVisual("🔌", Color(0xFF0284C7), Color(0xFF4F46E5)),
-    12 to SscSubjectVisual("📝", Color(0xFF1D4ED8), Color(0xFF3B82F6)),
-    13 to SscSubjectVisual("📊", Color(0xFF047857), Color(0xFF10B981)),
-    14 to SscSubjectVisual("📽️", Color(0xFFC2410C), Color(0xFFF97316)),
-    15 to SscSubjectVisual("🛡️", Color(0xFFBE123C), Color(0xFF7C3AED)),
-    16 to SscSubjectVisual("🌐", Color(0xFF0E7490), Color(0xFF0284C7)),
-    17 to SscSubjectVisual("📧", Color(0xFF4338CA), Color(0xFF0EA5E9)),
-    19 to SscSubjectVisual("🔥", Color(0xFFDC2626), Color(0xFFF97316), "COMBO"),
+    0 to SscSubjectVisual("01", editorialStart, editorialEnd),
+    1 to SscSubjectVisual("02", editorialStart, editorialEnd),
+    2 to SscSubjectVisual("03", editorialStart, editorialEnd),
+    3 to SscSubjectVisual("04", editorialStart, editorialEnd),
+    4 to SscSubjectVisual("05", editorialStart, editorialEnd),
+    5 to SscSubjectVisual("06", editorialStart, editorialEnd),
+    6 to SscSubjectVisual("07", editorialStart, editorialEnd),
+    7 to SscSubjectVisual("08", editorialWarmStart, editorialWarmEnd, "PYQ"),
+    8 to SscSubjectVisual("09", editorialWarmStart, editorialWarmEnd, "2026"),
+    18 to SscSubjectVisual("19", editorialWarmStart, editorialWarmEnd, "NEW"),
+    9 to SscSubjectVisual("10", editorialStart, editorialEnd),
+    10 to SscSubjectVisual("11", editorialStart, editorialEnd),
+    11 to SscSubjectVisual("12", editorialStart, editorialEnd),
+    12 to SscSubjectVisual("13", editorialStart, editorialEnd),
+    13 to SscSubjectVisual("14", editorialStart, editorialEnd),
+    14 to SscSubjectVisual("15", editorialStart, editorialEnd),
+    15 to SscSubjectVisual("16", editorialStart, editorialEnd),
+    16 to SscSubjectVisual("17", editorialStart, editorialEnd),
+    17 to SscSubjectVisual("18", editorialStart, editorialEnd),
+    19 to SscSubjectVisual("20", editorialWarmStart, editorialWarmEnd, "COMBO"),
 )
 
 fun visualForSubject(subject: SscSubject): SscSubjectVisual {
     return subjectVisuals[subject.index]
-        ?: if (subject.isComp) {
-            SscSubjectVisual("💻", Color(0xFF0284C7), Color(0xFF4F46E5))
-        } else {
-            SscSubjectVisual("📘", Color(0xFF2563EB), Color(0xFF0D9488))
-        }
+        ?: SscSubjectVisual(
+            glyph = (subject.index + 1).toString().padStart(2, '0'),
+            start = editorialStart,
+            end = editorialEnd,
+        )
 }

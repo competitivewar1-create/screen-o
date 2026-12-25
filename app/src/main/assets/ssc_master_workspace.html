@@ -6714,6 +6714,133 @@ home();
     align-items: center;
     gap: 6px;
   }
+
+  /* === Unified Saffron Editorial Dark Theme for ALL Inner Web App Screens === */
+  :root,
+  html[data-theme="dark"],
+  html[data-theme="light"],
+  html[data-theme="sepia"] {
+    --bg: #0D0D0C !important;
+    --bg2: #12110F !important;
+    --card: #161513 !important;
+    --opt: #1B1917 !important;
+    --text: #F5EFE4 !important;
+    --muted: #9F988C !important;
+    --border: #2A2723 !important;
+    --accent: #E8723C !important;
+    --accent2: #E8723C !important;
+    --ok: #4AB785 !important;
+    --bad: #E3645B !important;
+    --ai: #E8723C !important;
+    --okbg: rgba(74, 183, 133, 0.14) !important;
+    --badbg: rgba(227, 100, 91, 0.14) !important;
+    --aibg: rgba(232, 114, 60, 0.12) !important;
+    --sh: none !important;
+    --r: 8px !important;
+  }
+  html, body {
+    background: #0D0D0C !important;
+    color: #F5EFE4 !important;
+    font-family: 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif !important;
+  }
+  .top, .topbar, header {
+    background: #0D0D0C !important;
+    border-bottom: 1px solid #2A2723 !important;
+    box-shadow: none !important;
+  }
+  .tabs, .subtabs, .chipstrip {
+    background: #0D0D0C !important;
+    border-color: #2A2723 !important;
+  }
+  .tabs button.on, .tabs button.active, .subtabs button.on {
+    color: #E8723C !important;
+    border-bottom-color: #E8723C !important;
+    background: transparent !important;
+  }
+  .top-prog {
+    background: #2A2723 !important;
+    height: 2px !important;
+  }
+  .top-prog i, .pb i {
+    background: #E8723C !important;
+  }
+  .card, .hero, .atlas-card, .ai-pro-card, .ai-setup-card, .d100-score-hero, .d100-split-box, .cloud-card {
+    background: #161513 !important;
+    border: 1px solid #2A2723 !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    background-image: none !important;
+  }
+  .btn, button.btn {
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    background-image: none !important;
+    font-weight: 600 !important;
+  }
+  .btn.pri, .btn.primary, .btn.ok:not(.ghost) {
+    background: #E8723C !important;
+    color: #130B07 !important;
+    border: 1px solid #E8723C !important;
+  }
+  .btn.ghost, .btn.sec {
+    background: transparent !important;
+    color: #F5EFE4 !important;
+    border: 1px solid #2A2723 !important;
+  }
+  .btn.danger {
+    background: rgba(227, 100, 91, 0.14) !important;
+    color: #F5B5B0 !important;
+    border: 1px solid #E3645B !important;
+  }
+  .opt, .d100-opt {
+    background: #161513 !important;
+    border: 1px solid #2A2723 !important;
+    border-radius: 6px !important;
+    color: #F5EFE4 !important;
+    box-shadow: none !important;
+  }
+  .opt.ok, .opt.correct, .d100-opt.ok {
+    border-color: #4AB785 !important;
+    background: rgba(74, 183, 133, 0.14) !important;
+  }
+  .opt.bad, .opt.wrong, .d100-opt.bad {
+    border-color: #E3645B !important;
+    background: rgba(227, 100, 91, 0.14) !important;
+  }
+  .opt.sel, .d100-opt.sel {
+    border-color: #E8723C !important;
+    background: rgba(232, 114, 60, 0.12) !important;
+  }
+  .ai-box, .concept, .exp {
+    background: #161513 !important;
+    border: 1px solid #2A2723 !important;
+    border-left: 3px solid #E8723C !important;
+    border-radius: 6px !important;
+    color: #F5EFE4 !important;
+  }
+  input, select, textarea {
+    background: #161513 !important;
+    color: #F5EFE4 !important;
+    border: 1px solid #2A2723 !important;
+    border-radius: 6px !important;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: #E8723C !important;
+    outline: none !important;
+  }
+  .pill, .ai-pill, .badge {
+    border-radius: 4px !important;
+    border-color: #2A2723 !important;
+    background: #211F1C !important;
+    color: #F5EFE4 !important;
+  }
+  .pb {
+    background: #2A2723 !important;
+    border-radius: 2px !important;
+  }
+  #app {
+    background: #0D0D0C !important;
+  }
 </style>
 <div id="nayaHomeLayer" role="main" aria-label="स्वाध्याय होम"></div>
 <button id="nayaReturnBtn" type="button" onclick="window.__nayaOpenHome && window.__nayaOpenHome()" aria-label="होम पर वापस जाएँ">← होम</button>
@@ -6856,45 +6983,47 @@ home();
     var lastRead = (typeof ls !== "undefined" && ls.get) ? ls.get("p1_last_read") : null;
     var subjects = (typeof SUBJ !== "undefined" && Array.isArray(SUBJ)) ? SUBJ : [];
 
+    var isEn = li.cur === "en";
     var focusTitle, focusSub, ctaText, ctaKind;
     if (st.pendingFixes > 0) {
-      focusTitle = st.pendingFixes + " गलतियाँ सुधारें";
-      focusSub = "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं";
-      ctaText = "अभी सुधारें";
+      focusTitle = isEn ? ("Fix " + st.pendingFixes + " mistakes") : (st.pendingFixes + " गलतियाँ सुधारें");
+      focusSub = isEn ? "Wrong questions from your last mock test" : "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं";
+      ctaText = isEn ? "Fix now" : "अभी सुधारें";
       ctaKind = "fixes";
     } else if (st.dueRecall >= 5) {
-      focusTitle = "याद कार्ड दोहराएँ";
-      focusSub = st.dueRecall + " प्रश्न दोहराने के लिए तैयार हैं";
-      ctaText = "दोहराना शुरू करें";
+      focusTitle = isEn ? "Review due cards" : "याद कार्ड दोहराएँ";
+      focusSub = isEn ? (st.dueRecall + " cards ready to recall") : (st.dueRecall + " प्रश्न दोहराने के लिए तैयार हैं");
+      ctaText = isEn ? "Start review" : "दोहराना शुरू करें";
       ctaKind = "recall";
     } else {
       var chapName = "";
       if (lastRead && subjects[lastRead.si] && subjects[lastRead.si].G && subjects[lastRead.si].G[lastRead.gi]) {
-        chapName = cleanText(subjects[lastRead.si].G[lastRead.gi].n);
+        var grp = subjects[lastRead.si].G[lastRead.gi];
+        chapName = cleanText((isEn && grp.en) ? grp.en : grp.n);
       }
-      focusTitle = chapName || "संविधान से शुरू करें";
+      focusTitle = chapName || (isEn ? "Start with Polity" : "संविधान से शुरू करें");
       focusSub = st.todayCount > 0
-        ? ("आज " + st.todayCount + " प्रश्न हुए • कुल " + st.readCount + " पढ़े")
-        : "आज का एक छोटा पाठ आपका इंतज़ार कर रहा है";
-      ctaText = "पढ़ना शुरू करें";
+        ? (isEn ? (st.todayCount + " today • " + st.readCount + " read") : ("आज " + st.todayCount + " प्रश्न हुए • कुल " + st.readCount + " पढ़े"))
+        : (isEn ? "One short lesson is waiting for you" : "आज का एक छोटा पाठ आपका इंतज़ार कर रहा है");
+      ctaText = isEn ? "Start reading" : "पढ़ना शुरू करें";
       ctaKind = "read";
     }
 
     var h = '<div class="naya-wrap">';
     h += '<header class="naya-top">';
-    h += '<span class="naya-brand">स्वाध्याय</span>';
+    h += '<span class="naya-brand">' + (li.cur === "en" ? "STUDY" : "स्वाध्याय") + '</span>';
     h += '<div class="naya-top-actions">';
     h += '<button type="button" class="naya-top-btn" data-naya-act="lang" aria-label="भाषा बदलें">' + safeEsc(li.label) + '</button>';
-    h += '<button type="button" class="naya-top-btn" data-naya-act="sync" aria-label="क्लाउड सिंक"><span class="naya-sync-dot"></span>सिंक</button>';
+    h += '<button type="button" class="naya-top-btn" data-naya-act="sync" aria-label="Sync"><span class="naya-sync-dot"></span>' + (li.cur === "en" ? "Sync" : "सिंक") + '</button>';
     h += '</div></header>';
 
-    h += '<p class="naya-meta-line">' + st.readCount + ' / ' + st.totalQs + ' पढ़े  •  सटीकता ' + st.acc + '%  •  ' + st.streak + ' दिन लगातार</p>';
+    h += '<p class="naya-meta-line">' + (li.cur === "en" ? (st.readCount + " / " + st.totalQs + " read  •  " + st.acc + "% acc  •  " + st.streak + "d streak") : (st.readCount + " / " + st.totalQs + " पढ़े  •  सटीकता " + st.acc + "%  •  " + st.streak + " दिन लगातार")) + '</p>';
     h += '<h1 class="naya-title">' + safeEsc(focusTitle) + '</h1>';
     h += '<p class="naya-sub">' + safeEsc(focusSub) + '</p>';
     h += '<button type="button" class="naya-cta" data-naya-act="cta" data-naya-kind="' + ctaKind + '">' + safeEsc(ctaText) + '</button>';
 
     h += '<nav class="naya-index" aria-label="मुख्य सूची">';
-    h += rowHtml("विषय", subjOpen ? "छुपाएँ" : String(subjects.length || 20), "subjects", subjOpen);
+    h += rowHtml(isEn ? "Subjects" : "विषय", subjOpen ? (isEn ? "Hide" : "छुपाएँ") : String(subjects.length || 20), "subjects", subjOpen);
     h += '<div class="naya-subj-list' + (subjOpen ? ' open' : '') + '">';
     for (var i = 0; i < subjects.length; i++) {
       var sc = subjectReadCount(i);
@@ -6906,14 +7035,14 @@ home();
     h += '</div>';
 
     if (st.pendingFixes > 0) {
-      h += rowHtml("गलतियाँ सुधारें", String(st.pendingFixes), "fixes", true);
+      h += rowHtml(isEn ? "Fix Mistakes" : "गलतियाँ सुधारें", String(st.pendingFixes), "fixes", true);
     }
-    h += rowHtml("मॉक परीक्षा", st.mockCount > 0 ? (st.mockCount + " दिए") : "100 अंक", "mock", false);
-    h += rowHtml("याद कार्ड", st.dueRecall > 0 ? (st.dueRecall + " बाकी") : "सब याद", "recall", false);
-    h += rowHtml("कमज़ोर प्रश्न", st.weak > 0 ? String(st.weak) : "", "weak", false);
-    h += rowHtml("अपना टेस्ट", "", "custom", false);
-    h += rowHtml("खोजें", "", "search", false);
-    h += rowHtml("AI गुरु", "", "ai", false);
+    h += rowHtml(isEn ? "Mock Test" : "मॉक परीक्षा", st.mockCount > 0 ? (isEn ? (st.mockCount + " done") : (st.mockCount + " दिए")) : (isEn ? "100 marks" : "100 अंक"), "mock", false);
+    h += rowHtml(isEn ? "Recall Cards" : "याद कार्ड", st.dueRecall > 0 ? (isEn ? (st.dueRecall + " due") : (st.dueRecall + " बाकी")) : (isEn ? "All clear" : "सब याद"), "recall", false);
+    h += rowHtml(isEn ? "Weak Questions" : "कमज़ोर प्रश्न", st.weak > 0 ? String(st.weak) : "", "weak", false);
+    h += rowHtml(isEn ? "Custom Test" : "अपना टेस्ट", "", "custom", false);
+    h += rowHtml(isEn ? "Search" : "खोजें", "", "search", false);
+    h += rowHtml(isEn ? "AI Tutor" : "AI गुरु", "", "ai", false);
     h += '</nav>';
 
     if (st.savedAi > 0) {

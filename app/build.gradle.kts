@@ -122,7 +122,7 @@ dependencies {
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.mlkit.digital.ink)
+  // implementation(libs.mlkit.digital.ink) // removed (~39.5 MB native libs from unused handwriting feature)
   // implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

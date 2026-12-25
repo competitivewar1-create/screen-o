@@ -653,7 +653,7 @@ private fun GuidedSummaryCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(Color(0xFF0F172A), accent)))
+                    .background(Brush.linearGradient(listOf(Color(0xFF161513), Color(0xFF281A13))))
                     .padding(22.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

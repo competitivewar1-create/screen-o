@@ -1338,23 +1338,21 @@ private fun StorageAndAppInfoSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard(title = "Storage Information") {
-            StorageBreakdownRow("Total Workspace Data", fmtBytes(storageStats.totalBytes), highlight = true)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
-            StorageBreakdownRow("Imported & Annotated PDFs", fmtBytes(storageStats.pdfsBytes))
-            StorageBreakdownRow("Screen & Paper Captures", fmtBytes(storageStats.capturesBytes))
-            StorageBreakdownRow("Canvas Images & Thumbnails", fmtBytes(storageStats.canvasAssetsBytes))
-            StorageBreakdownRow("Notebooks & Boards Database", fmtBytes(storageStats.databaseBytes))
+        SectionCard(title = "स्टोरेज / Storage") {
+            StorageBreakdownRow("Total App Data", fmtBytes(storageStats.totalBytes), highlight = true)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            StorageBreakdownRow("Saved PDFs", fmtBytes(storageStats.pdfsBytes))
+            StorageBreakdownRow("Study Database", fmtBytes(storageStats.databaseBytes))
         }
 
-        SectionCard(title = "App Information") {
-            StorageBreakdownRow("Application", "Atelier Digital Workspace")
-            StorageBreakdownRow("Version", "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.CI_BUILD_NUMBER})")
+        SectionCard(title = "ऐप जानकारी / App Info") {
+            StorageBreakdownRow("App", "स्वाध्याय (GK + PDF)")
+            StorageBreakdownRow("Version", "v${BuildConfig.VERSION_NAME} (b${BuildConfig.CI_BUILD_NUMBER})")
             if (BuildConfig.GITHUB_REPO.isNotBlank()) {
-                StorageBreakdownRow("GitHub Source", BuildConfig.GITHUB_REPO)
+                StorageBreakdownRow("Source", BuildConfig.GITHUB_REPO)
             }
             Text(
-                text = "Local-first storage keeps all notebooks, drawings, whiteboards, PDFs, and HTML apps saved reliably on your device.",
+                text = "सारा अध्ययन डेटा और PDF फ़ाइलें सुरक्षित रूप से आपके फ़ोन में सहेजी जाती हैं।",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
