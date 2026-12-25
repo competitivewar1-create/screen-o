@@ -184,16 +184,22 @@ fun SscDiag100SetupScreen(
 
                     Button(
                         onClick = viewModel::startDiag100Test,
+                        enabled = !state.isPreparingQuiz,
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(vertical = 14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("diag_start_exam_btn")
                     ) {
-                        Icon(Icons.Default.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (state.isPreparingQuiz) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (cfg.examStyle == "ntpc_2026") "Start NTPC 2026 Test" else "Start 100-Marks Test",
+                            if (state.isPreparingQuiz) "Preparing Test..." else
+                                if (cfg.examStyle == "ntpc_2026") "Start NTPC 2026 Test" else "Start 100-Marks Test",
                             fontWeight = FontWeight.Bold
                         )
                     }

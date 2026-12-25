@@ -34,6 +34,7 @@ import com.example.data.ssc.SscSubScreen
 import com.example.data.ssc.SscSyncedProgressStore
 import com.example.data.ssc.SubjectProgressStats
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -78,6 +80,7 @@ data class SscTutorUiState(
     val aiGlobalError: String? = null,
     val statusBanner: String? = null,
     val isSyncingNow: Boolean = false,
+    val isPreparingQuiz: Boolean = false,
     // Advanced Power Features
     val searchQuery: String = "",
     val searchFilter: String = "all", // "all" | "gk" | "comp" | "weak" | "saved" | "unread"
@@ -112,6 +115,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     private var timerJob: Job? = null
     private var autoAdvanceJob: Job? = null
+    private var quizPreparationJob: Job? = null
 
     init {
         loadInitialData()
@@ -721,24 +725,25 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun launchCustomFilteredQuiz() {
         val cfg = _uiState.value.customQuizCfg
-        val snap = _uiState.value.progress
-        val pool = getCustomQuizCandidates()
-        if (pool.isEmpty()) {
-            _uiState.update { it.copy(statusBanner = "Iss filter me koi question nahi mila!") }
-            return
-        }
-        val list = if (cfg.examStyle == "ntpc_2026") {
-            pickNtpc2026Pool(pool, snap, cfg.count.coerceIn(1, pool.size))
-        } else {
-            (if (cfg.shuffle) pool.shuffled() else pool).take(cfg.count.coerceIn(1, pool.size))
-        }
-        _uiState.update { it.copy(quizAutoAdvance = cfg.autoAdvance) }
         val tag = if (cfg.examStyle == "ntpc_2026") "NTPC 2026 Quiz" else "Custom Quiz"
-        launchQuizSession(
-            title = "$tag (${list.size})",
-            items = list.map(::toQuizItem),
+        prepareQuizSession(
+            title = tag,
             returnScreen = SscSubScreen.CUSTOM_QUIZ,
-        )
+            showItemCount = true,
+            emptyMessage = "Iss filter me koi question nahi mila!",
+        ) {
+            val snap = _uiState.value.progress
+            val pool = getCustomQuizCandidates()
+            val list = if (pool.isEmpty()) {
+                emptyList()
+            } else if (cfg.examStyle == "ntpc_2026") {
+                pickNtpc2026Pool(pool, snap, cfg.count.coerceIn(1, pool.size))
+            } else {
+                (if (cfg.shuffle) pool.shuffled() else pool).take(cfg.count.coerceIn(1, pool.size))
+            }
+            _uiState.update { it.copy(quizAutoAdvance = cfg.autoAdvance) }
+            list.map(::toQuizItem)
+        }
     }
 
     private fun hasDevanagari(text: String): Boolean = text.any { it in '\u0900'..'\u097F' }
@@ -1068,7 +1073,12 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             if (q.detail.length >= 80) s += 0.6
             return s
         }
-        return source.sortedByDescending(::scoreOf).take(limit.coerceIn(1, source.size)).shuffled()
+        return source
+            .map { question -> question to scoreOf(question) }
+            .sortedByDescending { it.second }
+            .take(limit.coerceIn(1, source.size))
+            .map { it.first }
+            .shuffled()
     }
 
     // ---- Quiz Builders & Runner ----
@@ -1101,12 +1111,10 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val pool = bank.bySubject.getOrNull(subjectIndex).orEmpty()
         if (pool.isEmpty()) return
         val subjName = bank.subjects.getOrNull(subjectIndex)?.name ?: "Subject"
-        val picked = pickSmartPool(pool, snap, mode, limit)
-        launchQuizSession(
+        prepareQuizSession(
             title = "$subjName · ${mode.replace('_', ' ').uppercase()}",
-            items = picked.map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
-        )
+        ) { pickSmartPool(pool, snap, mode, limit).map(::toQuizItem) }
     }
 
     fun startChapterQuiz(subjectIndex: Int, chapterIndex: Int, limit: Int = 25) {
@@ -1114,26 +1122,23 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val chap = bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
         if (chap.isEmpty()) return
         val chapName = bank.subjects.getOrNull(subjectIndex)?.chapters?.getOrNull(chapterIndex)?.name ?: "Chapter"
-        launchQuizSession(
+        prepareQuizSession(
             title = chapName,
-            items = chap.shuffled().take(limit).map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
-        )
+        ) { chap.shuffled().take(limit).map(::toQuizItem) }
     }
 
     fun startFilteredQuiz(title: String, questions: List<SscQuestion>, limit: Int = 25) {
         if (questions.isEmpty()) return
-        launchQuizSession(
+        prepareQuizSession(
             title = title,
-            items = questions.shuffled().take(limit).map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
-        )
+        ) { questions.shuffled().take(limit).map(::toQuizItem) }
     }
 
     fun startSmartMixedQuiz(mode: String = "weak", limit: Int = 20) {
         val bank = _uiState.value.bank ?: return
         val snap = _uiState.value.progress
-        val picked = pickSmartPool(bank.allQuestions, snap, mode, limit)
         val label = when (mode) {
             "weak" -> "Weak Questions Rescue"
             "bookmarked" -> "Bookmarked Revision"
@@ -1141,11 +1146,10 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             "comp" -> "Computer Awareness Mix"
             else -> "Smart GK + Computer Mix"
         }
-        launchQuizSession(
+        prepareQuizSession(
             title = label,
-            items = picked.map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
-        )
+        ) { pickSmartPool(bank.allQuestions, snap, mode, limit).map(::toQuizItem) }
     }
 
     private fun pickSmartPool(
@@ -1184,17 +1188,13 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                 else -> true
             }
         }
-        val items = targets.mapNotNull { bank.byId[it.id] }.map(::toQuizItem)
-        if (items.isEmpty()) {
-            _uiState.update { it.copy(statusBanner = "Iss filter me sab fixes complete ho gaye! 🎉") }
-            return
-        }
-        launchQuizSession(
-            title = "Fix Quiz · ${filter.uppercase()} (${items.size})",
-            items = items,
+        val availableTargetCount = targets.count { bank.byId.containsKey(it.id) }
+        prepareQuizSession(
+            title = "Fix Quiz · ${filter.uppercase()} ($availableTargetCount)",
             isFixQuiz = true,
             returnScreen = SscSubScreen.FIXES,
-        )
+            emptyMessage = "Iss filter me sab fixes complete ho gaye! 🎉",
+        ) { targets.mapNotNull { bank.byId[it.id] }.map(::toQuizItem) }
     }
 
     fun launchCustomAiTest(test: AiCustomTest) {
@@ -1247,6 +1247,42 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             )
         }
         navigateTo(SscSubScreen.QUIZ)
+    }
+
+    private fun prepareQuizSession(
+        title: String,
+        returnScreen: SscSubScreen,
+        isFixQuiz: Boolean = false,
+        showItemCount: Boolean = false,
+        emptyMessage: String = "Iss filter me koi question nahi mila!",
+        buildItems: () -> List<QuizSessionItem>,
+    ) {
+        if (quizPreparationJob?.isActive == true) return
+        quizPreparationJob = viewModelScope.launch {
+            _uiState.update { it.copy(isPreparingQuiz = true) }
+            try {
+                val items = withContext(Dispatchers.Default) { buildItems() }
+                if (_uiState.value.currentScreen != returnScreen) return@launch
+                if (items.isEmpty()) {
+                    _uiState.update { it.copy(statusBanner = emptyMessage) }
+                    return@launch
+                }
+                launchQuizSession(
+                    title = if (showItemCount) "$title (${items.size})" else title,
+                    items = items,
+                    isFixQuiz = isFixQuiz,
+                    returnScreen = returnScreen,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(statusBanner = e.localizedMessage ?: "Quiz start nahi ho paya. Phir try karein.")
+                }
+            } finally {
+                _uiState.update { it.copy(isPreparingQuiz = false) }
+            }
+        }
     }
 
     fun toggleQuizAutoAdvance() {
@@ -1390,50 +1426,66 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val cfg = _uiState.value.diagSetup
         val snap = _uiState.value.progress
         val isNtpc = cfg.examStyle == "ntpc_2026"
-        val gkAll = bank.allQuestions.filter { !it.isComp }
-        val compAll = bank.allQuestions.filter { it.isComp }
-
-        val chosenRaw = when (cfg.scope) {
-            "gk" -> if (isNtpc) pickNtpc2026Pool(gkAll, snap, cfg.count) else gkAll.shuffled().take(cfg.count)
-            "comp" -> if (isNtpc) pickNtpc2026Pool(compAll, snap, cfg.count) else compAll.shuffled().take(cfg.count)
-            else -> {
-                val compCount = if (cfg.count == 50) 10 else 20
-                val caCount = if (isNtpc) (if (cfg.count == 50) 10 else 18) else 0
-                val caPool = bank.bySubject.getOrNull(18).orEmpty()
-                val coreGk = gkAll.filter { it.subjectIndex != 18 }
-                val gkCount = (cfg.count - compCount - caCount).coerceAtLeast(0)
-                if (isNtpc) {
-                    (pickNtpc2026Pool(coreGk, snap, gkCount) +
-                        pickNtpc2026Pool(caPool, snap, caCount) +
-                        pickNtpc2026Pool(compAll, snap, compCount)).shuffled()
-                } else {
-                    (gkAll.shuffled().take(cfg.count - compCount) + compAll.shuffled().take(compCount)).shuffled()
+        if (quizPreparationJob?.isActive == true) return
+        quizPreparationJob = viewModelScope.launch {
+            _uiState.update { it.copy(isPreparingQuiz = true) }
+            try {
+                val exam = withContext(Dispatchers.Default) {
+                    val gkAll = bank.allQuestions.filter { !it.isComp }
+                    val compAll = bank.allQuestions.filter { it.isComp }
+                    val chosenRaw = when (cfg.scope) {
+                        "gk" -> if (isNtpc) pickNtpc2026Pool(gkAll, snap, cfg.count) else gkAll.shuffled().take(cfg.count)
+                        "comp" -> if (isNtpc) pickNtpc2026Pool(compAll, snap, cfg.count) else compAll.shuffled().take(cfg.count)
+                        else -> {
+                            val compCount = if (cfg.count == 50) 10 else 20
+                            val caCount = if (isNtpc) (if (cfg.count == 50) 10 else 18) else 0
+                            val caPool = bank.bySubject.getOrNull(18).orEmpty()
+                            val coreGk = gkAll.filter { it.subjectIndex != 18 }
+                            val gkCount = (cfg.count - compCount - caCount).coerceAtLeast(0)
+                            if (isNtpc) {
+                                (pickNtpc2026Pool(coreGk, snap, gkCount) +
+                                    pickNtpc2026Pool(caPool, snap, caCount) +
+                                    pickNtpc2026Pool(compAll, snap, compCount)).shuffled()
+                            } else {
+                                (gkAll.shuffled().take(cfg.count - compCount) + compAll.shuffled().take(compCount)).shuffled()
+                            }
+                        }
+                    }
+                    if (chosenRaw.isEmpty()) return@withContext null
+                    val perQ = if (cfg.count == 50) 2.0 else 1.0
+                    val negPen = if (!cfg.hasNeg) 0.0 else if (isNtpc) perQ / 3.0 else perQ * 0.25
+                    val totalSec = if (cfg.count == 50) 45 * 60 else if (isNtpc) 90 * 60 else 60 * 60
+                    ActiveDiag100Exam(
+                        count = chosenRaw.size,
+                        scope = cfg.scope,
+                        perQ = perQ,
+                        negPen = negPen,
+                        hasNeg = cfg.hasNeg,
+                        hasTimer = cfg.hasTimer,
+                        totalSeconds = totalSec,
+                        remainingSeconds = totalSec,
+                        items = chosenRaw.map(::toQuizItem),
+                        examStyle = cfg.examStyle,
+                    )
                 }
+                if (_uiState.value.currentScreen != SscSubScreen.DIAG_SETUP) return@launch
+                if (exam == null) {
+                    _uiState.update { it.copy(statusBanner = "Is filter me test ke liye questions nahi mile.") }
+                    return@launch
+                }
+                _uiState.update { it.copy(activeDiagExam = exam) }
+                startDiagTimer()
+                navigateTo(SscSubScreen.DIAG_EXAM)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(statusBanner = e.localizedMessage ?: "Test start nahi ho paya. Phir try karein.")
+                }
+            } finally {
+                _uiState.update { it.copy(isPreparingQuiz = false) }
             }
         }
-        if (chosenRaw.isEmpty()) return
-        val perQ = if (cfg.count == 50) 2.0 else 1.0
-        val negPen = if (!cfg.hasNeg) 0.0 else if (isNtpc) perQ / 3.0 else perQ * 0.25
-        val totalSec = if (cfg.count == 50) 45 * 60 else if (isNtpc) 90 * 60 else 60 * 60
-
-        _uiState.update {
-            it.copy(
-                activeDiagExam = ActiveDiag100Exam(
-                    count = chosenRaw.size,
-                    scope = cfg.scope,
-                    perQ = perQ,
-                    negPen = negPen,
-                    hasNeg = cfg.hasNeg,
-                    hasTimer = cfg.hasTimer,
-                    totalSeconds = totalSec,
-                    remainingSeconds = totalSec,
-                    items = chosenRaw.map(::toQuizItem),
-                    examStyle = cfg.examStyle,
-                )
-            )
-        }
-        startDiagTimer()
-        navigateTo(SscSubScreen.DIAG_EXAM)
     }
 
     private fun startDiagTimer() {

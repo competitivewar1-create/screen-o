@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ import com.example.ui.theme.StudioSage
 import com.example.ui.theme.TerracottaSecondary
 import com.example.viewmodel.SscTutorUiState
 import com.example.viewmodel.SscTutorViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -723,7 +727,12 @@ fun SscCustomQuizScreen(
 ) {
     val bank = state.bank ?: return
     val cfg = state.customQuizCfg
-    val matchCount = remember(cfg, state.progress, bank) { viewModel.getCustomQuizCandidates().size }
+    val matchCountState = produceState(0, cfg, state.progress, bank) {
+        value = withContext(Dispatchers.Default) {
+            viewModel.getCustomQuizCandidates().size
+        }
+    }
+    val matchCount = matchCountState.value
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -814,12 +823,16 @@ fun SscCustomQuizScreen(
 
                     Button(
                         onClick = viewModel::launchCustomFilteredQuiz,
-                        enabled = matchCount > 0,
+                        enabled = matchCount > 0 && !state.isPreparingQuiz,
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(vertical = 14.dp),
                         modifier = Modifier.fillMaxWidth().testTag("custom_quiz_launch_btn")
                     ) {
-                        Text("Start Quiz ($matchCount matching)", fontWeight = FontWeight.Bold)
+                        if (state.isPreparingQuiz) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (state.isPreparingQuiz) "Preparing Quiz..." else "Start Quiz ($matchCount matching)", fontWeight = FontWeight.Bold)
                     }
                 }
             }

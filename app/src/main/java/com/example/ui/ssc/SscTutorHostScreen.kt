@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -302,9 +304,10 @@ fun SscTutorHostScreen(
                     .fillMaxSize()
                     .widthIn(max = 880.dp)
             ) {
-                AnimatedVisibility(visible = !state.statusBanner.isNullOrBlank()) {
+                AnimatedVisibility(visible = state.isPreparingQuiz || !state.statusBanner.isNullOrBlank()) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = if (state.isPreparingQuiz) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -315,19 +318,26 @@ fun SscTutorHostScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            if (state.isPreparingQuiz) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
                             Text(
-                                text = state.statusBanner.orEmpty(),
+                                text = if (state.isPreparingQuiz) "Preparing quiz..." else state.statusBanner.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = if (state.isPreparingQuiz) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (state.lastKnownUndoId != null) {
+                            if (!state.isPreparingQuiz && state.lastKnownUndoId != null) {
                                 TextButton(onClick = viewModel::undoLastKnown) {
                                     Text("UNDO", fontWeight = FontWeight.ExtraBold)
                                 }
                             }
-                            IconButton(onClick = viewModel::dismissBanner) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
+                            if (!state.isPreparingQuiz) {
+                                IconButton(onClick = viewModel::dismissBanner) {
+                                    Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
