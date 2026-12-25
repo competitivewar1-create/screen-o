@@ -63,6 +63,7 @@ import com.example.cloud.CloudSyncUiState
 import com.example.data.ssc.SscSubScreen
 import com.example.ui.theme.StudioSage
 import com.example.ui.theme.TerracottaSecondary
+import com.example.ui.ssc.naya.NayaHomeScreen
 import com.example.viewmodel.SscTutorViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +71,7 @@ import com.example.viewmodel.SscTutorViewModel
 fun SscTutorHostScreen(
     viewModel: SscTutorViewModel,
     onExitToHome: () -> Unit,
+    onOpenPdfViewer: () -> Unit = onExitToHome,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -84,6 +86,18 @@ fun SscTutorHostScreen(
         if (!viewModel.navigateBack()) {
             onExitToHome()
         }
+    }
+
+    // New Saffron Editorial Home screen (Screen 1) — completely separate from legacy chrome
+    if (state.currentScreen == SscSubScreen.DASHBOARD) {
+        NayaHomeScreen(
+            state = state,
+            syncState = syncState,
+            viewModel = viewModel,
+            onOpenPdfViewer = onOpenPdfViewer,
+            modifier = modifier,
+        )
+        return
     }
 
     val topTitle = when (state.currentScreen) {

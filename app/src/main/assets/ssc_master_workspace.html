@@ -6444,5 +6444,588 @@ home();
   }
 })();
 </script>
+<style id="naya-ui-css">
+  :root {
+    --naya-bg: #0D0D0C;
+    --naya-surface: #161513;
+    --naya-surface-hover: #211F1C;
+    --naya-line: #2A2723;
+    --naya-ink: #F5EFE4;
+    --naya-muted: #9F988C;
+    --naya-faint: #6E685E;
+    --naya-saffron: #E8723C;
+    --naya-saffron-ink: #130B07;
+    --naya-sage: #4AB785;
+    --naya-danger: #E3645B;
+  }
+  body.naya-home-active {
+    overflow: hidden !important;
+    background: var(--naya-bg) !important;
+  }
+  #nayaHomeLayer {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    background: var(--naya-bg);
+    color: var(--naya-ink);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    font-family: 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    display: none;
+  }
+  body.naya-home-active #nayaHomeLayer {
+    display: block;
+  }
+  #nayaHomeLayer * {
+    box-sizing: border-box;
+  }
+  .naya-wrap {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 20px 24px 56px;
+  }
+  .naya-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 32px;
+  }
+  .naya-brand {
+    color: var(--naya-muted);
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+  }
+  .naya-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .naya-top-btn {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    color: var(--naya-muted);
+    font-size: 14px;
+    font-weight: 600;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: inherit;
+  }
+  .naya-top-btn:hover, .naya-top-btn:active {
+    background: var(--naya-surface);
+    color: var(--naya-ink);
+  }
+  .naya-sync-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--naya-faint);
+    display: inline-block;
+  }
+  .naya-sync-dot.ok { background: var(--naya-sage); }
+  .naya-sync-dot.err { background: var(--naya-danger); }
+  .naya-meta-line {
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--naya-faint);
+    margin: 0 0 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .naya-title {
+    margin: 0 0 10px;
+    font-size: clamp(30px, 6vw, 40px);
+    line-height: 1.24;
+    font-weight: 700;
+    color: var(--naya-ink);
+    letter-spacing: -0.01em;
+  }
+  .naya-sub {
+    margin: 0 0 28px;
+    font-size: 18px;
+    line-height: 1.48;
+    color: var(--naya-muted);
+  }
+  .naya-cta {
+    appearance: none;
+    width: 100%;
+    min-height: 60px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--naya-saffron);
+    color: var(--naya-saffron-ink);
+    font-size: 20px;
+    font-weight: 700;
+    font-family: inherit;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    margin-bottom: 40px;
+    transition: opacity 0.12s ease;
+  }
+  .naya-cta:hover { opacity: 0.94; }
+  .naya-cta:active { opacity: 0.86; }
+  .naya-index {
+    border-top: 1px solid var(--naya-line);
+  }
+  .naya-row {
+    appearance: none;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--naya-line);
+    padding: 18px 0;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--naya-ink);
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .naya-row:hover, .naya-row:active {
+    background: var(--naya-surface);
+  }
+  .naya-row-title {
+    font-size: 21px;
+    font-weight: 500;
+    line-height: 1.25;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .naya-row-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: none;
+  }
+  .naya-row-meta {
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 14px;
+    color: var(--naya-muted);
+  }
+  .naya-row-meta.accent {
+    color: var(--naya-saffron);
+    font-weight: 700;
+  }
+  .naya-row-arrow {
+    color: var(--naya-faint);
+    font-size: 18px;
+  }
+  .naya-subj-list {
+    display: none;
+    background: var(--naya-surface);
+    padding: 4px 18px;
+    border-bottom: 1px solid var(--naya-line);
+  }
+  .naya-subj-list.open {
+    display: block;
+  }
+  .naya-subj-item {
+    appearance: none;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--naya-line);
+    padding: 14px 0;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--naya-ink);
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .naya-subj-item:last-child { border-bottom: 0; }
+  .naya-subj-item:hover { color: var(--naya-saffron); }
+  .naya-subj-name {
+    font-size: 17px;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .naya-subj-count {
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    color: var(--naya-faint);
+    flex: none;
+  }
+  .naya-saved-ai {
+    margin-top: 32px;
+    width: 100%;
+    appearance: none;
+    background: var(--naya-surface);
+    border: 0;
+    border-radius: 6px;
+    padding: 16px 18px;
+    min-height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--naya-ink);
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .naya-saved-ai-num {
+    color: var(--naya-saffron);
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  #nayaReturnBtn {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 9400;
+    appearance: none;
+    border: 1px solid var(--naya-line);
+    border-radius: 999px;
+    background: rgba(13, 13, 12, 0.94);
+    color: var(--naya-ink);
+    font-family: 'Noto Sans Devanagari', system-ui, sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    min-height: 44px;
+    padding: 8px 16px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    display: none;
+  }
+  body.naya-sub-active #nayaReturnBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+</style>
+<div id="nayaHomeLayer" role="main" aria-label="स्वाध्याय होम"></div>
+<button id="nayaReturnBtn" type="button" onclick="window.__nayaOpenHome && window.__nayaOpenHome()" aria-label="होम पर वापस जाएँ">← होम</button>
+<script id="naya-ui-js">
+(function() {
+  var subjOpen = false;
+  var origHome = typeof window.home === "function" ? window.home : null;
+
+  function cleanText(s) {
+    return String(s == null ? "" : s)
+      .replace(/^[\uD800-\uDBFF][\uDC00-\uDFFF][\uFE0F\u200D\s]*/g, "")
+      .replace(/^[\u2600-\u27BF\uFE0F\u200D\s]+/g, "")
+      .trim();
+  }
+
+  function safeEsc(t) {
+    return typeof window.esc === "function"
+      ? window.esc(t)
+      : String(t == null ? "" : t)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+  }
+
+  function computeStats() {
+    var allList = (typeof ALL !== "undefined" && Array.isArray(ALL)) ? ALL : [];
+    var totalQs = allList.length ? allList.length : 11181;
+    var att = (typeof attGet === "function" ? attGet() : {}) || {};
+    var rd = (typeof rdGet === "function" ? rdGet() : {}) || {};
+    var bxMap = (typeof bx === "function" ? bx() : {}) || {};
+    var now = Date.now();
+    var idMap = (typeof ID_MAP !== "undefined" && ID_MAP) ? ID_MAP : null;
+
+    var readCount = 0;
+    Object.keys(rd).forEach(function(k) {
+      if (rd[k] && (!idMap || idMap[k])) readCount++;
+    });
+
+    var attTotal = 0, attOk = 0;
+    var days = {};
+    Object.keys(att).forEach(function(k) {
+      var e = att[k];
+      if (!e || typeof e !== "object") return;
+      attTotal += Number(e.a || 0);
+      attOk += Number(e.c || 0);
+      if (e.t) {
+        var d = new Date(Number(e.t));
+        if (!isNaN(d.getTime())) {
+          var key = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+          days[key] = true;
+        }
+      }
+    });
+
+    var todayCount = typeof getDailyCount === "function" ? getDailyCount() : 0;
+    var todayD = new Date();
+    var todayKeyStr = todayD.getFullYear() + "-" + (todayD.getMonth() + 1) + "-" + todayD.getDate();
+    if (todayCount > 0) days[todayKeyStr] = true;
+
+    var streak = 0;
+    var cursor = new Date(todayD.getFullYear(), todayD.getMonth(), todayD.getDate());
+    if (!days[todayKeyStr]) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (true) {
+      var ck = cursor.getFullYear() + "-" + (cursor.getMonth() + 1) + "-" + cursor.getDate();
+      if (days[ck]) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+
+    var acc = attTotal > 0 ? Math.round((attOk * 100) / attTotal) : 0;
+
+    var savedSt = typeof getSavedStats === "function" ? getSavedStats() : { weak: 0 };
+    var dueRecall = 0;
+    if (allList.length && typeof isDue === "function") {
+      for (var i = 0; i < allList.length; i++) {
+        if (isDue(allList[i], bxMap, now)) dueRecall++;
+      }
+    }
+
+    var fixPack = typeof d100FixesGet === "function" ? d100FixesGet() : null;
+    var fixStats = typeof d100FixesStats === "function" ? d100FixesStats(fixPack) : { pend: 0 };
+    var mockCount = typeof d100HistGet === "function" ? d100HistGet().length : 0;
+    var savedAi = typeof savedAiBankGet === "function" ? savedAiBankGet().length : 0;
+
+    return {
+      totalQs: totalQs,
+      readCount: readCount,
+      todayCount: todayCount,
+      acc: acc,
+      streak: streak,
+      weak: Number(savedSt.weak || 0),
+      dueRecall: dueRecall,
+      pendingFixes: Number(fixStats.pend || 0),
+      mockCount: mockCount,
+      savedAi: savedAi
+    };
+  }
+
+  function langInfo() {
+    var prefs = typeof getPrefs === "function" ? getPrefs() : { optStyle: "hi" };
+    var cur = prefs.optStyle || "hi";
+    return {
+      cur: cur,
+      label: cur === "en" ? "EN" : "हिं"
+    };
+  }
+
+  function subjectReadCount(si) {
+    var rd = (typeof rdGet === "function" ? rdGet() : {}) || {};
+    var groups = (typeof BYG !== "undefined" && BYG && BYG[si]) || [];
+    var total = 0, read = 0;
+    for (var g = 0; g < groups.length; g++) {
+      var list = groups[g] || [];
+      total += list.length;
+      for (var q = 0; q < list.length; q++) {
+        var item = list[q];
+        if (item && rd[item.id]) read++;
+      }
+    }
+    return { read: read, total: total };
+  }
+
+  function hideHomeAndShowLegacy(fn) {
+    document.body.classList.remove("naya-home-active");
+    document.body.classList.add("naya-sub-active");
+    if (typeof fn === "function") fn();
+  }
+
+  function renderNayaHome() {
+    var layer = document.getElementById("nayaHomeLayer");
+    if (!layer) return;
+    var st = computeStats();
+    var li = langInfo();
+    var lastRead = (typeof ls !== "undefined" && ls.get) ? ls.get("p1_last_read") : null;
+    var subjects = (typeof SUBJ !== "undefined" && Array.isArray(SUBJ)) ? SUBJ : [];
+
+    var focusTitle, focusSub, ctaText, ctaKind;
+    if (st.pendingFixes > 0) {
+      focusTitle = st.pendingFixes + " गलतियाँ सुधारें";
+      focusSub = "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं";
+      ctaText = "अभी सुधारें";
+      ctaKind = "fixes";
+    } else if (st.dueRecall >= 5) {
+      focusTitle = "याद कार्ड दोहराएँ";
+      focusSub = st.dueRecall + " प्रश्न दोहराने के लिए तैयार हैं";
+      ctaText = "दोहराना शुरू करें";
+      ctaKind = "recall";
+    } else {
+      var chapName = "";
+      if (lastRead && subjects[lastRead.si] && subjects[lastRead.si].G && subjects[lastRead.si].G[lastRead.gi]) {
+        chapName = cleanText(subjects[lastRead.si].G[lastRead.gi].n);
+      }
+      focusTitle = chapName || "संविधान से शुरू करें";
+      focusSub = st.todayCount > 0
+        ? ("आज " + st.todayCount + " प्रश्न हुए • कुल " + st.readCount + " पढ़े")
+        : "आज का एक छोटा पाठ आपका इंतज़ार कर रहा है";
+      ctaText = "पढ़ना शुरू करें";
+      ctaKind = "read";
+    }
+
+    var h = '<div class="naya-wrap">';
+    h += '<header class="naya-top">';
+    h += '<span class="naya-brand">स्वाध्याय</span>';
+    h += '<div class="naya-top-actions">';
+    h += '<button type="button" class="naya-top-btn" data-naya-act="lang" aria-label="भाषा बदलें">' + safeEsc(li.label) + '</button>';
+    h += '<button type="button" class="naya-top-btn" data-naya-act="sync" aria-label="क्लाउड सिंक"><span class="naya-sync-dot"></span>सिंक</button>';
+    h += '</div></header>';
+
+    h += '<p class="naya-meta-line">' + st.readCount + ' / ' + st.totalQs + ' पढ़े  •  सटीकता ' + st.acc + '%  •  ' + st.streak + ' दिन लगातार</p>';
+    h += '<h1 class="naya-title">' + safeEsc(focusTitle) + '</h1>';
+    h += '<p class="naya-sub">' + safeEsc(focusSub) + '</p>';
+    h += '<button type="button" class="naya-cta" data-naya-act="cta" data-naya-kind="' + ctaKind + '">' + safeEsc(ctaText) + '</button>';
+
+    h += '<nav class="naya-index" aria-label="मुख्य सूची">';
+    h += rowHtml("विषय", subjOpen ? "छुपाएँ" : String(subjects.length || 20), "subjects", subjOpen);
+    h += '<div class="naya-subj-list' + (subjOpen ? ' open' : '') + '">';
+    for (var i = 0; i < subjects.length; i++) {
+      var sc = subjectReadCount(i);
+      h += '<button type="button" class="naya-subj-item" data-naya-subj="' + i + '">';
+      h += '<span class="naya-subj-name">' + safeEsc(cleanText(subjects[i].n)) + '</span>';
+      h += '<span class="naya-subj-count">' + sc.read + '/' + sc.total + '</span>';
+      h += '</button>';
+    }
+    h += '</div>';
+
+    if (st.pendingFixes > 0) {
+      h += rowHtml("गलतियाँ सुधारें", String(st.pendingFixes), "fixes", true);
+    }
+    h += rowHtml("मॉक परीक्षा", st.mockCount > 0 ? (st.mockCount + " दिए") : "100 अंक", "mock", false);
+    h += rowHtml("याद कार्ड", st.dueRecall > 0 ? (st.dueRecall + " बाकी") : "सब याद", "recall", false);
+    h += rowHtml("कमज़ोर प्रश्न", st.weak > 0 ? String(st.weak) : "", "weak", false);
+    h += rowHtml("अपना टेस्ट", "", "custom", false);
+    h += rowHtml("खोजें", "", "search", false);
+    h += rowHtml("AI गुरु", "", "ai", false);
+    h += '</nav>';
+
+    if (st.savedAi > 0) {
+      h += '<button type="button" class="naya-saved-ai" data-naya-act="savedai"><span>सहेजे गए AI प्रश्न</span><span class="naya-saved-ai-num">' + st.savedAi + '</span></button>';
+    }
+    h += '</div>';
+
+    layer.innerHTML = h;
+    bindEvents(layer);
+  }
+
+  function rowHtml(title, meta, act, accent) {
+    return '<button type="button" class="naya-row" data-naya-act="' + act + '">'
+      + '<span class="naya-row-title">' + safeEsc(title) + '</span>'
+      + '<span class="naya-row-right">'
+      + (meta ? '<span class="naya-row-meta' + (accent ? ' accent' : '') + '">' + safeEsc(meta) + '</span>' : '')
+      + '<span class="naya-row-arrow">→</span>'
+      + '</span></button>';
+  }
+
+  function bindEvents(layer) {
+    layer.querySelectorAll("[data-naya-act]").forEach(function(el) {
+      el.addEventListener("click", function() {
+        var act = el.getAttribute("data-naya-act");
+        if (act === "lang") {
+          var cur = langInfo().cur;
+          if (typeof setPref === "function") setPref("optStyle", cur === "en" ? "hi" : "en");
+          renderNayaHome();
+        } else if (act === "sync") {
+          if (typeof window.openCloudModal === "function") window.openCloudModal();
+        } else if (act === "subjects") {
+          subjOpen = !subjOpen;
+          renderNayaHome();
+        } else if (act === "fixes") {
+          hideHomeAndShowLegacy(function() { if (typeof diag100FixesUI === "function") diag100FixesUI(); });
+        } else if (act === "mock") {
+          hideHomeAndShowLegacy(function() { if (typeof diag100SetupUI === "function") diag100SetupUI(); });
+        } else if (act === "recall") {
+          hideHomeAndShowLegacy(function() { if (typeof recallDue === "function") recallDue(); });
+        } else if (act === "weak") {
+          hideHomeAndShowLegacy(function() { if (typeof weakGlobalUI === "function") weakGlobalUI(); });
+        } else if (act === "custom") {
+          hideHomeAndShowLegacy(function() { if (typeof customFilterUI === "function") customFilterUI(); });
+        } else if (act === "search") {
+          hideHomeAndShowLegacy(function() { if (typeof searchUI === "function") searchUI(); });
+        } else if (act === "ai") {
+          hideHomeAndShowLegacy(function() { if (typeof aiCoachUI === "function") aiCoachUI(); });
+        } else if (act === "savedai") {
+          hideHomeAndShowLegacy(function() { if (typeof launchSavedAiBankQuiz === "function") launchSavedAiBankQuiz(); });
+        } else if (act === "cta") {
+          var kind = el.getAttribute("data-naya-kind");
+          if (kind === "fixes") {
+            hideHomeAndShowLegacy(function() { if (typeof diag100FixesUI === "function") diag100FixesUI(); });
+          } else if (kind === "recall") {
+            hideHomeAndShowLegacy(function() { if (typeof recallDue === "function") recallDue(); });
+          } else {
+            hideHomeAndShowLegacy(function() {
+              var last = (typeof ls !== "undefined" && ls.get) ? ls.get("p1_last_read") : null;
+              var si = (last && Number.isInteger(last.si)) ? last.si : 0;
+              var gi = (last && Number.isInteger(last.gi)) ? last.gi : 0;
+              if (typeof readChapter === "function") readChapter(si, gi);
+              else if (typeof openSubjectRead === "function") openSubjectRead(si);
+            });
+          }
+        }
+      });
+    });
+
+    layer.querySelectorAll("[data-naya-subj]").forEach(function(el) {
+      el.addEventListener("click", function() {
+        var si = Number(el.getAttribute("data-naya-subj"));
+        hideHomeAndShowLegacy(function() {
+          if (typeof openSubjectRead === "function") openSubjectRead(si);
+        });
+      });
+    });
+  }
+
+  window.__nayaOpenHome = function() {
+    if (origHome) {
+      try { origHome(); } catch (e) {}
+    }
+    document.body.classList.remove("naya-sub-active");
+    document.body.classList.add("naya-home-active");
+    renderNayaHome();
+  };
+
+  if (origHome) {
+    window.home = function() {
+      var res = origHome.apply(this, arguments);
+      document.body.classList.remove("naya-sub-active");
+      document.body.classList.add("naya-home-active");
+      renderNayaHome();
+      return res;
+    };
+  }
+
+  // Wrap legacy navigation entry points so the floating return pill appears automatically
+  ["readPickSubject","openSubjectRead","readChapter","diag100SetupUI","diag100FixesUI","recallDue","weakGlobalUI","customFilterUI","searchUI","aiCoachUI"].forEach(function(fnName) {
+    var orig = window[fnName];
+    if (typeof orig === "function") {
+      window[fnName] = function() {
+        document.body.classList.remove("naya-home-active");
+        document.body.classList.add("naya-sub-active");
+        return orig.apply(this, arguments);
+      };
+    }
+  });
+
+  // Launch straight into the new Saffron Editorial Home screen
+  window.__nayaOpenHome();
+})();
+</script>
 </body>
 </html>
