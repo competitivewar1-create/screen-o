@@ -274,15 +274,6 @@ fun PdfLibraryTab(
                 }
                 Spacer(Modifier.width(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = onOpenCaptureVault,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("pdf_from_captures_button")
-                    ) {
-                        Icon(Icons.Default.Collections, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Captures ($captureCount)")
-                    }
                     Button(
                         onClick = onImportPdf,
                         enabled = !isImporting,
