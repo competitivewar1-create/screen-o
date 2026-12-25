@@ -725,7 +725,7 @@ class LocalStudySuiteRepository(
         }
 
     override suspend fun syncBundledHtmlWorkspace(): HtmlDocumentEntity? = withContext(Dispatchers.IO) {
-        val sscEntity = syncSingleBundledHtml(
+        syncSingleBundledHtml(
             assetName = "ssc_master_workspace.html",
             bundledSourceUri = "asset://ssc_master_workspace.html",
             bundledTitle = "SSC + RRB NTPC 2026 Master Studio",
@@ -736,14 +736,6 @@ class LocalStudySuiteRepository(
             ),
             seedPrefKey = "seeded_ssc_master_v2"
         )
-        syncSingleBundledHtml(
-            assetName = "computer_master_workspace.html",
-            bundledSourceUri = "asset://computer_master_workspace.html",
-            bundledTitle = "💻 Computer SSC (Bilingual + स्मार्ट क्विज़)",
-            legacyBundledTitles = emptySet(),
-            seedPrefKey = "seeded_computer_master_v1"
-        )
-        sscEntity
     }
 
     private suspend fun syncSingleBundledHtml(

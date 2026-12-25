@@ -33,7 +33,6 @@ object HtmlUtils {
 
     val BUNDLED_ASSET_MAP: Map<String, String> = mapOf(
         "asset://ssc_master_workspace.html" to "ssc_master_workspace.html",
-        "asset://computer_master_workspace.html" to "computer_master_workspace.html",
     )
 
     private val bundledAssetShaCache = ConcurrentHashMap<String, String>()

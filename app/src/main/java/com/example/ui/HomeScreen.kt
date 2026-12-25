@@ -790,15 +790,7 @@ private fun DashboardContent(
                                     onDismissRequest = { showNewDocMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Drawing Studio") },
-                                        leadingIcon = { Icon(Icons.Default.Brush, contentDescription = null) },
-                                        onClick = {
-                                            showNewDocMenu = false
-                                            onOpenDrawingStudio()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Infinite Whiteboard") },
+                                        text = { Text("New Canvas") },
                                         leadingIcon = { Icon(Icons.Default.Draw, contentDescription = null) },
                                         onClick = {
                                             showNewDocMenu = false
@@ -1654,41 +1646,17 @@ private fun HeroStudioLaunchpad(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenNotebookStudio)
-                            .testTag("home_notebook_studio_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = "Notebooks",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.White.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onOpenDrawingStudio)
                             .testTag("home_drawing_studio_card")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(Icons.Default.Brush, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                             Text(
-                                text = "Draw Studio",
+                                text = "New Drawing",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
