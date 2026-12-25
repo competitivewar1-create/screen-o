@@ -133,62 +133,115 @@ class SscSyncedProgressStore(context: Context) {
             }
         }
 
+    data class AttemptEntry(
+        val qid: String,
+        val ok: Boolean,
+        val chapter: String = "",
+        val chosenOption: Int = -1,
+        val timeTakenMs: Long = 0L,
+        val mode: String = "practice",
+    )
+
+    private fun applyAttemptToRoot(
+        root: JSONObject,
+        att: JSONObject,
+        mem: JSONObject,
+        entry: AttemptEntry,
+        now: Long,
+    ): Boolean {
+        var newlyMastered = false
+        val aItem = att.optJSONObject(entry.qid) ?: JSONObject()
+        val prevA = aItem.optInt("a", 0)
+        val prevC = aItem.optInt("c", 0)
+        val prevW = aItem.optInt("w", 0)
+        aItem.put("a", prevA + 1)
+        if (entry.ok) {
+            aItem.put("c", prevC + 1)
+            aItem.put("l", 1)
+            autoClearFixInRoot(root, entry.qid, now)
+        } else {
+            aItem.put("w", prevW + 1)
+            aItem.put("l", 0)
+        }
+        aItem.put("t", now)
+        if (entry.chapter.isNotBlank()) aItem.put("ch", entry.chapter)
+        if (entry.chosenOption >= 0) aItem.put("opt", entry.chosenOption)
+        if (entry.timeTakenMs > 0L) aItem.put("ms", entry.timeTakenMs)
+        if (entry.mode.isNotBlank()) aItem.put("md", entry.mode)
+        att.put(entry.qid, aItem)
+
+        val mItem = mem.optJSONObject(entry.qid)
+        if (entry.ok) {
+            if (mItem != null && mItem.optInt("b", 0) < 3) {
+                val nb = mItem.optInt("b", 0) + 1
+                mItem.put("b", nb)
+                mItem.put("c", mItem.optInt("c", 0) + 1)
+                mItem.put("t", now)
+                mem.put(entry.qid, mItem)
+                if (nb >= 3) newlyMastered = true
+            } else if (mItem == null) {
+                val first = JSONObject().put("b", 1).put("w", 0).put("c", 1).put("t", now)
+                mem.put(entry.qid, first)
+            }
+        } else {
+            val next = mItem ?: JSONObject()
+            next.put("b", 0)
+            next.put("w", next.optInt("w", 0) + 1)
+            next.put("c", next.optInt("c", 0))
+            next.put("t", now)
+            mem.put(entry.qid, next)
+        }
+        return newlyMastered
+    }
+
     suspend fun recordAttempt(
         qid: String,
         ok: Boolean,
         bumpDaily: Boolean = true,
+        chapter: String = "",
+        chosenOption: Int = -1,
+        timeTakenMs: Long = 0L,
+        mode: String = "practice",
     ): Pair<SscProgressSnapshot, Boolean> {
         var newlyMastered = false
         val snap = mutateRawStorage { root ->
             val att = getInnerObj(root, KEY_ATT)
-            val aItem = att.optJSONObject(qid) ?: JSONObject()
-            val prevA = aItem.optInt("a", 0)
-            val prevC = aItem.optInt("c", 0)
-            val prevW = aItem.optInt("w", 0)
-            val now = System.currentTimeMillis()
-            aItem.put("a", prevA + 1)
-            if (ok) {
-                aItem.put("c", prevC + 1)
-                aItem.put("l", 1)
-                autoClearFixInRoot(root, qid, now)
-            } else {
-                aItem.put("w", prevW + 1)
-                aItem.put("l", 0)
-            }
-            aItem.put("t", now)
-            att.put(qid, aItem)
-            root.put(KEY_ATT, att.toString())
-
             val mem = getInnerObj(root, KEY_MEM)
-            val mItem = mem.optJSONObject(qid)
-            if (ok) {
-                if (mItem != null && mItem.optInt("b", 0) < 3) {
-                    val nb = mItem.optInt("b", 0) + 1
-                    mItem.put("b", nb)
-                    mItem.put("c", mItem.optInt("c", 0) + 1)
-                    mItem.put("t", now)
-                    mem.put(qid, mItem)
-                    if (nb >= 3) newlyMastered = true
-                } else if (mItem == null) {
-                    // Promote clean first-time correct into box 1 (matches steady native progress)
-                    val first = JSONObject().put("b", 1).put("w", 0).put("c", 1).put("t", now)
-                    mem.put(qid, first)
-                }
-            } else {
-                val next = mItem ?: JSONObject()
-                next.put("b", 0)
-                next.put("w", next.optInt("w", 0) + 1)
-                next.put("c", next.optInt("c", 0))
-                next.put("t", now)
-                mem.put(qid, next)
-            }
+            val now = System.currentTimeMillis()
+            newlyMastered = applyAttemptToRoot(
+                root = root,
+                att = att,
+                mem = mem,
+                entry = AttemptEntry(qid, ok, chapter, chosenOption, timeTakenMs, mode),
+                now = now,
+            )
+            root.put(KEY_ATT, att.toString())
             root.put(KEY_MEM, mem.toString())
-
             if (bumpDaily) {
                 bumpDailyCount(root)
             }
         }
         return snap to newlyMastered
+    }
+
+    suspend fun recordAttemptBatch(
+        entries: List<AttemptEntry>,
+        bumpDaily: Boolean = true,
+    ): SscProgressSnapshot {
+        if (entries.isEmpty()) return loadSnapshot()
+        return mutateRawStorage { root ->
+            val att = getInnerObj(root, KEY_ATT)
+            val mem = getInnerObj(root, KEY_MEM)
+            val now = System.currentTimeMillis()
+            entries.forEach { entry ->
+                applyAttemptToRoot(root, att, mem, entry, now)
+            }
+            root.put(KEY_ATT, att.toString())
+            root.put(KEY_MEM, mem.toString())
+            if (bumpDaily) {
+                bumpDailyCount(root, delta = entries.size)
+            }
+        }
     }
 
     private fun bumpDailyCount(root: JSONObject, delta: Int = 1) {
@@ -230,7 +283,8 @@ class SscSyncedProgressStore(context: Context) {
         } else {
             know.put(qid, now)
             mem.put(qid, JSONObject().put("b", 3).put("w", 0).put("c", 3).put("t", now))
-            rbox.put(qid, JSONObject().put("b", 4).put("t", now).put("n", now + 30L * 86_400_000L))
+            val due = now + 30L * 86_400_000L
+            rbox.put(qid, JSONObject().put("b", 4).put("t", now).put("n", due).put("d", due))
             autoClearFixInRoot(root, qid, now)
         }
         root.put(KEY_KNOW, know.toString())
@@ -246,7 +300,8 @@ class SscSyncedProgressStore(context: Context) {
         know.remove(qid)
         val prev = mem.optJSONObject(qid) ?: JSONObject()
         mem.put(qid, prev.put("b", 0).put("w", prev.optInt("w", 0) + 1).put("t", now))
-        rbox.put(qid, JSONObject().put("b", 0).put("t", now).put("n", now + 60_000L))
+        val due = now + 60_000L
+        rbox.put(qid, JSONObject().put("b", 0).put("t", now).put("n", due).put("d", due))
         root.put(KEY_KNOW, know.toString())
         root.put(KEY_MEM, mem.toString())
         root.put(KEY_RBOX, rbox.toString())
@@ -256,8 +311,9 @@ class SscSyncedProgressStore(context: Context) {
      * Grade a spaced-repetition recall flashcard:
      * 0 = Again (box 0, due in 10 min)
      * 1 = Hard  (box 1, due in 1 day)
-     * 2 = Good  (box +1 up to 4, due in 3/7/14 days)
+     * 2 = Good  (box +1 up to 4, due in 2/5/10/21 days)
      * 3 = Easy  (box 4, due in 30 days + marked known)
+     * Writes both "d" (HTML) and "n" (native) due timestamps so both stay identical.
      */
     suspend fun gradeRecall(qid: String, grade: Int): SscProgressSnapshot = mutateRawStorage { root ->
         val rbox = getInnerObj(root, KEY_RBOX)
@@ -275,7 +331,8 @@ class SscSyncedProgressStore(context: Context) {
             }
             else -> 4 to 30L * 86_400_000L
         }
-        rbox.put(qid, JSONObject().put("b", nextBox).put("t", now).put("n", now + intervalMs))
+        val due = now + intervalMs
+        rbox.put(qid, JSONObject().put("b", nextBox).put("t", now).put("n", due).put("d", due))
         val prevM = mem.optJSONObject(qid) ?: JSONObject()
         if (grade == 0) {
             prevM.put("b", 0).put("w", prevM.optInt("w", 0) + 1)
@@ -326,6 +383,83 @@ class SscSyncedProgressStore(context: Context) {
         val know = getInnerObj(root, KEY_KNOW)
         know.remove(qid)
         root.put(KEY_KNOW, know.toString())
+    }
+
+    suspend fun setPreferredLanguage(lang: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val safeLang = lang.takeIf { it in setOf("hi", "en", "bi") } ?: "hi"
+        val prefs = getInnerObj(root, KEY_PREFS)
+        prefs.put("optStyle", safeLang)
+        root.put(KEY_PREFS, prefs.toString())
+    }
+
+    suspend fun exportProgressJson(): String = withContext(Dispatchers.IO) {
+        val entity = ensureEntity()
+        val raw = entity.savedLocalStorageJson.ifBlank { "{}" }
+        val filtered = com.example.cloud.HtmlCloudCodec.filterLocalStorageJson(
+            raw,
+            SscQuestionBankRepository.BUNDLED_SOURCE_URI,
+        )
+        val storageObj = runCatching { JSONObject(filtered) }.getOrDefault(JSONObject())
+        JSONObject().apply {
+            put("app", "swadhyay_gk_pdf")
+            put("schemaVersion", 1)
+            put("exportedAt", System.currentTimeMillis())
+            put("sourceUri", SscQuestionBankRepository.BUNDLED_SOURCE_URI)
+            put("storage", storageObj)
+        }.toString(2)
+    }
+
+    suspend fun importProgressJson(rawJson: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = rawJson.trim()
+            require(trimmed.isNotEmpty()) { "Backup file khaali hai." }
+            val parsed = JSONObject(trimmed)
+            val incomingObj = if (parsed.has("storage") && parsed.optJSONObject("storage") != null) {
+                parsed.getJSONObject("storage")
+            } else {
+                parsed
+            }
+            val scopedIncoming = com.example.cloud.HtmlCloudCodec.filterLocalStorageJson(
+                incomingObj.toString(),
+                SscQuestionBankRepository.BUNDLED_SOURCE_URI,
+            )
+            val checkObj = JSONObject(scopedIncoming)
+            require(checkObj.length() > 0) { "Backup mein koi valid GK progress (p1_*/r_*) nahi mila." }
+
+            writeMutex.withLock {
+                val entity = ensureEntity()
+                val mergedJson = com.example.cloud.HtmlCloudCodec.mergeLocalStorageJson(
+                    localJson = entity.savedLocalStorageJson.ifBlank { "{}" },
+                    cloudJson = scopedIncoming,
+                    preferCloudScalars = false,
+                )
+                val now = System.currentTimeMillis()
+                val nextInteractions = entity.interactionCount + 1
+                htmlDao.updateProgress(
+                    id = entity.id,
+                    scrollY = entity.lastScrollY,
+                    scrollPercent = entity.scrollPercent,
+                    localStorageJson = mergedJson,
+                    domStateJson = entity.savedDomStateJson,
+                    bookmarksJson = entity.bookmarksJson,
+                    notesText = entity.notesText,
+                    readerTheme = entity.readerTheme,
+                    zoomPercent = entity.zoomPercent,
+                    interactionCount = nextInteractions,
+                    updatedAt = now,
+                )
+                val updated = entity.copy(
+                    savedLocalStorageJson = mergedJson,
+                    interactionCount = nextInteractions,
+                    updatedAt = now,
+                )
+                syncManager.scheduleUpload(updated)
+                val snap = decodeSnapshot(mergedJson)
+                cachedJson = mergedJson
+                cachedSnapshot = snap
+                "Backup merge ho gaya: ${snap.attempts.size} hal kiye gaye, ${snap.bookmarks.size} bookmark, ${snap.reads.size} padhe gaye."
+            }
+        }
     }
 
     suspend fun saveDiag100Report(report: Diag100Report): SscProgressSnapshot = mutateRawStorage { root ->
@@ -651,6 +785,10 @@ class SscSyncedProgressStore(context: Context) {
                         wrong = v.optInt("w", 0),
                         lastOk = v.optInt("l", 0),
                         timestamp = v.optLong("t", 0L),
+                        chapter = v.optString("ch", ""),
+                        chosenOption = if (v.has("opt")) v.optInt("opt", -1) else -1,
+                        timeTakenMs = v.optLong("ms", 0L),
+                        mode = v.optString("md", ""),
                     )
                 }
             }
@@ -669,14 +807,20 @@ class SscSyncedProgressStore(context: Context) {
                 }
             }
         }
-        // Merge r_box SRS intervals explicitly
+        // Merge r_box SRS intervals explicitly (read both HTML "d" and native "n" due-date fields)
         val srsBoxes = HashMap<String, SrsBoxStat>()
         getInnerObjOrNull(root, KEY_RBOX)?.let { obj ->
             obj.keys().forEach { k ->
                 val v = obj.optJSONObject(k) ?: return@forEach
                 val b = v.optInt("b", 0)
                 val ts = v.optLong("t", 0L)
-                val nextDue = v.optLong("n", 0L)
+                val nVal = v.optLong("n", 0L)
+                val dVal = v.optLong("d", 0L)
+                val nextDue = when {
+                    nVal > 0L && dVal > 0L -> maxOf(nVal, dVal)
+                    nVal > 0L -> nVal
+                    else -> dVal
+                }
                 srsBoxes[k] = SrsBoxStat(box = b, lastTs = ts, nextDueTs = nextDue)
                 val existing = memory[k]
                 if (existing == null || b > existing.box) {
@@ -876,6 +1020,11 @@ class SscSyncedProgressStore(context: Context) {
             }
         }
 
+        val preferredLang = getInnerObjOrNull(root, KEY_PREFS)
+            ?.optString("optStyle", "")
+            ?.takeIf { it in setOf("hi", "en", "bi") }
+            .orEmpty()
+
         return SscProgressSnapshot(
             attempts = attempts,
             memory = memory,
@@ -896,6 +1045,7 @@ class SscSyncedProgressStore(context: Context) {
             aiCoachReportJson = aiCoachReportJson,
             aiTranslations = aiTranslations,
             savedAiBank = savedAiBank,
+            preferredLang = preferredLang,
         )
     }
 
@@ -1358,6 +1508,7 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_BEST = "p1_best"
         const val KEY_BEST_STREAK = "p1_streak_best"
         const val KEY_LAST_READ = "p1_last_read"
+        const val KEY_PREFS = "p1_prefs"
         private val DATE_REGEX = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
 
         fun todayDateKey(): String {

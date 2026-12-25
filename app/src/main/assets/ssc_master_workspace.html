@@ -770,7 +770,7 @@ function isWeakId(id,m,b,k){
 function isRemaining(id,k,m,b){
   return !isMastered(id,m,b,k);
 }
-function isDue(c,b,now){return !!(b[c.id]&&b[c.id].d<=now)}
+function isDue(c,b,now){const e=b[c.id];if(!e)return false;const due=Number(e.d||e.n||0);return due>0&&due<=now}
 function bar(pct){
   const p=Math.max(0,Math.min(100,Math.round(pct||0)));
   return '<div class="pb"><i style="width:'+p+'%"></i></div>';
@@ -1072,13 +1072,19 @@ function fsLabel(){
 
 // Daily Flexible Goal Tracker (No fixed day restrictions)
 function todayKey(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
+function todayKeyPadded(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function getDailyCount(){
   const obj=ls.get('p1_daily')||{};
-  return obj.d===todayKey()?Number(obj.c||0):0;
+  const pk=todayKeyPadded(), uk=todayKey();
+  const legacy=(obj.d===pk||obj.d===uk)?Number(obj.c||0):0;
+  return Math.max(Number(obj[pk]||0),Number(obj[uk]||0),legacy);
 }
 function bumpDaily(n){
+  const obj=Object.assign({},ls.get('p1_daily')||{});
+  const pk=todayKeyPadded(), uk=todayKey();
   const c=getDailyCount()+(n||1);
-  ls.set('p1_daily',{d:todayKey(),c});
+  obj[pk]=c; obj.d=uk; obj.c=c;
+  ls.set('p1_daily',obj);
 }
 
 // Customizer Modal
@@ -1980,9 +1986,17 @@ function autoNext(){
   }
   return false;
 }
-function attUpdate(c,ok){
+function attUpdate(c,ok,meta){
   const a=attGet(), e=a[c.id]||{a:0,c:0,w:0,l:0,t:0};
-  e.a++;if(ok){e.c++;e.l=1;if(typeof d100AutoClearFix==='function')d100AutoClearFix(c.id);}else{e.w++;e.l=0}e.t=Date.now();a[c.id]=e;ls.set('p1_att',a);
+  const now=Date.now();
+  e.a++;if(ok){e.c++;e.l=1;if(typeof d100AutoClearFix==='function')d100AutoClearFix(c.id);}else{e.w++;e.l=0}
+  e.t=now;
+  const ch=(meta&&meta.ch)||((c&&c.si!=null&&c.gi!=null)?(c.si+':'+c.gi):'');
+  if(ch)e.ch=ch;
+  if(meta&&typeof meta.opt==='number'&&meta.opt>=0)e.opt=meta.opt;
+  if(meta&&typeof meta.ms==='number'&&meta.ms>0)e.ms=meta.ms;
+  e.md=(meta&&meta.md)||e.md||'practice';
+  a[c.id]=e;ls.set('p1_att',a);
 }
 function memUpdate(c,ok){
   attUpdate(c,ok);bumpDaily(1);
@@ -2179,7 +2193,7 @@ function gradeRecall(ok){
   const c=RC.q[RC.i], b=bx(), e=b[c.id]||{b:0};
   if(ok){e.b=Math.min(5,(e.b||0)+1);RC.ok++}
   else{e.b=0;RC.bad++;if(!RC.rq[c.id]){RC.rq[c.id]=1;RC.q.push(c)}}
-  e.d=Date.now()+(ok?IV[e.b]*DAY_MS:0);b[c.id]=e;ls.set('r_box',b);
+  const _now=Date.now(), _due=_now+(ok?IV[e.b]*DAY_MS:0); e.t=_now; e.d=_due; e.n=_due; b[c.id]=e; ls.set('r_box',b);
   RC.i++;showRecall(0);
 }
 function moreRecall(){

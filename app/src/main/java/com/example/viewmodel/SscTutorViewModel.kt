@@ -120,6 +120,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private var statsJob: Job? = null
     private var searchJob: Job? = null
     private var lastLoadedAtMs: Long = 0L
+    private var quizQuestionStartedAtMs: Long = 0L
 
     private val uiPrefs = application.getSharedPreferences("ssc_ui_prefs", android.content.Context.MODE_PRIVATE)
 
@@ -186,7 +187,14 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     private fun applyBankAndSnapshot(bank: SscQuestionBank, snap: SscProgressSnapshot) {
         lastLoadedAtMs = System.currentTimeMillis()
-        val lang = _uiState.value.lang
+        val syncedLang = snap.preferredLang.takeIf { it in setOf("hi", "en", "bi") }
+        val lang = if (syncedLang != null && syncedLang != _uiState.value.lang) {
+            uiPrefs.edit().putString("ui_lang", syncedLang).apply()
+            _uiState.update { it.copy(lang = syncedLang) }
+            syncedLang
+        } else {
+            _uiState.value.lang
+        }
         // Update snapshot reference immediately only if bank wasn't loaded yet
         statsJob?.cancel()
         statsJob = viewModelScope.launch {
@@ -467,6 +475,9 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             it.copy(lang = nextLang)
         }
         uiPrefs.edit().putString("ui_lang", nextLang).apply()
+        viewModelScope.launch {
+            runCatching { progressStore.setPreferredLanguage(nextLang) }
+        }
         val st = _uiState.value
         val bank = st.bank ?: return
         viewModelScope.launch {
@@ -555,8 +566,17 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun recordInlinePracticeAttempt(qid: String, isCorrect: Boolean) {
+        val q = _uiState.value.bank?.byId?.get(qid)
+        val chapterKey = if (q != null) "${q.subjectIndex}:${q.chapterIndex}" else ""
         viewModelScope.launch {
-            val (snap, newlyMastered) = progressStore.recordAttempt(qid, isCorrect, bumpDaily = true)
+            val (snap, newlyMastered) = progressStore.recordAttempt(
+                qid = qid,
+                ok = isCorrect,
+                bumpDaily = true,
+                chapter = chapterKey,
+                chosenOption = if (isCorrect) 0 else -1,
+                mode = "inline",
+            )
             updateSnapshot(snap)
             if (newlyMastered) {
                 _uiState.update { it.copy(statusBanner = "Mastered! Moved to Box 3 & synced to cloud.") }
@@ -1329,6 +1349,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     ) {
         if (items.isEmpty()) return
         autoAdvanceJob?.cancel()
+        quizQuestionStartedAtMs = System.currentTimeMillis()
         _uiState.update {
             it.copy(
                 activeQuiz = ActiveQuizSession(
@@ -1379,8 +1400,20 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch { updateSnapshot(progressStore.updateBestStreak(nextBest)) }
         }
         if (!qState.isCustomAiQuiz || _uiState.value.bank?.byId?.containsKey(item.id) == true) {
+            val elapsedMs = if (quizQuestionStartedAtMs > 0L) {
+                (System.currentTimeMillis() - quizQuestionStartedAtMs).coerceIn(100L, 600_000L)
+            } else 0L
+            val chapterKey = "${item.si}:${item.gi}"
             viewModelScope.launch {
-                val (snap, newMast) = progressStore.recordAttempt(item.id, isOk)
+                val (snap, newMast) = progressStore.recordAttempt(
+                    qid = item.id,
+                    ok = isOk,
+                    bumpDaily = true,
+                    chapter = chapterKey,
+                    chosenOption = origOptIdx,
+                    timeTakenMs = elapsedMs,
+                    mode = "practice",
+                )
                 updateSnapshot(snap)
                 if (newMast) {
                     _uiState.update { st ->
@@ -1456,6 +1489,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         if (qState.currentIndex + 1 >= qState.items.size) {
             _uiState.update { it.copy(activeQuiz = qState.copy(isFinished = true)) }
         } else {
+            quizQuestionStartedAtMs = System.currentTimeMillis()
             _uiState.update {
                 it.copy(
                     activeQuiz = qState.copy(
@@ -1730,11 +1764,21 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
 
         viewModelScope.launch {
-            // Update individual question attempt stats in synced store
-            review.forEach { r ->
-                if (r.status != "skip") {
-                    progressStore.recordAttempt(r.id, r.status == "ok", bumpDaily = true)
-                }
+            // Save all answered mock items atomically in ONE Room write + ONE cloud sync schedule
+            val answeredCount = review.count { it.status != "skip" }.coerceAtLeast(1)
+            val avgMs = ((timeUsed * 1000L) / answeredCount).coerceIn(0L, 600_000L)
+            val batch = review.filter { it.status != "skip" }.map { r ->
+                SscSyncedProgressStore.AttemptEntry(
+                    qid = r.id,
+                    ok = r.status == "ok",
+                    chapter = "${r.si}:${r.gi}",
+                    chosenOption = r.selOrigIdx,
+                    timeTakenMs = avgMs,
+                    mode = "mock",
+                )
+            }
+            if (batch.isNotEmpty()) {
+                progressStore.recordAttemptBatch(batch, bumpDaily = true)
             }
             val snap = progressStore.saveDiag100Report(report)
             updateSnapshot(snap)

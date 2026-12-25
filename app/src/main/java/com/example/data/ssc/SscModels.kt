@@ -103,6 +103,10 @@ data class AttemptStat(
     val wrong: Int = 0,
     val lastOk: Int = 0,
     val timestamp: Long = 0L,
+    val chapter: String = "",
+    val chosenOption: Int = -1,
+    val timeTakenMs: Long = 0L,
+    val mode: String = "",
 )
 
 data class MemoryStat(
@@ -399,6 +403,7 @@ data class SscProgressSnapshot(
     val aiCoachReportJson: String = "",
     val aiTranslations: Map<String, SscEnglishEntry> = emptyMap(), // qid -> paired HI/EN translation
     val savedAiBank: List<SavedAiQuestion> = emptyList(), // p1_saved_ai_bank (permanently saved AI MCQs)
+    val preferredLang: String = "", // p1_prefs.optStyle ("hi" | "en" | "bi")
 )
 
 enum class SscSubScreen {

@@ -133,20 +133,54 @@ object HtmlCloudCodec {
         return digest.take(12).joinToString("") { "%02x".format(it) }
     }
 
+    private fun gzipEncode(text: String): String? = runCatching {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        GZ_PREFIX + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
+
     fun encodeForCloud(raw: String, maxChars: Int): String {
         val safe = raw.ifBlank { "{}" }
         if (safe.length <= 16_000 && safe.length <= maxChars) {
             return safe
         }
-        val compressed = runCatching {
-            val out = ByteArrayOutputStream()
-            GZIPOutputStream(out).use { it.write(safe.toByteArray(Charsets.UTF_8)) }
-            GZ_PREFIX + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        }.getOrNull()
-        return if (compressed != null && compressed.length < safe.length && compressed.length <= maxChars) {
-            compressed
-        } else {
-            safe.take(maxChars)
+        val compressed = gzipEncode(safe)
+        if (compressed != null && compressed.length < safe.length && compressed.length <= maxChars) {
+            return compressed
+        }
+        if (safe.length <= maxChars) {
+            return safe
+        }
+        // Never truncate JSON mid-string (corrupts progress). Prune disposable AI caches first.
+        val root = runCatching { JSONObject(safe) }.getOrNull() ?: return "{}"
+        val disposableCaches = listOf("p1_ai_exp", "p1_ai_trans", "p1_ai_chap", "p1_ai_chat", "p1_ai_report")
+        for (cacheKey in disposableCaches) {
+            if (root.has(cacheKey)) {
+                root.remove(cacheKey)
+                val pruned = root.toString()
+                val prunedGz = gzipEncode(pruned)
+                if (prunedGz != null && prunedGz.length <= maxChars) return prunedGz
+                if (pruned.length <= maxChars) return pruned
+            }
+        }
+        // Last resort: keep core progress keys intact instead of emitting broken JSON.
+        val coreKeys = setOf(
+            "p1_att", "p1_mem", "r_box", "r_bm", "r_read", "p1_know",
+            "p1_daily", "p1_best", "p1_streak_best", "p1_last_read",
+            "p1_prefs", "p1_diag_100", "p1_diag_fixes", "p1_saved_ai_bank",
+        )
+        val coreOnly = JSONObject()
+        val iter = root.keys()
+        while (iter.hasNext()) {
+            val k = iter.next()
+            if (k in coreKeys) coreOnly.put(k, root.opt(k))
+        }
+        val coreStr = coreOnly.toString()
+        val coreGz = gzipEncode(coreStr)
+        return when {
+            coreGz != null && coreGz.length <= maxChars -> coreGz
+            coreStr.length <= maxChars -> coreStr
+            else -> throw IllegalStateException("Progress payload exceeds cloud size limit ($maxChars chars)")
         }
     }
 
@@ -217,12 +251,20 @@ object HtmlCloudCodec {
                 winVal is JSONObject && baseVal is JSONObject -> {
                     base.put(key, mergeJsonObjects(baseVal, winVal))
                 }
-                winVal != null -> {
+                winVal != null && !isEmptyPayload(winVal) -> {
+                    base.put(key, winVal)
+                }
+                baseVal == null && winVal != null -> {
                     base.put(key, winVal)
                 }
             }
         }
         return base.toString()
+    }
+
+    private fun isEmptyPayload(value: Any?): Boolean {
+        val s = (value as? String)?.trim() ?: return false
+        return s.isEmpty() || s == "{}" || s == "[]" || s == "null"
     }
 
     private fun isJsonObjectLike(value: Any?): Boolean =
@@ -270,6 +312,20 @@ object HtmlCloudCodec {
                     pick.put("c", maxOf(av.optInt("c", 0), bv.optInt("c", 0)))
                     pick.put("w", maxOf(av.optInt("w", 0), bv.optInt("w", 0)))
                     pick.put("t", maxOf(at, bt))
+                    // Fill missing rich metadata from the other side if absent on winner
+                    val other = if (pick.optLong("t", 0L) == bt && bt >= at) av else bv
+                    if (pick.optString("ch", "").isBlank() && other.optString("ch", "").isNotBlank()) {
+                        pick.put("ch", other.optString("ch"))
+                    }
+                    if (!pick.has("opt") && other.has("opt")) {
+                        pick.put("opt", other.optInt("opt", -1))
+                    }
+                    if (pick.optLong("ms", 0L) <= 0L && other.optLong("ms", 0L) > 0L) {
+                        pick.put("ms", other.optLong("ms"))
+                    }
+                    if (pick.optString("md", "").isBlank() && other.optString("md", "").isNotBlank()) {
+                        pick.put("md", other.optString("md"))
+                    }
                     out.put(qid, pick)
                 }
                 "p1_mem" -> {
@@ -280,14 +336,24 @@ object HtmlCloudCodec {
                     out.put(qid, pick)
                 }
                 else -> {
-                    // r_box: keep the newer review schedule (higher next-due on timestamp tie)
-                    val pick = when {
-                        bt > at -> bv
-                        at > bt -> av
-                        bv.optLong("n", 0L) >= av.optLong("n", 0L) -> bv
-                        else -> av
+                    // r_box: support both web "d" and native "n" due-date fields identically
+                    val aDue = maxOf(av.optLong("n", 0L), av.optLong("d", 0L))
+                    val bDue = maxOf(bv.optLong("n", 0L), bv.optLong("d", 0L))
+                    val chosen = when {
+                        bt > at -> JSONObject(bv.toString())
+                        at > bt -> JSONObject(av.toString())
+                        bDue >= aDue -> JSONObject(bv.toString())
+                        else -> JSONObject(av.toString())
                     }
-                    out.put(qid, pick)
+                    val chosenDue = maxOf(chosen.optLong("n", 0L), chosen.optLong("d", 0L))
+                    if (chosenDue > 0L) {
+                        chosen.put("d", chosenDue)
+                        chosen.put("n", chosenDue)
+                    }
+                    if (chosen.optLong("t", 0L) <= 0L && maxOf(at, bt) > 0L) {
+                        chosen.put("t", maxOf(at, bt))
+                    }
+                    out.put(qid, chosen)
                 }
             }
         }

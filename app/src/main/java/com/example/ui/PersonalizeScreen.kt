@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,6 +52,7 @@ import com.example.data.ScreenInkSettingsStore
 import com.example.data.UpdateCheckResult
 import com.example.data.WorkspaceStorageStats
 import com.example.data.local.DocumentVersionEntity
+import com.example.data.ssc.SscSyncedProgressStore
 import com.example.model.AppThemeMode
 import com.example.model.GitHubReleaseInfo
 import com.example.model.PersonalizationSettings
@@ -60,7 +65,12 @@ import com.example.ui.ssc.naya.NayaSectionLabel
 import com.example.ui.ssc.naya.NayaTheme
 import com.example.ui.ssc.naya.NayaTokens
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Lean, completely redesigned Saffron Editorial Settings screen.
@@ -80,9 +90,63 @@ fun PersonalizeScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val progressStore = remember(context) { SscSyncedProgressStore(context.applicationContext) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
+    var isBackupBusy by remember { mutableStateOf(false) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBackupBusy = true
+            backupStatus = null
+            val res = runCatching {
+                val json = progressStore.exportProgressJson()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("File khul nahi paayi.")
+                }
+            }
+            backupStatus = res.fold(
+                onSuccess = { "Backup safaltapoorvak save ho gaya!" },
+                onFailure = { "Backup fail: ${it.localizedMessage ?: "unknown error"}" },
+            )
+            isBackupBusy = false
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBackupBusy = true
+            backupStatus = null
+            val readRes = runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("Backup file padh nahi paaye.")
+                }
+            }
+            backupStatus = readRes.fold(
+                onSuccess = { raw ->
+                    progressStore.importProgressJson(raw).fold(
+                        onSuccess = { msg -> msg },
+                        onFailure = { err -> "Restore fail: ${err.localizedMessage ?: "galat JSON"}" },
+                    )
+                },
+                onFailure = { err -> "Restore fail: ${err.localizedMessage ?: "file error"}" },
+            )
+            isBackupBusy = false
+        }
+    }
 
     NayaTheme {
         Scaffold(
@@ -149,6 +213,60 @@ fun PersonalizeScreen(
                         NayaSectionLabel("क्लाउड सिंक")
                         Spacer(Modifier.height(10.dp))
                         CloudSyncSettingsSection()
+                        Spacer(Modifier.height(20.dp))
+                        NayaRule()
+                    }
+
+                    // Backup & Restore (JSON export + safe non-destructive merge import)
+                    item {
+                        NayaSectionLabel("बैकअप और रीस्टोर")
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "apna poora GK progress (hal, bookmark, revision, mock report) JSON file mein save karein ya safe merge karke wapas laayein.",
+                            color = NayaTokens.InkMuted,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NayaGhostButton(
+                                text = "बैकअप सेव करें",
+                                enabled = !isBackupBusy,
+                                accent = true,
+                                onClick = {
+                                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                    exportLauncher.launch("swadhyay_gk_backup_$stamp.json")
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("export_backup_button"),
+                            )
+                            NayaGhostButton(
+                                text = "बैकअप रीस्टोर",
+                                enabled = !isBackupBusy,
+                                onClick = {
+                                    importLauncher.launch(arrayOf("application/json", "text/*"))
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("import_backup_button"),
+                            )
+                        }
+                        if (isBackupBusy) {
+                            Spacer(Modifier.height(10.dp))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = NayaTokens.Saffron,
+                            )
+                        }
+                        backupStatus?.let { msg ->
+                            Spacer(Modifier.height(10.dp))
+                            NayaExplainNote(label = "बैकअप स्थिति", body = msg)
+                        }
                         Spacer(Modifier.height(20.dp))
                         NayaRule()
                     }
