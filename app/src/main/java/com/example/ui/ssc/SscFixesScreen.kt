@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -208,7 +209,7 @@ fun SscFixesScreen(
                     fontWeight = FontWeight.Bold
                 )
             }
-            items(pack.tasks, key = { it.tid }) { task ->
+            itemsIndexed(pack.tasks, key = { idx, t -> "${idx}_${t.tid}" }) { _, task ->
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = if (task.done) StudioSage.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surface,
@@ -274,8 +275,8 @@ fun SscFixesScreen(
         }
 
         // Question Fix Items
-        items(filteredItems, key = { it.id }) { fi ->
-            val rawQ = bank.byId[fi.id] ?: return@items
+        itemsIndexed(filteredItems, key = { idx, fi -> "${idx}_${fi.id}" }) { _, fi ->
+            val rawQ = bank.byId[fi.id] ?: return@itemsIndexed
             val q = viewModel.getDisplayQuestion(rawQ)
             val depth = state.aiExplainActiveDepth[q.id] ?: "simple"
             val cache = state.progress.aiExplainCache[q.id]

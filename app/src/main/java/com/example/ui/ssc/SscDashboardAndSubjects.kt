@@ -89,6 +89,7 @@ import com.example.ui.theme.StudioSage
 import com.example.viewmodel.SscTutorUiState
 import com.example.viewmodel.SscTutorViewModel
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun SscDashboardScreen(
@@ -218,7 +219,7 @@ fun SscDashboardScreen(
         val activeFixPack = state.progress.fixPack
         if (activeFixPack != null && activeFixPack.pendingCount > 0) {
             val pending = activeFixPack.pendingCount
-            val score = activeFixPack.score
+            val score = if (activeFixPack.score.isFinite()) activeFixPack.score.roundToInt() else 0
             item {
                 ContextualBanner(
                     icon = Icons.Default.Build,

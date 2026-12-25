@@ -575,7 +575,7 @@ private fun StructuredNotesList(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        itemsIndexed(items, key = { _, q -> q.id }) { idx, rawQ ->
+        itemsIndexed(items, key = { idx, q -> "${idx}_${q.id}" }) { idx, rawQ ->
             val prev = items.getOrNull(idx - 1)
             val showHeader = prev == null || prev.topicName != rawQ.topicName || prev.subTopicName != rawQ.subTopicName
 
@@ -899,7 +899,7 @@ private fun OneLinerStudyList(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        itemsIndexed(items, key = { _, q -> "ol_${q.id}" }) { idx, rawQ ->
+        itemsIndexed(items, key = { idx, q -> "ol_${idx}_${q.id}" }) { idx, rawQ ->
             val prev = items.getOrNull(idx - 1)
             val showHeader = prev == null || prev.topicName != rawQ.topicName
             val q = viewModel.getDisplayQuestion(rawQ)

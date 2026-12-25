@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -170,7 +171,7 @@ fun SscSearchScreen(
                     }
                 }
             }
-            items(results, key = { "sr_${it.id}" }) { rawQ ->
+            itemsIndexed(results, key = { idx, q -> "sr_${idx}_${q.id}" }) { _, rawQ ->
                 val q = viewModel.getDisplayQuestion(rawQ)
                 val isBm = q.id in state.progress.bookmarks
                 val isKnown = q.id in state.progress.known

@@ -406,10 +406,10 @@ class HtmlCloudSyncRepository(
         )
     )
 
-    private val auth = Firebase.auth
+    private fun currentUserOrNull() = runCatching { Firebase.auth.currentUser }.getOrNull()
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
+        return currentUserOrNull()?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Please sign in with Google before syncing to cloud.")
     }
 
@@ -432,7 +432,7 @@ class HtmlCloudSyncRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && currentUserOrNull()?.uid == uid) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                     }
                     throw error
@@ -441,7 +441,7 @@ class HtmlCloudSyncRepository(
     }
 
     suspend fun uploadHtmlProgress(entity: HtmlDocumentEntity): Result<String> {
-        val uidOrPlaceholder = auth.currentUser?.uid ?: "unauthenticated"
+        val uidOrPlaceholder = currentUserOrNull()?.uid ?: "unauthenticated"
         val docKey = HtmlCloudCodec.buildDocKey(entity.sourceUri, entity.title)
         val docPath = "users/$uidOrPlaceholder/html_progress/$docKey"
         return try {
@@ -505,7 +505,7 @@ class HtmlCloudSyncRepository(
         htmlDao: HtmlDocumentDao,
         preferCloudOnly: Boolean = false,
     ): Result<CloudSyncSummary> = withContext(Dispatchers.IO) {
-        val uidOrPlaceholder = auth.currentUser?.uid ?: "unauthenticated"
+        val uidOrPlaceholder = currentUserOrNull()?.uid ?: "unauthenticated"
         val path = "users/$uidOrPlaceholder/html_progress"
         try {
             val uid = requireUserId()
@@ -597,7 +597,7 @@ class HtmlCloudSyncRepository(
     ) {
         val docPath = "users/$uid"
         try {
-            val user = auth.currentUser ?: return
+            val user = currentUserOrNull() ?: return
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
             val displayName = (user.displayName ?: user.email?.substringBefore('@') ?: "Student")
@@ -668,7 +668,7 @@ class HtmlCloudSyncManager private constructor(
     }
 
     fun scheduleUpload(entity: HtmlDocumentEntity) {
-        val currentUid = Firebase.auth.currentUser?.uid ?: return
+        val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return
         if (currentUid.isBlank()) return
         val ownerUid = getOwnerUid()
         if (ownerUid.isNotBlank() && ownerUid != currentUid) {
@@ -678,7 +678,7 @@ class HtmlCloudSyncManager private constructor(
         uploadJobs[entity.id]?.cancel()
         uploadJobs[entity.id] = scope.launch {
             delay(2_500L)
-            val activeUid = Firebase.auth.currentUser?.uid ?: return@launch
+            val activeUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return@launch
             if (activeUid != currentUid) return@launch
             _syncState.value = CloudSyncUiState.Syncing
             repository.uploadHtmlProgress(entity)
@@ -695,7 +695,7 @@ class HtmlCloudSyncManager private constructor(
     }
 
     suspend fun syncAllNow(htmlDao: HtmlDocumentDao, preferCloudOnly: Boolean = false): Result<CloudSyncSummary> {
-        val currentUid = Firebase.auth.currentUser?.uid.orEmpty()
+        val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
         if (currentUid.isBlank()) {
             return Result.failure(IllegalStateException("Sign in with Google to sync progress."))
         }

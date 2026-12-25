@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -625,7 +626,7 @@ private fun AiTestMakerTab(state: SscTutorUiState, viewModel: SscTutorViewModel)
         }
         if (state.progress.aiCustomTests.isNotEmpty()) {
             item { Text("Saved AI Tests (${state.progress.aiCustomTests.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(state.progress.aiCustomTests, key = { it.id }) { t ->
+            itemsIndexed(state.progress.aiCustomTests, key = { idx, t -> "${idx}_${t.id}" }) { _, t ->
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -766,8 +767,8 @@ private fun AiChatTab(state: SscTutorUiState, viewModel: SscTutorViewModel) {
 @Composable
 private fun AiChapterLabTab(state: SscTutorUiState, viewModel: SscTutorViewModel) {
     val bank = state.bank ?: return
-    val subj = bank.subjects.getOrNull(state.selectedSubjectIndex) ?: bank.subjects.first()
-    val chap = subj.chapters.getOrNull(state.selectedChapterIndex) ?: subj.chapters.first()
+    val subj = bank.subjects.getOrNull(state.selectedSubjectIndex) ?: bank.subjects.firstOrNull() ?: return
+    val chap = subj.chapters.getOrNull(state.selectedChapterIndex) ?: subj.chapters.firstOrNull() ?: return
     val key = "${subj.index}_${chap.index}"
     val pack = state.progress.aiChapterPacks[key]
     val isLoading = state.isGeneratingChapKey == key

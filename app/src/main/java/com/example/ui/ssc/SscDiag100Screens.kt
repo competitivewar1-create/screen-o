@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -248,7 +249,7 @@ fun SscDiag100SetupScreen(
                     }
                 }
             }
-            items(history, key = { it.id }) { rec ->
+            itemsIndexed(history, key = { idx, rec -> "${idx}_${rec.id}" }) { _, rec ->
                 val dateTxt = remember(rec.ts) {
                     SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(rec.ts))
                 }
@@ -762,7 +763,7 @@ fun SscDiag100ReportScreen(
         // Subject Accuracy Bars
         if (report.subjects.isNotEmpty()) {
             item { Text("Subject Breakdown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            items(report.subjects, key = { "rs_${it.si}" }) { s ->
+            itemsIndexed(report.subjects, key = { idx, s -> "rs_${idx}_${s.si}" }) { _, s ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(s.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
@@ -786,8 +787,8 @@ fun SscDiag100ReportScreen(
             }
         }
         val filteredRev = report.review.filter { reviewFilter == "all" || it.status == reviewFilter }
-        items(filteredRev, key = { "rev_${it.id}" }) { r ->
-            val rawQ = bank.byId[r.id] ?: return@items
+        itemsIndexed(filteredRev, key = { idx, r -> "rev_${idx}_${r.id}" }) { _, r ->
+            val rawQ = bank.byId[r.id] ?: return@itemsIndexed
             val q = viewModel.getDisplayQuestion(rawQ)
             val depth = state.aiExplainActiveDepth[q.id] ?: "simple"
             val cache = state.progress.aiExplainCache[q.id]

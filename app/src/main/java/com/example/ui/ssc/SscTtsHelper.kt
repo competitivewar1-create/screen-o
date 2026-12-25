@@ -13,9 +13,11 @@ class SscTtsHelper(context: Context) {
     private var ready = false
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-        }
+        tts = runCatching {
+            TextToSpeech(context.applicationContext) { status ->
+                ready = status == TextToSpeech.SUCCESS
+            }
+        }.getOrNull()
     }
 
     fun speak(text: String, lang: String) {
