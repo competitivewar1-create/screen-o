@@ -72,8 +72,10 @@ fun AtelierTheme(
     darkTheme: Boolean = false,
     dynamicColor: Boolean = false,
     customTheme: CustomThemeConfig? = null,
+    designStyleId: String = "cobalt",
     content: @Composable () -> Unit,
 ) {
+    val style = com.example.ui.ssc.naya.NayaDesignStyle.fromId(designStyleId)
     val colorScheme =
         when {
             customTheme != null && customTheme.enabled -> {
@@ -119,8 +121,7 @@ fun AtelierTheme(
                 val context = LocalContext.current
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
-            darkTheme -> DarkColorScheme
-            else -> LightColorScheme
+            else -> com.example.ui.ssc.naya.nayaColorSchemeFor(style, darkTheme)
         }
 
     MaterialTheme(

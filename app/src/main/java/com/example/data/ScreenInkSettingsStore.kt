@@ -67,6 +67,26 @@ class ScreenInkSettingsStore(context: Context) {
         _onboardingCompleted.value = false
     }
 
+    private val _designStyle = MutableStateFlow(
+        prefs.getString(KEY_DESIGN_STYLE, "cobalt")?.takeIf { it in setOf("cobalt", "emerald", "obsidian") } ?: "cobalt"
+    )
+    val designStyle: StateFlow<String> = _designStyle.asStateFlow()
+
+    fun setDesignStyle(styleId: String) {
+        val safe = styleId.takeIf { it in setOf("cobalt", "emerald", "obsidian") } ?: "cobalt"
+        prefs.edit().putString(KEY_DESIGN_STYLE, safe).apply()
+        _designStyle.value = safe
+    }
+
+    fun cycleDesignStyle() {
+        val next = when (_designStyle.value) {
+            "cobalt" -> "emerald"
+            "emerald" -> "obsidian"
+            else -> "cobalt"
+        }
+        setDesignStyle(next)
+    }
+
     fun setThemeMode(mode: AppThemeMode) = updateAndPersist { it.copy(themeMode = mode) }
     fun setCustomTheme(config: CustomThemeConfig) = updateAndPersist { it.copy(customTheme = config) }
     fun setLanguage(language: AppLanguage) = updateAndPersist { it.copy(language = language) }
@@ -432,8 +452,8 @@ class ScreenInkSettingsStore(context: Context) {
     }
 
     private fun loadPersonalization(): PersonalizationSettings {
-        val theme = prefs.getString(KEY_THEME, AppThemeMode.LIGHT.name)
-            ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: AppThemeMode.LIGHT
+        val theme = prefs.getString(KEY_THEME, AppThemeMode.DARK.name)
+            ?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: AppThemeMode.DARK
         val lang = prefs.getString(KEY_LANGUAGE, AppLanguage.EN.name)
             ?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() } ?: AppLanguage.EN
         val inputMode = prefs.getString(KEY_INPUT_MODE, InputDrawMode.FINGER_AND_PEN.name)
@@ -626,6 +646,7 @@ class ScreenInkSettingsStore(context: Context) {
         private const val KEY_MIGRATED_FROM_LEGACY = "migrated_from_legacy_prefs"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_DESIGN_STYLE = "naya_design_style"
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_INPUT_MODE = "input_draw_mode"
         private const val KEY_PALM_REJECTION = "palm_rejection"

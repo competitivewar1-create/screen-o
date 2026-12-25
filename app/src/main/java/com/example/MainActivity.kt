@@ -46,7 +46,10 @@ import com.example.ui.PdfEditorScreen
 import com.example.ui.PersonalizeScreen
 import com.example.ui.components.GitHubUpdatePopupDialog
 import com.example.ui.ssc.SscTutorHostScreen
+import com.example.ui.ssc.naya.NayaDesignStyle
 import com.example.ui.ssc.naya.NayaPdfLibraryScreen
+import com.example.ui.ssc.naya.NayaThemeControls
+import com.example.ui.ssc.naya.NayaThemeProvider
 import com.example.ui.theme.AtelierTheme
 import com.example.util.AppUpdateNotifier
 import com.example.viewmodel.PdfStudioViewModel
@@ -116,6 +119,7 @@ private fun AtelierStudyRoot(
     }
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
+    val designStyleId by settingsStore.designStyle.collectAsStateWithLifecycle()
     val pdfDocuments by pdfViewModel.pdfDocuments.collectAsStateWithLifecycle()
     val pdfUiState by pdfViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -194,12 +198,27 @@ private fun AtelierStudyRoot(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+    val activeStyle = remember(designStyleId) { NayaDesignStyle.fromId(designStyleId) }
+    val themeControls = remember(settingsStore, darkTheme) {
+        NayaThemeControls(
+            onSelectStyle = { style -> settingsStore.setDesignStyle(style.id) },
+            onToggleDark = {
+                settingsStore.setThemeMode(if (darkTheme) AppThemeMode.LIGHT else AppThemeMode.DARK)
+            },
+        )
+    }
 
     AtelierTheme(
         darkTheme = darkTheme,
         customTheme = settings.customTheme,
+        designStyleId = activeStyle.id,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        NayaThemeProvider(
+            style = activeStyle,
+            darkTheme = darkTheme,
+            controls = themeControls,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             when (route) {
                 StudyRoute.GK_STUDIO -> {
                     SscTutorHostScreen(
@@ -283,6 +302,7 @@ private fun AtelierStudyRoot(
                         showUpdateDialog = false
                     },
                 )
+            }
             }
         }
     }

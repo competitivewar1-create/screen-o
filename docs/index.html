@@ -7170,5 +7170,176 @@ home();
   window.__nayaOpenHome();
 })();
 </script>
-</body>
+<style id="naya-multi-theme-css">
+  :root[data-naya-style="cobalt"][data-naya-mode="dark"] {
+    --naya-bg: #0B1020; --naya-surface: #131B31; --naya-surface-hover: #1B2746;
+    --naya-line: #233052; --naya-ink: #F3F6FC; --naya-muted: #9EAAC4; --naya-faint: #6B7998;
+    --naya-saffron: #4D8DFF; --naya-saffron-ink: #061229; --naya-sage: #22C58B; --naya-danger: #F06464;
+    --naya-radius: 20px; --naya-btn-radius: 28px;
+  }
+  :root[data-naya-style="cobalt"][data-naya-mode="light"] {
+    --naya-bg: #F6F8FC; --naya-surface: #FFFFFF; --naya-surface-hover: #EAF0FA;
+    --naya-line: #DCE3F0; --naya-ink: #101828; --naya-muted: #4E5B74; --naya-faint: #7B879F;
+    --naya-saffron: #2563EB; --naya-saffron-ink: #FFFFFF; --naya-sage: #0D9F6E; --naya-danger: #DC2626;
+    --naya-radius: 20px; --naya-btn-radius: 28px;
+  }
+  :root[data-naya-style="emerald"][data-naya-mode="dark"] {
+    --naya-bg: #0E1512; --naya-surface: #16201B; --naya-surface-hover: #1F2E27;
+    --naya-line: #263830; --naya-ink: #F0F4F1; --naya-muted: #9EB0A6; --naya-faint: #697C72;
+    --naya-saffron: #34D399; --naya-saffron-ink: #062118; --naya-sage: #4ADE80; --naya-danger: #E06C65;
+    --naya-radius: 24px; --naya-btn-radius: 18px;
+  }
+  :root[data-naya-style="emerald"][data-naya-mode="light"] {
+    --naya-bg: #F3F7F4; --naya-surface: #FFFFFF; --naya-surface-hover: #E5EFE9;
+    --naya-line: #D2E0D7; --naya-ink: #13201A; --naya-muted: #4C6055; --naya-faint: #74887D;
+    --naya-saffron: #059669; --naya-saffron-ink: #FFFFFF; --naya-sage: #16A34A; --naya-danger: #DC2626;
+    --naya-radius: 24px; --naya-btn-radius: 18px;
+  }
+  :root[data-naya-style="obsidian"][data-naya-mode="dark"] {
+    --naya-bg: #000000; --naya-surface: #101010; --naya-surface-hover: #1D1D1D;
+    --naya-line: #262626; --naya-ink: #FFFFFF; --naya-muted: #A3A3A3; --naya-faint: #737373;
+    --naya-saffron: #C6F432; --naya-saffron-ink: #0A0F00; --naya-sage: #4ADE80; --naya-danger: #FF5A5F;
+    --naya-radius: 4px; --naya-btn-radius: 8px;
+  }
+  :root[data-naya-style="obsidian"][data-naya-mode="light"] {
+    --naya-bg: #FFFFFF; --naya-surface: #F4F4F5; --naya-surface-hover: #E4E4E7;
+    --naya-line: #D4D4D8; --naya-ink: #09090B; --naya-muted: #52525B; --naya-faint: #71717A;
+    --naya-saffron: #111111; --naya-saffron-ink: #C6F432; --naya-sage: #15803D; --naya-danger: #DC2626;
+    --naya-radius: 4px; --naya-btn-radius: 8px;
+  }
+  #nayaHomeLayer, body.naya-home-active, body.naya-sub-active {
+    background: var(--naya-bg) !important;
+    color: var(--naya-ink) !important;
+  }
+  #nayaHomeLayer .naya-cta {
+    border-radius: var(--naya-btn-radius, 28px) !important;
+  }
+  #nayaHomeLayer .naya-row {
+    border-color: var(--naya-line) !important;
+  }
+  #nayaThemeDock {
+    position: fixed;
+    right: 14px;
+    bottom: 18px;
+    z-index: 9600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--naya-surface);
+    border: 1px solid var(--naya-line);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  }
+  #nayaThemeDock button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--naya-ink);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  #nayaThemeDock .naya-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    display: block;
+    transition: transform .15s ease;
+  }
+  #nayaThemeDock button.active .naya-dot {
+    width: 16px;
+    height: 16px;
+    outline: 2px solid var(--naya-ink);
+    outline-offset: 2px;
+  }
+  #nayaThemeDock .naya-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--naya-line);
+  }
+</style><script id="naya-multi-theme-js">
+(function() {
+  var STYLES = [
+    { id: "cobalt", color: "#4D8DFF", title: "Midnight Cobalt" },
+    { id: "emerald", color: "#34D399", title: "Emerald Slate" },
+    { id: "obsidian", color: "#C6F432", title: "Obsidian Mono" }
+  ];
+  function getPrefsSafe() {
+    try { return typeof getPrefs === "function" ? (getPrefs() || {}) : {}; } catch (e) { return {}; }
+  }
+  function savePrefSafe(k, v) {
+    try {
+      if (typeof setPref === "function") { setPref(k, v); return; }
+      var raw = localStorage.getItem("p1_prefs");
+      var obj = raw ? JSON.parse(raw) : {};
+      obj[k] = v;
+      localStorage.setItem("p1_prefs", JSON.stringify(obj));
+    } catch (e) {}
+  }
+  var prefs = getPrefsSafe();
+  var curStyle = (prefs.designStyle === "emerald" || prefs.designStyle === "obsidian") ? prefs.designStyle : "cobalt";
+  var curMode = (prefs.themeMode === "light") ? "light" : "dark";
+
+  function applyTheme() {
+    var root = document.documentElement;
+    root.setAttribute("data-naya-style", curStyle);
+    root.setAttribute("data-naya-mode", curMode);
+    var dock = document.getElementById("nayaThemeDock");
+    if (dock) {
+      STYLES.forEach(function(st) {
+        var b = dock.querySelector('[data-style="' + st.id + '"]');
+        if (b) b.classList.toggle("active", st.id === curStyle);
+      });
+      var mb = dock.querySelector('[data-mode-toggle="1"]');
+      if (mb) mb.textContent = curMode === "dark" ? "☀" : "☾";
+    }
+  }
+
+  function ensureDock() {
+    if (document.getElementById("nayaThemeDock")) return;
+    var dock = document.createElement("div");
+    dock.id = "nayaThemeDock";
+    dock.setAttribute("aria-label", "Theme switcher");
+    STYLES.forEach(function(st) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.title = st.title;
+      btn.setAttribute("data-style", st.id);
+      btn.innerHTML = '<span class="naya-dot" style="background:' + st.color + '"></span>';
+      btn.addEventListener("click", function() {
+        curStyle = st.id;
+        savePrefSafe("designStyle", curStyle);
+        applyTheme();
+      });
+      dock.appendChild(btn);
+    });
+    var sep = document.createElement("span");
+    sep.className = "naya-sep";
+    dock.appendChild(sep);
+    var modeBtn = document.createElement("button");
+    modeBtn.type = "button";
+    modeBtn.title = "Dark / Light";
+    modeBtn.setAttribute("data-mode-toggle", "1");
+    modeBtn.addEventListener("click", function() {
+      curMode = curMode === "dark" ? "light" : "dark";
+      savePrefSafe("themeMode", curMode);
+      applyTheme();
+    });
+    dock.appendChild(modeBtn);
+    document.body.appendChild(dock);
+  }
+
+  applyTheme();
+  ensureDock();
+  applyTheme();
+})();
+</script></body>
 </html>

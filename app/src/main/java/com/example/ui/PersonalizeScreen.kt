@@ -20,13 +20,19 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -58,6 +64,9 @@ import com.example.model.GitHubReleaseInfo
 import com.example.model.PersonalizationSettings
 import com.example.ui.components.CloudSyncSettingsSection
 import com.example.ui.components.ThemeModeSegmentedRow
+import com.example.ui.ssc.naya.LocalNayaControls
+import com.example.ui.ssc.naya.LocalNayaStyle
+import com.example.ui.ssc.naya.NayaDesignStyle
 import com.example.ui.ssc.naya.NayaExplainNote
 import com.example.ui.ssc.naya.NayaGhostButton
 import com.example.ui.ssc.naya.NayaRule
@@ -65,6 +74,8 @@ import com.example.ui.ssc.naya.NayaSectionLabel
 import com.example.ui.ssc.naya.NayaTheme
 import com.example.ui.ssc.naya.NayaTokens
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -196,9 +207,82 @@ fun PersonalizeScreen(
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    // Theme
+                    // Design Style — ALL 3 concepts bundled together (Cobalt / Emerald / Obsidian)
                     item {
-                        NayaSectionLabel("थीम")
+                        val activeStyle = LocalNayaStyle.current
+                        val themeControls = LocalNayaControls.current
+                        NayaSectionLabel("डिज़ाइन स्टाइल (3 थीम)")
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            NayaDesignStyle.entries.forEach { st ->
+                                val selected = st == activeStyle
+                                val previewBg = if (NayaTokens.IsDark) st.darkPreviewBg else st.lightPreviewBg
+                                Surface(
+                                    shape = RoundedCornerShape(NayaTokens.CardRadius.coerceAtLeast(8.dp)),
+                                    color = if (selected) NayaTokens.SaffronTint else NayaTokens.Surface,
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) NayaTokens.Saffron else NayaTokens.Hairline,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(NayaTokens.CardRadius.coerceAtLeast(8.dp)))
+                                        .clickable { themeControls.onSelectStyle(st) }
+                                        .testTag("style_card_${st.id}"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(previewBg),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(st.swatch)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = st.labelHi,
+                                                color = NayaTokens.Ink,
+                                                fontSize = 16.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = st.descHi,
+                                                color = NayaTokens.InkMuted,
+                                                fontSize = 12.5.sp,
+                                            )
+                                        }
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = "Selected",
+                                                tint = NayaTokens.Saffron,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        NayaRule()
+                    }
+
+                    // Theme (Dark / Light / System)
+                    item {
+                        NayaSectionLabel("मोड (डार्क / लाइट)")
                         Spacer(Modifier.height(10.dp))
                         ThemeModeSegmentedRow(
                             themeMode = settings.themeMode,

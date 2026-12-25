@@ -112,7 +112,7 @@ fun NayaPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(NayaTokens.ButtonRadius),
         colors = ButtonDefaults.buttonColors(
             containerColor = NayaTokens.Saffron,
             contentColor = NayaTokens.SaffronInk,
@@ -147,7 +147,7 @@ fun NayaGhostButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(NayaTokens.ButtonRadius),
         border = BorderStroke(
             width = 1.dp,
             color = if (accent) NayaTokens.Saffron else NayaTokens.Hairline,
@@ -295,8 +295,9 @@ fun NayaOptionRow(
         else -> NayaTokens.InkFaint
     }
 
+    val optRadius = NayaTokens.OptionRadius
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(optRadius),
         color = bgColor,
         border = BorderStroke(
             width = if (optionState == NayaOptionState.IDLE || optionState == NayaOptionState.DIMMED) 1.dp else 1.5.dp,
@@ -304,7 +305,7 @@ fun NayaOptionRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(optRadius))
             .minimumInteractiveComponentSize()
             .clickable(
                 enabled = enabled,
@@ -378,13 +379,14 @@ fun NayaExplainNote(
     accentColor: Color = NayaTokens.Saffron,
     modifier: Modifier = Modifier,
 ) {
+    val noteRadius = (NayaTokens.CardRadius / 2).coerceAtLeast(4.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(noteRadius))
             .background(NayaTokens.Surface)
-            .border(1.dp, NayaTokens.Hairline, RoundedCornerShape(4.dp)),
+            .border(1.dp, NayaTokens.Hairline, RoundedCornerShape(noteRadius)),
     ) {
         Box(
             modifier = Modifier
