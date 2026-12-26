@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -242,10 +243,36 @@ fun SafarQuizScreen(
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
-                        val note = listOf(item.explanation, item.detail).filter(String::isNotBlank).joinToString("\n")
-                        if (note.isNotBlank()) {
+                        val noteParts = remember(item.id, item.explanation, item.detail) {
+                            listOf(item.explanation, item.detail, item.extra)
+                                .filter(String::isNotBlank)
+                                .joinToString("\n")
+                                .split(Regex("[।\\n•|;]+"))
+                                .map { it.trim().trimEnd('.', '।', ',', ';') }
+                                .filter { it.length >= 10 && !it.contains("अन्य विकल्प गलत") }
+                                .distinct()
+                                .take(6)
+                        }
+                        if (noteParts.size >= 2) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    text = "मुख्य फ़ैक्ट्स (Split)",
+                                    color = SafarColors.Gold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                noteParts.forEach { pt ->
+                                    Text(
+                                        text = "• $pt",
+                                        color = SafarColors.Ink,
+                                        fontSize = (14f * zoom).sp,
+                                        lineHeight = (20f * zoom).sp,
+                                    )
+                                }
+                            }
+                        } else if (noteParts.isNotEmpty()) {
                             Text(
-                                text = note,
+                                text = noteParts.first(),
                                 color = SafarColors.Ink,
                                 fontSize = (14.5f * zoom).sp,
                                 lineHeight = (21f * zoom).sp,

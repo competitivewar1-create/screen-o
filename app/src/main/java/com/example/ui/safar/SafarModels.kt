@@ -56,6 +56,7 @@ enum class SafarRoute {
     CUSTOM_QUIZ,
     AI_TUTOR,
     WEB_APP,
+    MIND_MAP,
 }
 
 private val POLITY_PARTS: List<Pair<String, List<Int>>> = listOf(

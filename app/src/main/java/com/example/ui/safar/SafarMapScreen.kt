@@ -76,6 +76,7 @@ fun SafarMapScreen(
     onBack: () -> Unit,
     onSelectLevel: (SafarLevel) -> Unit,
     onStartSubjectTest: () -> Unit,
+    onOpenMindMap: () -> Unit = {},
 ) {
     val zoom = LocalSafarZoom.current
     val scrollState = rememberScrollState()
@@ -167,15 +168,26 @@ fun SafarMapScreen(
             }
         }
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             SafarWhitePillButton(
-                text = "Subject Test: What to Read First?",
+                text = "Subject Test",
                 onClick = onStartSubjectTest,
                 tag = "safar_subject_test_btn",
+                modifier = Modifier.weight(1f),
+            )
+            SafarColorPillButton(
+                text = "🧠 Mind Map",
+                bgColor = SafarColors.Purple,
+                heightDp = 58,
+                onClick = onOpenMindMap,
+                tag = "safar_map_mindmap_btn",
+                modifier = Modifier.weight(1f),
             )
         }
 

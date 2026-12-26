@@ -56,6 +56,7 @@ fun SafarHomeScreen(
     onOpenMistakes: () -> Unit,
     onOpenPdfLibrary: () -> Unit,
     onOpenWebApp: () -> Unit,
+    onOpenMindMap: () -> Unit,
     onOpenSync: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
@@ -124,6 +125,11 @@ fun SafarHomeScreen(
                         highlight = gkOnlyMode,
                         onClick = onToggleGkOnly,
                         tag = "safar_gk_only_pill",
+                    )
+                    SafarToolPill(
+                        label = "🧠 Mind Map",
+                        onClick = onOpenMindMap,
+                        tag = "safar_top_mindmap_pill",
                     )
                     SafarToolPill(
                         label = "📄 PDF Reader",

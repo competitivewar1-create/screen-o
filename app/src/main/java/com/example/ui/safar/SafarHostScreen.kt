@@ -306,6 +306,7 @@ fun SafarHostScreen(
                             },
                             onOpenPdfLibrary = onOpenPdfLibrary,
                             onOpenWebApp = { pushRoute(SafarRoute.WEB_APP) },
+                            onOpenMindMap = { pushRoute(SafarRoute.MIND_MAP) },
                             onOpenSync = onOpenSettings,
                             onOpenBackup = onOpenSettings,
                         )
@@ -332,6 +333,7 @@ fun SafarHostScreen(
                                 )
                                 pushRoute(SafarRoute.QUIZ)
                             },
+                            onOpenMindMap = { pushRoute(SafarRoute.MIND_MAP) },
                         )
                     }
 
@@ -432,6 +434,9 @@ fun SafarHostScreen(
                                 viewModel.navigateTo(SscSubScreen.SEARCH)
                                 pushRoute(SafarRoute.SEARCH)
                             },
+                            SafarFeatureTile("Mind Map", "सभी विषय · फ़ैक्ट्स व Extra Qs", "feat_mindmap") {
+                                pushRoute(SafarRoute.MIND_MAP)
+                            },
                             SafarFeatureTile("Web App", "पूरा HTML मोड (Synced)", "feat_webapp") {
                                 pushRoute(SafarRoute.WEB_APP)
                             },
@@ -482,13 +487,20 @@ fun SafarHostScreen(
                         )
                     }
 
-                    SafarRoute.REVISION_NOTES -> {
-                        SafarRevisionNotesScreen(
+                    SafarRoute.REVISION_NOTES, SafarRoute.MIND_MAP -> {
+                        SafarMindMapScreen(
                             worlds = visibleWorlds,
-                            onStartLevel = { w, lvl ->
-                                selectedWorldId = w.id
-                                launchFilteredLevel(lvl, "all")
+                            initialWorldId = selectedWorldId,
+                            bank = bank,
+                            progress = state.progress,
+                            generatingChapKey = state.isGeneratingChapKey,
+                            onStartQuiz = { title, qs ->
+                                activeLevel = null
+                                viewModel.startFilteredQuiz(title = title, questions = qs, limit = qs.size)
+                                pushRoute(SafarRoute.QUIZ)
                             },
+                            onGenerateAiPack = viewModel::generateChapterLabPack,
+                            onSaveAiMcq = viewModel::saveAiMcqToQuizBank,
                             onBack = { popRoute() },
                         )
                     }
