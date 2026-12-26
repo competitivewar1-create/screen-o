@@ -1,5 +1,6 @@
 package com.example.ui.safar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,8 @@ import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -74,32 +77,94 @@ fun SafarMindMapScreen(
     onBack: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
-    var activeWorldId by remember(worlds, initialWorldId) {
-        mutableStateOf(
-            worlds.firstOrNull { it.id == initialWorldId }?.id
-                ?: worlds.firstOrNull { it.title.contains("जीव") || it.title.contains("विज्ञान") }?.id
-                ?: worlds.firstOrNull()?.id
-        )
+    val scope = rememberCoroutineScope()
+
+    // null = All Subjects Complete Mind Map Overview
+    var activeWorldId by remember(initialWorldId) {
+        mutableStateOf(worlds.firstOrNull { it.id == initialWorldId }?.id)
     }
     val activeWorld = remember(worlds, activeWorldId) {
-        worlds.firstOrNull { it.id == activeWorldId } ?: worlds.firstOrNull()
+        activeWorldId?.let { id -> worlds.firstOrNull { it.id == id } }
     }
 
+    // Overview state
+    var overviews by remember { mutableStateOf<List<SubjectOverviewSummary>>(emptyList()) }
+    var isOverviewLoading by remember { mutableStateOf(true) }
+    var overviewCategory by remember { mutableStateOf("all") } // all | gk | comp | weak
+    var globalSearch by remember { mutableStateOf("") }
+    var globalHits by remember { mutableStateOf<List<GlobalFactHit>>(emptyList()) }
+    var isSearchingGlobal by remember { mutableStateOf(false) }
+
+    // Subject deep mind-map state
     var mindMap by remember { mutableStateOf<SubjectMindMap?>(null) }
-    var isBuilding by remember { mutableStateOf(true) }
+    var isBuilding by remember { mutableStateOf(false) }
     var filterMode by remember { mutableStateOf("all") } // all | big | extra | weak
     var searchQuery by remember { mutableStateOf("") }
     var expandedKey by remember(activeWorldId) { mutableStateOf<String?>(null) }
 
+    // Build all-subjects overviews once per bank/progress change
+    LaunchedEffect(worlds, progress.attempts.size, progress.known.size, progress.memory.size) {
+        isOverviewLoading = true
+        val built = withContext(Dispatchers.Default) {
+            SafarMindMapEngine.buildAllOverviews(worlds, bank, progress)
+        }
+        overviews = built
+        isOverviewLoading = false
+    }
+
+    // Debounced global search across ALL 22 worlds
+    LaunchedEffect(globalSearch, activeWorldId, worlds) {
+        if (activeWorldId != null) return@LaunchedEffect
+        val q = globalSearch.trim()
+        if (q.length < 2) {
+            globalHits = emptyList()
+            isSearchingGlobal = false
+            return@LaunchedEffect
+        }
+        isSearchingGlobal = true
+        delay(180)
+        val res = withContext(Dispatchers.Default) {
+            SafarMindMapEngine.searchAllSubjects(worlds, bank, progress, q, maxResults = 50)
+        }
+        globalHits = res
+        isSearchingGlobal = false
+    }
+
+    // Build deep chapter mind map when a specific subject is selected
     LaunchedEffect(activeWorld?.id, progress.attempts.size, progress.known.size) {
-        val w = activeWorld ?: return@LaunchedEffect
+        val w = activeWorld ?: run {
+            mindMap = null
+            isBuilding = false
+            return@LaunchedEffect
+        }
         isBuilding = true
         val built = withContext(Dispatchers.Default) {
             SafarMindMapEngine.buildSubjectMindMap(w, bank, progress)
         }
         mindMap = built
-        if (expandedKey == null) expandedKey = built.branches.firstOrNull()?.key
+        if (expandedKey == null || built.branches.none { it.key == expandedKey }) {
+            expandedKey = built.branches.firstOrNull()?.key
+        }
         isBuilding = false
+    }
+
+    // Pressing Back inside a subject (when opened from Overview) returns to All Subjects Overview first
+    val returnToOverviewOnBack = activeWorld != null && initialWorldId == null
+    BackHandler(enabled = returnToOverviewOnBack) {
+        activeWorldId = null
+        searchQuery = ""
+        filterMode = "all"
+    }
+
+    val headerTitle = activeWorld?.let { "🧠 ${it.title}" } ?: "🧠 All Subjects Mind Map"
+    val handleHeaderBack: () -> Unit = {
+        if (returnToOverviewOnBack) {
+            activeWorldId = null
+            searchQuery = ""
+            filterMode = "all"
+        } else {
+            onBack()
+        }
     }
 
     Column(
@@ -109,11 +174,11 @@ fun SafarMindMapScreen(
             .statusBarsPadding(),
     ) {
         SafarStickyHeader(
-            title = "🧠 Mind Map",
-            onBack = onBack,
+            title = headerTitle,
+            onBack = handleHeaderBack,
         )
 
-        // Subject World Selector Strip
+        // Persistent Subject Switcher Strip (All Subjects + ALL 22 worlds including Computer!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -122,16 +187,88 @@ fun SafarMindMapScreen(
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            SafarToolPill(
+                label = "🌐 सभी (${worlds.size})",
+                highlight = activeWorld == null,
+                onClick = {
+                    activeWorldId = null
+                    searchQuery = ""
+                    filterMode = "all"
+                },
+                tag = "mindmap_all_subjects_pill",
+            )
             worlds.forEach { w ->
                 SafarToolPill(
                     label = w.title,
                     highlight = w.id == activeWorld?.id,
-                    onClick = { activeWorldId = w.id },
+                    onClick = {
+                        activeWorldId = w.id
+                        searchQuery = ""
+                        filterMode = "all"
+                    },
                     tag = "mindmap_subj_${w.id}",
                 )
             }
         }
 
+        if (activeWorld == null) {
+            AllSubjectsOverviewContent(
+                worlds = worlds,
+                overviews = overviews,
+                isLoading = isOverviewLoading,
+                category = overviewCategory,
+                onCategoryChange = { overviewCategory = it },
+                searchQuery = globalSearch,
+                onSearchChange = { globalSearch = it },
+                searchHits = globalHits,
+                isSearching = isSearchingGlobal,
+                zoom = zoom,
+                onOpenSubject = { worldId ->
+                    activeWorldId = worldId
+                    searchQuery = ""
+                    filterMode = "all"
+                },
+                onStartAllExtraQuiz = {
+                    scope.launch {
+                        val extraMix = withContext(Dispatchers.Default) {
+                            val filteredWorlds = when (overviewCategory) {
+                                "gk" -> worlds.filter { bank.subjects.getOrNull(it.subjectIndex)?.isComp != true }
+                                "comp" -> worlds.filter { bank.subjects.getOrNull(it.subjectIndex)?.isComp == true }
+                                else -> worlds
+                            }
+                            SafarMindMapEngine.buildAllExtraSampleQuiz(filteredWorlds, limit = 25)
+                        }
+                        if (extraMix.isNotEmpty()) {
+                            onStartQuiz("⚡ All Subjects Extra Qs", extraMix)
+                        }
+                    }
+                },
+                onStartAllWeakQuiz = {
+                    val weakQs = bank.allQuestions.filter { q ->
+                        val catOk = when (overviewCategory) {
+                            "gk" -> !q.isComp
+                            "comp" -> q.isComp
+                            else -> true
+                        }
+                        if (!catOk) return@filter false
+                        val m = progress.memory[q.id]
+                        m != null && m.wrong > 0 && m.box < 3
+                    }
+                    if (weakQs.isNotEmpty()) {
+                        onStartQuiz("🎯 All Subjects Weak Qs", weakQs.shuffled().take(25))
+                    }
+                },
+                onOpenHitInQuiz = { hit ->
+                    val q = bank.byId[hit.node.sourceId]
+                    if (q != null) {
+                        onStartQuiz("${hit.worldTitle} · ${hit.chapterTitle}", listOf(q))
+                    }
+                },
+            )
+            return@Column
+        }
+
+        // DEEP SUBJECT MIND MAP VIEW
         if (isBuilding || mindMap == null) {
             Box(
                 modifier = Modifier
@@ -145,7 +282,7 @@ fun SafarMindMapScreen(
                 ) {
                     CircularProgressIndicator(color = SafarColors.Gold)
                     Text(
-                        text = "${activeWorld?.title ?: "विषय"} के फ़ैक्ट्स और माइंड मैप बन रहे हैं…",
+                        text = "${activeWorld.title} के फ़ैक्ट्स और माइंड मैप बन रहे हैं…",
                         color = SafarColors.Muted,
                         fontSize = 14.sp,
                     )
@@ -170,7 +307,8 @@ fun SafarMindMapScreen(
                     br.factNodes.any { fn ->
                         fn.prompt.lowercase().contains(qLower) ||
                             fn.answer.lowercase().contains(qLower) ||
-                            fn.facts.any { it.lowercase().contains(qLower) }
+                            fn.facts.any { it.lowercase().contains(qLower) } ||
+                            fn.kvPairs.any { it.first.lowercase().contains(qLower) || it.second.lowercase().contains(qLower) }
                     }
             }
         }
@@ -193,7 +331,7 @@ fun SafarMindMapScreen(
         ) {
             // ROOT SUBJECT MIND MAP CARD
             item {
-                val rootAccent = SafarColors.WorldColors[(activeWorld?.colorIndex ?: 0) % SafarColors.WorldColors.size]
+                val rootAccent = SafarColors.WorldColors[activeWorld.colorIndex % SafarColors.WorldColors.size]
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = rootAccent,
@@ -281,7 +419,7 @@ fun SafarMindMapScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("माइंड मैप फ़ैक्ट्स में खोजें…", color = SafarColors.Muted) },
+                        placeholder = { Text("${map.title} फ़ैक्ट्स में खोजें…", color = SafarColors.Muted) },
                         singleLine = true,
                         shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -354,6 +492,513 @@ fun SafarMindMapScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun AllSubjectsOverviewContent(
+    worlds: List<SafarWorld>,
+    overviews: List<SubjectOverviewSummary>,
+    isLoading: Boolean,
+    category: String,
+    onCategoryChange: (String) -> Unit,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    searchHits: List<GlobalFactHit>,
+    isSearching: Boolean,
+    zoom: Float,
+    onOpenSubject: (String) -> Unit,
+    onStartAllExtraQuiz: () -> Unit,
+    onStartAllWeakQuiz: () -> Unit,
+    onOpenHitInQuiz: (GlobalFactHit) -> Unit,
+) {
+    if (isLoading && overviews.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(color = SafarColors.Gold)
+                Text(
+                    text = "सभी ${worlds.size} विषयों का Complete Mind Map बन रहा है…",
+                    color = SafarColors.Muted,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+        return
+    }
+
+    val filtered = remember(overviews, category) {
+        overviews.filter { o ->
+            when (category) {
+                "gk" -> !o.isComp
+                "comp" -> o.isComp
+                "weak" -> o.weakCount > 0
+                else -> true
+            }
+        }
+    }
+    val gkCount = remember(overviews) { overviews.count { !it.isComp } }
+    val compCount = remember(overviews) { overviews.count { it.isComp } }
+    val weakSubjCount = remember(overviews) { overviews.count { it.weakCount > 0 } }
+
+    val totalChapters = remember(filtered) { filtered.sumOf { it.chapterCount } }
+    val totalQs = remember(filtered) { filtered.sumOf { it.totalQuestions } }
+    val totalFacts = remember(filtered) { filtered.sumOf { it.totalFacts } }
+    val totalExtra = remember(filtered) { filtered.sumOf { it.totalExtraQs } }
+    val totalWeak = remember(filtered) { filtered.sumOf { it.weakCount } }
+    val totalMastered = remember(filtered) { filtered.sumOf { it.masteredCount } }
+    val masteredPct = if (totalQs > 0) ((totalMastered * 100f) / totalQs.toFloat()).toInt().coerceIn(0, 100) else 0
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // MASTER ROOT MIND MAP HERO CARD
+            item {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(2.dp, SafarColors.Gold.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "MASTER ROOT · ALL SUBJECTS MIND MAP",
+                            color = SafarColors.Gold,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp,
+                        )
+                        Text(
+                            text = "${filtered.size} विषय · $totalChapters अध्याय · $totalFacts फ़ैक्ट्स",
+                            color = SafarColors.Ink,
+                            fontSize = (21f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = "कुल सवाल: $totalQs · Extra Qs: $totalExtra+ · पक्के: $masteredPct% · Weak: $totalWeak",
+                            color = SafarColors.Muted,
+                            fontSize = (13f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SafarColors.Border),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((masteredPct / 100f).coerceIn(0f, 1f))
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SafarColors.Mint),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SafarColors.Ink,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(enabled = totalExtra > 0, onClick = onStartAllExtraQuiz)
+                                    .testTag("mindmap_master_extra_quiz"),
+                            ) {
+                                Text(
+                                    text = "⚡ All Extra Qs",
+                                    color = SafarColors.Bg,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SafarColors.Gold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(enabled = totalWeak > 0, onClick = onStartAllWeakQuiz)
+                                    .testTag("mindmap_master_weak_quiz"),
+                            ) {
+                                Text(
+                                    text = "🎯 Weak ($totalWeak)",
+                                    color = SafarColors.GoldInk,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // GLOBAL CROSS-SUBJECT SEARCH + CATEGORY FILTER CHIPS
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = { Text("सभी 20 विषयों में खोजें (जैसे अनुच्छेद 32, विटामिन, Ctrl)…", color = SafarColors.Muted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SafarColors.Card,
+                            unfocusedContainerColor = SafarColors.Card,
+                            focusedBorderColor = SafarColors.Gold,
+                            unfocusedBorderColor = SafarColors.Border,
+                            focusedTextColor = SafarColors.Ink,
+                            unfocusedTextColor = SafarColors.Ink,
+                            cursorColor = SafarColors.Gold,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mindmap_global_search"),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SafarToolPill("सभी (${overviews.size})", highlight = category == "all", onClick = { onCategoryChange("all") })
+                        SafarToolPill("GK ($gkCount)", highlight = category == "gk", onClick = { onCategoryChange("gk") })
+                        SafarToolPill("Computer ($compCount)", highlight = category == "comp", onClick = { onCategoryChange("comp") })
+                        SafarToolPill("Weak वाले ($weakSubjCount)", highlight = category == "weak", onClick = { onCategoryChange("weak") })
+                    }
+                }
+            }
+
+            // GLOBAL SEARCH RESULTS MODE
+            if (searchQuery.trim().length >= 2) {
+                if (isSearching) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(color = SafarColors.Gold, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text("  सभी विषयों में खोज रहे हैं…", color = SafarColors.Muted, fontSize = 13.sp)
+                        }
+                    }
+                } else if (searchHits.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "\"${searchQuery.trim()}\" के लिए कोई फ़ैक्ट नहीं मिला। कोई और शब्द लिखकर देखें।",
+                                color = SafarColors.Muted,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        Text(
+                            text = "मिले परिणाम: ${searchHits.size}${if (searchHits.size == 50) "+" else ""}",
+                            color = SafarColors.Gold,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    itemsIndexed(
+                        items = searchHits,
+                        key = { idx, hit -> "${hit.worldId}_${hit.node.sourceId}_$idx" },
+                    ) { _, hit ->
+                        val badgeColor = SafarColors.WorldColors[hit.colorIndex % SafarColors.WorldColors.size]
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { onOpenHitInQuiz(hit) },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = "${hit.worldTitle} · ${hit.chapterTitle}",
+                                    color = badgeColor,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = hit.node.prompt,
+                                    color = SafarColors.Ink,
+                                    fontSize = (13.5f * zoom).sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "✓ ${hit.node.answer}",
+                                    color = SafarColors.Mint,
+                                    fontSize = (13f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                hit.node.facts.take(3).forEach { f ->
+                                    Text(
+                                        text = "  ↳ $f",
+                                        color = SafarColors.Muted,
+                                        fontSize = (12f * zoom).sp,
+                                        lineHeight = (17f * zoom).sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // COMPLETE ALL-SUBJECTS TREE BRANCH LIST
+                if (filtered.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "इस फ़िल्टर में अभी कोई विषय नहीं है। \"सभी\" चुनकर पूरा Mind Map देखें।",
+                                color = SafarColors.Muted,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        items = filtered,
+                        key = { _, item -> "mm_ov_${item.worldId}" },
+                    ) { idx, ov ->
+                        val branchColor = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
+                        SubjectOverviewBranchCard(
+                            summary = ov,
+                            branchColor = branchColor,
+                            isLast = idx == filtered.lastIndex,
+                            zoom = zoom,
+                            onClick = { onOpenSubject(ov.worldId) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SubjectOverviewBranchCard(
+    summary: SubjectOverviewSummary,
+    branchColor: Color,
+    isLast: Boolean,
+    zoom: Float,
+    onClick: () -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .width(26.dp)
+                .height(104.dp),
+        ) {
+            val spineX = size.width * 0.35f
+            val midY = size.height * 0.48f
+            drawLine(
+                color = SafarColors.Ink.copy(alpha = 0.25f),
+                start = Offset(spineX, 0f),
+                end = Offset(spineX, if (isLast) midY else size.height),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            val curve = Path().apply {
+                moveTo(spineX, midY - 10.dp.toPx())
+                quadraticTo(spineX, midY, size.width, midY)
+            }
+            drawPath(
+                path = curve,
+                color = branchColor,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawCircle(color = branchColor, radius = 6.dp.toPx(), center = Offset(spineX, midY))
+        }
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = SafarColors.Card,
+            border = BorderStroke(1.5.dp, branchColor.copy(alpha = 0.65f)),
+            modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(onClick = onClick)
+                .testTag("mindmap_overview_${summary.worldId}"),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(branchColor),
+                            )
+                            Text(
+                                text = summary.title,
+                                color = SafarColors.Ink,
+                                fontSize = (17f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = "${summary.chapterCount} अध्याय · ${summary.totalQuestions} सवाल · ${summary.totalFacts} फ़ैक्ट्स · ⚡ ${summary.totalExtraQs} Extra",
+                            color = SafarColors.Muted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = branchColor.copy(alpha = 0.22f),
+                        modifier = Modifier.padding(start = 6.dp),
+                    ) {
+                        Text(
+                            text = if (summary.isComp) "COMP" else "GK",
+                            color = branchColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                // Mastery bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SafarColors.Border),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((summary.masteredPct / 100f).coerceIn(0f, 1f))
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(branchColor),
+                        )
+                    }
+                    Text(
+                        text = "${summary.masteredPct}%",
+                        color = SafarColors.Mint,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    if (summary.weakCount > 0) {
+                        Text(
+                            text = "· ${summary.weakCount} weak",
+                            color = SafarColors.Pink,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                // Sub-branch preview chips (chapters + key=value teaser)
+                if (summary.previewKvChips.isNotEmpty() || summary.previewChapters.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        summary.previewKvChips.take(2).forEach { (k, v) ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SafarColors.Pill,
+                                border = BorderStroke(1.dp, branchColor.copy(alpha = 0.45f)),
+                            ) {
+                                Text(
+                                    text = "$k = $v",
+                                    color = SafarColors.Gold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        summary.previewChapters.take(2).forEach { ch ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SafarColors.Bg.copy(alpha = 0.7f),
+                            ) {
+                                Text(
+                                    text = "↳ $ch",
+                                    color = SafarColors.Muted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun MindMapBranchCard(
     branch: MindMapBranch,
     branchColor: Color,
@@ -371,7 +1016,6 @@ private fun MindMapBranchCard(
 ) {
     val zoom = LocalSafarZoom.current
     Row(modifier = Modifier.fillMaxWidth()) {
-        // Vertical glowing mind-map trunk + curved elbow connector
         Canvas(
             modifier = Modifier
                 .width(26.dp)
@@ -405,6 +1049,7 @@ private fun MindMapBranchCard(
                 border = BorderStroke(if (isExpanded) 2.dp else 1.dp, if (isExpanded) branchColor else SafarColors.Border),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(24.dp))
                     .clickable(onClick = onToggleExpand)
                     .testTag("mindmap_branch_${branch.chapterIndex}"),
@@ -438,7 +1083,7 @@ private fun MindMapBranchCard(
                             Text(
                                 text = "${branch.questionCount} सवाल · ${branch.totalFacts} फ़ैक्ट्स · ${branch.extraQuestions.size} Extra Qs · ${branch.masteryPct}% पक्के",
                                 color = SafarColors.Muted,
-                                fontSize = (12.sp),
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -451,13 +1096,12 @@ private fun MindMapBranchCard(
                         )
                     }
 
-                    // Key = Value Quick Revision Chips preview
                     if (branch.topKvChips.isNotEmpty()) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            branch.topKvChips.take(if (isExpanded) 10 else 4).forEach { (k, v) ->
+                            branch.topKvChips.take(if (isExpanded) 12 else 4).forEach { (k, v) ->
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = SafarColors.Pill,
@@ -479,7 +1123,6 @@ private fun MindMapBranchCard(
 
                     AnimatedVisibility(visible = isExpanded) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // Branch action pills
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -497,7 +1140,6 @@ private fun MindMapBranchCard(
                                 )
                             }
 
-                            // AI Generated Pack (cached & cloud-synced in p1_ai_chap)
                             aiPack?.let { pack ->
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
@@ -537,7 +1179,6 @@ private fun MindMapBranchCard(
                                 }
                             }
 
-                            // Split Fact Leaf Nodes (Big questions expanded into crisp bullets)
                             val shownNodes = branch.factNodes.filter { fn ->
                                 val fOk = when (filterMode) {
                                     "big" -> fn.isBig
@@ -548,7 +1189,8 @@ private fun MindMapBranchCard(
                                 if (searchQuery.isEmpty()) true
                                 else fn.prompt.lowercase().contains(searchQuery) ||
                                     fn.answer.lowercase().contains(searchQuery) ||
-                                    fn.facts.any { it.lowercase().contains(searchQuery) }
+                                    fn.facts.any { it.lowercase().contains(searchQuery) } ||
+                                    fn.kvPairs.any { it.first.lowercase().contains(searchQuery) || it.second.lowercase().contains(searchQuery) }
                             }.take(40)
 
                             shownNodes.forEach { node ->

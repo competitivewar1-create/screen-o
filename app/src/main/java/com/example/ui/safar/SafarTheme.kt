@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -366,14 +369,18 @@ private fun NavPillItem(
 }
 
 /**
- * Full-screen "कौन से सवाल?" question filter overlay matching Mera_Safar_Full__6__1a36d4a1.html.
+ * Centered compact question-filter modal showing the exact chapter & level,
+ * with dim backdrop dismiss and a toggle to start levels directly without asking every time.
  */
 @Composable
 fun SafarQuizFilterOverlay(
+    levelTitle: String,
     allCount: Int,
     freshCount: Int,
     wrongCount: Int,
     knownCount: Int,
+    skipNextTime: Boolean,
+    onToggleSkipNextTime: () -> Unit,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -381,67 +388,119 @@ fun SafarQuizFilterOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SafarColors.Bg.copy(alpha = 0.96f))
+            .background(SafarColors.Bg.copy(alpha = 0.80f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {},
-            )
-            .padding(horizontal = 20.dp, vertical = 32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "कौन से सवाल?",
-                color = SafarColors.Ink,
-                fontSize = (26f * zoom).sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            SafarColorPillButton(
-                text = "All · $allCount",
-                bgColor = SafarColors.Purple,
-                enabled = allCount > 0,
-                heightDp = 66,
-                tag = "filter_all",
-                onClick = { onPick("all") },
-            )
-            SafarColorPillButton(
-                text = "Unattempted · $freshCount",
-                bgColor = SafarColors.Cyan,
-                enabled = freshCount > 0,
-                heightDp = 66,
-                tag = "filter_fresh",
-                onClick = { onPick("fresh") },
-            )
-            SafarColorPillButton(
-                text = "Wrong · $wrongCount",
-                bgColor = SafarColors.Pink,
-                enabled = wrongCount > 0,
-                heightDp = 66,
-                tag = "filter_wrong",
-                onClick = { onPick("wrong") },
-            )
-            SafarColorPillButton(
-                text = "Known · $knownCount",
-                bgColor = SafarColors.OkDark,
-                enabled = knownCount > 0,
-                heightDp = 66,
-                tag = "filter_known",
-                onClick = { onPick("known") },
-            )
-            SafarColorPillButton(
-                text = "Cancel",
-                bgColor = SafarColors.Pill,
-                heightDp = 58,
-                tag = "filter_cancel",
                 onClick = onDismiss,
             )
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = SafarColors.Card,
+            border = BorderStroke(1.5.dp, SafarColors.Border),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .shadow(20.dp, RoundedCornerShape(28.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (levelTitle.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = SafarColors.Pill,
+                    ) {
+                        Text(
+                            text = levelTitle,
+                            color = SafarColors.Gold,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = "कौन से सवाल?",
+                    color = SafarColors.Ink,
+                    fontSize = (22f * zoom).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(2.dp))
+                SafarColorPillButton(
+                    text = "All · $allCount",
+                    bgColor = SafarColors.Purple,
+                    enabled = allCount > 0,
+                    heightDp = 52,
+                    tag = "filter_all",
+                    onClick = { onPick("all") },
+                )
+                SafarColorPillButton(
+                    text = "Unattempted · $freshCount",
+                    bgColor = SafarColors.Cyan,
+                    enabled = freshCount > 0,
+                    heightDp = 52,
+                    tag = "filter_fresh",
+                    onClick = { onPick("fresh") },
+                )
+                SafarColorPillButton(
+                    text = "Wrong · $wrongCount",
+                    bgColor = SafarColors.Pink,
+                    enabled = wrongCount > 0,
+                    heightDp = 52,
+                    tag = "filter_wrong",
+                    onClick = { onPick("wrong") },
+                )
+                SafarColorPillButton(
+                    text = "Known · $knownCount",
+                    bgColor = SafarColors.OkDark,
+                    enabled = knownCount > 0,
+                    heightDp = 52,
+                    tag = "filter_known",
+                    onClick = { onPick("known") },
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (skipNextTime) SafarColors.Mint.copy(alpha = 0.2f) else SafarColors.Pill,
+                    border = BorderStroke(1.dp, if (skipNextTime) SafarColors.Mint else SafarColors.Border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onToggleSkipNextTime)
+                        .testTag("filter_skip_toggle"),
+                ) {
+                    Text(
+                        text = if (skipNextTime) "✓ अगली बार सीधे All शुरू होगा" else "☐ अगली बार यह न पूछें (Direct Start)",
+                        color = if (skipNextTime) SafarColors.Mint else SafarColors.Muted,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+                SafarColorPillButton(
+                    text = "Cancel",
+                    bgColor = SafarColors.Pill,
+                    heightDp = 48,
+                    tag = "filter_cancel",
+                    onClick = onDismiss,
+                )
+            }
         }
     }
 }

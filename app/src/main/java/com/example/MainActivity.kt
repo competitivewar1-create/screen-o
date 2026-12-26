@@ -207,6 +207,7 @@ private fun AtelierStudyRoot(
                 StudyRoute.GK_STUDIO -> {
                     SafarHostScreen(
                         viewModel = sscTutorViewModel,
+                        githubRepoSlug = settings.githubRepoSlug,
                         onOpenPdfLibrary = { route = StudyRoute.PDF_LIBRARY },
                         onOpenSettings = { route = StudyRoute.SETTINGS },
                     )

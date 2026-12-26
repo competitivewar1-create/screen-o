@@ -55,7 +55,6 @@ enum class SafarRoute {
     WEAK_HUB,
     CUSTOM_QUIZ,
     AI_TUTOR,
-    WEB_APP,
     MIND_MAP,
 }
 

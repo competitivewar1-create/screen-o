@@ -371,6 +371,105 @@ fun SafarSettingsScreen(
             }
 
             item {
+                val uiPrefs = remember(context) {
+                    context.applicationContext.getSharedPreferences("safar_ui_prefs", android.content.Context.MODE_PRIVATE)
+                }
+                val defaultPagesUrl = remember(settings.githubRepoSlug) {
+                    val slug = GitHubUpdateChecker.resolveRepoSlug(settings.githubRepoSlug)
+                    val parts = slug.split("/")
+                    if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                        "https://${parts[0].lowercase()}.github.io/${parts[1]}/"
+                    } else ""
+                }
+                var webUrlDraft by remember {
+                    mutableStateOf(uiPrefs.getString("web_app_url", "").orEmpty().ifBlank { defaultPagesUrl })
+                }
+                var webUrlMsg by remember { mutableStateOf<String?>(null) }
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "🌐 Web App Link (External Browser)",
+                            color = SafarColors.Gold,
+                            fontSize = (16f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = "ये लिंक सिर्फ़ बाहर Chrome या आपके डिफ़ॉल्ट ब्राउज़र में खुलेगा।",
+                            color = SafarColors.Muted,
+                            fontSize = (13.5f * zoom).sp,
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = webUrlDraft,
+                            onValueChange = { webUrlDraft = it },
+                            placeholder = { Text("https://username.github.io/repo/", color = SafarColors.Muted) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SafarColors.Pill,
+                                unfocusedContainerColor = SafarColors.Pill,
+                                focusedBorderColor = SafarColors.Gold,
+                                unfocusedBorderColor = SafarColors.Border,
+                                focusedTextColor = SafarColors.Ink,
+                                unfocusedTextColor = SafarColors.Ink,
+                                cursorColor = SafarColors.Gold,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        SafarWhitePillButton(
+                            text = "Save Link",
+                            onClick = {
+                                val cleaned = webUrlDraft.trim()
+                                if (cleaned.isEmpty()) {
+                                    uiPrefs.edit().remove("web_app_url").apply()
+                                    webUrlMsg = "लिंक हटा दिया गया।"
+                                } else if (cleaned.startsWith("https://") || cleaned.startsWith("http://")) {
+                                    uiPrefs.edit().putString("web_app_url", cleaned).apply()
+                                    webUrlMsg = "लिंक सेव हो गया ✓"
+                                } else {
+                                    webUrlMsg = "कृपया https:// से शुरू होने वाला सही लिंक डालें।"
+                                }
+                            },
+                            tag = "safar_settings_save_weburl",
+                        )
+                        SafarColorPillButton(
+                            text = "Open in Chrome / Browser ↗",
+                            bgColor = SafarColors.Cyan,
+                            enabled = webUrlDraft.trim().startsWith("http://") || webUrlDraft.trim().startsWith("https://"),
+                            onClick = {
+                                val target = webUrlDraft.trim()
+                                uiPrefs.edit().putString("web_app_url", target).apply()
+                                runCatching {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(target),
+                                    ).apply {
+                                        addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    webUrlMsg = "कोई ब्राउज़र ऐप नहीं मिला।"
+                                }
+                            },
+                            tag = "safar_settings_open_weburl",
+                        )
+                        if (!webUrlMsg.isNullOrBlank()) {
+                            Text(webUrlMsg!!, color = SafarColors.Mint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = SafarColors.Card,

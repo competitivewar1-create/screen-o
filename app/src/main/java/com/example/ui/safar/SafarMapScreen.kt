@@ -73,6 +73,8 @@ fun SafarMapScreen(
     world: SafarWorld,
     starsMap: Map<String, Int>,
     streakDays: Int,
+    askFilterEnabled: Boolean = true,
+    onToggleAskFilter: () -> Unit = {},
     onBack: () -> Unit,
     onSelectLevel: (SafarLevel) -> Unit,
     onStartSubjectTest: () -> Unit,
@@ -144,6 +146,14 @@ fun SafarMapScreen(
             title = world.title,
             streakDays = streakDays,
             onBack = onBack,
+            trailing = {
+                SafarToolPill(
+                    label = if (askFilterEnabled) "Filter ✓" else "Direct ⚡",
+                    highlight = !askFilterEnabled,
+                    onClick = onToggleAskFilter,
+                    tag = "safar_map_filter_toggle",
+                )
+            },
         )
 
         if (world.dividers.isNotEmpty()) {

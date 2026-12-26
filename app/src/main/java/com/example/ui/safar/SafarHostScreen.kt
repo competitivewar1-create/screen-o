@@ -73,6 +73,7 @@ private val SafarNayaPalette = NayaPalette(
 @Composable
 fun SafarHostScreen(
     viewModel: SscTutorViewModel,
+    githubRepoSlug: String = "",
     onOpenPdfLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -84,14 +85,56 @@ fun SafarHostScreen(
     val uiPrefs = remember(context) {
         context.applicationContext.getSharedPreferences("safar_ui_prefs", Context.MODE_PRIVATE)
     }
+    val defaultPagesUrl = remember(githubRepoSlug) {
+        val slug = com.example.data.GitHubUpdateChecker.resolveRepoSlug(githubRepoSlug)
+        val parts = slug.split("/")
+        if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+            "https://${parts[0].lowercase()}.github.io/${parts[1]}/"
+        } else ""
+    }
+    var showWebUrlDialog by remember { mutableStateOf(false) }
+    var webUrlDraft by remember { mutableStateOf("") }
+    var webUrlErr by remember { mutableStateOf<String?>(null) }
+
+    fun launchExternalBrowser(url: String) {
+        val clean = url.trim()
+        val intent = android.content.Intent(
+            android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse(clean),
+        ).apply {
+            addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching {
+            context.startActivity(intent)
+        }.onFailure {
+            runCatching {
+                context.startActivity(android.content.Intent.createChooser(intent, "Open in Browser"))
+            }
+        }
+    }
+
+    fun openWebAppExternally() {
+        val saved = uiPrefs.getString("web_app_url", "").orEmpty().trim()
+        val target = saved.ifBlank { defaultPagesUrl }
+        if (target.startsWith("https://") || target.startsWith("http://")) {
+            launchExternalBrowser(target)
+        } else {
+            webUrlDraft = saved.ifBlank { defaultPagesUrl }
+            webUrlErr = null
+            showWebUrlDialog = true
+        }
+    }
 
     var route by remember { mutableStateOf(SafarRoute.HOME) }
     var routeStack by remember { mutableStateOf(emptyList<SafarRoute>()) }
     var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.0f).coerceIn(0.8f, 1.5f)) }
     var gkOnlyMode by remember { mutableStateOf(uiPrefs.getBoolean("gk_only", true)) }
+    var skipFilterPopup by remember { mutableStateOf(uiPrefs.getBoolean("skip_filter_popup", false)) }
     var starsMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var examDateIso by remember { mutableStateOf("") }
     var selectedWorldId by remember { mutableStateOf<String?>(null) }
+    var mindMapInitialWorldId by remember { mutableStateOf<String?>(null) }
     var pendingLevel by remember { mutableStateOf<SafarLevel?>(null) }
     var activeLevel by remember { mutableStateOf<SafarLevel?>(null) }
     var lastLevelStars by remember { mutableStateOf(0) }
@@ -295,7 +338,10 @@ fun SafarHostScreen(
                             },
                             onOpenStudyPlan = { pushRoute(SafarRoute.STUDY_PLAN) },
                             onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
-                            onOpenRevisionNotes = { pushRoute(SafarRoute.REVISION_NOTES) },
+                            onOpenRevisionNotes = {
+                                mindMapInitialWorldId = null
+                                pushRoute(SafarRoute.REVISION_NOTES)
+                            },
                             onOpenSaved = {
                                 savedOrMistakesIsSaved = true
                                 pushRoute(SafarRoute.SAVED_MISTAKES)
@@ -305,8 +351,11 @@ fun SafarHostScreen(
                                 pushRoute(SafarRoute.SAVED_MISTAKES)
                             },
                             onOpenPdfLibrary = onOpenPdfLibrary,
-                            onOpenWebApp = { pushRoute(SafarRoute.WEB_APP) },
-                            onOpenMindMap = { pushRoute(SafarRoute.MIND_MAP) },
+                            onOpenWebApp = { openWebAppExternally() },
+                            onOpenMindMap = {
+                                mindMapInitialWorldId = null
+                                pushRoute(SafarRoute.MIND_MAP)
+                            },
                             onOpenSync = onOpenSettings,
                             onOpenBackup = onOpenSettings,
                         )
@@ -321,8 +370,22 @@ fun SafarHostScreen(
                             world = world,
                             starsMap = effectiveStarsMap,
                             streakDays = state.studyStreakDays,
+                            askFilterEnabled = !skipFilterPopup,
+                            onToggleAskFilter = {
+                                val nextSkip = !skipFilterPopup
+                                skipFilterPopup = nextSkip
+                                uiPrefs.edit().putBoolean("skip_filter_popup", nextSkip).apply()
+                            },
                             onBack = { popRoute() },
-                            onSelectLevel = { lvl -> pendingLevel = lvl },
+                            onSelectLevel = { lvl ->
+                                val wrongC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
+                                val knownC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
+                                if (skipFilterPopup || (wrongC == 0 && knownC == 0)) {
+                                    launchFilteredLevel(lvl, "all")
+                                } else {
+                                    pendingLevel = lvl
+                                }
+                            },
                             onStartSubjectTest = {
                                 val pool = bank.bySubject.getOrNull(world.subjectIndex).orEmpty()
                                 activeLevel = null
@@ -333,7 +396,10 @@ fun SafarHostScreen(
                                 )
                                 pushRoute(SafarRoute.QUIZ)
                             },
-                            onOpenMindMap = { pushRoute(SafarRoute.MIND_MAP) },
+                            onOpenMindMap = {
+                                mindMapInitialWorldId = world.id
+                                pushRoute(SafarRoute.MIND_MAP)
+                            },
                         )
                     }
 
@@ -435,10 +501,11 @@ fun SafarHostScreen(
                                 pushRoute(SafarRoute.SEARCH)
                             },
                             SafarFeatureTile("Mind Map", "सभी विषय · फ़ैक्ट्स व Extra Qs", "feat_mindmap") {
+                                mindMapInitialWorldId = null
                                 pushRoute(SafarRoute.MIND_MAP)
                             },
-                            SafarFeatureTile("Web App", "पूरा HTML मोड (Synced)", "feat_webapp") {
-                                pushRoute(SafarRoute.WEB_APP)
+                            SafarFeatureTile("Web App ↗", "Chrome / ब्राउज़र में खोलें", "feat_webapp") {
+                                openWebAppExternally()
                             },
                             SafarFeatureTile("PDF Reader", "किताब व नोट्स", "feat_pdf", onOpenPdfLibrary),
                             SafarFeatureTile("Settings & Sync", "क्लाउड व बैकअप", "feat_settings", onOpenSettings),
@@ -489,8 +556,8 @@ fun SafarHostScreen(
 
                     SafarRoute.REVISION_NOTES, SafarRoute.MIND_MAP -> {
                         SafarMindMapScreen(
-                            worlds = visibleWorlds,
-                            initialWorldId = selectedWorldId,
+                            worlds = allWorlds,
+                            initialWorldId = mindMapInitialWorldId,
                             bank = bank,
                             progress = state.progress,
                             generatingChapKey = state.isGeneratingChapKey,
@@ -554,22 +621,12 @@ fun SafarHostScreen(
                     SafarRoute.AI_TUTOR -> SafarSubWrapper("AI Tutor", { popRoute() }) {
                         NayaAiTutorScreen(state = state, viewModel = viewModel)
                     }
-                    SafarRoute.WEB_APP -> SafarWebAppScreen(
-                        isSyncing = state.isSyncingNow,
-                        onSyncNow = { viewModel.syncNow(preferCloudOnly = false) },
-                        onProgressUpdated = { viewModel.refreshProgressFromStore(force = true) },
-                        onBack = {
-                            viewModel.refreshProgressFromStore(force = true)
-                            popRoute()
-                        },
-                    )
                 }
 
-                // Floating translucent bottom pill nav on non-quiz / non-exam / non-webapp screens
+                // Floating translucent bottom pill nav on non-quiz / non-exam screens
                 val hideNav = route == SafarRoute.QUIZ ||
                     route == SafarRoute.MOCK_EXAM ||
                     route == SafarRoute.LEVEL_END ||
-                    route == SafarRoute.WEB_APP ||
                     pendingLevel != null
                 if (!hideNav) {
                     SafarFloatingNavBar(
@@ -589,12 +646,81 @@ fun SafarHostScreen(
                     val wrongC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
                     val knownC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
                     SafarQuizFilterOverlay(
+                        levelTitle = "${lvl.chapterTitle} · Level ${lvl.levelNumber}",
                         allCount = allC,
                         freshCount = freshC,
                         wrongCount = wrongC,
                         knownCount = knownC,
+                        skipNextTime = skipFilterPopup,
+                        onToggleSkipNextTime = {
+                            val nextSkip = !skipFilterPopup
+                            skipFilterPopup = nextSkip
+                            uiPrefs.edit().putBoolean("skip_filter_popup", nextSkip).apply()
+                        },
                         onPick = { mode -> launchFilteredLevel(lvl, mode) },
                         onDismiss = { pendingLevel = null },
+                    )
+                }
+
+                if (showWebUrlDialog) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showWebUrlDialog = false },
+                        containerColor = SafarColors.Card,
+                        titleContentColor = SafarColors.Ink,
+                        textContentColor = SafarColors.Muted,
+                        title = {
+                            Text("🌐 Web App Link सेट करें", fontWeight = FontWeight.Black)
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "अपना Web App लिंक डालें — यह हमेशा बाहर Chrome या डिफ़ॉल्ट ब्राउज़र में खुलेगा।",
+                                    fontSize = 13.5.sp,
+                                )
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = webUrlDraft,
+                                    onValueChange = {
+                                        webUrlDraft = it
+                                        webUrlErr = null
+                                    },
+                                    placeholder = { Text("https://username.github.io/repo/", color = SafarColors.Muted) },
+                                    singleLine = true,
+                                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = SafarColors.Pill,
+                                        unfocusedContainerColor = SafarColors.Pill,
+                                        focusedBorderColor = SafarColors.Gold,
+                                        unfocusedBorderColor = SafarColors.Border,
+                                        focusedTextColor = SafarColors.Ink,
+                                        unfocusedTextColor = SafarColors.Ink,
+                                        cursorColor = SafarColors.Gold,
+                                    ),
+                                )
+                                if (!webUrlErr.isNullOrBlank()) {
+                                    Text(webUrlErr!!, color = SafarColors.BadOutline, fontSize = 12.sp)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    val clean = webUrlDraft.trim()
+                                    if (clean.startsWith("https://") || clean.startsWith("http://")) {
+                                        uiPrefs.edit().putString("web_app_url", clean).apply()
+                                        showWebUrlDialog = false
+                                        launchExternalBrowser(clean)
+                                    } else {
+                                        webUrlErr = "कृपया https:// से शुरू होने वाला सही लिंक डालें।"
+                                    }
+                                }
+                            ) {
+                                Text("Save & Open ↗", color = SafarColors.Gold, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { showWebUrlDialog = false }) {
+                                Text("रद्द करें", color = SafarColors.Ink)
+                            }
+                        },
                     )
                 }
             }
