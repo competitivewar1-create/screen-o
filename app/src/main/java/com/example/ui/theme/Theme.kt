@@ -121,7 +121,7 @@ fun AtelierTheme(
                 val context = LocalContext.current
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
-            else -> com.example.ui.ssc.naya.nayaColorSchemeFor(style, darkTheme)
+            else -> com.example.ui.safar.SafarColorScheme
         }
 
     MaterialTheme(

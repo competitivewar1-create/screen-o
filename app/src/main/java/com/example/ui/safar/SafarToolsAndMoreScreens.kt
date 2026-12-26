@@ -1,0 +1,661 @@
+package com.example.ui.safar
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.ssc.DayActivityPoint
+import com.example.data.ssc.SscQuestion
+import com.example.data.ssc.SubjectProgressStats
+import java.text.SimpleDateFormat
+import java.util.Locale
+import kotlin.math.ceil
+
+data class SafarFeatureTile(
+    val title: String,
+    val subtitle: String,
+    val tag: String,
+    val onClick: () -> Unit,
+)
+
+@Composable
+fun SafarMoreFeaturesScreen(
+    tiles: List<SafarFeatureTile>,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.HomeGradient)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(title = "More Features", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            itemsIndexed(
+                items = tiles.chunked(2),
+                key = { idx, _ -> "feat_row_$idx" },
+            ) { rowIdx, pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    pair.forEachIndexed { colIdx, tile ->
+                        val colorIdx = rowIdx * 2 + colIdx
+                        val bg = SafarColors.FeatureColors[colorIdx % SafarColors.FeatureColors.size]
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = bg,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(126.dp)
+                                .clip(RoundedCornerShape(28.dp))
+                                .clickable(onClick = tile.onClick)
+                                .testTag(tile.tag),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = tile.title,
+                                    color = SafarColors.Ink,
+                                    fontSize = (18f * zoom).sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = tile.subtitle,
+                                    color = SafarColors.Ink.copy(alpha = 0.88f),
+                                    fontSize = (12.5f * zoom).sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            item {
+                Spacer(Modifier.height(6.dp))
+                SafarWhitePillButton(
+                    text = "‹ मेरा सफ़र",
+                    onClick = onBack,
+                    tag = "safar_more_home_btn",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SafarStudyPlanScreen(
+    examDateIso: String,
+    todayDone: Int,
+    dailyTarget: Int,
+    dueRevisionCount: Int,
+    weakWorlds: List<Pair<SafarWorld, Int>>,
+    onSaveExamDate: (String) -> Unit,
+    onStartDueRevision: () -> Unit,
+    onOpenWorld: (SafarWorld) -> Unit,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    var draftDate by remember(examDateIso) { mutableStateOf(examDateIso) }
+    val daysLeft = remember(examDateIso) {
+        if (examDateIso.isBlank()) null
+        else runCatching {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val dt = fmt.parse(examDateIso) ?: return@runCatching null
+            val diff = dt.time - System.currentTimeMillis()
+            ceil(diff.toDouble() / 86_400_000.0).toInt().coerceAtLeast(0)
+        }.getOrNull()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(title = "Study Plan", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SafarColors.Card,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "आज: $todayDone / $dailyTarget सवाल",
+                            color = SafarColors.Gold,
+                            fontSize = (24f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        val frac = (todayDone.toFloat() / dailyTarget.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SafarColors.SegTrack),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SafarColors.Mint),
+                            )
+                        }
+                        if (daysLeft != null) {
+                            Text(
+                                text = "परीक्षा में $daysLeft दिन बाकी ($examDateIso)",
+                                color = SafarColors.Ink,
+                                fontSize = (15f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SafarColors.Card,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "परीक्षा की तारीख (YYYY-MM-DD)",
+                            color = SafarColors.Ink,
+                            fontSize = (15f * zoom).sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        OutlinedTextField(
+                            value = draftDate,
+                            onValueChange = { draftDate = it },
+                            placeholder = { Text("2026-08-15", color = SafarColors.Muted) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = SafarColors.Pill,
+                                unfocusedContainerColor = SafarColors.Pill,
+                                focusedBorderColor = SafarColors.Gold,
+                                unfocusedBorderColor = SafarColors.Border,
+                                focusedTextColor = SafarColors.Ink,
+                                unfocusedTextColor = SafarColors.Ink,
+                                cursorColor = SafarColors.Gold,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        SafarWhitePillButton(
+                            text = "तारीख सेव करें",
+                            onClick = { onSaveExamDate(draftDate.trim()) },
+                            tag = "safar_plan_save_date",
+                        )
+                    }
+                }
+            }
+
+            item {
+                SafarColorPillButton(
+                    text = "Daily Revision शुरू करें ($dueRevisionCount due)",
+                    bgColor = SafarColors.Cyan,
+                    enabled = dueRevisionCount > 0,
+                    onClick = onStartDueRevision,
+                    tag = "safar_plan_rev_btn",
+                )
+            }
+
+            if (weakWorlds.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "कमज़ोर विषय (पहले पढ़ें)",
+                        color = SafarColors.Muted,
+                        fontSize = (14f * zoom).sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                itemsIndexed(weakWorlds, key = { _, p -> "weak_w_${p.first.id}" }) { idx, (world, acc) ->
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = SafarColors.WorldColors[idx % SafarColors.WorldColors.size],
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable { onOpenWorld(world) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(world.title, color = SafarColors.Ink, fontWeight = FontWeight.Black, fontSize = (16.5f * zoom).sp)
+                            Text("$acc% सही ›", color = SafarColors.Ink, fontWeight = FontWeight.Bold, fontSize = (14f * zoom).sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SafarProgressScreen(
+    totalAnswered: Int,
+    accuracyPct: Int,
+    masteredCount: Int,
+    streakDays: Int,
+    last7Days: List<DayActivityPoint>,
+    worlds: List<SafarWorld>,
+    subjectStats: Map<Int, SubjectProgressStats>,
+    starsMap: Map<String, Int>,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    val maxDay = (last7Days.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(title = "Progress", streakDays = streakDays, onBack = onBack)
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    StatBubble("$totalAnswered", "हल किए", SafarColors.Purple, Modifier.weight(1f))
+                    StatBubble("$accuracyPct%", "सटीकता", SafarColors.Cyan, Modifier.weight(1f))
+                    StatBubble("$masteredCount", "पक्के", SafarColors.OkDark, Modifier.weight(1f))
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SafarColors.Card,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "पिछले 7 दिन",
+                            color = SafarColors.Ink,
+                            fontSize = (16f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        last7Days.forEach { pt ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = pt.label,
+                                    color = SafarColors.Muted,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(34.dp),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(14.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SafarColors.SegTrack),
+                                ) {
+                                    val frac = (pt.count.toFloat() / maxDay.toFloat()).coerceIn(0f, 1f)
+                                    if (frac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(frac)
+                                                .height(14.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(SafarColors.Mint),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${pt.count}",
+                                    color = SafarColors.Ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(32.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "विषय-वार प्रगति",
+                    color = SafarColors.Muted,
+                    fontSize = (14f * zoom).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            itemsIndexed(worlds, key = { _, w -> "prog_${w.id}" }) { idx, w ->
+                val done = w.levels.count { (starsMap[it.id] ?: 0) > 0 }
+                val st = subjectStats[w.subjectIndex]
+                val acc = st?.accuracy ?: 0
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.5.dp, SafarColors.WorldColors[idx % SafarColors.WorldColors.size].copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(w.title, color = SafarColors.Ink, fontWeight = FontWeight.ExtraBold, fontSize = (16f * zoom).sp)
+                            Text("$done/${w.levels.size} लेवल · $acc%", color = SafarColors.Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SafarColors.SegTrack),
+                        ) {
+                            val frac = (done.toFloat() / w.levels.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SafarColors.WorldColors[idx % SafarColors.WorldColors.size]),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatBubble(value: String, label: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = color,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(value, color = SafarColors.Ink, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Text(label, color = SafarColors.Ink.copy(alpha = 0.88f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun SafarSavedOrMistakesScreen(
+    title: String,
+    questions: List<SscQuestion>,
+    bookmarkedIds: Set<String>,
+    onStartQuiz: () -> Unit,
+    onToggleBookmark: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(title = "$title (${questions.size})", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (questions.isNotEmpty()) {
+                item {
+                    SafarWhitePillButton(
+                        text = "इनका क्विज़ शुरू करें (${questions.size.coerceAtMost(30)})",
+                        onClick = onStartQuiz,
+                        tag = "safar_list_quiz_btn",
+                    )
+                }
+            } else {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = SafarColors.Card,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "अभी यहाँ कोई सवाल नहीं है।",
+                            color = SafarColors.Muted,
+                            fontSize = (16f * zoom).sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(28.dp),
+                        )
+                    }
+                }
+            }
+            itemsIndexed(questions.take(100), key = { idx, q -> "sm_${idx}_${q.id}" }) { _, q ->
+                val saved = q.id in bookmarkedIds
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = SafarColors.Card,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = safarCleanName(q.sectionLabel),
+                                color = SafarColors.Gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SafarToolPill(
+                                label = if (saved) "★" else "☆",
+                                highlight = saved,
+                                onClick = { onToggleBookmark(q.id) },
+                            )
+                        }
+                        Text(q.prompt, color = SafarColors.Ink, fontSize = (15.5f * zoom).sp, fontWeight = FontWeight.Bold)
+                        Text("✓ ${q.correctAnswer}", color = SafarColors.Mint, fontSize = (14f * zoom).sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SafarRevisionNotesScreen(
+    worlds: List<SafarWorld>,
+    onStartLevel: (SafarWorld, SafarLevel) -> Unit,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    var selectedWorld by remember(worlds) { mutableStateOf(worlds.firstOrNull()) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(title = "Revision Notes", onBack = onBack)
+        if (worlds.isNotEmpty()) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+                    .align(Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        worlds.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                pair.forEach { w ->
+                                    SafarToolPill(
+                                        label = w.title,
+                                        highlight = selectedWorld?.id == w.id,
+                                        onClick = { selectedWorld = w },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                val active = selectedWorld ?: worlds.first()
+                itemsIndexed(active.levels, key = { _, lvl -> "note_${lvl.id}" }) { _, lvl ->
+                    val sampleFacts = lvl.questions.take(4)
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = SafarColors.Card,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "L${lvl.levelNumber} · ${lvl.chapterTitle}",
+                                    color = SafarColors.Gold,
+                                    fontSize = (15f * zoom).sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                SafarToolPill(
+                                    label = "Quiz ▶",
+                                    onClick = { onStartLevel(active, lvl) },
+                                )
+                            }
+                            sampleFacts.forEach { q ->
+                                Text(
+                                    text = "• ${q.prompt} → ${q.correctAnswer}",
+                                    color = SafarColors.Ink,
+                                    fontSize = (13.5f * zoom).sp,
+                                    lineHeight = (19f * zoom).sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

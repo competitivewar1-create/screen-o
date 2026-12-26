@@ -42,14 +42,13 @@ import com.example.data.WorkspaceStorageStats
 import com.example.data.local.PanDrawDatabase
 import com.example.model.AppThemeMode
 import com.example.model.GitHubReleaseInfo
+import androidx.activity.compose.BackHandler
 import com.example.ui.PdfEditorScreen
-import com.example.ui.PersonalizeScreen
 import com.example.ui.components.GitHubUpdatePopupDialog
-import com.example.ui.ssc.SscTutorHostScreen
-import com.example.ui.ssc.naya.NayaDesignStyle
-import com.example.ui.ssc.naya.NayaPdfLibraryScreen
-import com.example.ui.ssc.naya.NayaThemeControls
-import com.example.ui.ssc.naya.NayaThemeProvider
+import com.example.ui.safar.SafarHostScreen
+import com.example.ui.safar.SafarPdfLibraryScreen
+import com.example.ui.safar.SafarSettingsScreen
+import com.example.ui.safar.SafarTheme
 import com.example.ui.theme.AtelierTheme
 import com.example.util.AppUpdateNotifier
 import com.example.viewmodel.PdfStudioViewModel
@@ -193,44 +192,28 @@ private fun AtelierStudyRoot(
         }
     }
 
-    val darkTheme = when (settings.themeMode) {
-        AppThemeMode.DARK -> true
-        AppThemeMode.LIGHT -> false
-        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
-    val activeStyle = remember(designStyleId) { NayaDesignStyle.fromId(designStyleId) }
-    val themeControls = remember(settingsStore, darkTheme) {
-        NayaThemeControls(
-            onSelectStyle = { style -> settingsStore.setDesignStyle(style.id) },
-            onToggleDark = {
-                settingsStore.setThemeMode(if (darkTheme) AppThemeMode.LIGHT else AppThemeMode.DARK)
-            },
-        )
+    BackHandler(enabled = route == StudyRoute.PDF_LIBRARY || route == StudyRoute.SETTINGS) {
+        route = StudyRoute.GK_STUDIO
     }
 
     AtelierTheme(
-        darkTheme = darkTheme,
+        darkTheme = true,
         customTheme = settings.customTheme,
-        designStyleId = activeStyle.id,
+        designStyleId = designStyleId,
     ) {
-        NayaThemeProvider(
-            style = activeStyle,
-            darkTheme = darkTheme,
-            controls = themeControls,
-        ) {
+        SafarTheme {
             Box(modifier = Modifier.fillMaxSize()) {
             when (route) {
                 StudyRoute.GK_STUDIO -> {
-                    SscTutorHostScreen(
+                    SafarHostScreen(
                         viewModel = sscTutorViewModel,
-                        onExitToHome = {},
-                        onOpenPdfViewer = { route = StudyRoute.PDF_LIBRARY },
+                        onOpenPdfLibrary = { route = StudyRoute.PDF_LIBRARY },
                         onOpenSettings = { route = StudyRoute.SETTINGS },
                     )
                 }
 
                 StudyRoute.PDF_LIBRARY -> {
-                    NayaPdfLibraryScreen(
+                    SafarPdfLibraryScreen(
                         documents = pdfDocuments,
                         isImporting = pdfUiState.isImporting,
                         onImportPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
@@ -260,19 +243,17 @@ private fun AtelierStudyRoot(
                 }
 
                 StudyRoute.SETTINGS -> {
-                    PersonalizeScreen(
+                    SafarSettingsScreen(
                         settings = settings,
                         settingsStore = settingsStore,
                         storageStats = storageStats,
-                        onSelectTheme = settingsStore::setThemeMode,
-                        onRestoreVersionSnapshot = {},
-                        onReplayOnboarding = {},
                         onUpdateAvailable = { release ->
                             availableUpdate = release
                             showUpdateDialog = true
                             AppUpdateNotifier.notifyOnceIfAllowed(context, release)
                         },
                         onBack = { route = StudyRoute.GK_STUDIO },
+                        onProgressRestored = { sscTutorViewModel.refreshProgressFromStore(force = true) },
                     )
                 }
             }

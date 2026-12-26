@@ -1,0 +1,585 @@
+package com.example.ui.safar
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.ssc.SscSubScreen
+import com.example.data.ssc.SscSyncedProgressStore
+import com.example.ui.ssc.naya.LocalNayaPalette
+import com.example.ui.ssc.naya.NayaAiTutorScreen
+import com.example.ui.ssc.naya.NayaCustomQuizScreen
+import com.example.ui.ssc.naya.NayaDiag100ExamScreen
+import com.example.ui.ssc.naya.NayaDiag100ReportScreen
+import com.example.ui.ssc.naya.NayaDiag100SetupScreen
+import com.example.ui.ssc.naya.NayaFixesScreen
+import com.example.ui.ssc.naya.NayaPalette
+import com.example.ui.ssc.naya.NayaRecallScreen
+import com.example.ui.ssc.naya.NayaSearchScreen
+import com.example.ui.ssc.naya.NayaWeakHubScreen
+import com.example.viewmodel.SscTutorViewModel
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val SafarNayaPalette = NayaPalette(
+    bg = SafarColors.Bg,
+    surface = SafarColors.Card,
+    surfacePressed = SafarColors.Pill,
+    hairline = SafarColors.Border,
+    ink = SafarColors.Ink,
+    inkMuted = SafarColors.Muted,
+    inkFaint = SafarColors.Muted.copy(alpha = 0.72f),
+    accent = SafarColors.Gold,
+    accentInk = SafarColors.GoldInk,
+    accentTint = SafarColors.Gold.copy(alpha = 0.16f),
+    accentSoft = SafarColors.Gold.copy(alpha = 0.28f),
+    sage = SafarColors.Mint,
+    sageTint = SafarColors.Mint.copy(alpha = 0.16f),
+    sageSoft = SafarColors.Mint.copy(alpha = 0.30f),
+    danger = SafarColors.Pink,
+    dangerTint = SafarColors.BadDark.copy(alpha = 0.24f),
+    dangerSoft = SafarColors.BadOutline.copy(alpha = 0.35f),
+    gold = SafarColors.Gold,
+    cardRadius = 24.dp,
+    buttonRadius = 28.dp,
+    optionRadius = 22.dp,
+    isDark = true,
+)
+
+@Composable
+fun SafarHostScreen(
+    viewModel: SscTutorViewModel,
+    onOpenPdfLibrary: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val progressStore = remember(context) { SscSyncedProgressStore(context.applicationContext) }
+    val uiPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("safar_ui_prefs", Context.MODE_PRIVATE)
+    }
+
+    var route by remember { mutableStateOf(SafarRoute.HOME) }
+    var routeStack by remember { mutableStateOf(emptyList<SafarRoute>()) }
+    var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.0f).coerceIn(0.8f, 1.5f)) }
+    var gkOnlyMode by remember { mutableStateOf(uiPrefs.getBoolean("gk_only", true)) }
+    var starsMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var examDateIso by remember { mutableStateOf("") }
+    var selectedWorldId by remember { mutableStateOf<String?>(null) }
+    var pendingLevel by remember { mutableStateOf<SafarLevel?>(null) }
+    var activeLevel by remember { mutableStateOf<SafarLevel?>(null) }
+    var lastLevelStars by remember { mutableStateOf(0) }
+    var lastLevelSavedId by remember { mutableStateOf<String?>(null) }
+    var savedOrMistakesIsSaved by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        starsMap = progressStore.loadSafarStars()
+        examDateIso = progressStore.loadSafarExamDate()
+    }
+
+    fun pushRoute(target: SafarRoute) {
+        if (target == SafarRoute.HOME) {
+            route = SafarRoute.HOME
+            routeStack = emptyList()
+            return
+        }
+        if (route != target) {
+            routeStack = routeStack + route
+            route = target
+        }
+    }
+
+    fun popRoute(): Boolean {
+        if (pendingLevel != null) {
+            pendingLevel = null
+            return true
+        }
+        if (routeStack.isEmpty()) {
+            if (route != SafarRoute.HOME) {
+                route = SafarRoute.HOME
+                return true
+            }
+            return false
+        }
+        val prev = routeStack.last()
+        routeStack = routeStack.dropLast(1)
+        route = prev
+        return true
+    }
+
+    // Bridge ViewModel navigation actions (e.g. from NayaDiag100SetupScreen -> DIAG_EXAM/REPORT/FIXES or QUIZ)
+    LaunchedEffect(state.currentScreen, state.activeQuiz?.isFinished, state.activeDiagExam) {
+        when (state.currentScreen) {
+            SscSubScreen.QUIZ -> {
+                val aq = state.activeQuiz
+                if (aq != null && aq.isFinished) {
+                    val pct = if (aq.items.isNotEmpty()) ((aq.correctCount * 100f) / aq.items.size).roundToInt() else 0
+                    val earned = when {
+                        pct >= 90 -> 3
+                        pct >= 70 -> 2
+                        pct >= 50 -> 1
+                        else -> 0
+                    }
+                    lastLevelStars = earned
+                    val lvl = activeLevel
+                    if (lvl != null && earned > 0 && lastLevelSavedId != "${lvl.id}:${aq.items.size}:${aq.correctCount}") {
+                        lastLevelSavedId = "${lvl.id}:${aq.items.size}:${aq.correctCount}"
+                        starsMap = progressStore.saveSafarStar(lvl.id, earned)
+                    }
+                    if (route != SafarRoute.LEVEL_END) route = SafarRoute.LEVEL_END
+                } else if (aq != null && route != SafarRoute.QUIZ) {
+                    pushRoute(SafarRoute.QUIZ)
+                }
+            }
+            SscSubScreen.DIAG_EXAM -> if (state.activeDiagExam != null && route != SafarRoute.MOCK_EXAM) pushRoute(SafarRoute.MOCK_EXAM)
+            SscSubScreen.DIAG_REPORT -> if (route == SafarRoute.MOCK_EXAM || route == SafarRoute.MOCK_SETUP) pushRoute(SafarRoute.MOCK_REPORT)
+            SscSubScreen.FIXES -> if (route == SafarRoute.MOCK_SETUP || route == SafarRoute.MOCK_REPORT) pushRoute(SafarRoute.FIXES)
+            else -> Unit
+        }
+    }
+
+    fun updateZoom(delta: Float) {
+        val next = (zoom + delta).coerceIn(0.8f, 1.5f)
+        zoom = next
+        uiPrefs.edit().putFloat("zoom", next).apply()
+    }
+
+    BackHandler(enabled = pendingLevel != null || route != SafarRoute.HOME) {
+        popRoute()
+    }
+
+    SafarTheme(zoom = zoom) {
+        CompositionLocalProvider(LocalNayaPalette provides SafarNayaPalette) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(SafarColors.Bg),
+            ) {
+                val bank = state.bank
+                if (state.isLoadingBank || bank == null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(SafarColors.HomeGradient)
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    ) {
+                        if (state.bankError != null) {
+                            Text(
+                                text = state.bankError ?: "डेटा लोड नहीं हुआ",
+                                color = SafarColors.BadOutline,
+                                fontSize = 16.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                            SafarWhitePillButton(
+                                text = "दोबारा कोशिश करें",
+                                onClick = viewModel::retryLoad,
+                            )
+                        } else {
+                            Text(
+                                text = "मेरा सफ़र",
+                                color = SafarColors.Ink,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                            CircularProgressIndicator(color = SafarColors.Gold)
+                            Text("सवाल तैयार हो रहे हैं…", color = SafarColors.Muted, fontSize = 14.sp)
+                        }
+                    }
+                    return@CompositionLocalProvider
+                }
+
+                val allWorlds = remember(bank) { buildSafarWorlds(bank) }
+                val visibleWorlds = remember(allWorlds, gkOnlyMode, bank) {
+                    if (gkOnlyMode) {
+                        allWorlds.filter { w -> bank.subjects.getOrNull(w.subjectIndex)?.isComp != true }
+                    } else {
+                        allWorlds
+                    }
+                }
+                val selectedWorld = remember(selectedWorldId, allWorlds) {
+                    allWorlds.firstOrNull { it.id == selectedWorldId } ?: visibleWorlds.firstOrNull()
+                }
+                val mistakeQuestions = remember(bank, state.progress.memory, gkOnlyMode) {
+                    bank.allQuestions.filter { q ->
+                        if (gkOnlyMode && q.isComp) return@filter false
+                        val m = state.progress.memory[q.id]
+                        m != null && m.wrong > 0 && m.box < 3
+                    }
+                }
+                val savedQuestions = remember(bank, state.progress.bookmarks, gkOnlyMode) {
+                    bank.allQuestions.filter { q ->
+                        if (gkOnlyMode && q.isComp) return@filter false
+                        q.id in state.progress.bookmarks
+                    }
+                }
+
+                fun launchFilteredLevel(lvl: SafarLevel, filter: String) {
+                    val pool = safarFilterQuestions(lvl.questions, filter, state.progress)
+                        .ifEmpty { lvl.questions }
+                    activeLevel = lvl
+                    lastLevelSavedId = null
+                    pendingLevel = null
+                    viewModel.startFilteredQuiz(
+                        title = "${lvl.chapterTitle} · L${lvl.levelNumber}",
+                        questions = pool,
+                        limit = pool.size,
+                    )
+                    pushRoute(SafarRoute.QUIZ)
+                }
+
+                when (route) {
+                    SafarRoute.HOME -> {
+                        SafarHomeScreen(
+                            worlds = visibleWorlds,
+                            starsMap = starsMap,
+                            streakDays = state.studyStreakDays,
+                            dueRevisionCount = state.dueRecallCount,
+                            savedCount = savedQuestions.size,
+                            mistakeCount = mistakeQuestions.size,
+                            hasUnfinishedQuiz = state.activeQuiz != null && state.activeQuiz?.isFinished == false,
+                            gkOnlyMode = gkOnlyMode,
+                            onToggleGkOnly = {
+                                val next = !gkOnlyMode
+                                gkOnlyMode = next
+                                uiPrefs.edit().putBoolean("gk_only", next).apply()
+                            },
+                            onOpenWorld = { w ->
+                                selectedWorldId = w.id
+                                pushRoute(SafarRoute.MAP)
+                            },
+                            onResumeQuiz = { pushRoute(SafarRoute.QUIZ) },
+                            onOpenMore = { pushRoute(SafarRoute.MORE) },
+                            onOpenDailyRevision = { pushRoute(SafarRoute.RECALL) },
+                            onOpenMockTest = {
+                                viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
+                                pushRoute(SafarRoute.MOCK_SETUP)
+                            },
+                            onOpenStudyPlan = { pushRoute(SafarRoute.STUDY_PLAN) },
+                            onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
+                            onOpenRevisionNotes = { pushRoute(SafarRoute.REVISION_NOTES) },
+                            onOpenSaved = {
+                                savedOrMistakesIsSaved = true
+                                pushRoute(SafarRoute.SAVED_MISTAKES)
+                            },
+                            onOpenMistakes = {
+                                savedOrMistakesIsSaved = false
+                                pushRoute(SafarRoute.SAVED_MISTAKES)
+                            },
+                            onOpenPdfLibrary = onOpenPdfLibrary,
+                            onOpenSync = onOpenSettings,
+                            onOpenBackup = onOpenSettings,
+                        )
+                    }
+
+                    SafarRoute.MAP -> {
+                        val world = selectedWorld ?: run {
+                            route = SafarRoute.HOME
+                            return@Box
+                        }
+                        SafarMapScreen(
+                            world = world,
+                            starsMap = starsMap,
+                            streakDays = state.studyStreakDays,
+                            onBack = { popRoute() },
+                            onSelectLevel = { lvl -> pendingLevel = lvl },
+                            onStartSubjectTest = {
+                                val pool = bank.bySubject.getOrNull(world.subjectIndex).orEmpty()
+                                activeLevel = null
+                                viewModel.startFilteredQuiz(
+                                    title = "${world.title} Test",
+                                    questions = pool.shuffled(),
+                                    limit = 20,
+                                )
+                                pushRoute(SafarRoute.QUIZ)
+                            },
+                        )
+                    }
+
+                    SafarRoute.QUIZ -> {
+                        val aq = state.activeQuiz
+                        if (aq == null || aq.items.isEmpty()) {
+                            LaunchedEffect(Unit) { popRoute() }
+                        } else {
+                            val item = aq.items.getOrNull(aq.currentIndex)
+                            val rawQ = item?.let { bank.byId[it.id] }
+                            val secPrompt = if (item != null) viewModel.getSecondaryPrompt(item.id, item.prompt) else null
+                            val aiCard = item?.let { state.progress.aiExplainCache[it.id]?.get("simple") }
+                            val loadingKey = item?.let { "${it.id}:simple" }
+                            SafarQuizScreen(
+                                session = aq,
+                                lang = state.lang,
+                                isBookmarked = item != null && item.id in state.progress.bookmarks,
+                                secondaryPrompt = secPrompt,
+                                aiCard = aiCard,
+                                isAiLoading = loadingKey != null && loadingKey in state.aiExplainLoadingIds,
+                                aiError = item?.let { state.aiExplainErrors[it.id] },
+                                onBackToMap = {
+                                    viewModel.exitQuiz()
+                                    popRoute()
+                                },
+                                onToggleBookmark = viewModel::toggleBookmark,
+                                onToggleLang = viewModel::toggleLanguage,
+                                onSelectOption = { origIdx ->
+                                    if (rawQ != null && !aq.answered) {
+                                        viewModel.answerQuizOption(origIdx)
+                                    } else {
+                                        viewModel.answerQuizOption(origIdx)
+                                    }
+                                },
+                                onAskAi = { qi -> viewModel.requestAiExplain(qi, depth = "simple") },
+                                onNext = viewModel::nextQuizQuestion,
+                            )
+                        }
+                    }
+
+                    SafarRoute.LEVEL_END -> {
+                        val aq = state.activeQuiz
+                        val world = selectedWorld
+                        val lvl = activeLevel
+                        val nextLvl = if (world != null && lvl != null) {
+                            val idx = world.levels.indexOfFirst { it.id == lvl.id }
+                            if (idx >= 0) world.levels.getOrNull(idx + 1) else null
+                        } else null
+                        SafarLevelEndScreen(
+                            title = aq?.title ?: (lvl?.chapterTitle ?: "लेवल पूरा"),
+                            correct = aq?.correctCount ?: 0,
+                            total = aq?.items?.size ?: 0,
+                            stars = lastLevelStars,
+                            hasNextLevel = nextLvl != null,
+                            onNextLevel = {
+                                if (nextLvl != null) launchFilteredLevel(nextLvl, "all")
+                                else popRoute()
+                            },
+                            onPlayAgain = {
+                                if (lvl != null) launchFilteredLevel(lvl, "all")
+                                else popRoute()
+                            },
+                            onBackToMap = {
+                                viewModel.exitQuiz()
+                                route = if (selectedWorld != null) SafarRoute.MAP else SafarRoute.HOME
+                                routeStack = if (route == SafarRoute.MAP) listOf(SafarRoute.HOME) else emptyList()
+                            },
+                        )
+                    }
+
+                    SafarRoute.MORE -> {
+                        val tiles = listOf(
+                            SafarFeatureTile("Mock Test", "असली परीक्षा नियम", "feat_mock") {
+                                viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
+                                pushRoute(SafarRoute.MOCK_SETUP)
+                            },
+                            SafarFeatureTile("Fix Mistakes", "${state.progress.fixPack?.pendingCount ?: 0} बाकी", "feat_fixes") {
+                                viewModel.navigateTo(SscSubScreen.FIXES)
+                                pushRoute(SafarRoute.FIXES)
+                            },
+                            SafarFeatureTile("AI Tutor", "योजना व प्रश्न पूछें", "feat_ai") {
+                                viewModel.navigateTo(SscSubScreen.AI_TUTOR)
+                                pushRoute(SafarRoute.AI_TUTOR)
+                            },
+                            SafarFeatureTile("Recall Cards", "${state.dueRecallCount} due", "feat_recall") {
+                                viewModel.navigateTo(SscSubScreen.RECALL)
+                                pushRoute(SafarRoute.RECALL)
+                            },
+                            SafarFeatureTile("Weak Questions", "${state.overallStats.weakCount} सुधारें", "feat_weak") {
+                                viewModel.navigateTo(SscSubScreen.WEAK_HUB)
+                                pushRoute(SafarRoute.WEAK_HUB)
+                            },
+                            SafarFeatureTile("Custom Quiz", "अपना टेस्ट बनाएँ", "feat_custom") {
+                                viewModel.navigateTo(SscSubScreen.CUSTOM_QUIZ)
+                                pushRoute(SafarRoute.CUSTOM_QUIZ)
+                            },
+                            SafarFeatureTile("Search", "सभी सवाल खोजें", "feat_search") {
+                                viewModel.navigateTo(SscSubScreen.SEARCH)
+                                pushRoute(SafarRoute.SEARCH)
+                            },
+                            SafarFeatureTile("PDF Reader", "किताब व नोट्स", "feat_pdf", onOpenPdfLibrary),
+                            SafarFeatureTile("Settings & Sync", "क्लाउड व बैकअप", "feat_settings", onOpenSettings),
+                        )
+                        SafarMoreFeaturesScreen(tiles = tiles, onBack = { popRoute() })
+                    }
+
+                    SafarRoute.STUDY_PLAN -> {
+                        val weakWorlds = visibleWorlds.mapNotNull { w ->
+                            val st = state.subjectStats[w.subjectIndex] ?: return@mapNotNull null
+                            if (st.attempted == 0) null else w to st.accuracy
+                        }.sortedBy { it.second }.take(5)
+                        SafarStudyPlanScreen(
+                            examDateIso = examDateIso,
+                            todayDone = state.overallStats.todayCount,
+                            dailyTarget = 40,
+                            dueRevisionCount = state.dueRecallCount,
+                            weakWorlds = weakWorlds,
+                            onSaveExamDate = { iso ->
+                                examDateIso = iso
+                                scope.launch { progressStore.saveSafarExamDate(iso) }
+                            },
+                            onStartDueRevision = {
+                                viewModel.startDueRecall(20)
+                                pushRoute(SafarRoute.RECALL)
+                            },
+                            onOpenWorld = { w ->
+                                selectedWorldId = w.id
+                                pushRoute(SafarRoute.MAP)
+                            },
+                            onBack = { popRoute() },
+                        )
+                    }
+
+                    SafarRoute.PROGRESS -> {
+                        SafarProgressScreen(
+                            totalAnswered = state.overallStats.totalAttempts,
+                            accuracyPct = state.overallStats.accuracy,
+                            masteredCount = state.overallStats.masteredCount,
+                            streakDays = state.studyStreakDays,
+                            last7Days = state.last7Days,
+                            worlds = visibleWorlds,
+                            subjectStats = state.subjectStats,
+                            starsMap = starsMap,
+                            onBack = { popRoute() },
+                        )
+                    }
+
+                    SafarRoute.REVISION_NOTES -> {
+                        SafarRevisionNotesScreen(
+                            worlds = visibleWorlds,
+                            onStartLevel = { w, lvl ->
+                                selectedWorldId = w.id
+                                launchFilteredLevel(lvl, "all")
+                            },
+                            onBack = { popRoute() },
+                        )
+                    }
+
+                    SafarRoute.SAVED_MISTAKES -> {
+                        val list = if (savedOrMistakesIsSaved) savedQuestions else mistakeQuestions
+                        SafarSavedOrMistakesScreen(
+                            title = if (savedOrMistakesIsSaved) "Saved" else "Mistakes",
+                            questions = list,
+                            bookmarkedIds = state.progress.bookmarks,
+                            onStartQuiz = {
+                                activeLevel = null
+                                viewModel.startFilteredQuiz(
+                                    title = if (savedOrMistakesIsSaved) "Saved Quiz" else "Mistakes Rescue",
+                                    questions = list.shuffled(),
+                                    limit = 30,
+                                )
+                                pushRoute(SafarRoute.QUIZ)
+                            },
+                            onToggleBookmark = viewModel::toggleBookmark,
+                            onBack = { popRoute() },
+                        )
+                    }
+
+                    SafarRoute.MOCK_SETUP -> SafarSubWrapper("Mock Test", { popRoute() }) {
+                        NayaDiag100SetupScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.MOCK_EXAM -> Column(
+                        Modifier.fillMaxSize().background(SafarColors.Bg).statusBarsPadding()
+                    ) {
+                        NayaDiag100ExamScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.MOCK_REPORT -> SafarSubWrapper("Mock Report", { popRoute() }) {
+                        NayaDiag100ReportScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.FIXES -> SafarSubWrapper("Fix Mistakes", { popRoute() }) {
+                        NayaFixesScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.SEARCH -> SafarSubWrapper("Search", { popRoute() }) {
+                        NayaSearchScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.RECALL -> SafarSubWrapper("Daily Revision", { popRoute() }) {
+                        NayaRecallScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.WEAK_HUB -> SafarSubWrapper("Weak Questions", { popRoute() }) {
+                        NayaWeakHubScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.CUSTOM_QUIZ -> SafarSubWrapper("Custom Quiz", { popRoute() }) {
+                        NayaCustomQuizScreen(state = state, viewModel = viewModel)
+                    }
+                    SafarRoute.AI_TUTOR -> SafarSubWrapper("AI Tutor", { popRoute() }) {
+                        NayaAiTutorScreen(state = state, viewModel = viewModel)
+                    }
+                }
+
+                // Floating translucent bottom pill nav on non-quiz / non-exam screens
+                val hideNav = route == SafarRoute.QUIZ || route == SafarRoute.MOCK_EXAM || route == SafarRoute.LEVEL_END || pendingLevel != null
+                if (!hideNav) {
+                    SafarFloatingNavBar(
+                        onBack = { popRoute() },
+                        onHome = { pushRoute(SafarRoute.HOME) },
+                        onZoomOut = { updateZoom(-0.1f) },
+                        onZoomIn = { updateZoom(0.1f) },
+                        onOpenPdf = onOpenPdfLibrary,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+
+                // "कौन से सवाल?" full-screen filter overlay before starting a level
+                pendingLevel?.let { lvl ->
+                    val allC = lvl.questions.size
+                    val freshC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.FRESH }
+                    val wrongC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
+                    val knownC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
+                    SafarQuizFilterOverlay(
+                        allCount = allC,
+                        freshCount = freshC,
+                        wrongCount = wrongC,
+                        knownCount = knownC,
+                        onPick = { mode -> launchFilteredLevel(lvl, mode) },
+                        onDismiss = { pendingLevel = null },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SafarSubWrapper(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(title = title, onBack = onBack)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = 68.dp),
+        ) {
+            content()
+        }
+    }
+}

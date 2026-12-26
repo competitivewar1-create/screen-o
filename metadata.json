@@ -1,6 +1,6 @@
 {
-  "name": "Atelier",
-  "description": "Digital writing, drawing, PDF annotation, notebooks, screen overlay, HTML apps, and SSC study studio.",
+  "name": "Mera Safar",
+  "description": "Mera Safar — GK journey map, quizzes, mock tests, spaced revision, AI tutor, cloud sync, and PDF reader.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

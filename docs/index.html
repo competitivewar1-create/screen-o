@@ -2,7 +2,7 @@
 <html lang="hi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SSC + Computer मास्टर — 100-Marks Test & AI GK Tutor</title>
 <style>
 :root{
@@ -396,7 +396,7 @@ details.gp summary .cnt{font-size:.82rem;color:var(--muted);background:var(--opt
 .ntpc-save-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:7px;border-top:1px dashed var(--border)}
 </style>
 </head>
-<body>
+<body><div id="splash" style="position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:#1c0b3a;color:#fff;font:800 28px system-ui,sans-serif">मेरा सफ़र…</div>
 <div class="wrap">
   <div class="topbar">
     <div class="toprow">
@@ -770,7 +770,7 @@ function isWeakId(id,m,b,k){
 function isRemaining(id,k,m,b){
   return !isMastered(id,m,b,k);
 }
-function isDue(c,b,now){const e=b[c.id];if(!e)return false;const due=Number(e.d||e.n||0);return due>0&&due<=now}
+function isDue(c,b,now){return !!(b[c.id]&&b[c.id].d<=now)}
 function bar(pct){
   const p=Math.max(0,Math.min(100,Math.round(pct||0)));
   return '<div class="pb"><i style="width:'+p+'%"></i></div>';
@@ -1072,19 +1072,13 @@ function fsLabel(){
 
 // Daily Flexible Goal Tracker (No fixed day restrictions)
 function todayKey(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
-function todayKeyPadded(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function getDailyCount(){
   const obj=ls.get('p1_daily')||{};
-  const pk=todayKeyPadded(), uk=todayKey();
-  const legacy=(obj.d===pk||obj.d===uk)?Number(obj.c||0):0;
-  return Math.max(Number(obj[pk]||0),Number(obj[uk]||0),legacy);
+  return obj.d===todayKey()?Number(obj.c||0):0;
 }
 function bumpDaily(n){
-  const obj=Object.assign({},ls.get('p1_daily')||{});
-  const pk=todayKeyPadded(), uk=todayKey();
   const c=getDailyCount()+(n||1);
-  obj[pk]=c; obj.d=uk; obj.c=c;
-  ls.set('p1_daily',obj);
+  ls.set('p1_daily',{d:todayKey(),c});
 }
 
 // Customizer Modal
@@ -1986,17 +1980,9 @@ function autoNext(){
   }
   return false;
 }
-function attUpdate(c,ok,meta){
+function attUpdate(c,ok){
   const a=attGet(), e=a[c.id]||{a:0,c:0,w:0,l:0,t:0};
-  const now=Date.now();
-  e.a++;if(ok){e.c++;e.l=1;if(typeof d100AutoClearFix==='function')d100AutoClearFix(c.id);}else{e.w++;e.l=0}
-  e.t=now;
-  const ch=(meta&&meta.ch)||((c&&c.si!=null&&c.gi!=null)?(c.si+':'+c.gi):'');
-  if(ch)e.ch=ch;
-  if(meta&&typeof meta.opt==='number'&&meta.opt>=0)e.opt=meta.opt;
-  if(meta&&typeof meta.ms==='number'&&meta.ms>0)e.ms=meta.ms;
-  e.md=(meta&&meta.md)||e.md||'practice';
-  a[c.id]=e;ls.set('p1_att',a);
+  e.a++;if(ok){e.c++;e.l=1;if(typeof d100AutoClearFix==='function')d100AutoClearFix(c.id);}else{e.w++;e.l=0}e.t=Date.now();a[c.id]=e;ls.set('p1_att',a);
 }
 function memUpdate(c,ok){
   attUpdate(c,ok);bumpDaily(1);
@@ -2193,7 +2179,7 @@ function gradeRecall(ok){
   const c=RC.q[RC.i], b=bx(), e=b[c.id]||{b:0};
   if(ok){e.b=Math.min(5,(e.b||0)+1);RC.ok++}
   else{e.b=0;RC.bad++;if(!RC.rq[c.id]){RC.rq[c.id]=1;RC.q.push(c)}}
-  const _now=Date.now(), _due=_now+(ok?IV[e.b]*DAY_MS:0); e.t=_now; e.d=_due; e.n=_due; b[c.id]=e; ls.set('r_box',b);
+  e.d=Date.now()+(ok?IV[e.b]*DAY_MS:0);b[c.id]=e;ls.set('r_box',b);
   RC.i++;showRecall(0);
 }
 function moreRecall(){
@@ -6458,888 +6444,205 @@ home();
   }
 })();
 </script>
-<style id="naya-ui-css">
-  :root {
-    --naya-bg: #0D0D0C;
-    --naya-surface: #161513;
-    --naya-surface-hover: #211F1C;
-    --naya-line: #2A2723;
-    --naya-ink: #F5EFE4;
-    --naya-muted: #9F988C;
-    --naya-faint: #6E685E;
-    --naya-saffron: #E8723C;
-    --naya-saffron-ink: #130B07;
-    --naya-sage: #4AB785;
-    --naya-danger: #E3645B;
-  }
-  body.naya-home-active {
-    overflow: hidden !important;
-    background: var(--naya-bg) !important;
-  }
-  #nayaHomeLayer {
-    position: fixed;
-    inset: 0;
-    z-index: 9500;
-    background: var(--naya-bg);
-    color: var(--naya-ink);
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    font-family: 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-    display: none;
-  }
-  body.naya-home-active #nayaHomeLayer {
-    display: block;
-  }
-  #nayaHomeLayer * {
-    box-sizing: border-box;
-  }
-  .naya-wrap {
-    max-width: 680px;
-    margin: 0 auto;
-    padding: 20px 24px 56px;
-  }
-  .naya-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 32px;
-  }
-  .naya-brand {
-    color: var(--naya-muted);
-    font-size: 15px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-  }
-  .naya-top-actions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .naya-top-btn {
-    appearance: none;
-    background: transparent;
-    border: 0;
-    color: var(--naya-muted);
-    font-size: 14px;
-    font-weight: 600;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 8px 12px;
-    border-radius: 6px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-family: inherit;
-  }
-  .naya-top-btn:hover, .naya-top-btn:active {
-    background: var(--naya-surface);
-    color: var(--naya-ink);
-  }
-  .naya-sync-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--naya-faint);
-    display: inline-block;
-  }
-  .naya-sync-dot.ok { background: var(--naya-sage); }
-  .naya-sync-dot.err { background: var(--naya-danger); }
-  .naya-meta-line {
-    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-    font-size: 12.5px;
-    color: var(--naya-faint);
-    margin: 0 0 20px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .naya-title {
-    margin: 0 0 10px;
-    font-size: clamp(30px, 6vw, 40px);
-    line-height: 1.24;
-    font-weight: 700;
-    color: var(--naya-ink);
-    letter-spacing: -0.01em;
-  }
-  .naya-sub {
-    margin: 0 0 28px;
-    font-size: 18px;
-    line-height: 1.48;
-    color: var(--naya-muted);
-  }
-  .naya-cta {
-    appearance: none;
-    width: 100%;
-    min-height: 60px;
-    border: 0;
-    border-radius: 6px;
-    background: var(--naya-saffron);
-    color: var(--naya-saffron-ink);
-    font-size: 20px;
-    font-weight: 700;
-    font-family: inherit;
-    letter-spacing: 0.01em;
-    cursor: pointer;
-    margin-bottom: 40px;
-    transition: opacity 0.12s ease;
-  }
-  .naya-cta:hover { opacity: 0.94; }
-  .naya-cta:active { opacity: 0.86; }
-  .naya-index {
-    border-top: 1px solid var(--naya-line);
-  }
-  .naya-row {
-    appearance: none;
-    width: 100%;
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid var(--naya-line);
-    padding: 18px 0;
-    min-height: 58px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--naya-ink);
-    font-family: inherit;
-    cursor: pointer;
-    text-align: left;
-  }
-  .naya-row:hover, .naya-row:active {
-    background: var(--naya-surface);
-  }
-  .naya-row-title {
-    font-size: 21px;
-    font-weight: 500;
-    line-height: 1.25;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .naya-row-right {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex: none;
-  }
-  .naya-row-meta {
-    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-    font-size: 14px;
-    color: var(--naya-muted);
-  }
-  .naya-row-meta.accent {
-    color: var(--naya-saffron);
-    font-weight: 700;
-  }
-  .naya-row-arrow {
-    color: var(--naya-faint);
-    font-size: 18px;
-  }
-  .naya-subj-list {
-    display: none;
-    background: var(--naya-surface);
-    padding: 4px 18px;
-    border-bottom: 1px solid var(--naya-line);
-  }
-  .naya-subj-list.open {
-    display: block;
-  }
-  .naya-subj-item {
-    appearance: none;
-    width: 100%;
-    background: transparent;
-    border: 0;
-    border-bottom: 1px solid var(--naya-line);
-    padding: 14px 0;
-    min-height: 48px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--naya-ink);
-    font-family: inherit;
-    cursor: pointer;
-    text-align: left;
-  }
-  .naya-subj-item:last-child { border-bottom: 0; }
-  .naya-subj-item:hover { color: var(--naya-saffron); }
-  .naya-subj-name {
-    font-size: 17px;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .naya-subj-count {
-    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-    font-size: 12.5px;
-    color: var(--naya-faint);
-    flex: none;
-  }
-  .naya-saved-ai {
-    margin-top: 32px;
-    width: 100%;
-    appearance: none;
-    background: var(--naya-surface);
-    border: 0;
-    border-radius: 6px;
-    padding: 16px 18px;
-    min-height: 54px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: var(--naya-ink);
-    font-family: inherit;
-    font-size: 16px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-  .naya-saved-ai-num {
-    color: var(--naya-saffron);
-    font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-    font-size: 15px;
-    font-weight: 700;
-  }
-  #nayaReturnBtn {
-    position: fixed;
-    left: 14px;
-    bottom: 14px;
-    z-index: 9400;
-    appearance: none;
-    border: 1px solid var(--naya-line);
-    border-radius: 999px;
-    background: rgba(13, 13, 12, 0.94);
-    color: var(--naya-ink);
-    font-family: 'Noto Sans Devanagari', system-ui, sans-serif;
-    font-size: 14px;
-    font-weight: 600;
-    min-height: 44px;
-    padding: 8px 16px;
-    cursor: pointer;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-    display: none;
-  }
-  body.naya-sub-active #nayaReturnBtn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  /* === Unified Saffron Editorial Dark Theme for ALL Inner Web App Screens === */
-  :root,
-  html[data-theme="dark"],
-  html[data-theme="light"],
-  html[data-theme="sepia"] {
-    --bg: #0D0D0C !important;
-    --bg2: #12110F !important;
-    --card: #161513 !important;
-    --opt: #1B1917 !important;
-    --text: #F5EFE4 !important;
-    --muted: #9F988C !important;
-    --border: #2A2723 !important;
-    --accent: #E8723C !important;
-    --accent2: #E8723C !important;
-    --ok: #4AB785 !important;
-    --bad: #E3645B !important;
-    --ai: #E8723C !important;
-    --okbg: rgba(74, 183, 133, 0.14) !important;
-    --badbg: rgba(227, 100, 91, 0.14) !important;
-    --aibg: rgba(232, 114, 60, 0.12) !important;
-    --sh: none !important;
-    --r: 8px !important;
-  }
-  html, body {
-    background: #0D0D0C !important;
-    color: #F5EFE4 !important;
-    font-family: 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif !important;
-  }
-  .top, .topbar, header {
-    background: #0D0D0C !important;
-    border-bottom: 1px solid #2A2723 !important;
-    box-shadow: none !important;
-  }
-  .tabs, .subtabs, .chipstrip {
-    background: #0D0D0C !important;
-    border-color: #2A2723 !important;
-  }
-  .tabs button.on, .tabs button.active, .subtabs button.on {
-    color: #E8723C !important;
-    border-bottom-color: #E8723C !important;
-    background: transparent !important;
-  }
-  .top-prog {
-    background: #2A2723 !important;
-    height: 2px !important;
-  }
-  .top-prog i, .pb i {
-    background: #E8723C !important;
-  }
-  .card, .hero, .atlas-card, .ai-pro-card, .ai-setup-card, .d100-score-hero, .d100-split-box, .cloud-card {
-    background: #161513 !important;
-    border: 1px solid #2A2723 !important;
-    border-radius: 8px !important;
-    box-shadow: none !important;
-    background-image: none !important;
-  }
-  .btn, button.btn {
-    border-radius: 6px !important;
-    box-shadow: none !important;
-    background-image: none !important;
-    font-weight: 600 !important;
-  }
-  .btn.pri, .btn.primary, .btn.ok:not(.ghost) {
-    background: #E8723C !important;
-    color: #130B07 !important;
-    border: 1px solid #E8723C !important;
-  }
-  .btn.ghost, .btn.sec {
-    background: transparent !important;
-    color: #F5EFE4 !important;
-    border: 1px solid #2A2723 !important;
-  }
-  .btn.danger {
-    background: rgba(227, 100, 91, 0.14) !important;
-    color: #F5B5B0 !important;
-    border: 1px solid #E3645B !important;
-  }
-  .opt, .d100-opt {
-    background: #161513 !important;
-    border: 1px solid #2A2723 !important;
-    border-radius: 6px !important;
-    color: #F5EFE4 !important;
-    box-shadow: none !important;
-  }
-  .opt.ok, .opt.correct, .d100-opt.ok {
-    border-color: #4AB785 !important;
-    background: rgba(74, 183, 133, 0.14) !important;
-  }
-  .opt.bad, .opt.wrong, .d100-opt.bad {
-    border-color: #E3645B !important;
-    background: rgba(227, 100, 91, 0.14) !important;
-  }
-  .opt.sel, .d100-opt.sel {
-    border-color: #E8723C !important;
-    background: rgba(232, 114, 60, 0.12) !important;
-  }
-  .ai-box, .concept, .exp {
-    background: #161513 !important;
-    border: 1px solid #2A2723 !important;
-    border-left: 3px solid #E8723C !important;
-    border-radius: 6px !important;
-    color: #F5EFE4 !important;
-  }
-  input, select, textarea {
-    background: #161513 !important;
-    color: #F5EFE4 !important;
-    border: 1px solid #2A2723 !important;
-    border-radius: 6px !important;
-  }
-  input:focus, select:focus, textarea:focus {
-    border-color: #E8723C !important;
-    outline: none !important;
-  }
-  .pill, .ai-pill, .badge {
-    border-radius: 4px !important;
-    border-color: #2A2723 !important;
-    background: #211F1C !important;
-    color: #F5EFE4 !important;
-  }
-  .pb {
-    background: #2A2723 !important;
-    border-radius: 2px !important;
-  }
-  #app {
-    background: #0D0D0C !important;
-  }
+<style id="designA">
+.dA{color:#fff}
+.dA-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dA-top h2{margin:0;font-size:1.7rem}.dA-top b{color:#ffd166}
+.dA select{width:100%;margin-top:8px;padding:8px;border-radius:12px;background:#2b2350;color:#fff;border:0;font:inherit}
+.dA-path{position:relative;height:640px;max-width:380px;margin:0 auto}
+.dA-path svg{position:absolute;inset:0;width:100%;height:100%}
+.dA-node{position:absolute;transform:translate(-50%,-50%);width:80px;height:80px;border-radius:50%;border:5px solid #ffffff26;background:#2e3858;color:#fff;font-size:1.6rem;font-weight:800;cursor:pointer}
+.dA-node.done{background:#06d6a0;color:#06251c}.dA-node.now{width:108px;height:108px;background:#ffd166;color:#3d2a00;font-size:2.4rem}
+.dA-lbl{position:absolute;transform:translateY(-50%);width:36%;font-weight:700;font-size:.9rem;line-height:1.35}
+.dA-lbl small{display:block;color:#ffd166}
+.dA-play{width:100%;border:0;border-radius:999px;padding:18px;background:#fff;color:#1c0b3a;font-weight:800;cursor:pointer}
+.dA-home{background:linear-gradient(#1c0b3a,#0b2a4a);border-radius:24px;padding:18px;margin-bottom:12px}
+body.dA-quiz,body.dA-home-on{background:#1c0b3a}
+body.dA-quiz .topbar{display:none}
+body.dA-quiz #app{color:#fff}
+body.dA-quiz #app>.bar{display:none}
+body.dA-quiz #app .card{background:none;border:0;box-shadow:none;padding:0}
+body.dA-quiz #app .meta{color:#c9c2e6}
+body.dA-quiz .q{text-align:center;font-size:1.6rem;min-height:22vh;display:flex;flex-direction:column;justify-content:center;color:#fff}
+.dA-seg{display:flex;gap:5px;margin:8px 0 12px}.dA-seg i{flex:1;height:8px;border-radius:9px;background:#3d2f5e}.dA-seg i.on{background:#06d6a0}
+.dA-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+body.dA-quiz .dA-grid .opt{margin:0;min-height:170px;border:0;border-radius:28px;justify-content:center;text-align:center;flex-direction:column;color:#fff;font-weight:700;font-size:1.1rem;overflow-wrap:anywhere;opacity:1}
+.dA-grid .opt:nth-child(1){background:#ef476f}.dA-grid .opt:nth-child(2){background:#118ab2}.dA-grid .opt:nth-child(3){background:#f78c2b}.dA-grid .opt:nth-child(4){background:#7b5cd6}
+body.dA-quiz .dA-grid .opt:disabled:not(.ok):not(.bad){opacity:.35}
+body.dA-quiz .dA-grid .opt.ok{background:#078c69;outline:4px solid #6fffd2}
+body.dA-quiz .dA-grid .opt.bad{background:#b4233f;outline:4px solid #ff9aab}
 </style>
-<div id="nayaHomeLayer" role="main" aria-label="स्वाध्याय होम"></div>
-<button id="nayaReturnBtn" type="button" onclick="window.__nayaOpenHome && window.__nayaOpenHome()" aria-label="होम पर वापस जाएँ">← होम</button>
-<script id="naya-ui-js">
-(function() {
-  var subjOpen = false;
-  var origHome = typeof window.home === "function" ? window.home : null;
-
-  function cleanText(s) {
-    return String(s == null ? "" : s)
-      .replace(/^[\uD800-\uDBFF][\uDC00-\uDFFF][\uFE0F\u200D\s]*/g, "")
-      .replace(/^[\u2600-\u27BF\uFE0F\u200D\s]+/g, "")
-      .trim();
-  }
-
-  function safeEsc(t) {
-    return typeof window.esc === "function"
-      ? window.esc(t)
-      : String(t == null ? "" : t)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
-  }
-
-  function computeStats() {
-    var allList = (typeof ALL !== "undefined" && Array.isArray(ALL)) ? ALL : [];
-    var totalQs = allList.length ? allList.length : 11181;
-    var att = (typeof attGet === "function" ? attGet() : {}) || {};
-    var rd = (typeof rdGet === "function" ? rdGet() : {}) || {};
-    var bxMap = (typeof bx === "function" ? bx() : {}) || {};
-    var now = Date.now();
-    var idMap = (typeof ID_MAP !== "undefined" && ID_MAP) ? ID_MAP : null;
-
-    var readCount = 0;
-    Object.keys(rd).forEach(function(k) {
-      if (rd[k] && (!idMap || idMap[k])) readCount++;
-    });
-
-    var attTotal = 0, attOk = 0;
-    var days = {};
-    Object.keys(att).forEach(function(k) {
-      var e = att[k];
-      if (!e || typeof e !== "object") return;
-      attTotal += Number(e.a || 0);
-      attOk += Number(e.c || 0);
-      if (e.t) {
-        var d = new Date(Number(e.t));
-        if (!isNaN(d.getTime())) {
-          var key = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
-          days[key] = true;
-        }
-      }
-    });
-
-    var todayCount = typeof getDailyCount === "function" ? getDailyCount() : 0;
-    var todayD = new Date();
-    var todayKeyStr = todayD.getFullYear() + "-" + (todayD.getMonth() + 1) + "-" + todayD.getDate();
-    if (todayCount > 0) days[todayKeyStr] = true;
-
-    var streak = 0;
-    var cursor = new Date(todayD.getFullYear(), todayD.getMonth(), todayD.getDate());
-    if (!days[todayKeyStr]) {
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    while (true) {
-      var ck = cursor.getFullYear() + "-" + (cursor.getMonth() + 1) + "-" + cursor.getDate();
-      if (days[ck]) {
-        streak++;
-        cursor.setDate(cursor.getDate() - 1);
-      } else {
-        break;
-      }
-    }
-
-    var acc = attTotal > 0 ? Math.round((attOk * 100) / attTotal) : 0;
-
-    var savedSt = typeof getSavedStats === "function" ? getSavedStats() : { weak: 0 };
-    var dueRecall = 0;
-    if (allList.length && typeof isDue === "function") {
-      for (var i = 0; i < allList.length; i++) {
-        if (isDue(allList[i], bxMap, now)) dueRecall++;
-      }
-    }
-
-    var fixPack = typeof d100FixesGet === "function" ? d100FixesGet() : null;
-    var fixStats = typeof d100FixesStats === "function" ? d100FixesStats(fixPack) : { pend: 0 };
-    var mockCount = typeof d100HistGet === "function" ? d100HistGet().length : 0;
-    var savedAi = typeof savedAiBankGet === "function" ? savedAiBankGet().length : 0;
-
-    return {
-      totalQs: totalQs,
-      readCount: readCount,
-      todayCount: todayCount,
-      acc: acc,
-      streak: streak,
-      weak: Number(savedSt.weak || 0),
-      dueRecall: dueRecall,
-      pendingFixes: Number(fixStats.pend || 0),
-      mockCount: mockCount,
-      savedAi: savedAi
-    };
-  }
-
-  function langInfo() {
-    var prefs = typeof getPrefs === "function" ? getPrefs() : { optStyle: "hi" };
-    var cur = prefs.optStyle || "hi";
-    return {
-      cur: cur,
-      label: cur === "en" ? "EN" : "हिं"
-    };
-  }
-
-  function subjectReadCount(si) {
-    var rd = (typeof rdGet === "function" ? rdGet() : {}) || {};
-    var groups = (typeof BYG !== "undefined" && BYG && BYG[si]) || [];
-    var total = 0, read = 0;
-    for (var g = 0; g < groups.length; g++) {
-      var list = groups[g] || [];
-      total += list.length;
-      for (var q = 0; q < list.length; q++) {
-        var item = list[q];
-        if (item && rd[item.id]) read++;
-      }
-    }
-    return { read: read, total: total };
-  }
-
-  function hideHomeAndShowLegacy(fn) {
-    document.body.classList.remove("naya-home-active");
-    document.body.classList.add("naya-sub-active");
-    if (typeof fn === "function") fn();
-  }
-
-  function renderNayaHome() {
-    var layer = document.getElementById("nayaHomeLayer");
-    if (!layer) return;
-    var st = computeStats();
-    var li = langInfo();
-    var lastRead = (typeof ls !== "undefined" && ls.get) ? ls.get("p1_last_read") : null;
-    var subjects = (typeof SUBJ !== "undefined" && Array.isArray(SUBJ)) ? SUBJ : [];
-
-    var isEn = li.cur === "en";
-    var focusTitle, focusSub, ctaText, ctaKind;
-    if (st.pendingFixes > 0) {
-      focusTitle = isEn ? ("Fix " + st.pendingFixes + " mistakes") : (st.pendingFixes + " गलतियाँ सुधारें");
-      focusSub = isEn ? "Wrong questions from your last mock test" : "पिछले मॉक टेस्ट के गलत प्रश्न बाकी हैं";
-      ctaText = isEn ? "Fix now" : "अभी सुधारें";
-      ctaKind = "fixes";
-    } else if (st.dueRecall >= 5) {
-      focusTitle = isEn ? "Review due cards" : "याद कार्ड दोहराएँ";
-      focusSub = isEn ? (st.dueRecall + " cards ready to recall") : (st.dueRecall + " प्रश्न दोहराने के लिए तैयार हैं");
-      ctaText = isEn ? "Start review" : "दोहराना शुरू करें";
-      ctaKind = "recall";
-    } else {
-      var chapName = "";
-      if (lastRead && subjects[lastRead.si] && subjects[lastRead.si].G && subjects[lastRead.si].G[lastRead.gi]) {
-        var grp = subjects[lastRead.si].G[lastRead.gi];
-        chapName = cleanText((isEn && grp.en) ? grp.en : grp.n);
-      }
-      focusTitle = chapName || (isEn ? "Start with Polity" : "संविधान से शुरू करें");
-      focusSub = st.todayCount > 0
-        ? (isEn ? (st.todayCount + " today • " + st.readCount + " read") : ("आज " + st.todayCount + " प्रश्न हुए • कुल " + st.readCount + " पढ़े"))
-        : (isEn ? "One short lesson is waiting for you" : "आज का एक छोटा पाठ आपका इंतज़ार कर रहा है");
-      ctaText = isEn ? "Start reading" : "पढ़ना शुरू करें";
-      ctaKind = "read";
-    }
-
-    var h = '<div class="naya-wrap">';
-    h += '<header class="naya-top">';
-    h += '<span class="naya-brand">' + (li.cur === "en" ? "STUDY" : "स्वाध्याय") + '</span>';
-    h += '<div class="naya-top-actions">';
-    h += '<button type="button" class="naya-top-btn" data-naya-act="lang" aria-label="भाषा बदलें">' + safeEsc(li.label) + '</button>';
-    h += '<button type="button" class="naya-top-btn" data-naya-act="sync" aria-label="Sync"><span class="naya-sync-dot"></span>' + (li.cur === "en" ? "Sync" : "सिंक") + '</button>';
-    h += '</div></header>';
-
-    h += '<p class="naya-meta-line">' + (li.cur === "en" ? (st.readCount + " / " + st.totalQs + " read  •  " + st.acc + "% acc  •  " + st.streak + "d streak") : (st.readCount + " / " + st.totalQs + " पढ़े  •  सटीकता " + st.acc + "%  •  " + st.streak + " दिन लगातार")) + '</p>';
-    h += '<h1 class="naya-title">' + safeEsc(focusTitle) + '</h1>';
-    h += '<p class="naya-sub">' + safeEsc(focusSub) + '</p>';
-    h += '<button type="button" class="naya-cta" data-naya-act="cta" data-naya-kind="' + ctaKind + '">' + safeEsc(ctaText) + '</button>';
-
-    h += '<nav class="naya-index" aria-label="मुख्य सूची">';
-    h += rowHtml(isEn ? "Subjects" : "विषय", subjOpen ? (isEn ? "Hide" : "छुपाएँ") : String(subjects.length || 20), "subjects", subjOpen);
-    h += '<div class="naya-subj-list' + (subjOpen ? ' open' : '') + '">';
-    for (var i = 0; i < subjects.length; i++) {
-      var sc = subjectReadCount(i);
-      h += '<button type="button" class="naya-subj-item" data-naya-subj="' + i + '">';
-      h += '<span class="naya-subj-name">' + safeEsc(cleanText(subjects[i].n)) + '</span>';
-      h += '<span class="naya-subj-count">' + sc.read + '/' + sc.total + '</span>';
-      h += '</button>';
-    }
-    h += '</div>';
-
-    if (st.pendingFixes > 0) {
-      h += rowHtml(isEn ? "Fix Mistakes" : "गलतियाँ सुधारें", String(st.pendingFixes), "fixes", true);
-    }
-    h += rowHtml(isEn ? "Mock Test" : "मॉक परीक्षा", st.mockCount > 0 ? (isEn ? (st.mockCount + " done") : (st.mockCount + " दिए")) : (isEn ? "100 marks" : "100 अंक"), "mock", false);
-    h += rowHtml(isEn ? "Recall Cards" : "याद कार्ड", st.dueRecall > 0 ? (isEn ? (st.dueRecall + " due") : (st.dueRecall + " बाकी")) : (isEn ? "All clear" : "सब याद"), "recall", false);
-    h += rowHtml(isEn ? "Weak Questions" : "कमज़ोर प्रश्न", st.weak > 0 ? String(st.weak) : "", "weak", false);
-    h += rowHtml(isEn ? "Custom Test" : "अपना टेस्ट", "", "custom", false);
-    h += rowHtml(isEn ? "Search" : "खोजें", "", "search", false);
-    h += rowHtml(isEn ? "AI Tutor" : "AI गुरु", "", "ai", false);
-    h += '</nav>';
-
-    if (st.savedAi > 0) {
-      h += '<button type="button" class="naya-saved-ai" data-naya-act="savedai"><span>सहेजे गए AI प्रश्न</span><span class="naya-saved-ai-num">' + st.savedAi + '</span></button>';
-    }
-    h += '</div>';
-
-    layer.innerHTML = h;
-    bindEvents(layer);
-  }
-
-  function rowHtml(title, meta, act, accent) {
-    return '<button type="button" class="naya-row" data-naya-act="' + act + '">'
-      + '<span class="naya-row-title">' + safeEsc(title) + '</span>'
-      + '<span class="naya-row-right">'
-      + (meta ? '<span class="naya-row-meta' + (accent ? ' accent' : '') + '">' + safeEsc(meta) + '</span>' : '')
-      + '<span class="naya-row-arrow">→</span>'
-      + '</span></button>';
-  }
-
-  function bindEvents(layer) {
-    layer.querySelectorAll("[data-naya-act]").forEach(function(el) {
-      el.addEventListener("click", function() {
-        var act = el.getAttribute("data-naya-act");
-        if (act === "lang") {
-          var cur = langInfo().cur;
-          if (typeof setPref === "function") setPref("optStyle", cur === "en" ? "hi" : "en");
-          renderNayaHome();
-        } else if (act === "sync") {
-          if (typeof window.openCloudModal === "function") window.openCloudModal();
-        } else if (act === "subjects") {
-          subjOpen = !subjOpen;
-          renderNayaHome();
-        } else if (act === "fixes") {
-          hideHomeAndShowLegacy(function() { if (typeof diag100FixesUI === "function") diag100FixesUI(); });
-        } else if (act === "mock") {
-          hideHomeAndShowLegacy(function() { if (typeof diag100SetupUI === "function") diag100SetupUI(); });
-        } else if (act === "recall") {
-          hideHomeAndShowLegacy(function() { if (typeof recallDue === "function") recallDue(); });
-        } else if (act === "weak") {
-          hideHomeAndShowLegacy(function() { if (typeof weakGlobalUI === "function") weakGlobalUI(); });
-        } else if (act === "custom") {
-          hideHomeAndShowLegacy(function() { if (typeof customFilterUI === "function") customFilterUI(); });
-        } else if (act === "search") {
-          hideHomeAndShowLegacy(function() { if (typeof searchUI === "function") searchUI(); });
-        } else if (act === "ai") {
-          hideHomeAndShowLegacy(function() { if (typeof aiCoachUI === "function") aiCoachUI(); });
-        } else if (act === "savedai") {
-          hideHomeAndShowLegacy(function() { if (typeof launchSavedAiBankQuiz === "function") launchSavedAiBankQuiz(); });
-        } else if (act === "cta") {
-          var kind = el.getAttribute("data-naya-kind");
-          if (kind === "fixes") {
-            hideHomeAndShowLegacy(function() { if (typeof diag100FixesUI === "function") diag100FixesUI(); });
-          } else if (kind === "recall") {
-            hideHomeAndShowLegacy(function() { if (typeof recallDue === "function") recallDue(); });
-          } else {
-            hideHomeAndShowLegacy(function() {
-              var last = (typeof ls !== "undefined" && ls.get) ? ls.get("p1_last_read") : null;
-              var si = (last && Number.isInteger(last.si)) ? last.si : 0;
-              var gi = (last && Number.isInteger(last.gi)) ? last.gi : 0;
-              if (typeof readChapter === "function") readChapter(si, gi);
-              else if (typeof openSubjectRead === "function") openSubjectRead(si);
-            });
-          }
-        }
-      });
-    });
-
-    layer.querySelectorAll("[data-naya-subj]").forEach(function(el) {
-      el.addEventListener("click", function() {
-        var si = Number(el.getAttribute("data-naya-subj"));
-        hideHomeAndShowLegacy(function() {
-          if (typeof openSubjectRead === "function") openSubjectRead(si);
-        });
-      });
-    });
-  }
-
-  window.__nayaOpenHome = function() {
-    if (origHome) {
-      try { origHome(); } catch (e) {}
-    }
-    document.body.classList.remove("naya-sub-active");
-    document.body.classList.add("naya-home-active");
-    renderNayaHome();
-  };
-
-  if (origHome) {
-    window.home = function() {
-      var res = origHome.apply(this, arguments);
-      document.body.classList.remove("naya-sub-active");
-      document.body.classList.add("naya-home-active");
-      renderNayaHome();
-      return res;
-    };
-  }
-
-  // Wrap legacy navigation entry points so the floating return pill appears automatically
-  ["readPickSubject","openSubjectRead","readChapter","diag100SetupUI","diag100FixesUI","recallDue","weakGlobalUI","customFilterUI","searchUI","aiCoachUI"].forEach(function(fnName) {
-    var orig = window[fnName];
-    if (typeof orig === "function") {
-      window[fnName] = function() {
-        document.body.classList.remove("naya-home-active");
-        document.body.classList.add("naya-sub-active");
-        return orig.apply(this, arguments);
-      };
-    }
-  });
-
-  // Launch straight into the new Saffron Editorial Home screen
-  window.__nayaOpenHome();
+<script>
+(function(){
+const oHome=home,oQuiz=showQuiz,oTab=setTabUI,oPick=pickOpt,oFin=finishQuiz;
+const off=()=>document.body.classList.remove('dA-quiz','dA-home-on');
+const day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toDateString()};
+const streak=()=>{const s=ls.get('p1_streak');return s&&(s.d===day(0)||s.d===day(1))?s.n:0};
+setTabUI=function(t){off();oTab(t)};
+finishQuiz=function(){off();return oFin()};
+pickOpt=function(k){const first=!answered;oPick(k);if(first){const s=ls.get('p1_streak');if(!s||s.d!==day(0))ls.set('p1_streak',{d:day(0),n:streak()+1})}};
+window.dASubj=function(v){CUR_SUBJ=+v;ls.set('p1_subj',CUR_SUBJ);home()};
+showQuiz=function(){
+  const r=oQuiz();
+  const opts=[...document.querySelectorAll('#app .opt')];
+  if(!pool[cur]||!opts.length)return r;
+  document.body.classList.add('dA-quiz');
+  const grid=document.createElement('div');grid.className='dA-grid';
+  opts[0].before(grid);
+  opts.forEach(o=>{o.innerHTML=o.innerHTML.replace(/^[^.<]{1,3}\.\s/,'');grid.appendChild(o)});
+  const n=Math.floor(cur/pool.length*10);
+  $('app').insertAdjacentHTML('afterbegin','<div class="dA-seg">'+Array.from({length:10},(_,i)=>'<i'+(i<=n?' class="on"':'')+'></i>').join('')+'</div>');
+  return r;
+};
+renderCurrent();
 })();
 </script>
-<style id="naya-multi-theme-css">
-  :root[data-naya-style="cobalt"][data-naya-mode="dark"] {
-    --naya-bg: #0B1020; --naya-surface: #131B31; --naya-surface-hover: #1B2746;
-    --naya-line: #233052; --naya-ink: #F3F6FC; --naya-muted: #9EAAC4; --naya-faint: #6B7998;
-    --naya-saffron: #4D8DFF; --naya-saffron-ink: #061229; --naya-sage: #22C58B; --naya-danger: #F06464;
-    --naya-radius: 20px; --naya-btn-radius: 28px;
-  }
-  :root[data-naya-style="cobalt"][data-naya-mode="light"] {
-    --naya-bg: #F6F8FC; --naya-surface: #FFFFFF; --naya-surface-hover: #EAF0FA;
-    --naya-line: #DCE3F0; --naya-ink: #101828; --naya-muted: #4E5B74; --naya-faint: #7B879F;
-    --naya-saffron: #2563EB; --naya-saffron-ink: #FFFFFF; --naya-sage: #0D9F6E; --naya-danger: #DC2626;
-    --naya-radius: 20px; --naya-btn-radius: 28px;
-  }
-  :root[data-naya-style="emerald"][data-naya-mode="dark"] {
-    --naya-bg: #0E1512; --naya-surface: #16201B; --naya-surface-hover: #1F2E27;
-    --naya-line: #263830; --naya-ink: #F0F4F1; --naya-muted: #9EB0A6; --naya-faint: #697C72;
-    --naya-saffron: #34D399; --naya-saffron-ink: #062118; --naya-sage: #4ADE80; --naya-danger: #E06C65;
-    --naya-radius: 24px; --naya-btn-radius: 18px;
-  }
-  :root[data-naya-style="emerald"][data-naya-mode="light"] {
-    --naya-bg: #F3F7F4; --naya-surface: #FFFFFF; --naya-surface-hover: #E5EFE9;
-    --naya-line: #D2E0D7; --naya-ink: #13201A; --naya-muted: #4C6055; --naya-faint: #74887D;
-    --naya-saffron: #059669; --naya-saffron-ink: #FFFFFF; --naya-sage: #16A34A; --naya-danger: #DC2626;
-    --naya-radius: 24px; --naya-btn-radius: 18px;
-  }
-  :root[data-naya-style="obsidian"][data-naya-mode="dark"] {
-    --naya-bg: #000000; --naya-surface: #101010; --naya-surface-hover: #1D1D1D;
-    --naya-line: #262626; --naya-ink: #FFFFFF; --naya-muted: #A3A3A3; --naya-faint: #737373;
-    --naya-saffron: #C6F432; --naya-saffron-ink: #0A0F00; --naya-sage: #4ADE80; --naya-danger: #FF5A5F;
-    --naya-radius: 4px; --naya-btn-radius: 8px;
-  }
-  :root[data-naya-style="obsidian"][data-naya-mode="light"] {
-    --naya-bg: #FFFFFF; --naya-surface: #F4F4F5; --naya-surface-hover: #E4E4E7;
-    --naya-line: #D4D4D8; --naya-ink: #09090B; --naya-muted: #52525B; --naya-faint: #71717A;
-    --naya-saffron: #111111; --naya-saffron-ink: #C6F432; --naya-sage: #15803D; --naya-danger: #DC2626;
-    --naya-radius: 4px; --naya-btn-radius: 8px;
-  }
-  #nayaHomeLayer, body.naya-home-active, body.naya-sub-active {
-    background: var(--naya-bg) !important;
-    color: var(--naya-ink) !important;
-  }
-  #nayaHomeLayer .naya-cta {
-    border-radius: var(--naya-btn-radius, 28px) !important;
-  }
-  #nayaHomeLayer .naya-row {
-    border-color: var(--naya-line) !important;
-  }
-  #nayaThemeDock {
-    position: fixed;
-    right: 14px;
-    bottom: 18px;
-    z-index: 9600;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    background: var(--naya-surface);
-    border: 1px solid var(--naya-line);
-    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
-  }
-  #nayaThemeDock button {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    width: 30px;
-    height: 30px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    color: var(--naya-ink);
-    font-size: 13px;
-    font-weight: 700;
-  }
-  #nayaThemeDock .naya-dot {
-    width: 12px;
-    height: 12px;
-    border-radius: 999px;
-    display: block;
-    transition: transform .15s ease;
-  }
-  #nayaThemeDock button.active .naya-dot {
-    width: 16px;
-    height: 16px;
-    outline: 2px solid var(--naya-ink);
-    outline-offset: 2px;
-  }
-  #nayaThemeDock .naya-sep {
-    width: 1px;
-    height: 16px;
-    background: var(--naya-line);
-  }
-</style><script id="naya-multi-theme-js">
-(function() {
-  var STYLES = [
-    { id: "cobalt", color: "#4D8DFF", title: "Midnight Cobalt" },
-    { id: "emerald", color: "#34D399", title: "Emerald Slate" },
-    { id: "obsidian", color: "#C6F432", title: "Obsidian Mono" }
-  ];
-  function getPrefsSafe() {
-    try { return typeof getPrefs === "function" ? (getPrefs() || {}) : {}; } catch (e) { return {}; }
-  }
-  function savePrefSafe(k, v) {
-    try {
-      if (typeof setPref === "function") { setPref(k, v); return; }
-      var raw = localStorage.getItem("p1_prefs");
-      var obj = raw ? JSON.parse(raw) : {};
-      obj[k] = v;
-      localStorage.setItem("p1_prefs", JSON.stringify(obj));
-    } catch (e) {}
-  }
-  var prefs = getPrefsSafe();
-  var curStyle = (prefs.designStyle === "emerald" || prefs.designStyle === "obsidian") ? prefs.designStyle : "cobalt";
-  var curMode = (prefs.themeMode === "light") ? "light" : "dark";
-
-  function applyTheme() {
-    var root = document.documentElement;
-    root.setAttribute("data-naya-style", curStyle);
-    root.setAttribute("data-naya-mode", curMode);
-    var dock = document.getElementById("nayaThemeDock");
-    if (dock) {
-      STYLES.forEach(function(st) {
-        var b = dock.querySelector('[data-style="' + st.id + '"]');
-        if (b) b.classList.toggle("active", st.id === curStyle);
-      });
-      var mb = dock.querySelector('[data-mode-toggle="1"]');
-      if (mb) mb.textContent = curMode === "dark" ? "☀" : "☾";
-    }
-  }
-
-  function ensureDock() {
-    if (document.getElementById("nayaThemeDock")) return;
-    var dock = document.createElement("div");
-    dock.id = "nayaThemeDock";
-    dock.setAttribute("aria-label", "Theme switcher");
-    STYLES.forEach(function(st) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.title = st.title;
-      btn.setAttribute("data-style", st.id);
-      btn.innerHTML = '<span class="naya-dot" style="background:' + st.color + '"></span>';
-      btn.addEventListener("click", function() {
-        curStyle = st.id;
-        savePrefSafe("designStyle", curStyle);
-        applyTheme();
-      });
-      dock.appendChild(btn);
-    });
-    var sep = document.createElement("span");
-    sep.className = "naya-sep";
-    dock.appendChild(sep);
-    var modeBtn = document.createElement("button");
-    modeBtn.type = "button";
-    modeBtn.title = "Dark / Light";
-    modeBtn.setAttribute("data-mode-toggle", "1");
-    modeBtn.addEventListener("click", function() {
-      curMode = curMode === "dark" ? "light" : "dark";
-      savePrefSafe("themeMode", curMode);
-      applyTheme();
-    });
-    dock.appendChild(modeBtn);
-    document.body.appendChild(dock);
-  }
-
-  applyTheme();
-  ensureDock();
-  applyTheme();
+<style id="designA-all">
+html,html[data-theme]{--bg:#1c0b3a;--bg2:#241447;--card:#291a4f;--opt:#35265e;--text:#fff;--muted:#c9c2e6;--border:#47376f;--accent:#9d7df0;--accent2:#ef476f;--ok:#06d6a0;--bad:#ff5c7a;--ai:#ffd166;--okbg:#0b4a45;--badbg:#5a1838;--aibg:#43304a;--sh:none}
+html body,body.dA-home-on{background:#1c0b3a}
+html body .card,html body .sec,html body .pillbtn,html body details.gp,html body .subj-row,html body .modal-sheet{border-radius:24px}
+html body .btn,html body .daychip,html body .navtabs button{border-radius:999px}
+html body .btn:not(.ghost):not(.ok):not(.warn):not(.danger){background:#fff;color:#1c0b3a;box-shadow:none}
+html body .navtabs button.on{background:#ffd166;color:#3d2a00;box-shadow:none}
+html body .q{text-align:center;font-size:1.4rem}
+html body .opt,html body .d100-opt{border:0;border-radius:24px;min-height:76px;color:#fff;font-weight:700}
+html body :is(.opt,.d100-opt):nth-of-type(4n+1),html body .subj-row:nth-of-type(4n+1){background:#ef476f}
+html body :is(.opt,.d100-opt):nth-of-type(4n+2),html body .subj-row:nth-of-type(4n+2){background:#118ab2}
+html body :is(.opt,.d100-opt):nth-of-type(4n+3),html body .subj-row:nth-of-type(4n+3){background:#c96a12}
+html body :is(.opt,.d100-opt):nth-of-type(4n),html body .subj-row:nth-of-type(4n){background:#7b5cd6}
+html body .subj-row{color:#fff;border:0}
+html body .subj-row :is(.meta,.meta span,b,small){color:#fff}
+html body :is(.opt,.d100-opt):is(.ok,.correct){background:#078c69;outline:4px solid #6fffd2}
+html body :is(.opt,.d100-opt):is(.bad,.wrong){background:#b4233f;outline:4px solid #ff9aab}
+html body .d100-opt.sel{outline:4px solid #fff}
+</style>
+<button id="safarBtn" onclick="safarOpen()" style="position:fixed;left:12px;bottom:82px;z-index:25;border:0;border-radius:99px;padding:12px 16px;background:#ffd166;color:#3d2a00;font-weight:800">🗺️ मेरा सफ़र</button>
+<iframe id="safar" title="मेरा सफ़र" style="position:fixed;inset:0;width:100%;height:100%;border:0;z-index:120;background:#1c0b3a;display:none"></iframe>
+<script>
+(function(){
+const full=q=>[q.p,q.o,q.e||'',q.d||'',q.x||'',EN[qid(q)]||0];
+function walk(x,out){if(x&&typeof x==='object'){if('p' in x&&Array.isArray(x.o)){if(x.o.length===4&&!x.img)out.push(full(x))}else Object.values(x).forEach(v=>walk(v,out))}return out}
+const D=[];
+SUBJ.forEach(u=>{const G=u.G.map((g,i)=>({n:g.n,d:u.isComp?u.n:/विज्ञान/.test(u.n)?(g.n.startsWith('भौतिकी')?'भौतिकी':g.n.startsWith('रसायन')?'रसायन विज्ञान':'जीव विज्ञान'):/इतिहास/.test(u.n)?(i<10?'प्राचीन इतिहास':i<16?'मध्यकालीन इतिहास':'आधुनिक इतिहास'):'',q:walk(g,[])})).filter(g=>g.q.length);if(!G.length)return;
+  if(!u.isComp)return D.push({n:u.n,G});
+  const c=D.find(d=>d.n==='💻 कंप्यूटर');c?c.G.push(...G):D.push({n:'💻 कंप्यूटर',G})});
+const SPLIT={"विटामिन ('फंक' 1912), पेलाग्रा 3D, विटामिन D2/D3, कोलेजन (रामचंद्रन) तथा प्रकाश संश्लेषण (RuBisCO, C3/C4, पोषक) में कौन-सा सही है?":[["'विटामिन' शब्द 1912 में किसने दिया?",["कैसिमिर फंक","हॉपकिन्स","लुई पाश्चर","मेंडल"],"सही उत्तर: कैसिमिर फंक","","",0],["पेलाग्रा किस विटामिन की कमी से होता है?",["B3 (नियासिन)","B1 (थायमिन)","B12","C"],"सही उत्तर: B3 (नियासिन)","","",0],["कोलेजन की त्रि-पेचदार संरचना किसने बताई?",["जी.एन. रामचंद्रन","हरगोविंद खुराना","सी.वी. रमन","वॉटसन"],"सही उत्तर: जी.एन. रामचंद्रन","","",0],["पृथ्वी पर सबसे प्रचुर एंजाइम कौन-सा माना जाता है?",["RuBisCO","एमाइलेज़","पेप्सिन","कैटालेज़"],"सही उत्तर: RuBisCO","","",0]],"कोशिका सिद्धांत, झिल्ली परिवहन (विसरण-परासरण व सक्रिय परिवहन) और कोशिका भित्ति के बारे में कौन-सा कथन सही है?":[["'ओम्निस सेलुला ई सेलुला' का कथन किसने दिया?",["विर्चो","श्लाइडन","श्वान","रॉबर्ट हुक"],"सही उत्तर: विर्चो","","",0],["अल्पपरासरी (hypotonic) घोल में रखी कोशिका का क्या होता है?",["फूलती है","सिकुड़ती है","कोई बदलाव नहीं","DNA दोगुना होता है"],"सही उत्तर: फूलती है","","",0],["कवक की कोशिका भित्ति मुख्यतः किससे बनी होती है?",["काइटिन","सेल्युलोज़","पेप्टिडोग्लाइकन","लिग्निन"],"सही उत्तर: काइटिन","","",0]],"DNA संरचना, मानव जीनोम परियोजना (1990–2003), ΦX174 फेज तथा CRISPR-Cas9 के बारे में कौन-सा कथन सही है?":[["DNA की खोज 1869 में किसने की?",["फ्रेडरिक मिशर","वॉटसन","क्रिक","मेंडल"],"सही उत्तर: फ्रेडरिक मिशर","","",0],["DNA की शर्करा-फॉस्फेट रीढ़ में कौन-सा बंध होता है?",["फॉस्फोडाइएस्टर","पेप्टाइड","ग्लाइकोसिडिक","हाइड्रोजन"],"सही उत्तर: फॉस्फोडाइएस्टर","","",0],["CRISPR-Cas9 जीन-संपादन तकनीक (2012) से कौन जुड़ी हैं?",["डौडना और शारपेंतिए","वॉटसन और क्रिक","खुराना और निरेनबर्ग","विल्मट और कैंपबेल"],"सही उत्तर: डौडना और शारपेंतिए","","",0]],"केंद्रक (1831), सूत्रकणिका (1857), ER, गॉल्जी (1898), पेरोक्सिसोम व लवक के विशिष्ट कार्यों में कौन-सा युग्म सही है?":[["यकृत में दवाओं का विषहरण मुख्यतः कौन-सा कोशिकांग करता है?",["चिकनी ER","राइबोसोम","सेंट्रोसोम","खुरदरी ER"],"सही उत्तर: चिकनी ER","","",0],["H₂O₂ को तोड़ने वाला कैटालेज़ किसमें पाया जाता है?",["पेरोक्सिसोम","राइबोसोम","गॉल्जीकाय","केंद्रिका"],"सही उत्तर: पेरोक्सिसोम","","",0],["क्लोरोफिल के केंद्र में कौन-सा आयन होता है?",["Mg²⁺","Fe²⁺","Ca²⁺","Zn²⁺"],"सही उत्तर: Mg²⁺","","",0]],"कोशिका विभाजन (समसूत्री बनाम अर्धसूत्री), स्टेम कोशिका (1998), तारककाय (9+0/9+2) व DNA प्रतिकृति के 5 एंजाइमों में कौन-सा सही है?":[["कोशिका चक्र की किस अवस्था में DNA प्रतिकृति होती है?",["S अवस्था","G1 अवस्था","G2 अवस्था","M अवस्था"],"सही उत्तर: S अवस्था","","",0],["प्रतिकृति के समय DNA की दोनों लड़ियों को कौन अलग करता है?",["हेलीकेज़","लाइगेज़","प्राइमेज़","पेप्सिन"],"सही उत्तर: हेलीकेज़","","",0],["RNA से पूरक DNA कौन-सा एंजाइम बनाता है?",["रिवर्स ट्रांसक्रिप्टेस","DNA लाइगेज़","टोपोइज़ोमेरेज़","RNA पॉलीमरेज़"],"सही उत्तर: रिवर्स ट्रांसक्रिप्टेस","","",0]],"पादप विभज्योतक, सरल-जटिल स्थायी ऊतक तथा वाष्पोत्सर्जन बनाम बिन्दुस्रावण (Guttation) में कौन-सा कथन सही है?":[["जलीय पौधों को तैरने में कौन-सा ऊतक मदद करता है?",["एरेनकाइमा","कोलेनकाइमा","क्लोरेनकाइमा","स्क्लेरेनकाइमा"],"सही उत्तर: एरेनकाइमा","","",0],["जाइलम का एकमात्र जीवित घटक कौन-सा है?",["जाइलम मृदूतक","वाहिनिका","वाहिका","जाइलम रेशे"],"सही उत्तर: जाइलम मृदूतक","","",0]],"जंतु ऊतक (उपकला, पेशी, संयोजी, तंत्रिका), रक्त (RBC/WBC/प्लेटलेट्स) व न्यूरॉन के संदर्भ में कौन-सा कथन सही है?":[["पेशी को हड्डी से कौन जोड़ता है?",["कंडरा (Tendon)","स्नायुबंध (Ligament)","उपास्थि","वसा ऊतक"],"सही उत्तर: कंडरा (Tendon)","","",0],["संक्रमण होने पर सबसे पहले कौन-सी एंटीबॉडी बनती है?",["IgM","IgG","IgA","IgE"],"सही उत्तर: IgM","","",0]],"वर्गीकरण प्रणालियों, प्रोटिस्टा, कवक (लाइकेन) और पादप जगत के 5 प्रभागों के बारे में कौन-सा कथन सही है?":[["पाँच-जगत वर्गीकरण किसने दिया?",["व्हिटेकर","लिनियस","हेकेल","कार्ल वोज़"],"सही उत्तर: व्हिटेकर","","",0],["'पादप जगत के उभयचर' किसे कहते हैं?",["ब्रायोफाइटा","टेरिडोफाइटा","शैवाल","अनावृतबीजी"],"सही उत्तर: ब्रायोफाइटा","","",0],["तीन-डोमेन वर्गीकरण (1990) किसने दिया?",["कार्ल वोज़","व्हिटेकर","हेकेल","कोपलैंड"],"सही उत्तर: कार्ल वोज़","","",0]],"जंतु जगत के फाइलम क्रम ('PC² PA³ MEC'), विशेष उत्सर्जन अंगों व कशेरुकी वर्गों के संदर्भ में कौन-सा कथन सही है?":[["ज्वाला कोशिकाएँ किस संघ में पाई जाती हैं?",["प्लेटीहेल्मिन्थीज़","पोरीफेरा","एनेलिडा","मोलस्का"],"सही उत्तर: प्लेटीहेल्मिन्थीज़","","",0],["कोएनोसाइट किस संघ की पहचान हैं?",["पोरीफेरा","निडारिया","टीनोफोरा","आर्थ्रोपोडा"],"सही उत्तर: पोरीफेरा","","",0],["सबसे बड़ा जंतु संघ कौन-सा है?",["आर्थ्रोपोडा","मोलस्का","कॉर्डेटा","एनेलिडा"],"सही उत्तर: आर्थ्रोपोडा","","",0]],"मानव मस्तिष्क के भागों, झिल्लियों (मेनिन्जेस), पालियों (Lobes) तथा स्वायत्त तंत्रिका तंत्र के संदर्भ में कौन-सा कथन सही है?":[["मस्तिष्क का 'रिले स्टेशन' किसे कहते हैं?",["थैलेमस","हाइपोथैलेमस","मेडुला","अनुमस्तिष्क"],"सही उत्तर: थैलेमस","","",0],["शरीर का संतुलन मुख्यतः कौन बनाए रखता है?",["अनुमस्तिष्क","प्रमस्तिष्क","मेडुला","थैलेमस"],"सही उत्तर: अनुमस्तिष्क","","",0],["मस्तिष्क की सबसे बाहरी झिल्ली कौन-सी है?",["ड्यूरा मेटर","पिया मेटर","एरेक्नॉइड","प्लूरा"],"सही उत्तर: ड्यूरा मेटर","","",0]],"मस्तिष्क विकारों एवं तंत्रिका आवेग संचरण के संदर्भ में कौन-सा कथन सही है?":[["पार्किंसंस रोग में किसे बनाने वाले न्यूरॉन नष्ट होते हैं?",["डोपामाइन","इंसुलिन","थायरॉक्सिन","मेलाटोनिन"],"सही उत्तर: डोपामाइन","","",0],["तंत्रिका आवेग में मुख्यतः कौन-से आयन भाग लेते हैं?",["Na⁺ और K⁺","Fe²⁺ और Zn²⁺","Mg²⁺ और Cu²⁺","I⁻ और F⁻"],"सही उत्तर: Na⁺ और K⁺","","",0]],"मानव अंतःस्रावी ग्रंथियों, प्रमुख हार्मोनों (सीक्रेटिन, मेलाटोनिन, PTH, घ्रेलिन, ANF) व संबंधित रोगों में कौन-सा कथन सही है?":[["सबसे पहले खोजा गया हार्मोन कौन-सा था?",["सीक्रेटिन","इंसुलिन","एड्रेनालिन","थायरॉक्सिन"],"सही उत्तर: सीक्रेटिन","","",0],["पीनियल ग्रंथि कौन-सा हार्मोन बनाती है?",["मेलाटोनिन","मेलेनिन","घ्रेलिन","ऑक्सीटोसिन"],"सही उत्तर: मेलाटोनिन","","",0],["'भूख हार्मोन' किसे कहते हैं?",["घ्रेलिन","लेप्टिन","इंसुलिन","ग्लूकागन"],"सही उत्तर: घ्रेलिन","","",0]],"5 पादप हार्मोन, पादप अनुवर्तन गतियाँ, क्रेस्कोग्राफ (जे.सी. बोस 1919) तथा सोया-हेलियो/हैलोफाइट्स में कौन-सा कथन सही है?":[["फल पकाने वाला गैसीय पादप हार्मोन कौन-सा है?",["एथिलीन","ऑक्सिन","साइटोकाइनिन","जिबरेलिन"],"सही उत्तर: एथिलीन","","",0],["कोशिका विभाजन को बढ़ावा देने वाला पादप हार्मोन कौन-सा है?",["साइटोकाइनिन","एब्सिसिक अम्ल","एथिलीन","फ्लोरिजन"],"सही उत्तर: साइटोकाइनिन","","",0],["क्रेस्कोग्राफ किसने बनाया?",["जे.सी. बोस","सी.वी. रमन","मेघनाद साहा","बीरबल साहनी"],"सही उत्तर: जे.सी. बोस","","",0]],"अलैंगिक प्रजनन (विखंडन, बडिंग, पुनर्जनन, कायिक प्रवर्धन, ऊतक संवर्धन) व पौधों में लैंगिक प्रजनन में कौन-सा युग्म सही है?":[["ब्रायोफिलम में कायिक प्रवर्धन किस भाग से होता है?",["पत्ती","जड़","तना कंद","बीज"],"सही उत्तर: पत्ती","","",0],["हाइड्रा और यीस्ट में अलैंगिक प्रजनन किस विधि से होता है?",["मुकुलन","बहुविखंडन","बीजाणु","द्विनिषेचन"],"सही उत्तर: मुकुलन","","",0]],"मानव प्रजनन, गर्भनाल व्हार्टन जेली, HPV, रजोनिवृत्ति, अनिषेकजनन व कृषि संस्कृतियों के संदर्भ में कौन-सा कथन सही है?":[["मनुष्य में निषेचन सामान्यतः कहाँ होता है?",["फैलोपियन ट्यूब का एम्पुला","गर्भाशय","अंडाशय","योनि"],"सही उत्तर: फैलोपियन ट्यूब का एम्पुला","","",0],["गर्भनाल में ऑक्सीजन युक्त रक्त भ्रूण तक कौन ले जाता है?",["नाभि शिरा (umbilical vein)","नाभि धमनी (umbilical artery)","फुफ्फुस धमनी","महाधमनी"],"सही उत्तर: नाभि शिरा (umbilical vein)","","",0],["गर्भाशय ग्रीवा कैंसर से कौन-सा वायरस जुड़ा है?",["HPV","HIV","हेपेटाइटिस A","रेबीज़"],"सही उत्तर: HPV","","",0]],"मानव पाचन तंत्र के अंगों, एंजाइमों, पित्त व यकृत (कुपफर/हेपेटोसाइट) कोशिकाओं के संदर्भ में कौन-सा कथन सही है?":[["पित्त रस के बारे में सही क्या है?",["इसमें पाचक एंजाइम नहीं होते","इसमें पेप्सिन होता है","यह अम्लीय होता है","इसे अग्नाशय बनाता है"],"सही उत्तर: इसमें पाचक एंजाइम नहीं होते","","",0],["यकृत की भक्षक कोशिकाएँ क्या कहलाती हैं?",["कुफ़्फ़र कोशिकाएँ","गॉब्लेट कोशिकाएँ","श्वान कोशिकाएँ","बीटा कोशिकाएँ"],"सही उत्तर: कुफ़्फ़र कोशिकाएँ","","",0],["मानव शरीर की सबसे बड़ी ग्रंथि कौन-सी है?",["यकृत","अग्नाशय","थायरॉयड","पिट्यूटरी"],"सही उत्तर: यकृत","","",0]],"श्वसन प्रणाली, रंध्र-बिन्दुस्रावण, श्वसन गैसों के %, 38 बनाम 2 ATP, क्रेब्स-ETC व स्पाइरोमीटर में कौन-सा कथन सही है?":[["क्रेब्स चक्र कोशिका में कहाँ होता है?",["माइटोकॉन्ड्रिया के मैट्रिक्स में","कोशिकाद्रव्य में","केंद्रक में","गॉल्जीकाय में"],"सही उत्तर: माइटोकॉन्ड्रिया के मैट्रिक्स में","","",0],["इलेक्ट्रॉन परिवहन तंत्र में अंतिम इलेक्ट्रॉन ग्राही कौन है?",["ऑक्सीजन","कार्बन डाइऑक्साइड","NADH","जल"],"सही उत्तर: ऑक्सीजन","","",0],["फेफड़ों का आयतन मापने वाला यंत्र कौन-सा है?",["स्पाइरोमीटर","स्फिग्मोमैनोमीटर","स्टेथोस्कोप","मैनोमीटर"],"सही उत्तर: स्पाइरोमीटर","","",0]],"मानव हृदय, रक्तचाप (120/80), पेसमेकर (1950), रक्त कणिकाओं और रक्त समूहों (ABO/बॉम्बे ग्रुप) में कौन-सा कथन सही है?":[["ABO रक्त समूह की खोज किसने की?",["कार्ल लैंडस्टीनर","विलियम हार्वे","एडवर्ड जेनर","रॉबर्ट कोच"],"सही उत्तर: कार्ल लैंडस्टीनर","","",0],["सार्वभौमिक रक्तदाता समूह कौन-सा है?",["O⁻","AB⁺","A⁺","B⁻"],"सही उत्तर: O⁻","","",0],["हृदय का प्राकृतिक पेसमेकर कौन-सा है?",["SA नोड","AV नोड","हिज़ का बंडल","पर्किंजे तंतु"],"सही उत्तर: SA नोड","","",0]],"उत्सर्जन तंत्र (किडनी-नेफ्रॉन-हेनले लूप), डायलिसिस, मूत्र गुण व अमोनोटेलिक/यूरियोटेलिक/यूरिकोटेलिक में कौन-सा सही है?":[["वृक्क की क्रियात्मक इकाई क्या है?",["नेफ्रॉन","न्यूरॉन","एल्वियोलस","विलाई"],"सही उत्तर: नेफ्रॉन","","",0],["मूत्र का पीला रंग मुख्यतः किससे होता है?",["यूरोक्रोम","बिलीवर्डिन","हीमोग्लोबिन","मेलेनिन"],"सही उत्तर: यूरोक्रोम","","",0],["गुर्दे की पथरी सामान्यतः किसकी बनी होती है?",["कैल्शियम ऑक्सालेट","सोडियम क्लोराइड","कैल्शियम फ्लोराइड","पोटैशियम नाइट्रेट"],"सही उत्तर: कैल्शियम ऑक्सालेट","","",0]],"विषाणु ('Dr. MISHRA BEST MP'), जीवाणु ('TWo GoL PoTATo CHiPs Di') रोग व ग्राम स्टेनिंग के बारे में कौन-सा कथन सही है?":[["भारत का पहला स्वदेशी हेपेटाइटिस-A टीका कौन-सा है?",["हैविश्योर (Havisure)","कोवैक्सिन","सर्वावैक","रोटावैक"],"सही उत्तर: हैविश्योर (Havisure)","","",0],["प्लेग किस जीवाणु से होता है?",["यर्सिनिया पेस्टिस","विब्रियो कॉलेरी","साल्मोनेला टाइफी","क्लोस्ट्रिडियम टिटेनी"],"सही उत्तर: यर्सिनिया पेस्टिस","","",0],["ग्राम-पॉज़िटिव जीवाणु स्टेनिंग के बाद किस रंग के दिखते हैं?",["बैंगनी","गुलाबी","हरा","पीला"],"सही उत्तर: बैंगनी","","",0]],"फफूंदी ('BARSA'), आनुवंशिक विकार (डाउन/टर्नर/क्लाइनफेल्टर/पटाऊ/CMT), भारी धातु विषाक्तता व पादप-प्रायन रोग में कौन-सा सही है?":[["क्लाइनफेल्टर सिंड्रोम में गुणसूत्र संरचना क्या होती है?",["XXY","XO","XYY","XXX"],"सही उत्तर: XXY","","",0],["इटाई-इटाई रोग किस धातु से होता है?",["कैडमियम","पारा","सीसा","आर्सेनिक"],"सही उत्तर: कैडमियम","","",0],["ब्लू बेबी सिंड्रोम किसकी अधिकता से होता है?",["नाइट्रेट","फ्लोराइड","फॉस्फेट","सल्फेट"],"सही उत्तर: नाइट्रेट","","",0]],"कार्बोहाइड्रेट (GI, एमाइलोपेक्टिन), वसा, प्रोटीन (0.8 g/kg), 9 आवश्यक अमीनो अम्ल व कुपोषण रोगों में कौन-सा कथन सही है?":[["1 ग्राम वसा से लगभग कितनी ऊर्जा मिलती है?",["9 kcal","4 kcal","7 kcal","2 kcal"],"सही उत्तर: 9 kcal","","",0],["प्रोटीन की कमी से होने वाला रोग मुख्यतः कौन-सा है?",["क्वाशीओरकोर","स्कर्वी","रिकेट्स","बेरीबेरी"],"सही उत्तर: क्वाशीओरकोर","","",0]],"ग्रेगर मेंडल के मटर (पिसम सैटिवम) प्रयोग, 3 नियमों, समजात-समरूप अंग व विविध आनुवंशिक शब्दों में कौन-सा कथन सही है?":[["मेंडल के एकसंकर क्रॉस की F2 पीढ़ी का जीनोटाइप अनुपात क्या है?",["1:2:1","3:1","9:3:3:1","1:1"],"सही उत्तर: 1:2:1","","",0],["द्विसंकर क्रॉस की F2 पीढ़ी का फीनोटाइप अनुपात क्या है?",["9:3:3:1","1:2:1","3:1","1:1:1:1"],"सही उत्तर: 9:3:3:1","","",0],["एक जीन द्वारा दूसरे गैर-एलीलिक जीन को दबाना क्या कहलाता है?",["एपिस्टेसिस","प्रभाविता","सहप्रभाविता","सहलग्नता"],"सही उत्तर: एपिस्टेसिस","","",0]],"मानव कंकाल तंत्र (206 बनाम 300 हड्डियाँ), जोड़ों के 3 प्रकार तथा वयस्क व बच्चे के दंत सूत्र के संदर्भ में कौन-सा कथन सही है?":[["वयस्क मानव के अक्षीय कंकाल में कितनी हड्डियाँ होती हैं?",["80","126","206","22"],"सही उत्तर: 80","","",0],["मानव के दूध के दाँत कुल कितने होते हैं?",["20","32","28","24"],"सही उत्तर: 20","","",0]],"गति के समीकरण ('UTSAV'), ग्राफीय निरूपण तथा एकसमान वृत्तीय गति के बारे में कौन-सा कथन सही है?":[["एकसमान वृत्तीय गति में क्या स्थिर रहता है?",["चाल","वेग","त्वरण की दिशा","विस्थापन"],"सही उत्तर: चाल","","",0],["100 m व्यास के वृत्ताकार ट्रैक पर 3.5 चक्कर के बाद विस्थापन कितना होगा?",["100 m","0 m","50 m","350 m"],"सही उत्तर: 100 m","","",0]],"संपर्क-असंपर्क बल ('गुरु का चुंबक स्थिर है'), संरक्षी बल, घर्षण क्रम तथा गति के नियमों के संदर्भ में कौन-सा कथन सही है?":[["इनमें सबसे कम घर्षण कौन-सा है?",["लोटनिक घर्षण","स्थैतिक घर्षण","सर्पी घर्षण","तीनों बराबर"],"सही उत्तर: लोटनिक घर्षण","","",0],["संरक्षी बल द्वारा बंद पथ पर किया गया कुल कार्य कितना होता है?",["शून्य","धनात्मक","ऋणात्मक","अनंत"],"सही उत्तर: शून्य","","",0]],"न्यूटन का गुरुत्वाकर्षण नियम, केप्लर के 3 ग्रहीय नियम और पृथ्वी के विभिन्न स्थानों पर 'g' के मान में कौन-सा कथन सही है?":[["गुरुत्वीय स्थिरांक G का मान प्रयोग से किसने मापा?",["हेनरी कैवेंडिश","न्यूटन","केप्लर","गैलीलियो"],"सही उत्तर: हेनरी कैवेंडिश","","",0],["पृथ्वी के केंद्र पर g का मान कितना होता है?",["शून्य","अधिकतम","9.8 m/s²","अनंत"],"सही उत्तर: शून्य","","",0],["केप्लर के तीसरे नियम के अनुसार सही संबंध कौन-सा है?",["T² ∝ r³","T³ ∝ r²","T ∝ r","T² ∝ r²"],"सही उत्तर: T² ∝ r³","","",0]],"द्रवस्थैतिकी नियमों (पास्कल, आर्किमिडीज, बर्नौली) व पदार्थों के घनत्व (तालिका 1) के संबंध में कौन-सा कथन सही है?":[["1 न्यूटन कितने डाइन के बराबर होता है?",["10⁵","10³","10⁷","10²"],"सही उत्तर: 10⁵","","",0],["बर्नौली के सिद्धांत के अनुसार द्रव का वेग बढ़ने पर दाब का क्या होता है?",["घटता है","बढ़ता है","स्थिर रहता है","दोगुना होता है"],"सही उत्तर: घटता है","","",0]],"कार्य, गतिज-स्थितिज ऊर्जा, पलायन वेग, ऊर्जा रूपांतरण यंत्रों और ऊष्मागतिकी के 4 नियमों के बारे में कौन-सा कथन सही है?":[["किसी वस्तु का संवेग दोगुना करने पर गतिज ऊर्जा कितनी हो जाती है?",["4 गुना","2 गुना","आधी","8 गुना"],"सही उत्तर: 4 गुना","","",0],["पृथ्वी का पलायन वेग लगभग कितना है?",["11.2 km/s","7.9 km/s","9.8 km/s","3 km/s"],"सही उत्तर: 11.2 km/s","","",0],["ऊष्मागतिकी का कौन-सा नियम तापीय संतुलन से जुड़ा है?",["शून्यवाँ नियम","प्रथम नियम","द्वितीय नियम","तृतीय नियम"],"सही उत्तर: शून्यवाँ नियम","","",0]],"ध्वनि तरंगों की प्रकृति, विभिन्न माध्यमों में गति व श्रव्यता/मैक संख्या के संदर्भ में कौन-सा कथन सही है?":[["वायु में ध्वनि तरंगें किस प्रकार की होती हैं?",["अनुदैर्ध्य","अनुप्रस्थ","विद्युत-चुंबकीय","ध्रुवित"],"सही उत्तर: अनुदैर्ध्य","","",0],["इनमें ध्वनि की चाल सबसे अधिक किसमें है?",["एल्युमिनियम","समुद्री जल","हाइड्रोजन","वायु"],"सही उत्तर: एल्युमिनियम","","",0]],"ध्वनि के परावर्तन (प्रतिध्वनि, अनुरणन), विवर्तन, SONAR और डॉप्लर प्रभाव के संबंध में कौन-सा कथन सही है?":[["स्पष्ट प्रतिध्वनि के लिए अवरोध की न्यूनतम दूरी लगभग कितनी होनी चाहिए?",["17.2 मीटर","34.4 मीटर","10 मीटर","1.72 मीटर"],"सही उत्तर: 17.2 मीटर","","",0],["जल के भीतर वस्तुओं की दूरी मापने के लिए क्या प्रयोग होता है?",["SONAR","RADAR","LIDAR","GPS"],"सही उत्तर: SONAR","","",0]],"प्रकाश की प्रकृति, यंग के द्वि-स्लिट प्रयोग (1801), प्रकाश-विद्युत प्रभाव (हर्ट्ज़/आइंस्टीन) व दर्पण प्रतिबिंबों के बारे में कौन-सा कथन सही है?":[["आइंस्टीन को 1921 का नोबेल पुरस्कार मुख्यतः किसके लिए मिला?",["प्रकाश-विद्युत प्रभाव","सापेक्षता सिद्धांत","परमाणु बम","ब्राउनी गति"],"सही उत्तर: प्रकाश-विद्युत प्रभाव","","",0],["उत्तल दर्पण में प्रतिबिंब सदैव कैसा बनता है?",["आभासी, सीधा, छोटा","वास्तविक, उल्टा, बड़ा","आभासी, उल्टा, बड़ा","वास्तविक, सीधा, छोटा"],"सही उत्तर: आभासी, सीधा, छोटा","","",0]],"गोलीय दर्पणों, अपवर्तन (स्नेल का नियम) और अपवर्तनांक तालिका के संदर्भ में कौन-सा कथन सही है?":[["प्रकाश एक माध्यम से दूसरे में जाने पर क्या नहीं बदलता?",["आवृत्ति","चाल","तरंगदैर्ध्य","तीनों बदलते हैं"],"सही उत्तर: आवृत्ति","","",0],["हीरे का अपवर्तनांक लगभग कितना है?",["2.42","1.33","1.50","1.00"],"सही उत्तर: 2.42","","",0]],"उत्तल और अवतल लेंस के प्रतिबिंब, लेंस की शक्ति व विवर्तन के संदर्भ में कौन-सा कथन सही है?":[["+5 cm और +2 cm के उत्तल तथा −10 cm के अवतल लेंस को जोड़ने पर कुल क्षमता कितनी होगी?",["+60 D","+80 D","−60 D","+7 D"],"सही उत्तर: +60 D","","",0],["उत्तल लेंस के लिए सही लेंस सूत्र कौन-सा है?",["1/v − 1/u = 1/f","1/v + 1/u = 1/f","v + u = f","1/u − 1/f = v"],"सही उत्तर: 1/v − 1/u = 1/f","","",0]],"मानव नेत्र की संरचना और नेत्र दोषों (मायोपिया, हाइपरमेट्रोपिया, ग्लूकोमा, ट्रैकोमा, मोतियाबिंद) में कौन-सा कथन सही है?":[["नेत्रदान में आँख के किस भाग का उपयोग होता है?",["कॉर्निया","रेटिना","लेंस","आइरिस"],"सही उत्तर: कॉर्निया","","",0],["रंगों की पहचान करने वाली कोशिकाएँ कौन-सी हैं?",["शंकु (cones)","छड़ (rods)","गॉब्लेट","न्यूरोग्लिया"],"सही उत्तर: शंकु (cones)","","",0]],"प्रिज्म विक्षेपण, विद्युत चुंबकीय स्पेक्ट्रम ट्रिक, प्लैंक सूत्र व वायुमंडलीय प्रकाश घटनाओं में कौन-सा कथन सही है?":[["इनमें सबसे अधिक तरंगदैर्ध्य किसकी होती है?",["रेडियो तरंग","अवरक्त","पराबैंगनी","गामा किरण"],"सही उत्तर: रेडियो तरंग","","",0],["पराबैंगनी किरणों की खोज किसने की?",["रिटर","हर्शेल","रॉन्टजन","हर्ट्ज़"],"सही उत्तर: रिटर","","",0],["मृगमरीचिका किस घटना के कारण बनती है?",["पूर्ण आंतरिक परावर्तन","विवर्तन","व्यतिकरण","ध्रुवण"],"सही उत्तर: पूर्ण आंतरिक परावर्तन","","",0]],"ओम का नियम (1827), प्रतिरोधकता (ρ) तालिका और श्रेणी-समानांतर प्रतिरोध संयोजन के संदर्भ में कौन-सा कथन सही है?":[["1 कूलॉम आवेश में लगभग कितने इलेक्ट्रॉन होते हैं?",["6.25×10¹⁸","1.6×10¹⁹","6.02×10²³","9.1×10³¹"],"सही उत्तर: 6.25×10¹⁸","","",0],["तापमान बढ़ाने पर अर्धचालक का प्रतिरोध क्या होता है?",["घटता है","बढ़ता है","स्थिर रहता है","अनंत हो जाता है"],"सही उत्तर: घटता है","","",0],["5 Ω, 10 Ω और 30 Ω को समानांतर जोड़ने पर कुल प्रतिरोध कितना होगा?",["3 Ω","45 Ω","15 Ω","5 Ω"],"सही उत्तर: 3 Ω","","",0]],"जूल का तापन नियम (1840), वाणिज्यिक विद्युत इकाई (kWh), घरेलू तार रंग, व्हीटस्टोन ब्रिज व किरचॉफ नियम में कौन-सा सही है?":[["1 kWh कितने जूल के बराबर होता है?",["3.6×10⁶ J","3.6×10³ J","1000 J","4.2×10⁶ J"],"सही उत्तर: 3.6×10⁶ J","","",0],["किरचॉफ का पहला (संधि) नियम किसके संरक्षण पर आधारित है?",["आवेश","ऊर्जा","संवेग","द्रव्यमान"],"सही उत्तर: आवेश","","",0]],"विद्युत धारा के चुंबकीय प्रभाव, फ्लेमिंग के नियमों तथा विद्युत-चुंबकीय प्रेरण (EMI) के बारे में कौन-सा कथन सही है?":[["धारा के चुंबकीय प्रभाव की खोज किसने की?",["ऑयरस्टेड","फैराडे","एम्पीयर","ओम"],"सही उत्तर: ऑयरस्टेड","","",0],["विद्युत-चुंबकीय प्रेरण की खोज किसने की (1831)?",["फैराडे","ऑयरस्टेड","वोल्टा","टेस्ला"],"सही उत्तर: फैराडे","","",0],["विद्युत मोटर में बल की दिशा किस नियम से ज्ञात होती है?",["फ्लेमिंग का बायाँ हाथ नियम","फ्लेमिंग का दायाँ हाथ नियम","लेंज़ का नियम","ओम का नियम"],"सही उत्तर: फ्लेमिंग का बायाँ हाथ नियम","","",0]],"पदार्थ की अवस्थाओं, क्रिस्टलीय-अक्रिस्टलीय ठोसों तथा बोस-आइंस्टीन संघनन (BEC) के संदर्भ में कौन-सा कथन सही है?":[["पदार्थ की पाँचवीं अवस्था कौन-सी कहलाती है?",["बोस-आइंस्टीन कंडेनसेट","प्लाज़्मा","कोलाइड","अतितरल गैस"],"सही उत्तर: बोस-आइंस्टीन कंडेनसेट","","",0],["निश्चित गलनांक किस ठोस का होता है?",["क्रिस्टलीय ठोस","अक्रिस्टलीय ठोस","काँच","प्लास्टिक"],"सही उत्तर: क्रिस्टलीय ठोस","","",0]],"विलयन (<1 nm), कोलॉइड (1–1000 nm) के 8 प्रकारों, मिश्रधातु (Alloys) व मिश्रण पृथक्करण विधियों में कौन-सा युग्म सही है?":[["टिंचर आयोडीन किसमें आयोडीन का विलयन है?",["अल्कोहल","जल","ग्लिसरीन","बेंज़ीन"],"सही उत्तर: अल्कोहल","","",0],["स्टर्लिंग सिल्वर में चाँदी कितने प्रतिशत होती है?",["92.5%","75%","99.9%","50%"],"सही उत्तर: 92.5%","","",0]],"रासायनिक संयोजन के नियमों, परमाणु मॉडलों व उप-परमाण्विक कणों की खोज के संबंध में कौन-सा कथन सही है?":[["न्यूट्रॉन की खोज किसने की?",["चैडविक","थॉमसन","रदरफोर्ड","बोहर"],"सही उत्तर: चैडविक","","",0],["स्वर्ण पन्नी प्रयोग से किसकी खोज हुई?",["नाभिक","इलेक्ट्रॉन","न्यूट्रॉन","पॉज़िट्रॉन"],"सही उत्तर: नाभिक","","",0]],"समस्थानिक, समभारिक, समन्यूट्रॉनिक, मोल अवधारणा (6.022×10²³), रेडियोधर्मी क्षय व 4 क्वांटम संख्याओं में कौन-सा सही है?":[["आयु निर्धारण (कार्बन डेटिंग) में कौन-सा समस्थानिक प्रयोग होता है?",["C-14","C-12","Co-60","U-235"],"सही उत्तर: C-14","","",0],["α क्षय में परमाणु क्रमांक और द्रव्यमान संख्या में क्या बदलाव होता है?",["Z 2 घटता, A 4 घटता","Z 1 बढ़ता, A वही","Z 4 घटता, A 2 घटता","कोई बदलाव नहीं"],"सही उत्तर: Z 2 घटता, A 4 घटता","","",0]],"आवर्त सारणी के विकास (डोबेराइनर, न्यूलैंड्स, मेंडलीफ, मोसले) तथा विशेष तत्वों के संदर्भ में कौन-सा कथन सही है?":[["मेंडलीफ के एका-एल्युमिनियम का बाद में क्या नाम पड़ा?",["गैलियम","स्कैंडियम","जर्मेनियम","टेक्नीशियम"],"सही उत्तर: गैलियम","","",0],["आधुनिक आवर्त सारणी में कितने वर्ग (groups) हैं?",["18","8","7","16"],"सही उत्तर: 18","","",0]],"आवर्त सारणी प्रवृत्तियों, विकर्ण संबंध, समइलेक्ट्रॉनिक प्रजातियों, संकरण व 1984 भोपाल त्रासदी में कौन-सा सही है?":[["सबसे अधिक विद्युत ऋणात्मकता किस तत्व की है?",["फ्लोरीन","क्लोरीन","ऑक्सीजन","नाइट्रोजन"],"सही उत्तर: फ्लोरीन","","",0],["भोपाल गैस त्रासदी (1984) में कौन-सी गैस रिसी थी?",["मिथाइल आइसोसाइनेट","फॉस्जीन","क्लोरीन","अमोनिया"],"सही उत्तर: मिथाइल आइसोसाइनेट","","",0]],"रासायनिक अभिक्रियाओं (ऊष्माक्षेपी-ऊष्माशोषी, अपघटन, प्रकाश अपघटन, द्विविस्थापन), संक्षारण व कोटि (Order) के संदर्भ में कौन-सा कथन सही है?":[["जल के विद्युत अपघटन में कैथोड पर कौन-सी गैस मिलती है?",["हाइड्रोजन","ऑक्सीजन","क्लोरीन","नाइट्रोजन"],"सही उत्तर: हाइड्रोजन","","",0],["लेड आयोडाइड (PbI₂) के अवक्षेप का रंग कैसा होता है?",["पीला","सफेद","नीला","काला"],"सही उत्तर: पीला","","",0]],"धातु-अधातु अपवादों, उभयधर्मी ऑक्साइड (Amphoteric), जल-अम्ल अभिक्रियाओं व एक्वा रेजिया के संबंध में कौन-सा कथन सही है?":[["एक्वा रेजिया में सांद्र HNO₃ और सांद्र HCl का अनुपात क्या है?",["1:3","3:1","1:1","1:2"],"सही उत्तर: 1:3","","",0],["इनमें उभयधर्मी ऑक्साइड कौन-सा है?",["ZnO","Na₂O","CO₂","CaO"],"सही उत्तर: ZnO","","",0]],"प्रमुख अयस्क, मिश्रधातु तथा धातुकर्म (निस्तापन, भर्जन, थर्माइट, झाग प्लवन, विद्युत अपघटन) में कौन-सा कथन सही है?":[["सिनेबार किस धातु का अयस्क है?",["पारा","सीसा","टिन","थोरियम"],"सही उत्तर: पारा","","",0],["रेल पटरी जोड़ने वाली थर्माइट अभिक्रिया में Fe₂O₃ के साथ क्या प्रयोग होता है?",["एल्युमिनियम","मैग्नीशियम","ज़िंक","कॉपर"],"सही उत्तर: एल्युमिनियम","","",0],["धातु के विद्युत अपघटनी शोधन में अशुद्ध धातु क्या बनती है?",["एनोड","कैथोड","विद्युत अपघट्य","इनमें से कोई नहीं"],"सही उत्तर: एनोड","","",0]]};
+D.forEach(u=>u.G.forEach(g=>{if(/विज्ञान/.test(u.n))g.q=g.q.flatMap(q=>SPLIT[q[0]]||[q])}));
+const NOTES={};D.forEach(u=>{u.G.forEach(g=>{g.q=g.q.filter(q=>{if(Math.max(...q[1].map(t=>String(t).length))<=150)return true;(NOTES[u.n]=NOTES[u.n]||[]).push([g.n,q]);return false})});u.G=u.G.filter(g=>g.q.length)});
+const PARTS=[['प्रस्तावना व परिचय',[0,1,2,17]],['भाग 1–2: संघ व नागरिकता',[3]],['भाग 3: मौलिक अधिकार',[4]],['भाग 4–4A: निदेशक तत्व व कर्तव्य',[5]],['भाग 5: संघ',[6,7,8,12]],['भाग 6: राज्य',[9]],['भाग 9–9A: स्थानीय सरकार',[13]],['भाग 11: केंद्र-राज्य संबंध',[10]],['भाग 18 व 20: आपातकाल, संशोधन',[11]],['निकाय व कानून',[14,15,16]]];
+const pol=D.find(u=>u.n.includes('राजव्यवस्था'));
+if(pol&&pol.G.length===18){const G=pol.G;pol.G=PARTS.flatMap(([d,ix])=>ix.map(i=>(G[i].d=d,G[i])))}
+const at=D.findIndex(u=>u.n==='🔬 विज्ञान');
+if(at>=0){const u=D[at];D.splice(at,1,...[['🧬 जीव विज्ञान','जीव विज्ञान'],['⚛️ भौतिकी','भौतिकी'],['🧪 रसायन विज्ञान','रसायन विज्ञान']].map(([n,d])=>({n,k:u.n,G:u.G.filter(g=>g.d===d).map(g=>({...g,d:''}))})))}
+window.SAFAR={NOTES,D,record(id,ok){const c=ID_MAP[id];if(c)memUpdate(c,ok)}};
+const f=document.getElementById('safar'),tpl="<!DOCTYPE html>\n<html lang=\"hi\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><title>मेरा सफ़र<\/title>\n<style>\n*{box-sizing:border-box}\nbody{margin:0;background:#1c0b3a;color:#fff;font-family:system-ui,\"Noto Sans Devanagari\",sans-serif}\n#app{max-width:430px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding:calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom))}\n#app.home{background:linear-gradient(#1c0b3a,#0b2a4a)}\nbutton,select{font-family:inherit;cursor:pointer}\nheader{display:flex;justify-content:space-between;align-items:center}\nheader select{background:none;border:0;color:#fff;font-size:30px;font-weight:800;max-width:70%;appearance:none}\noption{background:#1c0b3a;font-size:16px}\nheader b{color:#ffd166;font-size:17px}\n.path{position:relative;flex:1;min-height:610px}\n.path svg{position:absolute;inset:0;width:100%;height:100%}\n.node{position:absolute;transform:translate(-50%,-50%);width:80px;height:80px;border-radius:50%;border:5px solid #ffffff26;background:#2e3858;color:#fff;font-size:28px;font-weight:800}\n.node.done{background:#06d6a0;color:#06251c}\n.node.now{width:108px;height:108px;background:#ffd166;color:#3d2a00;font-size:40px}\n.lbl{position:absolute;transform:translateY(-50%);font-weight:700;font-size:15px;line-height:1.35;max-width:38%}\n.lbl small{display:block;color:#ffd166;font-size:15px}\n.big{width:100%;border:0;border-radius:99px;padding:19px;background:#fff;color:#1c0b3a;font-size:18px;font-weight:800}\n.seg{display:flex;gap:5px;cursor:pointer;padding:4px 0}\n.seg i{flex:1;height:8px;border-radius:9px;background:#3d2f5e}.seg i.on{background:#06d6a0}\nh1{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-size:27px;margin:20px 0;line-height:1.45;overflow-wrap:anywhere}\n.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-bottom:50px}\n.opt{min-height:188px;border:0;border-radius:28px;padding:12px;color:#fff;font-size:18px;font-weight:700;overflow-wrap:anywhere}\n.opt:nth-child(1){background:#ef476f}.opt:nth-child(2){background:#118ab2}.opt:nth-child(3){background:#f78c2b}.opt:nth-child(4){background:#7b5cd6}\n.opt.dim{opacity:.3}.opt.ok{background:#078c69;outline:4px solid #6fffd2}.opt.bad{background:#b4233f;outline:4px solid #ff9aab}\n.end{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;font-size:22px}\n.end b{font-size:72px;color:#ffd166}\nh2,h3{margin:0}h3{flex:1;font-size:19px}\n.world{width:100%;border:0;border-radius:28px;padding:22px;margin-top:12px;color:#fff;text-align:left;font-size:21px;font-weight:800}\n.world small{display:block;font-size:14px;margin-top:4px}\n.stick{position:sticky;top:0;z-index:2;gap:10px;background:#1c0b3a;padding:calc(8px + env(safe-area-inset-top)) 0 8px}\n.back{background:none;border:0;color:#fff;font-size:34px}\n.node:disabled{cursor:default;font-size:22px}\n.st{position:absolute;transform:translateX(-50%);color:#ffd166;font-size:18px}.st span{color:#ffffff40}\n.gap{margin-top:14px}.tools{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}\n.tools>*{border:0;border-radius:99px;padding:14px;background:#35265e;color:#fff;font-size:15px;font-weight:700;text-align:center;cursor:pointer}\n.save{align-self:flex-end;background:none;border:0;color:#ffd166;font-size:16px;padding:8px 0}\n.msg{background:#ffd166;color:#3d2a00;border-radius:16px;padding:12px;text-align:center;font-weight:700}\n.en{display:block;font-size:.8em;font-weight:500;opacity:.85;margin-top:6px}\nh1{flex-direction:column}.exp{background:#291a4f;border-radius:24px;padding:16px;line-height:1.65;margin-bottom:20px}\n.grid{padding-bottom:14px}\n@media(max-width:360px){.opt{font-size:16px;min-height:140px}h1{font-size:22px}}\n@media(max-height:700px){.opt{min-height:130px}h1{font-size:22px;margin:12px 0}}\n@media(min-width:700px){\n #app{max-width:760px;padding-left:28px;padding-right:28px}\n #app.home:has(.world){max-width:900px;display:grid;grid-template-columns:1fr 1fr;column-gap:14px;align-content:start}\n #app.home:has(.world)>:is(header,.gap,.tools,.msg){grid-column:1/-1}\n .tools{grid-template-columns:repeat(4,1fr)}\n .path{width:100%;max-width:520px;margin:0 auto}\n h1{font-size:32px}.opt{font-size:21px;min-height:160px;border-radius:32px}\n .exp{font-size:18px}\n}\n@media(min-width:1100px){#app.home:has(.world){max-width:1100px;grid-template-columns:repeat(3,1fr)}}\n@media(orientation:landscape) and (max-height:560px){.opt{min-height:80px}h1{flex:none;margin:8px 0}}\n@media(hover:hover){button:not(:disabled):hover,.tools label:hover{filter:brightness(1.1)}}\nbutton:focus-visible{outline:3px solid #fff;outline-offset:2px}\n:root{--bg:#1c0b3a;--bg2:#241447;--card:#291a4f;--opt:#35265e;--text:#fff;--muted:#c9c2e6;--border:#47376f;--accent:#9d7df0;--accent2:#ef476f;--ok:#06d6a0;--bad:#ff5c7a;--ai:#ffd166;--okbg:#0b4a45;--badbg:#5a1838;--aibg:#43304a;--sh:none}\n.btn{border:0;border-radius:99px;padding:10px 16px;background:#fff;color:#1c0b3a;font-weight:700;font-family:inherit}\n.btn.ghost{background:var(--opt);color:#fff}\n<\/style><style id=\"atelierCloudStyle\">\n#cloudBtn.cloud-on{border-color:var(--ok)!important;color:var(--ok)!important;background:var(--okbg)!important}\n#cloudBtn.cloud-syncing{border-color:var(--accent)!important;color:var(--accent)!important}\n#cloudBtn.cloud-err{border-color:var(--bad)!important;color:var(--bad)!important;background:var(--badbg)!important}\n#cloudModal{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:130;display:none;align-items:center;justify-content:center;padding:14px;backdrop-filter:blur(4px)}\n#cloudModal.open{display:flex}\n.cloud-card{width:100%;max-width:440px;background:var(--card);color:var(--text);border:1.5px solid var(--border);border-radius:20px;padding:18px;box-shadow:0 18px 48px rgba(0,0,0,.5)}\n.cloud-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}\n.cloud-hd h2{margin:0;font-size:1.08rem;font-weight:800}\n.cloud-x{border:1px solid var(--border);background:var(--opt);color:var(--text);border-radius:10px;min-width:36px;min-height:36px;font-size:1rem;font-weight:700;cursor:pointer}\n.cloud-desc{font-size:.86rem;line-height:1.5;color:var(--muted);margin:0 0 12px}\n.cloud-box{border:1px solid var(--border);background:var(--opt);border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:.84rem;line-height:1.45}\n.cloud-box.ok{background:var(--okbg);border-color:var(--ok);color:var(--ok)}\n.cloud-box.err{background:var(--badbg);border-color:var(--bad);color:var(--bad)}\n.cloud-user{display:flex;align-items:center;gap:10px;border:1px solid var(--border);background:var(--bg2);border-radius:14px;padding:10px 12px;margin-bottom:10px}\n.cloud-av{width:38px;height:38px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1rem;flex:none}\n.cloud-uinfo{min-width:0;flex:1}\n.cloud-uname{font-weight:700;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.cloud-uemail{font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.cloud-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}\n.cloud-btn-main{width:100%;min-height:44px;border:none;border-radius:12px;background:var(--accent);color:#fff;font-weight:700;font-size:.92rem;cursor:pointer;padding:10px 14px}\n.cloud-btn-sec{min-height:42px;border:1px solid var(--border);border-radius:12px;background:var(--opt);color:var(--text);font-weight:700;font-size:.86rem;cursor:pointer;padding:8px 12px}\n.cloud-btn-main:disabled,.cloud-btn-sec:disabled{opacity:.55;cursor:not-allowed}\n.cloud-foot{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.76rem;color:var(--muted)}\n.cloud-link{border:none;background:transparent;color:var(--bad);font-weight:700;font-size:.82rem;cursor:pointer;padding:6px 8px}\n.file{display:block;text-align:center;margin-top:16px;cursor:pointer}textarea{width:100%;min-height:180px;border-radius:20px;border:2px solid #47376f;background:#291a4f;color:#fff;padding:14px;margin-bottom:14px;font:inherit}\n<\/style>\n<style>.div{position:absolute;left:50%;transform:translateX(-50%);z-index:1;background:#fff;color:#1c0b3a;border-radius:99px;padding:6px 16px;font-weight:800;white-space:nowrap}\n.divs{display:flex;gap:8px;overflow-x:auto;padding:8px 0}.divs button{flex:none;border:0;border-radius:99px;padding:10px 16px;background:#35265e;color:#fff;font-weight:700}<\/style>\n<style>.bar{display:flex;gap:8px;align-items:center;margin-top:6px}.bar i{height:14px;border-radius:9px;background:#06d6a0}input[type=date]{font:inherit;border-radius:12px;padding:8px}<\/style><style>#app.longq h1{flex:none;font-size:20px;line-height:1.5;margin:12px 0}\n.grid.long{grid-template-columns:1fr}\n.grid.long .opt{min-height:0;border-radius:20px;text-align:left;font-size:16px;line-height:1.55;padding:14px 16px}<\/style><\/head><body><main id=\"app\"><\/main>\n<script>\nconst D=parent.SAFAR.D;window.__atelierCloudNotify=()=>parent.__atelierCloudNotify&&parent.__atelierCloudNotify();\nconst app=document.getElementById('app');\nconst get=(k,d)=>{try{return JSON.parse(localStorage.getItem('p1_'+k))??d}catch(e){return d}};\nconst put=(k,v)=>{try{localStorage.setItem('p1_'+k,JSON.stringify(v));window.__atelierCloudNotify&&window.__atelierCloudNotify()}catch(e){}};\nconst esc=t=>String(t).replace(/&/g,'&amp;').replace(/<\/g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');\nconst mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};\nconst day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toDateString()};\n['subj','known','streak','stars','saved','wrong','sess'].forEach(n=>{try{const v=localStorage.getItem('ms_'+n);if(v&&!localStorage.getItem('p1_ms_'+n))localStorage.setItem('p1_ms_'+n,v)}catch(e){}});\nlet si=get('ms_subj',0),known=get('ms_known',{}),list=[],i=0,score=0,ch=0;\nif(!D[si])si=0;\nconst streak=()=>{const s=get('ms_streak');return s&&(s.d===day(0)||s.d===day(1))?s.n:0};\nconst isDone=g=>g.q.every(q=>known[q[0]]);\nconst C=['#ef476f','#118ab2','#f78c2b','#7b5cd6'];\nlet stars=get('ms_stars',{}),lv=0;\nfunction levels(s){\n  const L=[];\n  D[s].G.forEach(g=>{for(let a=0,n=1;a<g.q.length;n++){let b=a+20;if(g.q.length-b<5)b=g.q.length;L.push({d:g.d,g:g.n,n,q:g.q.slice(a,b),id:(D[s].k||D[s].n)+'|'+g.n+'|'+n});a=b}});\n  return L;\n}\nconst open1=L=>{const k=L.findIndex(l=>!stars[l.id]);return k<0?L.length-1:k};\nfunction home(){\n  app.className='home';\n  app.innerHTML=`<header><h2>मेरा सफ़र<\/h2><b>🔥 ${streak()} दिन<\/b><\/header>`+D.map((s,k)=>{\n    const L=levels(k),d=L.filter(l=>stars[l.id]).length;\n    return `<button class=\"world\" style=\"background:${C[k%4]}\" onclick=\"map(${k})\">${esc(s.n)}<small>${d} / ${L.length} लेवल · ⭐ ${L.reduce((t,l)=>t+(stars[l.id]||0),0)}<\/small><\/button>`}).join('')+`${sess()?'<button class=\"big gap\" onclick=\"resume()\">▶ Resume Quiz<\/button>':''}\n  <button class=\"big gap\" onclick=\"parent.safarClose()\">🧰 More Features<\/button>\n  <div class=\"tools\"><button onclick=\"revise()\">🔁 Daily Revision (${dueList().length})<\/button><button onclick=\"mock()\">📝 Mock Test<\/button><button onclick=\"plan()\">🎯 Study Plan<\/button><button onclick=\"progress()\">📊 Progress<\/button><button onclick=\"notes()\">📒 Revision Notes<\/button><\/div>\n  <div class=\"tools\"><button onclick=\"practice('ms_saved')\">⭐ Saved (${Object.keys(get('ms_saved',{})).length})<\/button><button onclick=\"practice('ms_wrong')\">❌ Mistakes (${Object.keys(get('ms_wrong',{})).length})<\/button><button onclick=\"parent.safarClose();parent.openCloudModal()\">☁️ Sync<\/button><button onclick=\"backup()\">💾 Backup<\/button><button onclick=\"importUI()\">📥 Import Backup<\/button><\/div>`;\n  scrollTo(0,0);\n}\nfunction map(s){\n  si=s;app.className='home';\n  const L=levels(s),first=d=>{const k=L.findIndex(l=>l.d===d&&!stars[l.id]);return k<0?-1:k},divs=[...new Set(L.map(l=>l.d).filter(Boolean))],now=open1(L),H=L.length*120+120,X=[50,74,82,62,38,18,26,50];\n  const P=L.map((l,k)=>[X[k%8],H-100-k*120]);\n  let h='';\n  L.forEach((l,k)=>{\n    const [x,y]=P[k],st=stars[l.id]||0,cur=k===first(l.d),lock=!st&&!cur;\n    h+=`<button class=\"node${st?' done':cur?' now':''}\" style=\"left:${x}%;top:${y}px\" ${lock?'disabled':''} ${k===now?'id=\"here\"':''} aria-label=\"लेवल ${k+1} ${esc(l.g)}\" onclick=\"start(${k})\">${lock?'🔒':cur?'▶':k+1}<\/button>`;\n    if(st)h+=`<div class=\"st\" style=\"left:${x}%;top:${y+46}px\">${'★'.repeat(st)}<span>${'★'.repeat(3-st)}<\/span><\/div>`;\n    if(l.d&&(!k||L[k-1].d!==l.d))h+=`<div class=\"div\" id=\"d${divs.indexOf(l.d)}\" style=\"top:${y+60}px\">${esc(l.d)}<\/div>`;\n    if(l.n===1||cur)h+=`<div class=\"lbl\" style=\"top:${y}px;${x>50?`right:${116-x}%;text-align:right`:`left:${x+16}%`}\">${cur?'<small>आज यहाँ<\/small>':''}${esc(l.g)}<\/div>`;\n  });\n  app.innerHTML=`<header class=\"stick\"><button class=\"back\" onclick=\"home()\" aria-label=\"वापस\">‹<\/button><h3>${esc(D[s].n)}<\/h3><b>🔥 ${streak()}<\/b><\/header>\n  ${divs.length>1?`<div class=\"divs\">${divs.map((d,j)=>`<button onclick=\"document.getElementById('d${j}').scrollIntoView({block:'center'})\">${esc(d)}<\/button>`).join('')}<\/div>`:''}\n  <button class=\"big gap\" onclick=\"diag()\">🎯 Subject Test: What to Read First?<\/button>${get('ms_diag2',{})[D[s].n]?'<button class=\"big gap\" onclick=\"report()\">📋 Last Report<\/button>':''}\n  <div class=\"path\" style=\"height:${H}px;flex:none\"><svg viewBox=\"0 0 100 ${H}\" preserveAspectRatio=\"none\"><polyline points=\"${P.map(p=>p.join(',')).join(' ')}\" fill=\"none\" stroke=\"#ffffff55\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-dasharray=\"1 18\" vector-effect=\"non-scaling-stroke\"/><\/svg>${h}<\/div>`;\n  document.getElementById('here').scrollIntoView({block:'center'});\n}\nlet partial=false;\nfunction start(k){\n  parent.pickFilter(document,levels(si)[k].q,q=>parent.qStatus(qid(q[0],q[1][0]),known[q[0]],get('ms_wrong',{})[q[0]]),(l,all)=>{lv=k;partial=!all;list=mix(l).slice(0,all?l.length:20);i=0;score=0;show();scrollTo(0,0)});\n}\nconst sess=()=>get('ms_sess');\nconst keep=n=>n<list.length?put('ms_sess',{si,lv,list,i:n,score,partial}):put('ms_sess',null);\nfunction resume(){const s=sess();if(!s)return;({si,lv,list,i,score}=s);partial=!!s.partial;show()}\nfunction practice(key){const q=Object.entries(get(key,{}));if(!q.length)return alertBox(key==='ms_saved'?'अभी कोई सवाल सेव नहीं है':'अभी कोई गलती नहीं है');lv=-1;list=mix(q).slice(0,20).map(([p,o])=>ALLQ.get(p)||[p,o,'','','',0]);i=0;score=0;show()}\nfunction alertBox(m){const d=document.createElement('p');d.className='msg';d.textContent=m;app.prepend(d);scrollTo(0,0);setTimeout(()=>d.remove(),2000)}\nconst KEYS=['ms_subj','ms_known','ms_streak','ms_stars','ms_saved','ms_wrong','ms_sess','ms_rev','ms_log','ms_time','ms_exam','ms_diag2'];\nfunction backup(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...Object.fromEntries(KEYS.map(k=>[k,get(k)])),old:oldData()})],{type:'application/json'}));a.download='mera-safar-backup.json';a.click()}\nasync function restore(f){try{let o=JSON.parse(await f.text());if(o.storage){const d={};for(const [k,v] of Object.entries(o.storage)){if(!/^(p1_|r_)/.test(k)||k.startsWith('p1_ms_'))continue;try{localStorage.setItem(k,v)}catch(e){}const n=Object.keys(OLD).find(n=>OLD[n]===k);if(n)try{d[n]=JSON.parse(v)}catch(e){}}o=d}\n  if(['att','mem','know','bm','read','box'].some(k=>k in o)){const full=saveOld(o);put('ms_imported',{});const n=importOld(o.know||{},o.bm||{},o.mem||{});home();alertBox(full?'जगह कम है: कुछ पुराना डेटा सेव नहीं हुआ':'पुराना बैकअप जुड़ गया: '+n+' चीज़ें दिखेंगी');return}if(o.old)saveOld(o.old);if(!KEYS.some(k=>k in o))throw 0;KEYS.forEach(k=>o[k]!=null&&put(k,o[k]));stars=get('ms_stars',{});known=get('ms_known',{});si=get('ms_subj',0);home();alertBox('बैकअप वापस आ गया')}catch(e){alertBox('यह इस ऐप की बैकअप फ़ाइल नहीं है')}}\nfunction importUI(){\n  app.className='';\n  app.innerHTML=`<header class=\"stick\"><button class=\"back\" onclick=\"home()\" aria-label=\"वापस\">‹<\/button><h3>बैकअप Import<\/h3><\/header>\n  <label class=\"big file\">📂 Choose Backup File<input type=\"file\" accept=\".json,.txt,application/json,text/plain\" hidden onchange=\"restore(this.files[0])\"><\/label>\n  <p>या पुराने ऐप से कॉपी किया हुआ बैकअप यहाँ पेस्ट करें:<\/p>\n  <textarea id=\"paste\" aria-label=\"बैकअप टेक्स्ट\"><\/textarea>\n  <button class=\"big\" onclick=\"restore({text:async()=>document.getElementById('paste').value.trim()})\">Import<\/button>`;\n  scrollTo(0,0);\n}\nfunction mark(b){const s=get('ms_saved',{}),[p,o]=list[i];if(s[p])delete s[p];else s[p]=o;put('ms_saved',s);b.textContent=s[p]?'★ Saved':'☆ Save'}\nfunction normExpTxt(t){return String(t||'').toLowerCase().replace(/[\\s।.,;:!?—–\\-()\"'“”‘’•·]+/g,' ').trim();}\nfunction formatDetailExp(e,d){\n  let dt=String(d||'').trim(), et=String(e||'').trim();\n  if(!dt)return '';\n  if(et){\n    const eClean=et.replace(/[।.\\s]+$/,'');\n    const dtLo=dt.toLowerCase(), etLo=et.toLowerCase(), ecLo=eClean.toLowerCase();\n    if(dtLo.startsWith(etLo))dt=dt.slice(et.length).replace(/^[।.\\s\\n—–\\-]+/,'');\n    else if(ecLo&&dtLo.startsWith(ecLo))dt=dt.slice(eClean.length).replace(/^[।.\\s\\n—–\\-]+/,'');\n    if(dt.startsWith('(')&&dt.endsWith(')')){\n      let dep=0,bal=true;\n      for(let i=0;i<dt.length;i++){if(dt[i]==='(')dep++;else if(dt[i]===')')dep--;if(dep===0&&i<dt.length-1){bal=false;break;}}\n      if(bal)dt=dt.slice(1,-1).trim();\n    }\n    const ne=normExpTxt(et), nd=normExpTxt(dt);\n    if(!nd||(ne&&(nd===ne||(nd.length>=10&&ne.includes(nd)))))return '';\n    const parts=dt.split(/(?<=[।.!?])\\s+|\\n+/).map(x=>x.trim()).filter(Boolean);\n    if(parts.length){const np0=normExpTxt(parts[0]);if(np0.length>=10&&(np0===ne||ne.includes(np0)))dt=parts.slice(1).join(' ').trim();}\n  }\n  const seen=new Set(), kept=[];\n  dt.split('\\n').forEach(ln=>{\n    const segs=ln.split(/(?<=[।.!?])\\s+/).map(x=>x.trim()).filter(Boolean);\n    const kl=[];\n    segs.forEach(sg=>{const ns=normExpTxt(sg);if(ns.length>=14){if(!seen.has(ns)){seen.add(ns);kl.push(sg);}}else kl.push(sg);});\n    if(kl.length)kept.push(kl.join(' '));\n  });\n  return kept.join('\\n').trim();\n}\nfunction dedupeExtraExp(x,e,d){\n  const xt=String(x||'').trim();if(!xt)return '';\n  const nx=normExpTxt(xt);if(!nx)return '';\n  const ne=normExpTxt(e), nd=normExpTxt(d);\n  if((ne&&(nx===ne||(nx.length>=12&&ne.includes(nx))))||(nd&&(nx===nd||(nx.length>=12&&nd.includes(nx)))))return '';\n  return xt;\n}\nconst ALLQ=new Map(D.flatMap(u=>u.G.flatMap(g=>g.q.map(q=>[q[0],q]))));\nconst sub=v=>v?`<span class=\"en\">${esc(v)}<\/span>`:'';\nfunction explain(q){\n  const [,,e,d,x,en]=q,det=formatDetailExp(e,d),extra=dedupeExtraExp(x,e,d),T=en||{};\n  return [e&&`<p><b>${esc(e)}<\/b><\/p>`,det&&`<p>${esc(det)}<\/p>`,extra&&`<p>${esc(extra)}<\/p>`,T.e&&`<p class=\"en\">${esc(T.e)}<\/p>`,T.d&&`<p class=\"en\">${esc(formatDetailExp(T.e,T.d))}<\/p>`].filter(Boolean).join('');\n}\nconst qid=(p,a)=>{const s=p+'|'+a;let h=5381;for(let j=0;j<s.length;j++)h=((h<<5)+h+s.charCodeAt(j))|0;return'q'+(h>>>0).toString(36)};\nconst raw=k=>{try{return JSON.parse(localStorage.getItem(k))||{}}catch(e){return{}}};\nconst OLD={att:'p1_att',mem:'p1_mem',best:'p1_best',box:'r_box',bm:'r_bm',read:'r_read',know:'p1_know',qfDone:'p1_qf_done',ink:'p1_ink',overInk:'p1_over_ink',shrink:'p1_shrink',prefs:'p1_prefs',presets:'p1_presets',daily:'p1_daily',aiChap:'p1_ai_chap',aiRep:'p1_ai_report'};\nconst oldData=()=>{const o={};for(const k in OLD){try{const v=localStorage.getItem(OLD[k]);if(v!==null)o[k]=JSON.parse(v)}catch(e){}}return o};\nfunction saveOld(d){let full=false;for(const k in OLD)if(d[k]!=null)try{localStorage.setItem(OLD[k],JSON.stringify(d[k]))}catch(e){full=true}window.__atelierCloudNotify&&window.__atelierCloudNotify();return full}\nfunction importOld(know,marks,mem={}){\n  const w=get('ms_wrong',{});let m=0;\n  const s=get('ms_saved',{}),seen=get('ms_imported',{});let n=0;\n  ALLQ.forEach(q=>{const id=qid(q[0],q[1][0]);\n    if(know[id]&&!seen['k'+id]){known[q[0]]=1;seen['k'+id]=1;n++}\n    if(marks[id]&&!seen['b'+id]){s[q[0]]=q[1];seen['b'+id]=1;n++}\n    const e=mem[id];if(e&&e.w>0&&e.b<3&&!know[id]&&!seen['w'+id]){w[q[0]]=q[1];seen['w'+id]=1;n++;m++}});\n  if(m)put('ms_wrong',w);\n  if(n){put('ms_known',known);put('ms_saved',s);put('ms_imported',seen)}\n  credit();\n  return n;\n}\nfunction credit(){\n  const seen=get('ms_imported',{});let changed=false;\n  D.forEach((u,s)=>levels(s).forEach(l=>{const p=l.q.filter(q=>seen['k'+qid(q[0],q[1][0])]).length/l.q.length,n=p>=.9?3:p>=.7?2:p>=.5?1:0;\n    if(n>(stars[l.id]||0)){stars[l.id]=n;changed=true}}));\n  if(changed)put('ms_stars',stars);\n}\nfunction toast(m){alertBox(m)}\nfunction diag(){\n  const G=D[si].G,per=G.length<=10?4:G.length<=20?3:2;\n  const T=mix(G.flatMap((g,c)=>mix(g.q).sort((a,b)=>!!known[a[0]]-!!known[b[0]]).slice(0,per).map(q=>({c,q}))));\n  const score=G.map(()=>[0,0]);let n=0;\n  const ask=()=>{\n    const {c,q}=T[n],o=mix(q[1]),en=q[5]||{};\n    app.className='';\n    app.innerHTML=`<div class=\"seg\" role=\"button\" aria-label=\"बंद करें\" onclick=\"map(si)\">${Array.from({length:10},(_,k)=>`<i${k<=Math.floor(n*10/T.length)?' class=\"on\"':''}><\/i>`).join('')}<\/div>\n    <p>जाँच टेस्ट · ${n+1}/${T.length}<\/p><h1>${esc(q[0])}${sub(en.p)}<\/h1><div class=\"grid\">${o.map(t=>`<button class=\"opt\">${esc(t)}${sub(en.o?en.o[q[1].indexOf(t)]:'')}<\/button>`).join('')}<\/div><button class=\"big\">Don't Know<\/button>`;\n    const next=ok=>{track(q,ok);score[c][0]+=ok;score[c][1]++;parent.SAFAR.record(qid(q[0],q[1][0]),ok);\n      const w=get('ms_wrong',{});if(ok){known[q[0]]=1;delete w[q[0]]}else{delete known[q[0]];w[q[0]]=q[1]}put('ms_known',known);put('ms_wrong',w);\n      if(++n<T.length){ask();scrollTo(0,0)}else{const all=get('ms_diag2',{});all[D[si].n]=G.map((g,k)=>({k,r:score[k][0],t:score[k][1]}));put('ms_diag2',all);report()}};\n    app.querySelectorAll('.opt').forEach((b,k)=>b.onclick=()=>next(o[k]===q[1][0]));\n    app.querySelector('.big').onclick=()=>next(false);\n  };\n  ask();\n}\nfunction report(){\n  const G=D[si].G,R=(get('ms_diag2',{})[D[si].n]||[]).filter(x=>G[x.k]&&x.t);\n  R.sort((a,b)=>a.r/a.t-b.r/b.t||G[b.k].q.length-G[a.k].q.length);\n  app.className='';\n  const card=(x,j)=>{const p=Math.round(x.r*100/x.t),c=p<50?'#ef476f':p<80?'#c96a12':'#078c69';\n    return `<div class=\"exp\" style=\"background:${c}\"><b>${j+1}. ${esc(G[x.k].n)}<\/b><br>${x.r}/${x.t} सही · ${p<50?'पहले पढ़ें':p<80?'दोहराएँ':'मज़बूत'}<div class=\"tools\"><button onclick=\"study(${x.k},0)\">📖 Read<\/button><button onclick=\"drill(${x.k})\">▶ Practice<\/button><\/div><\/div>`};\n  app.innerHTML=`<header class=\"stick\"><button class=\"back\" onclick=\"map(si)\" aria-label=\"वापस\">‹<\/button><h3>पहले क्या पढ़ें<\/h3><\/header>\n  <p>${R.reduce((a,x)=>a+x.r,0)}/${R.reduce((a,x)=>a+x.t,0)} सही। ऊपर से नीचे के क्रम में पढ़िए।<\/p>${R.map(card).join('')}<button class=\"big\" onclick=\"diag()\">Retake Test<\/button>`;\n  scrollTo(0,0);\n}\nfunction study(c,from){\n  const g=D[si].G[c];app.className='';\n  app.innerHTML=`<header class=\"stick\"><button class=\"back\" onclick=\"report()\" aria-label=\"वापस\">‹<\/button><h3>${esc(g.n)}<\/h3><\/header>`+g.q.slice(from,from+15).map(q=>`<div class=\"exp\"><b>${esc(q[0])}<\/b><p>✅ ${esc(q[1][0])}<\/p>${explain(q)}<\/div>`).join('')+(from+15<g.q.length?`<button class=\"big\" onclick=\"study(${c},${from+15})\">Read More<\/button>`:`<button class=\"big\" onclick=\"drill(${c})\">▶ Practice<\/button>`);\n  scrollTo(0,0);\n}\nfunction drill(c){lv=-1;partial=true;list=mix(D[si].G[c].q).slice(0,20);i=0;score=0;show();scrollTo(0,0)}\nconst DAY=864e5,today=(n=0)=>{const d=new Date(Date.now()+n*DAY);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};\nconst SUBOF=new Map(D.flatMap(u=>u.G.flatMap(g=>g.q.map(q=>[q[0],u.n]))));\nlet t0=Date.now(),mk=null;\nfunction track(q,ok){\n  const sec=Math.min(120,Math.round((Date.now()-t0)/1000)),L=get('ms_log',{}),d=L[today()]||[0,0,0];t0=Date.now();\n  L[today()]=[d[0]+1,d[1]+(ok?1:0),d[2]+sec];put('ms_log',L);\n  const T=get('ms_time',{}),s=SUBOF.get(q[0]),x=T[s]||[0,0];T[s]=[x[0]+sec,x[1]+1];put('ms_time',T);\n  const R=get('ms_rev',{}),r=R[q[0]];\n  if(!ok)R[q[0]]=[0,today(1)];\n  else if(r&&r[1]<=today()){if(r[0]>=2)delete R[q[0]];else R[q[0]]=[r[0]+1,today([3,7][r[0]])]}\n  put('ms_rev',R);\n}\nfunction dueList(){\n  const R=get('ms_rev',{});let added=false;\n  for(const p in get('ms_wrong',{}))if(!R[p]){R[p]=[0,today()];added=true}\n  if(added)put('ms_rev',R);\n  return Object.keys(R).filter(p=>R[p][1]<=today()&&ALLQ.has(p)).map(p=>ALLQ.get(p));\n}\nfunction revise(){const q=dueList();if(!q.length)return alertBox('आज की revision पूरी है');lv=-1;partial=true;list=mix(q).slice(0,20);i=0;score=0;show()}\nconst head=(t)=>`<header class=\"stick\"><button class=\"back\" onclick=\"home()\" aria-label=\"वापस\">‹<\/button><h3>${t}<\/h3><\/header>`;\nfunction mock(){\n  if(!confirm('Mock Test: 100 सवाल, 90 मिनट, गलत पर 1/3 अंक कटेगा। शुरू करें?'))return;\n  const per=Math.ceil(100/D.length);\n  const T=mix(D.flatMap(u=>mix(u.G.flatMap(g=>g.q)).slice(0,per))).slice(0,100);\n  mk={q:T.map(q=>({q,o:mix(q[1])})),a:[],i:0,end:Date.now()+90*60000};\n  clearInterval(window.mkT);window.mkT=setInterval(()=>{const c=document.getElementById('clock');if(!c){clearInterval(window.mkT);return}const s=Math.max(0,Math.round((mk.end-Date.now())/1000));c.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(!s)mockEnd()},500);\n  mockShow();\n}\nfunction mockShow(){\n  const {q,o}=mk.q[mk.i],en=q[5]||{};app.className='';\n  app.innerHTML=`${head('Mock · '+(mk.i+1)+'/'+mk.q.length+' · ⏱ <span id=\"clock\"><\/span>')}<h1>${esc(q[0])}${sub(en.p)}<\/h1>\n  <div class=\"grid\">${o.map((t,k)=>`<button class=\"opt${mk.a[mk.i]!==undefined&&mk.a[mk.i]!==k?' dim':''}\" onclick=\"mk.a[mk.i]=mk.a[mk.i]===${k}?undefined:${k};mockShow()\">${esc(t)}${sub(en.o?en.o[q[1].indexOf(t)]:'')}<\/button>`).join('')}<\/div>\n  <div class=\"tools\"><button onclick=\"mk.i=Math.max(0,mk.i-1);mockShow()\">‹ Previous<\/button><button onclick=\"mk.i=Math.min(mk.q.length-1,mk.i+1);mockShow()\">Next ›<\/button><\/div>\n  <button class=\"big gap\" onclick=\"if(confirm('Submit करें?'))mockEnd()\">Submit (${mk.a.filter(x=>x!==undefined).length} answered)<\/button>`;\n}\nfunction mockEnd(){\n  clearInterval(window.mkT);let r=0,w=0;const bad=[],wr=get('ms_wrong',{});\n  mk.q.forEach(({q,o},n)=>{const a=mk.a[n];if(a===undefined)return;const ok=o[a]===q[1][0];t0=Date.now()-54000;track(q,ok);parent.SAFAR.record(qid(q[0],q[1][0]),ok);\n    if(ok){r++;known[q[0]]=1;delete wr[q[0]]}else{w++;delete known[q[0]];wr[q[0]]=q[1];bad.push(q)}});\n  put('ms_known',known);put('ms_wrong',wr);\n  app.innerHTML=head('Result')+`<div class=\"exp\"><h2>${(r-w/3).toFixed(2)} / ${mk.q.length}<\/h2>✅ ${r} · ❌ ${w} · छोड़े ${mk.q.length-r-w}<\/div>`+bad.map(q=>`<div class=\"exp\"><b>${esc(q[0])}<\/b><p>✅ ${esc(q[1][0])}<\/p>${explain(q)}<\/div>`).join('');\n  scrollTo(0,0);\n}\nfunction plan(){\n  const e=get('ms_exam',''),all=ALLQ.size,left=[...ALLQ.keys()].filter(p=>!known[p]).length,days=e?Math.ceil((new Date(e+'T00:00')-new Date(today()+'T00:00'))/DAY):0,done=(get('ms_log',{})[today()]||[0])[0],target=days>0?Math.ceil(left/days):0;\n  const weak=Object.entries(get('ms_diag2',{})).flatMap(([s,r])=>{const u=D.find(u=>u.n===s);return u?r.filter(x=>x.t&&x.r/x.t<.5&&u.G[x.k]).map(x=>u.G[x.k].n):[]}).slice(0,8);\n  app.className='';\n  app.innerHTML=head('Study Plan')+`<div class=\"exp\">Exam की तारीख: <input type=\"date\" value=\"${esc(e)}\" min=\"${today(1)}\" onchange=\"put('ms_exam',this.value);plan()\"><\/div>\n  <div class=\"exp\">${target?`<h2>आज: ${done} / ${target}<\/h2>${days} दिन बाकी · ${left} / ${all} सवाल बाकी`:'आने वाली तारीख चुनिए।'}<br>🔁 आज revision: ${dueList().length}<\/div>\n  <div class=\"exp\"><b>पहले पढ़ें<\/b><br>${weak.length?weak.map(esc).join('<br>'):'किसी subject का जाँच टेस्ट दीजिए।'}<\/div>`;\n}\nfunction progress(){\n  const L=get('ms_log',{}),T=get('ms_time',{}),days=[6,5,4,3,2,1,0].map(n=>[today(-n),L[today(-n)]||[0,0,0]]),max=Math.max(1,...days.map(d=>d[1][0]));\n  app.className='';\n  app.innerHTML=head('Progress')+`<div class=\"exp\"><b>पिछले 7 दिन<\/b>${days.map(([d,[n,ok]])=>`<div class=\"bar\"><span>${d.slice(5)}<\/span><i style=\"width:${n/max*55}%\"><\/i>${n}${n?' · '+Math.round(ok*100/n)+'%':''}<\/div>`).join('')}<\/div>`+D.map(u=>{const q=u.G.flatMap(g=>g.q),k=q.filter(x=>known[x[0]]).length,t=T[u.n];return `<div class=\"exp\"><b>${esc(u.n)}<\/b><br>पक्के ${k}/${q.length} (${Math.round(k*100/q.length)}%)${t?`<br>⏱ औसत ${Math.round(t[0]/t[1])} सेकंड`:''}<\/div>`}).join('');\n  scrollTo(0,0);\n}\nfunction notes(k){\n  const N=parent.SAFAR.NOTES;app.className='';\n  const head=(t,back)=>`<header class=\"stick\"><button class=\"back\" onclick=\"${back}\" aria-label=\"वापस\">‹<\/button><h3>${t}<\/h3><\/header>`;\n  if(k===undefined){app.innerHTML=head('Revision Notes','home()')+Object.keys(N).map((s,n)=>`<button class=\"world\" style=\"background:${C[n%4]}\" onclick=\"notes(${n})\">${esc(s)}<small>${N[s].length} notes<\/small><\/button>`).join('');scrollTo(0,0);return}\n  const s=Object.keys(N)[k];\n  app.innerHTML=head(esc(s),'notes()')+N[s].map(([g,q])=>`<div class=\"exp\"><small>${esc(g)}<\/small><br><b>${esc(q[0])}<\/b><ul>${q[1][0].split(/;\\s*/).map(t=>`<li>${esc(t)}<\/li>`).join('')}<\/ul><\/div>`).join('');\n  scrollTo(0,0);\n}\nfunction show(){\n  t0=Date.now();\n  app.className='';\n  const [p,o]=list[i],opts=mix(o),T=list[i][5]||{},tr=t=>sub(T.o?T.o[o.indexOf(t)]:t===o[0]?T.a:'');\n  app.innerHTML=`<div class=\"seg\" role=\"button\" aria-label=\"मैप\" onclick=\"lv<0?home():map(si)\">${Array.from({length:10},(_,n)=>`<i${n<=Math.floor(i*10/list.length)?' class=\"on\"':''}><\/i>`).join('')}<\/div>\n  <button class=\"save\" onclick=\"mark(this)\">${get('ms_saved',{})[p]?'★ Saved':'☆ Save'}<\/button><h1>${esc(p)}${sub(T.p)}<\/h1><div class=\"grid\">${opts.map(t=>`<button class=\"opt\">${esc(t)}${tr(t)}<\/button>`).join('')}<\/div>`;\n  const B=[...app.querySelectorAll('.opt')];\n  B.forEach((b,n)=>b.onclick=()=>{\n    const ok=opts[n]===o[0];\n    B.forEach((x,m)=>{x.disabled=true;x.className='opt '+(opts[m]===o[0]?'ok':m===n?'bad':'dim')});\n    if(ok){score++;known[p]=1}else delete known[p];\n    put('ms_known',known);parent.SAFAR.record(qid(p,o[0]),ok);track(list[i],ok);\n    const w=get('ms_wrong',{});if(ok)delete w[p];else w[p]=o;put('ms_wrong',w);keep(i+1);\n    const s=get('ms_streak');if(!s||s.d!==day(0))put('ms_streak',{d:day(0),n:streak()+1});\n    const box=document.createElement('div');box.className='exp';\n    box.innerHTML=explain(list[i])+`<button class=\"big\">${i+1<list.length?'Next':'See Result'}<\/button>`;\n    app.append(box);\n    box.querySelector('button').onclick=()=>{scrollTo(0,0);++i<list.length?show():end()};\n    box.querySelector('button').focus({preventScroll:true});box.scrollIntoView({behavior:'smooth',block:'nearest'});\n  });\n}\nfunction end(){\n  app.className='';\n  if(lv<0){app.innerHTML=`<div class=\"end\"><b>${score}/${list.length}<\/b>सही जवाब<\/div><button class=\"big\" onclick=\"home()\">My Journey<\/button>`;return}\n  const L=levels(si),p=score/list.length,n=p>=.9?3:p>=.7?2:p>=.5?1:0,id=L[lv].id;\n  if(!partial&&n>(stars[id]||0)){stars[id]=n;put('ms_stars',stars)}\n  app.innerHTML=`<div class=\"end\"><b>${'★'.repeat(n)+'☆'.repeat(3-n)}<\/b>${score}/${list.length} सही<br>${n?'लेवल पूरा!':'आधे सही कीजिए, तभी अगला लेवल खुलेगा'}<\/div>${n&&lv+1<L.length?`<button class=\"big\" onclick=\"start(${lv+1})\">Next Level<\/button>`:`<button class=\"big\" onclick=\"start(${lv})\">Play Again<\/button>`}<br><button class=\"big\" onclick=\"map(si)\">Map<\/button>`;\n}\naddEventListener('keydown',e=>{\n  if(e.ctrlKey||e.metaKey||e.altKey)return;\n  const b=app.querySelectorAll('.opt')[+e.key-1];if(b)b.click();\n});\nimportOld(raw('p1_know'),raw('r_bm'),raw('p1_mem'));\nnew MutationObserver(()=>{\n  const g=app.querySelector('.grid');if(!g||g.dataset.fit)return;g.dataset.fit=1;\n  const o=Math.max(...[...g.children].map(b=>b.textContent.length)),q=(app.querySelector('h1')||{}).textContent||'';\n  g.classList.toggle('long',o>70);app.classList.toggle('longq',q.length>90||o>70);\n}).observe(app,{childList:true,subtree:true});\nhome();\n<\/script>\n<\/body><\/html>\n";
+window.safarOpen=()=>{f.style.display='block';f.srcdoc=tpl;document.body.style.overflow='hidden'};
+window.safarClose=()=>{f.style.display='none';f.srcdoc='';document.body.style.overflow='';home()};
+const done=()=>{const s=document.getElementById('splash');s&&s.remove()};f.addEventListener('load',()=>{if(f.srcdoc)done()});setTimeout(done,15000);
+safarOpen();
 })();
-</script></body>
+</script>
+<style>
+#navtabs,.topbar #sv,.topbar #cloudBtn,.topbar #thm{display:none!important}
+.fm h2{margin:6px 0 4px;font-size:1.7rem}
+.fm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.fm-grid button{min-height:130px;border:0;border-radius:28px;color:#fff;font:inherit;font-weight:800;font-size:1.05rem;padding:14px;cursor:pointer}
+.fm-grid button i{display:block;font-style:normal;font-size:2rem}
+#menuBtn{position:fixed;right:12px;bottom:82px;z-index:26;border:0;border-radius:99px;padding:12px 16px;background:#fff;color:#1c0b3a;font-weight:800}
+body.fm-on #menuBtn,body.fm-on #topFab,body.fm-on .topbar{display:none}
+</style>
+<button id="menuBtn" onclick="home()">‹ Features Menu</button>
+<script>
+(function(){
+const items=[['🏆','100-Marks Test','diag100SetupUI()'],['🛠️','Fix Test Mistakes','diag100FixesUI()'],['🤖','AI GK Tutor',"libraryUI('ai')"],['📖','Read','readPickSubject()'],['📕','Book Pages',"pagesUI(Number(ls.get('p1_cur_page')||1))"],['🎛️','Custom Quiz',"practiceUI('custom')"],['⚡','Quick Sort','startTriageRemaining()'],['🔍','Search',"libraryUI('search')"],['⚙️','Settings','openCustomizer()']];
+const C=['#ef476f','#118ab2','#c96a12','#7b5cd6'];
+const oTab=setTabUI;
+setTabUI=function(t){document.body.classList.remove('fm-on');oTab(t)};
+home=function(){
+  stopQuizTimers();inQuiz=false;RC=null;TRIAGE=null;VIEW_FN=home;setTabUI('home');
+  $('app').innerHTML='<div class="fm"><h2>More Features</h2><div class="fm-grid">'+items.map((x,n)=>'<button style="background:'+C[n%4]+'" onclick="'+x[2].replace(/"/g,'&quot;')+'"><i>'+x[0]+'</i>'+x[1]+'</button>').join('')+'</div><button class="btn" style="width:100%;margin-top:14px" onclick="safarOpen()">‹ My Journey</button></div>';
+  document.body.classList.add('fm-on');toTop();
+};
+home();
+})();
+</script>
+<style id="designA-sub">
+html body #app h2,html body #app h3{text-align:center;font-weight:800}
+html body #app .card{background:#291a4f;border:0;border-radius:28px;padding:18px}
+html body #app :has(>.d100-opt){display:grid;grid-template-columns:1fr 1fr;gap:10px}
+html body #app :has(>.d100-opt)>:not(.d100-opt){grid-column:1/-1}
+html body #app .d100-opt{min-height:140px;margin:0;justify-content:center;text-align:center;flex-direction:column;overflow-wrap:anywhere}
+html body #app :has(>.rchap),html body #app :has(>.qchap),html body #app :has(>.sec){display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+html body #app :has(>:is(.rchap,.qchap,.sec))>:not(.rchap,.qchap,.sec){grid-column:1/-1}
+html body #app :is(.rchap,.qchap,.sec){margin:0;border:0;border-radius:28px;min-height:130px;color:#fff;background:#ef476f;overflow-wrap:anywhere}
+html body #app :is(.rchap,.qchap,.sec):nth-of-type(4n+2){background:#118ab2}
+html body #app :is(.rchap,.qchap,.sec):nth-of-type(4n+3){background:#c96a12}
+html body #app :is(.rchap,.qchap,.sec):nth-of-type(4n){background:#7b5cd6}
+html body #app :is(.rchap,.qchap,.sec) :is(b,small,span,div,summary){color:#fff}
+html body :is(.daychip,.tut-chip-btn,.pchip,.ibtn,.homebtn,.pillbtn){border:0;border-radius:99px;background:#35265e;color:#fff}
+html body :is(.daychip,.tut-chip-btn):is(.on,.active){background:#ffd166;color:#3d2a00}
+html body :is(.inp,.tut-inp){border-radius:20px;background:#291a4f;color:#fff}
+</style>
+<style>
+#safarBtn,#menuBtn,#topFab{display:none!important}
+#navBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:200;display:flex;gap:4px;padding:6px;border-radius:99px;background:#35265ef2;box-shadow:0 4px 18px #0008}
+#navBar button{min-width:52px;height:46px;border:0;border-radius:99px;background:none;color:#fff;font-size:20px;font-weight:800;cursor:pointer}
+html body{padding-bottom:84px}
+</style>
+<nav id="navBar" aria-label="नेविगेशन"><button data-a="back" aria-label="वापस">‹</button><button data-a="home" aria-label="होम">🏠</button><button data-a="out" aria-label="छोटा करें">A−</button><button data-a="in" aria-label="बड़ा करें">A+</button><button data-a="full" aria-label="पूरी स्क्रीन">⛶</button></nav>
+<script>
+(function(){
+const f=document.getElementById('safar');
+let z=1;try{z=Number(localStorage.getItem('p1_ms_zoom'))||1}catch(e){}
+const inSafar=()=>f.style.display!=='none';
+function zoom(){
+  const d=f.contentDocument;
+  if(d&&d.body){d.documentElement.style.zoom=z;d.body.style.paddingBottom='84px'}
+  const a=document.getElementById('app');if(a)a.style.zoom=z;
+}
+f.addEventListener('load',zoom);zoom();
+function back(){
+  const q=(inSafar()?f.contentDocument:document).querySelector('#qf .qf-close');if(q){q.click();return}
+  if(inSafar()){
+    const d=f.contentDocument,b=d.querySelector('.seg')||d.querySelector('.back')||(d.querySelector('.end')&&[...d.querySelectorAll('#app>.big')].pop());
+    if(b)b.click();
+    return;
+  }
+  const m=document.querySelector('#cloudModal.open');if(m){closeCloudModal();return}
+  if(document.body.classList.contains('fm-on'))safarOpen();else home();
+}
+document.getElementById('navBar').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+  if(a==='back')back();
+  else if(a==='home'){if(!inSafar())home();safarOpen()}
+  else if(a==='full'){try{const p=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();p&&p.catch(()=>{})}catch(err){}}
+  else{z=Math.min(1.6,Math.max(.8,Math.round((z+(a==='in'?.1:-.1))*10)/10));try{localStorage.setItem('p1_ms_zoom',z)}catch(err){}zoom()}
+});
+try{history.pushState({ms:1},'');addEventListener('popstate',()=>{back();history.pushState({ms:1},'')})}catch(e){}
+})();
+</script>
+<script>
+(function(){
+window.qStatus=(id,k,w)=>{const e=memGet()[id];if(w||(e&&e.w>0&&e.b<3))return'wrong';if(k||knowGet()[id])return'known';return attGet()[id]||e?'seen':'fresh'};
+window.pickFilter=(doc,list,st,go)=>{
+  doc.getElementById('qf')?.remove();
+  const s=list.map(st),opt=[['all','📚 All','#7b5cd6'],['fresh','🆕 Unattempted','#118ab2'],['wrong','❌ Wrong','#ef476f'],['known','✅ Known','#078c69']];
+  const d=doc.createElement('div');d.id='qf';
+  d.style.cssText='position:fixed;inset:0;z-index:150;background:#1c0b3af5;color:#fff;overflow:auto;padding:24px 18px 110px';
+  d.innerHTML='<div style="max-width:430px;margin:auto"><h2 style="text-align:center">कौन से सवाल?</h2></div>';
+  const box=d.firstChild;
+  const add=(text,color,n,fn)=>{const b=doc.createElement('button');b.textContent=text;b.disabled=!n;b.style.cssText='display:block;width:100%;margin-top:12px;padding:22px;border:0;border-radius:28px;color:#fff;font:800 18px system-ui,sans-serif;background:'+color+(n?'':';opacity:.35');b.onclick=fn;box.append(b);return b};
+  opt.forEach(([k,t,c])=>{const l=list.filter((q,i)=>k==='all'||s[i]===k);add(t+' · '+l.length,c,l.length,()=>{d.remove();go(l,k==='all')})});
+  add('Cancel','#35265e',1,()=>d.remove()).className='qf-close';
+  doc.body.append(d);
+};
+const oBegin=begin;
+begin=function(list,name,forceMix,c,si){
+  if(!list||!list.length)return oBegin(list,name,forceMix,c,si);
+  pickFilter(document,list,x=>qStatus(x.id),(l,all)=>oBegin(l,name,forceMix,all?c:null,si));
+};
+})();
+</script>
+<script>if(location.protocol.startsWith("http")){const l=document.createElement("link");l.rel="manifest";l.href="manifest.webmanifest";document.head.append(l);navigator.serviceWorker&&navigator.serviceWorker.register("sw.js").catch(()=>{})}</script>
+</body>
 </html>

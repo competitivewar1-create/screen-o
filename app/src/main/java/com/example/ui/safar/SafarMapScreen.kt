@@ -1,0 +1,382 @@
+package com.example.ui.safar
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val PATH_X_CURVE = floatArrayOf(0.50f, 0.74f, 0.82f, 0.62f, 0.38f, 0.18f, 0.26f, 0.50f)
+
+private sealed interface MapRow {
+    data class DividerRow(val label: String, val yDp: Float) : MapRow
+    data class LevelRow(
+        val level: SafarLevel,
+        val xFrac: Float,
+        val yDp: Float,
+        val stars: Int,
+        val unlocked: Boolean,
+        val isCurrent: Boolean,
+    ) : MapRow
+}
+
+@Composable
+fun SafarMapScreen(
+    world: SafarWorld,
+    starsMap: Map<String, Int>,
+    streakDays: Int,
+    onBack: () -> Unit,
+    onSelectLevel: (SafarLevel) -> Unit,
+    onStartSubjectTest: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    val firstIncompleteIdx = remember(world, starsMap) {
+        val found = world.levels.indexOfFirst { (starsMap[it.id] ?: 0) == 0 }
+        if (found >= 0) found else world.levels.lastIndex.coerceAtLeast(0)
+    }
+
+    val (rows, totalHeightDp, dividerOffsets) = remember(world, starsMap, firstIncompleteIdx) {
+        val out = ArrayList<MapRow>(world.levels.size + 12)
+        val divY = HashMap<String, Float>()
+        var y = 60f
+        var lastDiv = ""
+        // Bottom-to-top journey order like Mera Safar HTML
+        world.levels.forEachIndexed { idx, level ->
+            val prevUnlocked = idx == 0 || (starsMap[world.levels[idx - 1].id] ?: 0) >= 1
+            val stars = starsMap[level.id] ?: 0
+            val isCurrent = idx == firstIncompleteIdx && prevUnlocked
+            if (level.divider.isNotBlank() && level.divider != lastDiv) {
+                y += 18f
+                out.add(MapRow.DividerRow(level.divider, y))
+                lastDiv = level.divider
+                y += 88f
+            }
+            val xFrac = PATH_X_CURVE[idx % PATH_X_CURVE.size]
+            out.add(
+                MapRow.LevelRow(
+                    level = level,
+                    xFrac = xFrac,
+                    yDp = y,
+                    stars = stars,
+                    unlocked = prevUnlocked || stars > 0,
+                    isCurrent = isCurrent,
+                )
+            )
+            y += if (isCurrent) 152f else 132f
+        }
+        val maxH = y + 90f
+        // Invert Y so level 1 sits near bottom and user climbs upward
+        val inverted = out.map { row ->
+            when (row) {
+                is MapRow.DividerRow -> {
+                    val ny = maxH - row.yDp
+                    divY[row.label] = ny
+                    row.copy(yDp = ny)
+                }
+                is MapRow.LevelRow -> row.copy(yDp = maxH - row.yDp)
+            }
+        }
+        Triple(inverted, maxH, divY)
+    }
+
+    val levelNodes = remember(rows) { rows.filterIsInstance<MapRow.LevelRow>() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.HomeGradient)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(
+            title = world.title,
+            streakDays = streakDays,
+            onBack = onBack,
+        )
+
+        if (world.dividers.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SafarColors.Bg)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                world.dividers.forEach { div ->
+                    SafarToolPill(
+                        label = div,
+                        onClick = {
+                            val targetYDp = dividerOffsets[div] ?: return@SafarToolPill
+                            val targetPx = with(density) { (targetYDp - 80f).coerceAtLeast(0f).dp.toPx() }.roundToInt()
+                            scope.launch { scrollState.animateScrollTo(targetPx) }
+                        },
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            SafarWhitePillButton(
+                text = "Subject Test: What to Read First?",
+                onClick = onStartSubjectTest,
+                tag = "safar_subject_test_btn",
+            )
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+                .align(Alignment.CenterHorizontally)
+                .verticalScroll(scrollState),
+        ) {
+            val mapWidthPx = with(density) { maxWidth.toPx() }
+            val mapHeightPx = with(density) { totalHeightDp.dp.toPx() }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(totalHeightDp.dp)
+                    .padding(bottom = 110.dp),
+            ) {
+                // Dotted curved journey path
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (levelNodes.size < 2) return@Canvas
+                    val path = Path()
+                    levelNodes.forEachIndexed { idx, node ->
+                        val cx = node.xFrac * size.width
+                        val cy = node.yDp.dp.toPx()
+                        if (idx == 0) {
+                            path.moveTo(cx, cy)
+                        } else {
+                            val prev = levelNodes[idx - 1]
+                            val px = prev.xFrac * size.width
+                            val py = prev.yDp.dp.toPx()
+                            val midY = (py + cy) / 2f
+                            path.cubicTo(px, midY, cx, midY, cx, cy)
+                        }
+                    }
+                    drawPath(
+                        path = path,
+                        color = SafarColors.Ink.copy(alpha = 0.30f),
+                        style = Stroke(
+                            width = 6.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 18f), 0f),
+                        ),
+                    )
+                    // Highlight unlocked segment dot glow
+                    levelNodes.forEach { node ->
+                        if (node.isCurrent) {
+                            drawCircle(
+                                color = SafarColors.Gold.copy(alpha = 0.16f),
+                                radius = 72.dp.toPx(),
+                                center = Offset(node.xFrac * size.width, node.yDp.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+
+                // Section dividers (centered white pills)
+                rows.filterIsInstance<MapRow.DividerRow>().forEach { div ->
+                    val yPx = with(density) { div.yDp.dp.toPx() }.roundToInt()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset { IntOffset(0, yPx - 28) }
+                            .padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = SafarColors.Ink,
+                            modifier = Modifier.shadow(6.dp, RoundedCornerShape(999.dp)),
+                        ) {
+                            Text(
+                                text = div.label,
+                                color = SafarColors.Bg,
+                                fontSize = (13f * zoom).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Level nodes
+                levelNodes.forEach { node ->
+                    val sizeDp = if (node.isCurrent) 108.dp else 80.dp
+                    val sizePx = with(density) { sizeDp.toPx() }
+                    val cxPx = node.xFrac * mapWidthPx
+                    val cyPx = with(density) { node.yDp.dp.toPx() }
+                    val nodeBg = when {
+                        node.stars > 0 -> SafarColors.Mint
+                        node.isCurrent -> SafarColors.Gold
+                        node.unlocked -> SafarColors.Purple
+                        else -> SafarColors.NodeLocked
+                    }
+                    val nodeInk = when {
+                        node.stars > 0 -> SafarColors.MintInk
+                        node.isCurrent -> SafarColors.GoldInk
+                        else -> SafarColors.Ink
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = (cxPx - sizePx / 2f).roundToInt(),
+                                    y = (cyPx - sizePx / 2f).roundToInt(),
+                                )
+                            }
+                            .widthIn(min = sizeDp)
+                            .semantics {
+                                contentDescription = "Level ${node.level.levelNumber} ${node.level.chapterTitle}"
+                            },
+                    ) {
+                        if (node.isCurrent) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SafarColors.Ink,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            ) {
+                                Text(
+                                    text = "आज यहाँ",
+                                    color = SafarColors.Bg,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(sizeDp)
+                                .shadow(if (node.isCurrent) 18.dp else 8.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(nodeBg)
+                                .border(
+                                    width = if (node.isCurrent) 5.dp else 3.dp,
+                                    color = if (node.unlocked) SafarColors.Ink.copy(alpha = 0.85f) else SafarColors.Border,
+                                    shape = CircleShape,
+                                )
+                                .clickable(enabled = node.unlocked) { onSelectLevel(node.level) }
+                                .testTag("safar_node_${node.level.levelNumber}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (!node.unlocked) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Locked",
+                                    tint = SafarColors.Muted,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = if (node.isCurrent) "▶" else "${node.level.levelNumber}",
+                                        color = nodeInk,
+                                        fontSize = if (node.isCurrent) 30.sp else 24.sp,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                    Text(
+                                        text = "${node.level.questions.size}Q",
+                                        color = nodeInk.copy(alpha = 0.8f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (node.stars > 0) {
+                            Text(
+                                text = "★".repeat(node.stars) + "☆".repeat(3 - node.stars),
+                                color = SafarColors.Gold,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        } else {
+                            Text(
+                                text = node.level.chapterTitle,
+                                color = SafarColors.Muted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .widthIn(max = 128.dp)
+                                    .padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            // Keep lint clean for unused mapHeightPx check
+            Spacer(Modifier.height((if (mapHeightPx > 0f) 0 else 0).dp))
+        }
+    }
+}

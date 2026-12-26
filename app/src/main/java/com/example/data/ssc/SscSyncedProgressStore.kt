@@ -392,6 +392,45 @@ class SscSyncedProgressStore(context: Context) {
         root.put(KEY_PREFS, prefs.toString())
     }
 
+    suspend fun loadSafarStars(): Map<String, Int> = withContext(Dispatchers.IO) {
+        val entity = ensureEntity()
+        val root = runCatching { JSONObject(entity.savedLocalStorageJson.ifBlank { "{}" }) }
+            .getOrDefault(JSONObject())
+        val obj = getInnerObjOrNull(root, KEY_MS_STARS) ?: return@withContext emptyMap()
+        buildMap {
+            obj.keys().forEach { k -> put(k, obj.optInt(k, 0).coerceIn(0, 3)) }
+        }
+    }
+
+    suspend fun saveSafarStar(levelId: String, stars: Int): Map<String, Int> {
+        var out = emptyMap<String, Int>()
+        mutateRawStorage { root ->
+            val obj = getInnerObj(root, KEY_MS_STARS)
+            val prev = obj.optInt(levelId, 0)
+            if (stars > prev) {
+                obj.put(levelId, stars.coerceIn(0, 3))
+                root.put(KEY_MS_STARS, obj.toString())
+            }
+            out = buildMap {
+                obj.keys().forEach { k -> put(k, obj.optInt(k, 0).coerceIn(0, 3)) }
+            }
+        }
+        return out
+    }
+
+    suspend fun loadSafarExamDate(): String = withContext(Dispatchers.IO) {
+        val entity = ensureEntity()
+        val root = runCatching { JSONObject(entity.savedLocalStorageJson.ifBlank { "{}" }) }
+            .getOrDefault(JSONObject())
+        root.optString(KEY_MS_EXAM, "").trim().trim('"')
+    }
+
+    suspend fun saveSafarExamDate(isoDate: String) {
+        mutateRawStorage { root ->
+            root.put(KEY_MS_EXAM, JSONObject.quote(isoDate.trim()))
+        }
+    }
+
     suspend fun exportProgressJson(): String = withContext(Dispatchers.IO) {
         val entity = ensureEntity()
         val raw = entity.savedLocalStorageJson.ifBlank { "{}" }
@@ -1509,6 +1548,8 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_BEST_STREAK = "p1_streak_best"
         const val KEY_LAST_READ = "p1_last_read"
         const val KEY_PREFS = "p1_prefs"
+        const val KEY_MS_STARS = "p1_ms_stars"
+        const val KEY_MS_EXAM = "p1_ms_exam"
         private val DATE_REGEX = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
 
         fun todayDateKey(): String {

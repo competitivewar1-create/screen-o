@@ -333,6 +333,50 @@ fun NayaDiag100ExamScreen(
             }
         }
 
+    var showSubmitConfirm by remember { mutableStateOf(false) }
+
+    if (showSubmitConfirm) {
+        val answeredCount = exam.answers.size
+        val skippedCount = (exam.items.size - answeredCount).coerceAtLeast(0)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSubmitConfirm = false },
+            containerColor = NayaTokens.Surface,
+            titleContentColor = NayaTokens.Ink,
+            textContentColor = NayaTokens.InkMuted,
+            title = {
+                Text(
+                    text = if (isEn) "Submit exam?" else "परीक्षा जमा करें?",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    if (isEn) "Answered: $answeredCount • Unanswered: $skippedCount. You can't edit after submitting."
+                    else "हल किए: $answeredCount • छोड़े: $skippedCount। जमा करने के बाद बदल नहीं सकेंगे।"
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showSubmitConfirm = false
+                        viewModel.submitDiag100Exam()
+                    }
+                ) {
+                    Text(
+                        if (isEn) "Submit" else "जमा करें",
+                        color = NayaTokens.Saffron,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showSubmitConfirm = false }) {
+                    Text(if (isEn) "Cancel" else "रद्द करें", color = NayaTokens.Ink)
+                }
+            },
+        )
+    }
+
         NayaRule()
         Row(
             modifier = Modifier
@@ -356,14 +400,14 @@ fun NayaDiag100ExamScreen(
             } else {
                 NayaPrimaryButton(
                     text = if (isEn) "Submit Exam" else "परीक्षा जमा करें",
-                    onClick = viewModel::submitDiag100Exam,
+                    onClick = { showSubmitConfirm = true },
                     modifier = Modifier.weight(1f),
                 )
             }
             if (idx < exam.items.lastIndex) {
                 NayaGhostButton(
                     text = if (isEn) "Submit" else "जमा",
-                    onClick = viewModel::submitDiag100Exam,
+                    onClick = { showSubmitConfirm = true },
                     accent = true,
                 )
             }
