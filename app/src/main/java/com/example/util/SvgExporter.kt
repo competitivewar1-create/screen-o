@@ -292,7 +292,7 @@ object SvgExporter {
         saveToDownloads: Boolean = true,
     ): SvgExportResult = withContext(Dispatchers.IO) {
         val svg = generateSvgDocument(title, canvasStyle, paperSize, layers, elements)
-        val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Atelier" }
+        val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "MeraSafar" }
         val fileName = "${safeName}_${System.currentTimeMillis()}.svg"
 
         val dir = File(context.cacheDir, "svg").apply { mkdirs() }
@@ -309,7 +309,7 @@ object SvgExporter {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                     put(MediaStore.Downloads.MIME_TYPE, "image/svg+xml")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Atelier")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/MeraSafar")
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
                 val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

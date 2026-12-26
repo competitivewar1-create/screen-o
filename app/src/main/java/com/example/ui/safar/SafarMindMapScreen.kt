@@ -95,6 +95,11 @@ fun SafarMindMapScreen(
     var globalHits by remember { mutableStateOf<List<GlobalFactHit>>(emptyList()) }
     var isSearchingGlobal by remember { mutableStateOf(false) }
 
+    // Mind map view mode: true = Interactive Branching Tree, false = Detailed List
+    var treeMode by remember { mutableStateOf(true) }
+    var selectedTreeOverviewId by remember { mutableStateOf<String?>(null) }
+    var selectedTreeBranchKey by remember(activeWorldId) { mutableStateOf<String?>(null) }
+
     // Subject deep mind-map state
     var mindMap by remember { mutableStateOf<SubjectMindMap?>(null) }
     var isBuilding by remember { mutableStateOf(false) }
@@ -176,6 +181,14 @@ fun SafarMindMapScreen(
         SafarStickyHeader(
             title = headerTitle,
             onBack = handleHeaderBack,
+            trailing = {
+                SafarToolPill(
+                    label = if (treeMode) "📋 List" else "🌳 Tree",
+                    highlight = treeMode,
+                    onClick = { treeMode = !treeMode },
+                    tag = "mindmap_mode_toggle",
+                )
+            },
         )
 
         // Persistent Subject Switcher Strip (All Subjects + ALL 22 worlds including Computer!)
@@ -212,6 +225,73 @@ fun SafarMindMapScreen(
         }
 
         if (activeWorld == null) {
+            if (treeMode && globalSearch.trim().length < 2 && overviews.isNotEmpty()) {
+                val filteredOv = remember(overviews, overviewCategory) {
+                    overviews.filter { o ->
+                        when (overviewCategory) {
+                            "gk" -> !o.isComp
+                            "comp" -> o.isComp
+                            "weak" -> o.weakCount > 0
+                            else -> true
+                        }
+                    }
+                }
+                val gkCount = remember(overviews) { overviews.count { !it.isComp } }
+                val compCount = remember(overviews) { overviews.count { it.isComp } }
+                val totalFacts = remember(filteredOv) { filteredOv.sumOf { it.totalFacts } }
+                val totalCh = remember(filteredOv) { filteredOv.sumOf { it.chapterCount } }
+                val treeSpecs = remember(filteredOv) {
+                    filteredOv.mapIndexed { idx, ov ->
+                        val c = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
+                        TreeBranchSpec(
+                            id = ov.worldId,
+                            title = ov.title,
+                            meta = "${ov.chapterCount} अध्याय · ${ov.totalFacts} फ़ैक्ट्स",
+                            badge = if (ov.isComp) "COMP" else "${ov.masteredPct}%",
+                            color = c,
+                            leaves = ov.previewChapters.mapIndexed { ci, ch ->
+                                val kv = ov.previewKvChips.getOrNull(ci)
+                                TreeLeafSpec(
+                                    id = "${ov.worldId}_ch_$ci",
+                                    label = ch,
+                                    subLabel = kv?.let { "${it.first} = ${it.second}" }.orEmpty(),
+                                    color = c,
+                                )
+                            },
+                            progressPct = ov.masteredPct,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SafarToolPill("सभी (${overviews.size})", highlight = overviewCategory == "all", onClick = { overviewCategory = "all" })
+                        SafarToolPill("GK ($gkCount)", highlight = overviewCategory == "gk", onClick = { overviewCategory = "gk" })
+                        SafarToolPill("Computer ($compCount)", highlight = overviewCategory == "comp", onClick = { overviewCategory = "comp" })
+                        SafarToolPill("🔍 Search", onClick = { treeMode = false })
+                    }
+                    InteractiveMindMapTree(
+                        rootTitle = "🌳 सभी विषय (${filteredOv.size})",
+                        rootSubtitle = "$totalCh अध्याय · $totalFacts फ़ैक्ट्स",
+                        rootColor = SafarColors.Gold,
+                        branches = treeSpecs,
+                        selectedBranchId = selectedTreeOverviewId,
+                        onSelectBranch = { selectedTreeOverviewId = it },
+                        onOpenBranch = { wid ->
+                            activeWorldId = wid
+                            searchQuery = ""
+                            filterMode = "all"
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+                return@Column
+            }
             AllSubjectsOverviewContent(
                 worlds = worlds,
                 overviews = overviews,
@@ -318,6 +398,97 @@ fun SafarMindMapScreen(
             map.branches.flatMap { br ->
                 br.factNodes.filter { it.isWeak }.mapNotNull { bank.byId[it.sourceId] }
             }
+        }
+
+        if (treeMode && searchQuery.isBlank() && shownBranches.isNotEmpty()) {
+            val branchSpecs = remember(shownBranches) {
+                shownBranches.mapIndexed { idx, br ->
+                    val c = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
+                    val leafList = if (br.topKvChips.isNotEmpty()) {
+                        br.topKvChips.take(8).mapIndexed { li, (k, v) ->
+                            TreeLeafSpec(
+                                id = "${br.key}_kv_$li",
+                                label = k,
+                                subLabel = v,
+                                color = c,
+                            )
+                        }
+                    } else {
+                        br.factNodes.take(6).mapIndexed { li, fn ->
+                            TreeLeafSpec(
+                                id = "${br.key}_f_$li",
+                                label = fn.answer,
+                                subLabel = fn.prompt,
+                                color = c,
+                            )
+                        }
+                    }
+                    TreeBranchSpec(
+                        id = br.key,
+                        title = br.title,
+                        meta = "${br.questionCount}Q · ${br.totalFacts} फ़ैक्ट्स · ⚡${br.extraQuestions.size}",
+                        badge = "${br.masteryPct}%",
+                        color = c,
+                        leaves = leafList,
+                        progressPct = br.masteryPct,
+                    )
+                }
+            }
+            InteractiveMindMapTree(
+                rootTitle = map.title,
+                rootSubtitle = "${map.branches.size} अध्याय · ${map.totalFacts} फ़ैक्ट्स",
+                rootColor = SafarColors.WorldColors[activeWorld.colorIndex % SafarColors.WorldColors.size],
+                branches = branchSpecs,
+                selectedBranchId = selectedTreeBranchKey,
+                onSelectBranch = { selectedTreeBranchKey = it },
+                onOpenBranch = { bKey ->
+                    expandedKey = bKey
+                    treeMode = false
+                },
+                actionBar = { spec ->
+                    val br = shownBranches.firstOrNull { it.key == spec.id }
+                    if (br != null) {
+                        val aiPackKey = "${map.subjectIndex}_${br.chapterIndex}"
+                        val isAiGen = generatingChapKey == aiPackKey
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SafarToolPill(
+                                label = "▶ Quiz",
+                                highlight = true,
+                                onClick = {
+                                    val qs = br.factNodes.mapNotNull { bank.byId[it.sourceId] }
+                                    if (qs.isNotEmpty()) onStartQuiz(br.title, qs.shuffled().take(25))
+                                },
+                            )
+                            if (br.extraQuestions.isNotEmpty()) {
+                                SafarToolPill(
+                                    label = "⚡ Extra (${br.extraQuestions.size})",
+                                    onClick = { onStartQuiz("⚡ ${br.title} Extra Qs", br.extraQuestions.shuffled()) },
+                                )
+                            }
+                            SafarToolPill(
+                                label = if (isAiGen) "⏳ AI…" else "✨ AI Facts",
+                                onClick = { if (!isAiGen) onGenerateAiPack(map.subjectIndex, br.chapterIndex) },
+                            )
+                            SafarToolPill(
+                                label = "📋 Details",
+                                onClick = {
+                                    expandedKey = br.key
+                                    treeMode = false
+                                },
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            return@Column
         }
 
         LazyColumn(

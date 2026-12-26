@@ -105,16 +105,18 @@ private fun AtelierStudyRoot(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val settingsStore = remember { ScreenInkSettingsStore(context.applicationContext) }
-    val studyRepo = remember {
-        val db = PanDrawDatabase.getInstance(context.applicationContext)
-        LocalStudySuiteRepository(
-            context = context.applicationContext,
-            notebookDao = db.notebookDao(),
-            pdfDao = db.pdfDocumentDao(),
-            studyDao = db.studySessionDao(),
-            drawingDao = db.savedDrawingDao(),
-            htmlDao = db.htmlDocumentDao(),
-        )
+    val studyRepoLazy = remember {
+        lazy {
+            val db = PanDrawDatabase.getInstance(context.applicationContext)
+            LocalStudySuiteRepository(
+                context = context.applicationContext,
+                notebookDao = db.notebookDao(),
+                pdfDao = db.pdfDocumentDao(),
+                studyDao = db.studySessionDao(),
+                drawingDao = db.savedDrawingDao(),
+                htmlDao = db.htmlDocumentDao(),
+            )
+        }
     }
 
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
@@ -167,7 +169,7 @@ private fun AtelierStudyRoot(
 
     LaunchedEffect(route) {
         if (route == StudyRoute.SETTINGS) {
-            storageStats = studyRepo.calculateStorageStats()
+            storageStats = studyRepoLazy.value.calculateStorageStats()
         }
     }
 

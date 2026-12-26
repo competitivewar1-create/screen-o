@@ -29,6 +29,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -81,20 +86,35 @@ fun SafarHomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "मेरा सफ़र",
-                            color = SafarColors.Ink,
-                            fontSize = (30f * zoom).sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-0.5).sp,
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_mera_safar_logo_1798275703548),
+                            contentDescription = "Mera Safar Logo",
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp)),
                         )
-                        Text(
-                            text = if (gkOnlyMode) "GK सफ़र · केवल सामान्य ज्ञान" else "पूरा सफ़र · सभी विषय",
-                            color = SafarColors.Muted,
-                            fontSize = (13.5f * zoom).sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Mera Safar",
+                                color = SafarColors.Ink,
+                                fontSize = (26f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = (-0.4).sp,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = if (gkOnlyMode) "GK सफ़र · केवल सामान्य ज्ञान" else "पूरा सफ़र · सभी विषय",
+                                color = SafarColors.Muted,
+                                fontSize = (12.5f * zoom).sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(999.dp),

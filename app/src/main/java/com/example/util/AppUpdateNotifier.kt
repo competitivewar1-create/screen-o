@@ -73,9 +73,9 @@ object AppUpdateNotifier {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Atelier Update Available ($tag)")
+            .setContentTitle("Mera Safar Update Available ($tag)")
             .setContentText(
-                release.releaseName.ifBlank { "Tap to download the latest Atelier APK from GitHub." }
+                release.releaseName.ifBlank { "Tap to download the latest Mera Safar APK from GitHub." }
             )
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
@@ -99,7 +99,7 @@ object AppUpdateNotifier {
                 CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerts when a newer Atelier APK release is published on GitHub."
+                description = "Alerts when a newer Mera Safar APK release is published on GitHub."
             }
             context.getSystemService(NotificationManager::class.java)
                 ?.createNotificationChannel(channel)

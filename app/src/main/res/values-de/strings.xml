@@ -1,9 +1,9 @@
 <resources>
-    <string name="app_name">Atelier</string>
+    <string name="app_name">Mera Safar</string>
     <string name="tab_studio">Arbeitsbereich</string>
     <string name="tab_pdf_studio">PDF-Studio</string>
     <string name="tab_notebooks">Notizbücher</string>
     <string name="onboarding_continue">Weiter</string>
     <string name="onboarding_skip">Überspringen</string>
-    <string name="tile_label">Atelier Overlay</string>
+    <string name="tile_label">Mera Safar Overlay</string>
 </resources>

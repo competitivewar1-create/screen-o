@@ -2,13 +2,19 @@ package com.example.ui.safar
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,18 +104,23 @@ fun SafarHostScreen(
 
     fun launchExternalBrowser(url: String) {
         val clean = url.trim()
-        val intent = android.content.Intent(
-            android.content.Intent.ACTION_VIEW,
-            android.net.Uri.parse(clean),
-        ).apply {
+        val uri = android.net.Uri.parse(clean)
+        val chromeIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
             addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+            setPackage("com.android.chrome")
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching {
-            context.startActivity(intent)
-        }.onFailure {
+        val openedInChrome = runCatching {
+            context.startActivity(chromeIntent)
+            true
+        }.getOrDefault(false)
+        if (!openedInChrome) {
+            val fallbackIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+                addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             runCatching {
-                context.startActivity(android.content.Intent.createChooser(intent, "Open in Browser"))
+                context.startActivity(android.content.Intent.createChooser(fallbackIntent, "Open in Browser"))
             }
         }
     }
@@ -253,14 +264,21 @@ fun SafarHostScreen(
                                 onClick = viewModel::retryLoad,
                             )
                         } else {
+                            Image(
+                                painter = painterResource(R.drawable.ic_mera_safar_logo_1798275703548),
+                                contentDescription = "Mera Safar Logo",
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(RoundedCornerShape(24.dp)),
+                            )
                             Text(
-                                text = "मेरा सफ़र",
+                                text = "Mera Safar",
                                 color = SafarColors.Ink,
-                                fontSize = 32.sp,
+                                fontSize = 30.sp,
                                 fontWeight = FontWeight.Black,
                             )
                             CircularProgressIndicator(color = SafarColors.Gold)
-                            Text("सवाल तैयार हो रहे हैं…", color = SafarColors.Muted, fontSize = 14.sp)
+                            Text("बस एक पल — सवाल तैयार हो रहे हैं…", color = SafarColors.Muted, fontSize = 14.sp)
                         }
                     }
                     return@CompositionLocalProvider
@@ -674,7 +692,7 @@ fun SafarHostScreen(
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    "अपना Web App लिंक डालें — यह हमेशा बाहर Chrome या डिफ़ॉल्ट ब्राउज़र में खुलेगा।",
+                                    "अपना Web App लिंक डालें — यह हमेशा सीधे बाहर Google Chrome में खुलेगा (in-app नहीं)।",
                                     fontSize = 13.5.sp,
                                 )
                                 androidx.compose.material3.OutlinedTextField(

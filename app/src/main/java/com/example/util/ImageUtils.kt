@@ -829,7 +829,7 @@ object ImageUtils {
     suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                val filename = "Atelier_${System.currentTimeMillis()}.png"
+                val filename = "MeraSafar_${System.currentTimeMillis()}.png"
                 val resolver = context.contentResolver
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val values = ContentValues().apply {
@@ -837,7 +837,7 @@ object ImageUtils {
                         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                         put(
                             MediaStore.Images.Media.RELATIVE_PATH,
-                            "${Environment.DIRECTORY_PICTURES}/Atelier"
+                            "${Environment.DIRECTORY_PICTURES}/MeraSafar"
                         )
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
@@ -872,7 +872,7 @@ object ImageUtils {
         withContext(Dispatchers.IO) {
             try {
                 val dir = File(context.cacheDir, "drawings").apply { mkdirs() }
-                val file = File(dir, "atelier_share_${System.currentTimeMillis()}.png")
+                val file = File(dir, "merasafar_share_${System.currentTimeMillis()}.png")
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
@@ -921,7 +921,7 @@ object ImageUtils {
             pdfDocument.finishPage(page)
             rendered.recycle()
 
-            val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "Atelier_Drawing" }
+            val safeName = title.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "MeraSafar_Drawing" }
             val filename = "${safeName}_${System.currentTimeMillis()}.pdf"
             val cacheDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
             val cacheFile = File(cacheDir, filename)
@@ -938,7 +938,7 @@ object ImageUtils {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, filename)
                             put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Atelier")
+                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/MeraSafar")
                             put(MediaStore.Downloads.IS_PENDING, 1)
                         }
                         val resolver = context.contentResolver
@@ -953,7 +953,7 @@ object ImageUtils {
                             true
                         } else false
                     } else {
-                        val outDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir, "Atelier").apply { mkdirs() }
+                        val outDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir, "MeraSafar").apply { mkdirs() }
                         cacheFile.copyTo(File(outDir, filename), overwrite = true)
                         true
                     }

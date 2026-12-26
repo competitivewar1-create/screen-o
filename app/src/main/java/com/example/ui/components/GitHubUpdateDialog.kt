@@ -81,7 +81,7 @@ fun GitHubUpdatePopupDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = release.releaseName.ifBlank { "A newer Atelier APK build is ready on GitHub Releases." },
+                    text = release.releaseName.ifBlank { "A newer Mera Safar APK build is ready on GitHub Releases." },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,

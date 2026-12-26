@@ -43,11 +43,19 @@ object SscQuestionBankRepository {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val appCtx = context.applicationContext
+                    val fp = SscBankBinaryCache.computeFingerprint(appCtx)
+
+                    // Fast path: load pre-parsed flat binary cache (~150ms instead of 5-8s)
+                    SscBankBinaryCache.tryRead(appCtx, fp)?.let { fastBank ->
+                        cachedBank = fastBank
+                        return@runCatching fastBank
+                    }
+
                     var subjJson: String? = null
                     var enJson: String? = null
 
                     appCtx.assets.open(ASSET_FILE_NAME).use { input ->
-                        BufferedReader(InputStreamReader(input, Charsets.UTF_8), 64 * 1024).use { reader ->
+                        BufferedReader(InputStreamReader(input, Charsets.UTF_8), 128 * 1024).use { reader ->
                             while (true) {
                                 val line = reader.readLine() ?: break
                                 if (subjJson == null && line.startsWith("const SUBJ=")) {
@@ -63,6 +71,12 @@ object SscQuestionBankRepository {
                     val rawSubj = subjJson ?: error("SUBJ data block not found in $ASSET_FILE_NAME")
                     val bank = parseBank(rawSubj, enJson ?: "{}")
                     cachedBank = bank
+
+                    // Persist binary cache in background so first launch returns immediately
+                    Thread {
+                        SscBankBinaryCache.write(appCtx, fp, bank)
+                    }.apply { isDaemon = true; name = "safar-bank-cache-writer" }.start()
+
                     bank
                 }
             }

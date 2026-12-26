@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Atelier" parent="android:Theme.DeviceDefault.NoActionBar" />
+    <style name="Theme.Atelier" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#1B0C43</item>
+        <item name="android:statusBarColor">#1B0C43</item>
+        <item name="android:navigationBarColor">#0B2A4A</item>
+    </style>
 </resources>
