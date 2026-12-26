@@ -79,6 +79,7 @@ fun SafarHostScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lastCloudSyncAt by viewModel.lastCloudSyncAt.collectAsStateWithLifecycle()
     val progressStore = remember(context) { SscSyncedProgressStore(context.applicationContext) }
     val uiPrefs = remember(context) {
         context.applicationContext.getSharedPreferences("safar_ui_prefs", Context.MODE_PRIVATE)
@@ -98,6 +99,13 @@ fun SafarHostScreen(
     var savedOrMistakesIsSaved by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
+        starsMap = progressStore.loadSafarStars()
+        examDateIso = progressStore.loadSafarExamDate()
+        viewModel.autoSyncIfSignedIn(force = true)
+    }
+
+    // Re-read Mera Safar stars & exam date whenever cloud sync or backup restore updates progress
+    LaunchedEffect(lastCloudSyncAt, state.progress.attempts.size, state.progress.known.size) {
         starsMap = progressStore.loadSafarStars()
         examDateIso = progressStore.loadSafarExamDate()
     }
@@ -216,6 +224,9 @@ fun SafarHostScreen(
                 }
 
                 val allWorlds = remember(bank) { buildSafarWorlds(bank) }
+                val effectiveStarsMap = remember(allWorlds, starsMap, state.progress) {
+                    safarEffectiveStarsMap(allWorlds, starsMap, state.progress)
+                }
                 val visibleWorlds = remember(allWorlds, gkOnlyMode, bank) {
                     if (gkOnlyMode) {
                         allWorlds.filter { w -> bank.subjects.getOrNull(w.subjectIndex)?.isComp != true }
@@ -258,13 +269,14 @@ fun SafarHostScreen(
                     SafarRoute.HOME -> {
                         SafarHomeScreen(
                             worlds = visibleWorlds,
-                            starsMap = starsMap,
+                            starsMap = effectiveStarsMap,
                             streakDays = state.studyStreakDays,
                             dueRevisionCount = state.dueRecallCount,
                             savedCount = savedQuestions.size,
                             mistakeCount = mistakeQuestions.size,
                             hasUnfinishedQuiz = state.activeQuiz != null && state.activeQuiz?.isFinished == false,
                             gkOnlyMode = gkOnlyMode,
+                            isSyncing = state.isSyncingNow,
                             onToggleGkOnly = {
                                 val next = !gkOnlyMode
                                 gkOnlyMode = next
@@ -293,6 +305,7 @@ fun SafarHostScreen(
                                 pushRoute(SafarRoute.SAVED_MISTAKES)
                             },
                             onOpenPdfLibrary = onOpenPdfLibrary,
+                            onOpenWebApp = { pushRoute(SafarRoute.WEB_APP) },
                             onOpenSync = onOpenSettings,
                             onOpenBackup = onOpenSettings,
                         )
@@ -305,7 +318,7 @@ fun SafarHostScreen(
                         }
                         SafarMapScreen(
                             world = world,
-                            starsMap = starsMap,
+                            starsMap = effectiveStarsMap,
                             streakDays = state.studyStreakDays,
                             onBack = { popRoute() },
                             onSelectLevel = { lvl -> pendingLevel = lvl },
@@ -419,6 +432,9 @@ fun SafarHostScreen(
                                 viewModel.navigateTo(SscSubScreen.SEARCH)
                                 pushRoute(SafarRoute.SEARCH)
                             },
+                            SafarFeatureTile("Web App", "पूरा HTML मोड (Synced)", "feat_webapp") {
+                                pushRoute(SafarRoute.WEB_APP)
+                            },
                             SafarFeatureTile("PDF Reader", "किताब व नोट्स", "feat_pdf", onOpenPdfLibrary),
                             SafarFeatureTile("Settings & Sync", "क्लाउड व बैकअप", "feat_settings", onOpenSettings),
                         )
@@ -461,7 +477,7 @@ fun SafarHostScreen(
                             last7Days = state.last7Days,
                             worlds = visibleWorlds,
                             subjectStats = state.subjectStats,
-                            starsMap = starsMap,
+                            starsMap = effectiveStarsMap,
                             onBack = { popRoute() },
                         )
                     }
@@ -526,10 +542,23 @@ fun SafarHostScreen(
                     SafarRoute.AI_TUTOR -> SafarSubWrapper("AI Tutor", { popRoute() }) {
                         NayaAiTutorScreen(state = state, viewModel = viewModel)
                     }
+                    SafarRoute.WEB_APP -> SafarWebAppScreen(
+                        isSyncing = state.isSyncingNow,
+                        onSyncNow = { viewModel.syncNow(preferCloudOnly = false) },
+                        onProgressUpdated = { viewModel.refreshProgressFromStore(force = true) },
+                        onBack = {
+                            viewModel.refreshProgressFromStore(force = true)
+                            popRoute()
+                        },
+                    )
                 }
 
-                // Floating translucent bottom pill nav on non-quiz / non-exam screens
-                val hideNav = route == SafarRoute.QUIZ || route == SafarRoute.MOCK_EXAM || route == SafarRoute.LEVEL_END || pendingLevel != null
+                // Floating translucent bottom pill nav on non-quiz / non-exam / non-webapp screens
+                val hideNav = route == SafarRoute.QUIZ ||
+                    route == SafarRoute.MOCK_EXAM ||
+                    route == SafarRoute.LEVEL_END ||
+                    route == SafarRoute.WEB_APP ||
+                    pendingLevel != null
                 if (!hideNav) {
                     SafarFloatingNavBar(
                         onBack = { popRoute() },

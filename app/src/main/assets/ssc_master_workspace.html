@@ -5584,6 +5584,89 @@ home();
     return winStr;
   }
 
+  function parseObjSafe(v) {
+    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+    if (typeof v === "string") {
+      try { var p = JSON.parse(v); if (p && typeof p === "object" && !Array.isArray(p)) return p; } catch (e) {}
+    }
+    return null;
+  }
+  function isEmptyLsVal(v) {
+    if (typeof v !== "string") return false;
+    var s = v.trim();
+    return !s || s === "{}" || s === "[]" || s === "null";
+  }
+  function normDateKey(k) {
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(k || "");
+    if (!m) return k;
+    return m[1] + "-" + String(m[2]).padStart(2, "0") + "-" + String(m[3]).padStart(2, "0");
+  }
+  function mergeSmartLocalMaps(key, a, b) {
+    var out = Object.assign({}, a);
+    Object.keys(b).forEach(function(qid) {
+      var bv = b[qid], av = out[qid];
+      if (key === "p1_ms_stars") {
+        out[qid] = Math.max(Number(av || 0) || 0, Number(bv || 0) || 0);
+        return;
+      }
+      if (key === "r_bm" || key === "r_read" || key === "p1_know") {
+        var an = Number(av === true ? 1 : (av || 0)) || 0;
+        var bn = Number(bv === true ? 1 : (bv || 0)) || 0;
+        if (an || bn) out[qid] = Math.max(an, bn) || 1;
+        return;
+      }
+      if (typeof bv !== "object" || !bv) { out[qid] = bv; return; }
+      if (typeof av !== "object" || !av) { out[qid] = Object.assign({}, bv); return; }
+      var at = Number(av.t || 0) || 0, bt = Number(bv.t || 0) || 0;
+      if (key === "p1_att") {
+        var pick = (bt > at || (bt === at && (Number(bv.a||0) >= Number(av.a||0)))) ? Object.assign({}, bv) : Object.assign({}, av);
+        var other = (pick.t === bt && bt >= at) ? av : bv;
+        pick.a = Math.max(Number(av.a || 0) || 0, Number(bv.a || 0) || 0);
+        pick.c = Math.max(Number(av.c || 0) || 0, Number(bv.c || 0) || 0);
+        pick.w = Math.max(Number(av.w || 0) || 0, Number(bv.w || 0) || 0);
+        pick.t = Math.max(at, bt);
+        if (!pick.ch && other.ch) pick.ch = other.ch;
+        if (pick.opt === undefined && other.opt !== undefined) pick.opt = other.opt;
+        if (!pick.ms && other.ms) pick.ms = other.ms;
+        if (!pick.md && other.md) pick.md = other.md;
+        out[qid] = pick;
+      } else if (key === "p1_mem") {
+        var pm = bt >= at ? Object.assign({}, bv) : Object.assign({}, av);
+        pm.c = Math.max(Number(av.c || 0) || 0, Number(bv.c || 0) || 0);
+        pm.w = Math.max(Number(av.w || 0) || 0, Number(bv.w || 0) || 0);
+        pm.t = Math.max(at, bt);
+        out[qid] = pm;
+      } else if (key === "r_box") {
+        var aDue = Math.max(Number(av.n || 0) || 0, Number(av.d || 0) || 0);
+        var bDue = Math.max(Number(bv.n || 0) || 0, Number(bv.d || 0) || 0);
+        var pr = (bt > at || (bt === at && bDue >= aDue)) ? Object.assign({}, bv) : Object.assign({}, av);
+        var due = Math.max(Number(pr.n || 0) || 0, Number(pr.d || 0) || 0);
+        if (due > 0) { pr.d = due; pr.n = due; }
+        if (!pr.t && Math.max(at, bt) > 0) pr.t = Math.max(at, bt);
+        out[qid] = pr;
+      }
+    });
+    return out;
+  }
+  function mergeDailySmart(a, b) {
+    var re = /^\d{4}-\d{1,2}-\d{1,2}$/, m = {};
+    [a, b].forEach(function(o) {
+      Object.keys(o).forEach(function(k) {
+        if (re.test(k)) { var nk = normDateKey(k); m[nk] = Math.max(m[nk] || 0, Number(o[k] || 0) || 0); }
+      });
+      if (o.d && re.test(o.d) && Number(o.c || 0) > 0) {
+        var nk = normDateKey(o.d);
+        m[nk] = Math.max(m[nk] || 0, Number(o.c || 0) || 0);
+      }
+    });
+    var keys = Object.keys(m).filter(function(k) { return re.test(k); }).sort();
+    if (keys.length) {
+      var last = keys[keys.length - 1], parts = last.split("-");
+      m.d = parts[0] + "-" + Number(parts[1]) + "-" + Number(parts[2]);
+      m.c = m[last];
+    }
+    return m;
+  }
   function mergeLocalStorageJson(localJson, cloudJson, preferCloudScalars) {
     var lObj = {}, cObj = {};
     try { lObj = JSON.parse(localJson || "{}") || {}; } catch (e) {}
@@ -5594,11 +5677,24 @@ home();
     var base = Object.assign({}, preferCloudScalars ? cleanLocal : cleanCloud);
     var winner = preferCloudScalars ? cleanCloud : cleanLocal;
     Object.keys(winner).forEach(function(k) {
-      var wv = winner[k];
-      var bv = base[k];
-      if (isJsonObjStr(wv) && isJsonObjStr(bv)) {
+      var wv = winner[k], bv = base[k];
+      var bO = parseObjSafe(bv), wO = parseObjSafe(wv);
+      if (k === "p1_daily" && bO && wO) {
+        base[k] = JSON.stringify(mergeDailySmart(bO, wO));
+      } else if (k === "p1_streak_best") {
+        base[k] = String(Math.max(Number(bv || 0) || 0, Number(wv || 0) || 0));
+      } else if (k === "p1_best") {
+        if (bO && wO) base[k] = JSON.stringify(mergeObjects(bO, wO));
+        else if (bO) base[k] = JSON.stringify(bO);
+        else if (wO) base[k] = JSON.stringify(wO);
+        else if (wv !== undefined && !isEmptyLsVal(wv)) base[k] = wv;
+      } else if ((k === "p1_att" || k === "p1_mem" || k === "r_box" || k === "r_bm" || k === "r_read" || k === "p1_know" || k === "p1_ms_stars") && bO && wO) {
+        base[k] = JSON.stringify(mergeSmartLocalMaps(k, bO, wO));
+      } else if (isJsonObjStr(wv) && isJsonObjStr(bv)) {
         base[k] = mergeNestedStrMaps(bv, wv);
-      } else if (wv !== undefined) {
+      } else if (wv !== undefined && !isEmptyLsVal(wv)) {
+        base[k] = wv;
+      } else if (bv === undefined && wv !== undefined) {
         base[k] = wv;
       }
     });

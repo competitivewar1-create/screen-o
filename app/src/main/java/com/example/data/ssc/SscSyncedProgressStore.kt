@@ -431,6 +431,57 @@ class SscSyncedProgressStore(context: Context) {
         }
     }
 
+    suspend fun loadRawStorageJson(): String = withContext(Dispatchers.IO) {
+        val entity = ensureEntity()
+        com.example.cloud.HtmlCloudCodec.filterLocalStorageJson(
+            entity.savedLocalStorageJson.ifBlank { "{}" },
+            SscQuestionBankRepository.BUNDLED_SOURCE_URI,
+        )
+    }
+
+    suspend fun mergeRawStorageJson(incomingJson: String): SscProgressSnapshot =
+        writeMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val entity = ensureEntity()
+                val scopedIncoming = com.example.cloud.HtmlCloudCodec.filterLocalStorageJson(
+                    incomingJson.ifBlank { "{}" },
+                    SscQuestionBankRepository.BUNDLED_SOURCE_URI,
+                )
+                val mergedJson = com.example.cloud.HtmlCloudCodec.mergeLocalStorageJson(
+                    localJson = entity.savedLocalStorageJson.ifBlank { "{}" },
+                    cloudJson = scopedIncoming,
+                    preferCloudScalars = true,
+                )
+                if (mergedJson != entity.savedLocalStorageJson) {
+                    val now = System.currentTimeMillis()
+                    val nextInteractions = entity.interactionCount + 1
+                    htmlDao.updateProgress(
+                        id = entity.id,
+                        scrollY = entity.lastScrollY,
+                        scrollPercent = entity.scrollPercent,
+                        localStorageJson = mergedJson,
+                        domStateJson = entity.savedDomStateJson,
+                        bookmarksJson = entity.bookmarksJson,
+                        notesText = entity.notesText,
+                        readerTheme = entity.readerTheme,
+                        zoomPercent = entity.zoomPercent,
+                        interactionCount = nextInteractions,
+                        updatedAt = now,
+                    )
+                    val updated = entity.copy(
+                        savedLocalStorageJson = mergedJson,
+                        interactionCount = nextInteractions,
+                        updatedAt = now,
+                    )
+                    syncManager.scheduleUpload(updated)
+                }
+                decodeSnapshot(mergedJson).also {
+                    cachedJson = mergedJson
+                    cachedSnapshot = it
+                }
+            }
+        }
+
     suspend fun exportProgressJson(): String = withContext(Dispatchers.IO) {
         val entity = ensureEntity()
         val raw = entity.savedLocalStorageJson.ifBlank { "{}" }

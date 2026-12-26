@@ -42,6 +42,7 @@ fun SafarHomeScreen(
     mistakeCount: Int,
     hasUnfinishedQuiz: Boolean,
     gkOnlyMode: Boolean,
+    isSyncing: Boolean = false,
     onToggleGkOnly: () -> Unit,
     onOpenWorld: (SafarWorld) -> Unit,
     onResumeQuiz: () -> Unit,
@@ -54,6 +55,7 @@ fun SafarHomeScreen(
     onOpenSaved: () -> Unit,
     onOpenMistakes: () -> Unit,
     onOpenPdfLibrary: () -> Unit,
+    onOpenWebApp: () -> Unit,
     onOpenSync: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
@@ -111,7 +113,9 @@ fun SafarHomeScreen(
 
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -126,6 +130,18 @@ fun SafarHomeScreen(
                         onClick = onOpenPdfLibrary,
                         tag = "safar_top_pdf_pill",
                     )
+                    SafarToolPill(
+                        label = "🌐 Web App",
+                        onClick = onOpenWebApp,
+                        tag = "safar_top_webapp_pill",
+                    )
+                    if (isSyncing) {
+                        SafarToolPill(
+                            label = "⏳ Syncing…",
+                            onClick = onOpenSync,
+                            tag = "safar_top_syncing_pill",
+                        )
+                    }
                 }
             }
 

@@ -55,6 +55,7 @@ enum class SafarRoute {
     WEAK_HUB,
     CUSTOM_QUIZ,
     AI_TUTOR,
+    WEB_APP,
 }
 
 private val POLITY_PARTS: List<Pair<String, List<Int>>> = listOf(
@@ -204,4 +205,61 @@ fun safarFilterQuestions(
     "wrong" -> list.filter { safarQuestionStatus(it.id, snap) == SafarQuestionStatus.WRONG }
     "known" -> list.filter { safarQuestionStatus(it.id, snap) == SafarQuestionStatus.KNOWN }
     else -> list
+}
+
+/**
+ * Derives level stars (0..3) from pre-existing p1_att / p1_mem / p1_know progress
+ * so old progress saved before Mera Safar immediately unlocks levels and displays stars.
+ */
+fun safarDerivedStars(level: SafarLevel, snap: SscProgressSnapshot): Int {
+    if (level.questions.isEmpty()) return 0
+    var touched = 0
+    var okCount = 0
+    level.questions.forEach { q ->
+        val att = snap.attempts[q.id]
+        val mem = snap.memory[q.id]
+        val isKnown = q.id in snap.known
+        when {
+            isKnown -> {
+                touched++
+                okCount++
+            }
+            att != null && att.attempts > 0 -> {
+                touched++
+                if (att.lastOk == 1 || (att.correct > 0 && att.correct >= att.wrong)) okCount++
+            }
+            mem != null -> {
+                touched++
+                if (mem.box >= 1) okCount++
+            }
+        }
+    }
+    val coverage = touched.toFloat() / level.questions.size.toFloat()
+    if (coverage < 0.5f) return 0
+    val scorePct = (okCount * 100f) / level.questions.size.toFloat()
+    return when {
+        scorePct >= 90f -> 3
+        scorePct >= 70f -> 2
+        scorePct >= 50f -> 1
+        else -> 0
+    }
+}
+
+fun safarEffectiveStarsMap(
+    worlds: List<SafarWorld>,
+    savedStars: Map<String, Int>,
+    snap: SscProgressSnapshot,
+): Map<String, Int> {
+    val out = HashMap<String, Int>(savedStars.size + 64)
+    out.putAll(savedStars)
+    worlds.forEach { w ->
+        w.levels.forEach { lvl ->
+            val prev = out[lvl.id] ?: 0
+            if (prev < 3) {
+                val derived = safarDerivedStars(lvl, snap)
+                if (derived > prev) out[lvl.id] = derived
+            }
+        }
+    }
+    return out
 }

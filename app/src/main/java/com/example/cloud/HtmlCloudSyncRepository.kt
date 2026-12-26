@@ -168,6 +168,7 @@ object HtmlCloudCodec {
             "p1_att", "p1_mem", "r_box", "r_bm", "r_read", "p1_know",
             "p1_daily", "p1_best", "p1_streak_best", "p1_last_read",
             "p1_prefs", "p1_diag_100", "p1_diag_fixes", "p1_saved_ai_bank",
+            "p1_ms_stars", "p1_ms_exam", "p1_ms_rev", "p1_ms_log", "p1_ms_zoom",
         )
         val coreOnly = JSONObject()
         val iter = root.keys()
@@ -238,6 +239,10 @@ object HtmlCloudCodec {
                 }
                 key in setOf("p1_att", "p1_mem", "r_box") && isJsonObjectLike(winVal) && isJsonObjectLike(baseVal) -> {
                     val merged = mergeTimestampedMaps(key, asJsonObject(baseVal), asJsonObject(winVal))
+                    base.put(key, merged.toString())
+                }
+                key == "p1_ms_stars" && isJsonObjectLike(winVal) && isJsonObjectLike(baseVal) -> {
+                    val merged = mergeMaxIntMaps(asJsonObject(baseVal), asJsonObject(winVal))
                     base.put(key, merged.toString())
                 }
                 key in setOf("r_bm", "r_read", "p1_know") && isJsonObjectLike(winVal) && isJsonObjectLike(baseVal) -> {
@@ -370,6 +375,18 @@ object HtmlCloudCodec {
             if (bv != 0L || av != 0L) {
                 out.put(k, maxOf(av, bv).takeIf { it > 0L } ?: 1L)
             }
+        }
+        return out
+    }
+
+    private fun mergeMaxIntMaps(a: JSONObject, b: JSONObject): JSONObject {
+        val out = JSONObject(a.toString())
+        val iter = b.keys()
+        while (iter.hasNext()) {
+            val k = iter.next()
+            val bv = b.optInt(k, 0)
+            val av = out.optInt(k, 0)
+            out.put(k, maxOf(av, bv))
         }
         return out
     }
@@ -590,13 +607,34 @@ class HtmlCloudSyncRepository(
 
             for (local in localEntities) {
                 val key = HtmlCloudCodec.buildDocKey(local.sourceUri, local.title)
-                val cloud = cloudByKey[key]
+                val isBundledGk = local.sourceUri?.trim() == "asset://ssc_master_workspace.html"
+                // Also pull any matching legacy doc stored under the bundled sourceUri or older key
+                val matchingClouds = if (isBundledGk) {
+                    cloudRecords.filter { rec ->
+                        val rk = rec.docKey.ifBlank { rec.id }
+                        rk == key ||
+                            rec.sourceUri?.trim() == "asset://ssc_master_workspace.html" ||
+                            rk == "asset_ssc_master_workspace_html"
+                    }
+                } else {
+                    listOfNotNull(cloudByKey[key])
+                }
+                val cloud = cloudByKey[key] ?: matchingClouds.maxByOrNull { it.clientUpdatedAt }
                 if (cloud != null) {
                     val scopedLocalLs = HtmlCloudCodec.filterLocalStorageJson(local.savedLocalStorageJson, local.sourceUri)
-                    val decodedCloudLs = HtmlCloudCodec.filterLocalStorageJson(
-                        HtmlCloudCodec.decodeFromCloud(cloud.localStorageJson),
-                        local.sourceUri
-                    )
+                    var mergedCloudLs = "{}"
+                    matchingClouds.sortedBy { it.clientUpdatedAt }.forEach { rec ->
+                        val dec = HtmlCloudCodec.filterLocalStorageJson(
+                            HtmlCloudCodec.decodeFromCloud(rec.localStorageJson),
+                            local.sourceUri
+                        )
+                        mergedCloudLs = HtmlCloudCodec.mergeLocalStorageJson(
+                            localJson = mergedCloudLs,
+                            cloudJson = dec,
+                            preferCloudScalars = true
+                        )
+                    }
+                    val decodedCloudLs = mergedCloudLs
                     val decodedCloudDom = HtmlCloudCodec.decodeFromCloud(cloud.domStateJson)
                     val cloudIsNewer = preferCloudOnly || cloud.clientUpdatedAt > local.updatedAt
                     val mergedLs = HtmlCloudCodec.mergeLocalStorageJson(
