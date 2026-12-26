@@ -371,6 +371,28 @@ data class AiChapterPack(
     val ts: Long,
 )
 
+data class AiMindMapSubNode(
+    val term: String,
+    val detail: String,
+)
+
+data class AiMindMapBranch(
+    val title: String,
+    val summary: String,
+    val subNodes: List<AiMindMapSubNode> = emptyList(),
+    val memoryHook: String = "",
+    val examTrap: String = "",
+)
+
+data class AiMindMapTree(
+    val key: String,
+    val title: String,
+    val centralSummary: String,
+    val branches: List<AiMindMapBranch>,
+    val mcqs: List<AiGeneratedMcq> = emptyList(),
+    val ts: Long = System.currentTimeMillis(),
+)
+
 data class SrsBoxStat(
     val box: Int = 0,
     val lastTs: Long = 0L,

@@ -221,6 +221,7 @@ fun SafarHostScreen(
             SscSubScreen.DIAG_EXAM -> if (state.activeDiagExam != null && route != SafarRoute.MOCK_EXAM) pushRoute(SafarRoute.MOCK_EXAM)
             SscSubScreen.DIAG_REPORT -> if (route == SafarRoute.MOCK_EXAM || route == SafarRoute.MOCK_SETUP) pushRoute(SafarRoute.MOCK_REPORT)
             SscSubScreen.FIXES -> if (route == SafarRoute.MOCK_SETUP || route == SafarRoute.MOCK_REPORT) pushRoute(SafarRoute.FIXES)
+            SscSubScreen.AI_TUTOR -> if (route != SafarRoute.AI_TUTOR) pushRoute(SafarRoute.AI_TUTOR)
             else -> Unit
         }
     }
@@ -376,6 +377,16 @@ fun SafarHostScreen(
                             },
                             onOpenSync = onOpenSettings,
                             onOpenBackup = onOpenSettings,
+                            coachHeadline = state.coachBrief?.headline.orEmpty(),
+                            coachSubtitle = state.coachBrief?.subline.orEmpty(),
+                            onOpenAiTutor = {
+                                viewModel.navigateTo(SscSubScreen.AI_TUTOR)
+                                pushRoute(SafarRoute.AI_TUTOR)
+                            },
+                            onOpenWeakRescue = {
+                                savedOrMistakesIsSaved = false
+                                pushRoute(SafarRoute.SAVED_MISTAKES)
+                            },
                         )
                     }
 
@@ -429,22 +440,37 @@ fun SafarHostScreen(
                             val item = aq.items.getOrNull(aq.currentIndex)
                             val rawQ = item?.let { bank.byId[it.id] }
                             val secPrompt = if (item != null) viewModel.getSecondaryPrompt(item.id, item.prompt) else null
-                            val aiCard = item?.let { state.progress.aiExplainCache[it.id]?.get("simple") }
-                            val loadingKey = item?.let { "${it.id}:simple" }
+                            val activeDepth = item?.let { state.aiExplainActiveDepth[it.id] } ?: "simple"
+                            val aiCard = item?.let {
+                                state.progress.aiExplainCache[it.id]?.get(activeDepth)
+                                    ?: state.progress.aiExplainCache[it.id]?.get("simple")
+                                    ?: state.progress.aiExplainCache[it.id]?.get("deep")
+                            }
+                            val loadingKey = item?.let { "${it.id}:$activeDepth" }
+                            val ntpcMcq = item?.let { state.ntpcUpgradedMcqs[it.id] }
                             SafarQuizScreen(
                                 session = aq,
                                 lang = state.lang,
                                 isBookmarked = item != null && item.id in state.progress.bookmarks,
                                 secondaryPrompt = secPrompt,
+                                hasPairedTranslation = item != null && viewModel.hasPairedLanguage(item.id),
+                                isTranslating = item != null && item.id in state.translatingIds,
+                                translationError = item?.let { state.translationErrors[it.id] },
+                                activeDepth = activeDepth,
                                 aiCard = aiCard,
                                 isAiLoading = loadingKey != null && loadingKey in state.aiExplainLoadingIds,
                                 aiError = item?.let { state.aiExplainErrors[it.id] },
+                                ntpcUpgradeMcq = ntpcMcq,
+                                isNtpcUpgrading = item != null && item.id in state.ntpcUpgradingIds,
+                                ntpcUpgradeError = item?.let { state.ntpcUpgradeErrors[it.id] },
+                                isNtpcSaved = item != null && viewModel.isAiMcqSavedInQuiz(item.id, ntpcMcq),
                                 onBackToMap = {
                                     viewModel.exitQuiz()
                                     popRoute()
                                 },
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onToggleLang = viewModel::toggleLanguage,
+                                onTranslateAi = { qid -> viewModel.translateQuestionById(qid, silent = false) },
                                 onSelectOption = { origIdx ->
                                     if (rawQ != null && !aq.answered) {
                                         viewModel.answerQuizOption(origIdx)
@@ -452,7 +478,15 @@ fun SafarHostScreen(
                                         viewModel.answerQuizOption(origIdx)
                                     }
                                 },
-                                onAskAi = { qi -> viewModel.requestAiExplain(qi, depth = "simple") },
+                                onAskAi = { qi, depth, force -> viewModel.requestAiExplain(qi, depth = depth, forceRefresh = force) },
+                                onUpgradeNtpc = viewModel::upgradeQuizItemToNtpc2026,
+                                onSaveNtpcMcq = { qi, mcq ->
+                                    viewModel.saveAiMcqToQuizBank(qi.id, qi.si, qi.gi, qi.isComp, mcq)
+                                },
+                                onAskTutorFollowUp = { qi, chosenOrig ->
+                                    viewModel.askTutorAboutQuestion(qi, chosenOrig)
+                                    pushRoute(SafarRoute.AI_TUTOR)
+                                },
                                 onNext = viewModel::nextQuizQuestion,
                             )
                         }
@@ -542,6 +576,35 @@ fun SafarHostScreen(
                             dailyTarget = 40,
                             dueRevisionCount = state.dueRecallCount,
                             weakWorlds = weakWorlds,
+                            aiPlan = state.progress.aiPlan,
+                            isGeneratingPlan = state.isGeneratingPlan,
+                            aiPlanError = state.aiGlobalError,
+                            onGenerateAiPlan = viewModel::generateDailyPlan,
+                            onOpenAiPlanBlock = { block ->
+                                when (block.mode) {
+                                    "fixes" -> {
+                                        viewModel.navigateTo(SscSubScreen.FIXES)
+                                        pushRoute(SafarRoute.FIXES)
+                                    }
+                                    "diag_100" -> {
+                                        viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
+                                        pushRoute(SafarRoute.MOCK_SETUP)
+                                    }
+                                    "read_facts" -> {
+                                        val w = allWorlds.firstOrNull { it.subjectIndex == block.subjectIndex }
+                                        mindMapInitialWorldId = w?.id
+                                        pushRoute(SafarRoute.MIND_MAP)
+                                    }
+                                    "easy_boost" -> {
+                                        viewModel.startSmartMixedQuiz("easy_boost", 20)
+                                        pushRoute(SafarRoute.QUIZ)
+                                    }
+                                    else -> {
+                                        viewModel.startSmartMixedQuiz("weak", 20)
+                                        pushRoute(SafarRoute.QUIZ)
+                                    }
+                                }
+                            },
                             onSaveExamDate = { iso ->
                                 examDateIso = iso
                                 scope.launch { progressStore.saveSafarExamDate(iso) }
@@ -579,12 +642,22 @@ fun SafarHostScreen(
                             bank = bank,
                             progress = state.progress,
                             generatingChapKey = state.isGeneratingChapKey,
+                            aiMindMaps = state.aiMindMaps,
+                            generatingMindMapKey = state.isGeneratingMindMapKey,
+                            aiMindMapError = state.aiMindMapError,
                             onStartQuiz = { title, qs ->
                                 activeLevel = null
                                 viewModel.startFilteredQuiz(title = title, questions = qs, limit = qs.size)
                                 pushRoute(SafarRoute.QUIZ)
                             },
+                            onStartAiMcqsQuiz = { title, mcqs, si, gi, isComp ->
+                                activeLevel = null
+                                viewModel.launchAiMcqsQuiz(title, mcqs, si, gi, isComp)
+                                pushRoute(SafarRoute.QUIZ)
+                            },
                             onGenerateAiPack = viewModel::generateChapterLabPack,
+                            onGenerateAiMindMap = viewModel::generateAiMindMap,
+                            onDismissMindMapError = viewModel::clearAiMindMapError,
                             onSaveAiMcq = viewModel::saveAiMcqToQuizBank,
                             onBack = { popRoute() },
                         )
@@ -596,6 +669,17 @@ fun SafarHostScreen(
                             title = if (savedOrMistakesIsSaved) "Saved" else "Mistakes",
                             questions = list,
                             bookmarkedIds = state.progress.bookmarks,
+                            isMistakesMode = !savedOrMistakesIsSaved,
+                            isGeneratingAiRescue = state.isGeneratingRescue,
+                            aiRescueError = if (!savedOrMistakesIsSaved) state.aiGlobalError else null,
+                            onGenerateAiRescue = if (!savedOrMistakesIsSaved) {
+                                {
+                                    activeLevel = null
+                                    viewModel.generateAndLaunchMistakeRescue(list) {
+                                        pushRoute(SafarRoute.QUIZ)
+                                    }
+                                }
+                            } else null,
                             onStartQuiz = {
                                 activeLevel = null
                                 viewModel.startFilteredQuiz(

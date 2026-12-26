@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ssc.AiChapterPack
 import com.example.data.ssc.AiGeneratedMcq
+import com.example.data.ssc.AiMindMapTree
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
@@ -71,8 +72,14 @@ fun SafarMindMapScreen(
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
     generatingChapKey: String?,
+    aiMindMaps: Map<String, AiMindMapTree> = emptyMap(),
+    generatingMindMapKey: String? = null,
+    aiMindMapError: String? = null,
     onStartQuiz: (title: String, questions: List<SscQuestion>) -> Unit,
+    onStartAiMcqsQuiz: (title: String, mcqs: List<AiGeneratedMcq>, si: Int, gi: Int, isComp: Boolean) -> Unit = { _, _, _, _, _ -> },
     onGenerateAiPack: (subjectIndex: Int, chapterIndex: Int) -> Unit,
+    onGenerateAiMindMap: (key: String, subjectIndex: Int, chapterIndex: Int, worldTitle: String) -> Unit = { _, _, _, _ -> },
+    onDismissMindMapError: () -> Unit = {},
     onSaveAiMcq: (srcId: String, si: Int, gi: Int, isComp: Boolean, mcq: AiGeneratedMcq) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -97,8 +104,11 @@ fun SafarMindMapScreen(
 
     // Mind map view mode: true = Interactive Branching Tree, false = Detailed List
     var treeMode by remember { mutableStateOf(true) }
+    var useAiTree by remember(activeWorldId) { mutableStateOf(false) }
     var selectedTreeOverviewId by remember { mutableStateOf<String?>(null) }
     var selectedTreeBranchKey by remember(activeWorldId) { mutableStateOf<String?>(null) }
+    var selectedAiBranchId by remember(activeWorldId) { mutableStateOf<String?>(null) }
+    var activeAiTreeKey by remember(activeWorldId) { mutableStateOf<String?>(null) }
 
     // Subject deep mind-map state
     var mindMap by remember { mutableStateOf<SubjectMindMap?>(null) }
@@ -400,94 +410,302 @@ fun SafarMindMapScreen(
             }
         }
 
+        val subjAiKey = "subj_${map.subjectIndex}"
+        val displayedAiKey = activeAiTreeKey?.takeIf { aiMindMaps.containsKey(it) } ?: subjAiKey
+        val activeAiTree = aiMindMaps[displayedAiKey]
+        val isSubjAiGen = generatingMindMapKey == subjAiKey
+        val isCompSubject = bank.subjects.getOrNull(map.subjectIndex)?.isComp == true
+
+        // Auto-switch into AI Tree view once a new AI Mind Map finishes generating for this subject
+        LaunchedEffect(aiMindMaps.size, activeAiTreeKey) {
+            val k = activeAiTreeKey ?: subjAiKey
+            if (aiMindMaps.containsKey(k) && useAiTree && selectedAiBranchId == null) {
+                selectedAiBranchId = aiMindMaps[k]?.branches?.firstOrNull()?.let { "${k}_0" }
+            }
+        }
+
         if (treeMode && searchQuery.isBlank() && shownBranches.isNotEmpty()) {
-            val branchSpecs = remember(shownBranches) {
-                shownBranches.mapIndexed { idx, br ->
-                    val c = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
-                    val leafList = if (br.topKvChips.isNotEmpty()) {
-                        br.topKvChips.take(8).mapIndexed { li, (k, v) ->
-                            TreeLeafSpec(
-                                id = "${br.key}_kv_$li",
-                                label = k,
-                                subLabel = v,
-                                color = c,
-                            )
-                        }
-                    } else {
-                        br.factNodes.take(6).mapIndexed { li, fn ->
-                            TreeLeafSpec(
-                                id = "${br.key}_f_$li",
-                                label = fn.answer,
-                                subLabel = fn.prompt,
-                                color = c,
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // AI Tree Brain Control Strip (visible right above the zoomable tree canvas!)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (activeAiTree != null) {
+                        SafarToolPill(
+                            label = "✨ AI Tree",
+                            highlight = useAiTree,
+                            onClick = { useAiTree = true },
+                            tag = "mindmap_toggle_ai_tree",
+                        )
+                        SafarToolPill(
+                            label = "📚 Bank Tree",
+                            highlight = !useAiTree,
+                            onClick = { useAiTree = false },
+                            tag = "mindmap_toggle_bank_tree",
+                        )
+                        if (activeAiTree.mcqs.isNotEmpty()) {
+                            SafarToolPill(
+                                label = "▶ AI Quiz (${activeAiTree.mcqs.size})",
+                                highlight = true,
+                                onClick = {
+                                    onStartAiMcqsQuiz("✨ ${activeAiTree.title}", activeAiTree.mcqs, map.subjectIndex, 0, isCompSubject)
+                                },
+                                tag = "mindmap_play_ai_tree_mcqs",
                             )
                         }
                     }
-                    TreeBranchSpec(
-                        id = br.key,
-                        title = br.title,
-                        meta = "${br.questionCount}Q · ${br.totalFacts} फ़ैक्ट्स · ⚡${br.extraQuestions.size}",
-                        badge = "${br.masteryPct}%",
-                        color = c,
-                        leaves = leafList,
-                        progressPct = br.masteryPct,
+                    SafarToolPill(
+                        label = when {
+                            isSubjAiGen -> "⏳ AI Tree बना रहा…"
+                            aiMindMaps.containsKey(subjAiKey) -> "↻ Regen AI Tree"
+                            else -> "🧠 AI Mind Map बनाएँ"
+                        },
+                        highlight = activeAiTree == null,
+                        onClick = {
+                            if (!isSubjAiGen) {
+                                activeAiTreeKey = subjAiKey
+                                useAiTree = true
+                                onGenerateAiMindMap(subjAiKey, map.subjectIndex, -1, map.title)
+                            }
+                        },
+                        tag = "mindmap_generate_subj_ai_tree",
+                    )
+                    if (generatingChapKey != null) {
+                        SafarToolPill(label = "⏳ AI Facts बन रहे…", onClick = {})
+                    }
+                }
+
+                if (!aiMindMapError.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = SafarColors.BadDark.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, SafarColors.BadOutline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .clickable(onClick = onDismissMindMapError),
+                    ) {
+                        Text(
+                            text = "⚠ $aiMindMapError  (हटाने के लिए टैप करें)",
+                            color = SafarColors.Ink,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
+                if (useAiTree && activeAiTree != null) {
+                    val aiBranchSpecs = remember(activeAiTree) {
+                        activeAiTree.branches.mapIndexed { bi, ab ->
+                            val c = SafarColors.WorldColors[bi % SafarColors.WorldColors.size]
+                            val leafNodes = ab.subNodes.mapIndexed { si, sn ->
+                                TreeLeafSpec(
+                                    id = "${activeAiTree.key}_${bi}_$si",
+                                    label = sn.term,
+                                    subLabel = sn.detail,
+                                    color = c,
+                                )
+                            }
+                            TreeBranchSpec(
+                                id = "${activeAiTree.key}_$bi",
+                                title = ab.title,
+                                meta = ab.summary,
+                                badge = "${ab.subNodes.size}",
+                                color = c,
+                                leaves = leafNodes,
+                                progressPct = 100,
+                            )
+                        }
+                    }
+                    InteractiveMindMapTree(
+                        rootTitle = "✨ ${activeAiTree.title}",
+                        rootSubtitle = activeAiTree.centralSummary.ifBlank { "${activeAiTree.branches.size} AI शाखाएँ" },
+                        rootColor = SafarColors.Gold,
+                        branches = aiBranchSpecs,
+                        selectedBranchId = selectedAiBranchId,
+                        onSelectBranch = { selectedAiBranchId = it },
+                        onOpenBranch = { selectedAiBranchId = it },
+                        actionBar = { spec ->
+                            val bi = spec.id.substringAfterLast("_").toIntOrNull() ?: 0
+                            val ab = activeAiTree.branches.getOrNull(bi)
+                            if (ab != null) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = ab.title,
+                                        color = spec.color,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                    if (ab.memoryHook.isNotBlank()) {
+                                        Text(
+                                            text = "💡 Trick: ${ab.memoryHook}",
+                                            color = SafarColors.Mint,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    if (ab.examTrap.isNotBlank()) {
+                                        Text(
+                                            text = "⚠ Trap: ${ab.examTrap}",
+                                            color = SafarColors.BadOutline,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (activeAiTree.mcqs.isNotEmpty()) {
+                                            SafarToolPill(
+                                                label = "▶ Play AI Qs (${activeAiTree.mcqs.size})",
+                                                highlight = true,
+                                                onClick = {
+                                                    onStartAiMcqsQuiz("✨ ${activeAiTree.title}", activeAiTree.mcqs, map.subjectIndex, 0, isCompSubject)
+                                                },
+                                            )
+                                        }
+                                        SafarToolPill(
+                                            label = "📚 Bank Tree",
+                                            onClick = { useAiTree = false },
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                } else {
+                    val branchSpecs = remember(shownBranches) {
+                        shownBranches.mapIndexed { idx, br ->
+                            val c = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
+                            val leafList = if (br.topKvChips.isNotEmpty()) {
+                                br.topKvChips.take(8).mapIndexed { li, (k, v) ->
+                                    TreeLeafSpec(
+                                        id = "${br.key}_kv_$li",
+                                        label = k,
+                                        subLabel = v,
+                                        color = c,
+                                    )
+                                }
+                            } else {
+                                br.factNodes.take(6).mapIndexed { li, fn ->
+                                    TreeLeafSpec(
+                                        id = "${br.key}_f_$li",
+                                        label = fn.answer,
+                                        subLabel = fn.prompt,
+                                        color = c,
+                                    )
+                                }
+                            }
+                            TreeBranchSpec(
+                                id = br.key,
+                                title = br.title,
+                                meta = "${br.questionCount}Q · ${br.totalFacts} फ़ैक्ट्स · ⚡${br.extraQuestions.size}",
+                                badge = "${br.masteryPct}%",
+                                color = c,
+                                leaves = leafList,
+                                progressPct = br.masteryPct,
+                            )
+                        }
+                    }
+                    InteractiveMindMapTree(
+                        rootTitle = map.title,
+                        rootSubtitle = "${map.branches.size} अध्याय · ${map.totalFacts} फ़ैक्ट्स",
+                        rootColor = SafarColors.WorldColors[activeWorld.colorIndex % SafarColors.WorldColors.size],
+                        branches = branchSpecs,
+                        selectedBranchId = selectedTreeBranchKey,
+                        onSelectBranch = { selectedTreeBranchKey = it },
+                        onOpenBranch = { bKey ->
+                            expandedKey = bKey
+                            treeMode = false
+                        },
+                        actionBar = { spec ->
+                            val br = shownBranches.firstOrNull { it.key == spec.id }
+                            if (br != null) {
+                                val aiPackKey = "${map.subjectIndex}_${br.chapterIndex}"
+                                val chapAiKey = "chap_${map.subjectIndex}_${br.chapterIndex}"
+                                val brAiPack = progress.aiChapterPacks[aiPackKey]
+                                val brAiTree = aiMindMaps[chapAiKey]
+                                val isAiGen = generatingChapKey == aiPackKey
+                                val isChapTreeGen = generatingMindMapKey == chapAiKey
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SafarToolPill(
+                                        label = "▶ Quiz",
+                                        highlight = true,
+                                        onClick = {
+                                            val qs = br.factNodes.mapNotNull { bank.byId[it.sourceId] }
+                                            if (qs.isNotEmpty()) onStartQuiz(br.title, qs.shuffled().take(25))
+                                        },
+                                    )
+                                    if (br.extraQuestions.isNotEmpty()) {
+                                        SafarToolPill(
+                                            label = "⚡ Extra (${br.extraQuestions.size})",
+                                            onClick = { onStartQuiz("⚡ ${br.title} Extra Qs", br.extraQuestions.shuffled()) },
+                                        )
+                                    }
+                                    SafarToolPill(
+                                        label = when {
+                                            isChapTreeGen -> "⏳ AI Tree…"
+                                            brAiTree != null -> "✨ AI Tree"
+                                            else -> "🧠 AI Tree"
+                                        },
+                                        onClick = {
+                                            if (brAiTree != null) {
+                                                activeAiTreeKey = chapAiKey
+                                                useAiTree = true
+                                                selectedAiBranchId = "${chapAiKey}_0"
+                                            } else if (!isChapTreeGen) {
+                                                activeAiTreeKey = chapAiKey
+                                                useAiTree = true
+                                                onGenerateAiMindMap(chapAiKey, map.subjectIndex, br.chapterIndex, map.title)
+                                            }
+                                        },
+                                    )
+                                    SafarToolPill(
+                                        label = if (isAiGen) "⏳ AI…" else "✨ AI Facts",
+                                        onClick = { if (!isAiGen) onGenerateAiPack(map.subjectIndex, br.chapterIndex) },
+                                    )
+                                    if (brAiPack != null && brAiPack.mcqs.isNotEmpty()) {
+                                        SafarToolPill(
+                                            label = "▶ AI Qs (${brAiPack.mcqs.size})",
+                                            highlight = true,
+                                            onClick = {
+                                                onStartAiMcqsQuiz("✨ ${br.title} AI Qs", brAiPack.mcqs, map.subjectIndex, br.chapterIndex, isCompSubject)
+                                            },
+                                        )
+                                    }
+                                    SafarToolPill(
+                                        label = "📋 Details",
+                                        onClick = {
+                                            expandedKey = br.key
+                                            treeMode = false
+                                        },
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 }
             }
-            InteractiveMindMapTree(
-                rootTitle = map.title,
-                rootSubtitle = "${map.branches.size} अध्याय · ${map.totalFacts} फ़ैक्ट्स",
-                rootColor = SafarColors.WorldColors[activeWorld.colorIndex % SafarColors.WorldColors.size],
-                branches = branchSpecs,
-                selectedBranchId = selectedTreeBranchKey,
-                onSelectBranch = { selectedTreeBranchKey = it },
-                onOpenBranch = { bKey ->
-                    expandedKey = bKey
-                    treeMode = false
-                },
-                actionBar = { spec ->
-                    val br = shownBranches.firstOrNull { it.key == spec.id }
-                    if (br != null) {
-                        val aiPackKey = "${map.subjectIndex}_${br.chapterIndex}"
-                        val isAiGen = generatingChapKey == aiPackKey
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SafarToolPill(
-                                label = "▶ Quiz",
-                                highlight = true,
-                                onClick = {
-                                    val qs = br.factNodes.mapNotNull { bank.byId[it.sourceId] }
-                                    if (qs.isNotEmpty()) onStartQuiz(br.title, qs.shuffled().take(25))
-                                },
-                            )
-                            if (br.extraQuestions.isNotEmpty()) {
-                                SafarToolPill(
-                                    label = "⚡ Extra (${br.extraQuestions.size})",
-                                    onClick = { onStartQuiz("⚡ ${br.title} Extra Qs", br.extraQuestions.shuffled()) },
-                                )
-                            }
-                            SafarToolPill(
-                                label = if (isAiGen) "⏳ AI…" else "✨ AI Facts",
-                                onClick = { if (!isAiGen) onGenerateAiPack(map.subjectIndex, br.chapterIndex) },
-                            )
-                            SafarToolPill(
-                                label = "📋 Details",
-                                onClick = {
-                                    expandedKey = br.key
-                                    treeMode = false
-                                },
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
             return@Column
         }
 
@@ -626,8 +844,11 @@ fun SafarMindMapScreen(
                 val branchColor = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
                 val isExpanded = expandedKey == br.key
                 val aiPackKey = "${map.subjectIndex}_${br.chapterIndex}"
+                val chapAiKey = "chap_${map.subjectIndex}_${br.chapterIndex}"
                 val aiPack = progress.aiChapterPacks[aiPackKey]
+                val chapAiTree = aiMindMaps[chapAiKey]
                 val isAiGenerating = generatingChapKey == aiPackKey
+                val isChapTreeGen = generatingMindMapKey == chapAiKey
 
                 MindMapBranchCard(
                     branch = br,
@@ -637,7 +858,9 @@ fun SafarMindMapScreen(
                     filterMode = filterMode,
                     searchQuery = qLower,
                     aiPack = aiPack,
+                    hasAiTree = chapAiTree != null,
                     isAiGenerating = isAiGenerating,
+                    isAiTreeGenerating = isChapTreeGen,
                     onToggleExpand = {
                         expandedKey = if (isExpanded) null else br.key
                     },
@@ -651,9 +874,21 @@ fun SafarMindMapScreen(
                         }
                     },
                     onGenerateAi = { onGenerateAiPack(map.subjectIndex, br.chapterIndex) },
+                    onOpenOrGenerateAiTree = {
+                        activeAiTreeKey = chapAiKey
+                        useAiTree = true
+                        treeMode = true
+                        if (chapAiTree != null) {
+                            selectedAiBranchId = "${chapAiKey}_0"
+                        } else if (!isChapTreeGen) {
+                            onGenerateAiMindMap(chapAiKey, map.subjectIndex, br.chapterIndex, map.title)
+                        }
+                    },
+                    onPlayAiMcqs = { mcqs ->
+                        onStartAiMcqsQuiz("✨ ${br.title} AI Qs", mcqs, map.subjectIndex, br.chapterIndex, isCompSubject)
+                    },
                     onSaveAiMcq = { mcq ->
-                        val isComp = bank.subjects.getOrNull(map.subjectIndex)?.isComp == true
-                        onSaveAiMcq("mm_${map.subjectIndex}_${br.chapterIndex}", map.subjectIndex, br.chapterIndex, isComp, mcq)
+                        onSaveAiMcq("mm_${map.subjectIndex}_${br.chapterIndex}", map.subjectIndex, br.chapterIndex, isCompSubject, mcq)
                     },
                 )
             }
@@ -1178,11 +1413,15 @@ private fun MindMapBranchCard(
     filterMode: String,
     searchQuery: String,
     aiPack: AiChapterPack?,
+    hasAiTree: Boolean,
     isAiGenerating: Boolean,
+    isAiTreeGenerating: Boolean,
     onToggleExpand: () -> Unit,
     onQuizChapter: () -> Unit,
     onQuizExtra: () -> Unit,
     onGenerateAi: () -> Unit,
+    onOpenOrGenerateAiTree: () -> Unit,
+    onPlayAiMcqs: (List<AiGeneratedMcq>) -> Unit,
     onSaveAiMcq: (AiGeneratedMcq) -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
@@ -1305,6 +1544,14 @@ private fun MindMapBranchCard(
                                     SafarToolPill("⚡ Extra Qs (${branch.extraQuestions.size})", onClick = onQuizExtra)
                                 }
                                 SafarToolPill(
+                                    label = when {
+                                        isAiTreeGenerating -> "⏳ AI Tree…"
+                                        hasAiTree -> "✨ Open AI Tree"
+                                        else -> "🧠 AI Tree"
+                                    },
+                                    onClick = onOpenOrGenerateAiTree,
+                                )
+                                SafarToolPill(
                                     label = if (isAiGenerating) "⏳ AI बना रहा…" else "✨ AI Extra Facts & Qs",
                                     onClick = { if (!isAiGenerating) onGenerateAi() },
                                     tag = "mindmap_ai_${branch.chapterIndex}",
@@ -1322,12 +1569,26 @@ private fun MindMapBranchCard(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            text = "✨ AI स्प्लिट फ़ैक्ट्स व Extra Qs",
-                                            color = SafarColors.Mint,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Black,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "✨ AI स्प्लिट फ़ैक्ट्स व Extra Qs",
+                                                color = SafarColors.Mint,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (pack.mcqs.isNotEmpty()) {
+                                                SafarToolPill(
+                                                    label = "▶ Quiz (${pack.mcqs.size})",
+                                                    highlight = true,
+                                                    onClick = { onPlayAiMcqs(pack.mcqs) },
+                                                )
+                                            }
+                                        }
                                         pack.facts.forEach { f ->
                                             Text("• $f", color = SafarColors.Ink, fontSize = (13f * zoom).sp)
                                         }

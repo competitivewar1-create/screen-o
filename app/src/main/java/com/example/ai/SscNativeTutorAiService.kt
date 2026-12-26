@@ -7,6 +7,9 @@ import com.example.data.ssc.AiChapterPack
 import com.example.data.ssc.AiCustomTest
 import com.example.data.ssc.AiExplainCard
 import com.example.data.ssc.AiGeneratedMcq
+import com.example.data.ssc.AiMindMapBranch
+import com.example.data.ssc.AiMindMapSubNode
+import com.example.data.ssc.AiMindMapTree
 import com.example.data.ssc.AiOptionBreakdown
 import com.example.data.ssc.AiPlanBlock
 import com.example.data.ssc.AiTutorPlan
@@ -214,6 +217,44 @@ class SscNativeTutorAiService(
         )
     )
 
+    private val aiMindMapSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Crisp Mind Map title in Hindi/Hinglish"),
+            "centralSummary" to Schema.string(description = "1-line big-picture exam takeaway"),
+            "branches" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "title" to Schema.string(description = "Short 2-4 word branch heading"),
+                        "summary" to Schema.string(description = "Crisp 1-line concept summary"),
+                        "subNodes" to Schema.array(
+                            items = Schema.obj(
+                                properties = mapOf(
+                                    "term" to Schema.string(description = "Short keyword/article/formula/date"),
+                                    "detail" to Schema.string(description = "Crisp 1-line fact")
+                                )
+                            ),
+                            description = "3 to 5 crisp sub-nodes"
+                        ),
+                        "memoryHook" to Schema.string(description = "Short memorable Hindi/Hinglish mnemonic trick"),
+                        "examTrap" to Schema.string(description = "Common RRB NTPC/SSC confusion or trap warning")
+                    )
+                ),
+                description = "5 to 6 core concept branches covering the topic completely"
+            ),
+            "mcqs" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "p" to Schema.string(description = "Tricky NTPC 2026-style bilingual MCQ prompt"),
+                        "o" to Schema.array(items = Schema.string(), description = "Exactly 4 options where index 0 MUST be correct"),
+                        "e" to Schema.string(description = "Crisp 1-line explanation"),
+                        "diff" to Schema.enumeration(listOf("Easy", "Medium", "Hard"))
+                    )
+                ),
+                description = "3 high-yield practice MCQs testing these branches"
+            )
+        )
+    )
+
     private fun makeModels(schema: Schema, maxTokens: Int): Pair<GenerativeModel, GenerativeModel> {
         val primary = Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
@@ -234,6 +275,7 @@ class SscNativeTutorAiService(
     private val planModels by lazy { makeModels(dailyPlanSchema, 3072) }
     private val chatModels by lazy { makeModels(chatSchema, 3072) }
     private val chapModels by lazy { makeModels(chapLabSchema, 4096) }
+    private val aiMindMapModels by lazy { makeModels(aiMindMapSchema, 6144) }
     private val ntpcUpgradeModels by lazy { makeModels(singleNtpcMcqSchema, 2048) }
     private val fastTranslateModel by lazy {
         Firebase.ai.generativeModel(
@@ -643,6 +685,82 @@ class SscNativeTutorAiService(
             options = if (opts.size >= 4) opts.take(4) else opts,
             explanation = obj.optString("e").trim(),
             diff = obj.optString("diff", "Hard").trim(),
+        )
+    }
+
+    /**
+     * Generates a true semantic AI Mind Map Tree (root summary -> 5-6 core branches ->
+     * 3-5 crisp sub-nodes each + memoryHook + examTrap + 3 high-yield MCQs) for any
+     * subject or chapter using Firebase AI Logic streaming.
+     */
+    suspend fun generateAiMindMap(
+        key: String,
+        subjectName: String,
+        chapterName: String,
+        sampleTopicsOrPrompts: List<String>,
+        lang: String,
+    ): AiMindMapTree {
+        val langGuide = when (lang) {
+            "en" -> "Write primarily in crisp English."
+            "bi" -> "Write in crisp bilingual Hindi + English (key terms in English brackets)."
+            else -> "Write in crisp simple Hindi/Hinglish (keep articles, formulas, English technical words intact)."
+        }
+        val scopeLabel = if (chapterName.isBlank()) "Complete Subject: $subjectName" else "$subjectName → Chapter: $chapterName"
+        val req = buildString {
+            appendLine("Build an ultra-memorable exam-focused Mind Map Tree for RRB NTPC 2026 & SSC.")
+            appendLine("Scope: $scopeLabel")
+            appendLine(langGuide)
+            appendLine("Structure: 5 to 6 logical branches (like a real mind-map tree), each with 3 to 5 ultra-crisp subNodes (term + short detail), a sharp Hindi/Hinglish memoryHook mnemonic, and a real examTrap warning.")
+            if (sampleTopicsOrPrompts.isNotEmpty()) {
+                appendLine("Ground the tree around these real topics/questions from the student's bank:")
+                sampleTopicsOrPrompts.take(12).forEach { appendLine("- ${it.take(160)}") }
+            }
+            appendLine("Also add 3 tricky high-yield MCQs (options length MUST be exactly 4; index 0 MUST be the exact correct answer).")
+        }
+        val obj = streamJson(aiMindMapModels, req)
+        val bArr = obj.optJSONArray("branches") ?: JSONArray()
+        val branches = (0 until bArr.length()).mapNotNull { bi ->
+            val b = bArr.optJSONObject(bi) ?: return@mapNotNull null
+            val bTitle = b.optString("title").trim()
+            if (bTitle.isBlank()) return@mapNotNull null
+            val snArr = b.optJSONArray("subNodes") ?: JSONArray()
+            val subNodes = (0 until snArr.length()).mapNotNull { si ->
+                val sn = snArr.optJSONObject(si) ?: return@mapNotNull null
+                val term = sn.optString("term").trim()
+                val detail = sn.optString("detail").trim()
+                if (term.isBlank() && detail.isBlank()) null
+                else AiMindMapSubNode(term = term.ifBlank { detail.take(28) }, detail = detail)
+            }
+            AiMindMapBranch(
+                title = bTitle,
+                summary = b.optString("summary").trim(),
+                subNodes = subNodes,
+                memoryHook = b.optString("memoryHook").trim(),
+                examTrap = b.optString("examTrap").trim(),
+            )
+        }
+        if (branches.isEmpty()) throw IllegalStateException("AI Mind Map khali aaya. Dobara try karein.")
+        val mArr = obj.optJSONArray("mcqs") ?: JSONArray()
+        val mcqs = (0 until mArr.length()).mapNotNull { mi ->
+            val m = mArr.optJSONObject(mi) ?: return@mapNotNull null
+            val oArr = m.optJSONArray("o") ?: return@mapNotNull null
+            val opts = (0 until oArr.length()).mapNotNull { oArr.optString(it).trim().takeIf(String::isNotEmpty) }.distinct()
+            val p = m.optString("p").trim()
+            if (p.isBlank() || opts.size < 2) return@mapNotNull null
+            AiGeneratedMcq(
+                prompt = p,
+                options = if (opts.size >= 4) opts.take(4) else opts,
+                explanation = m.optString("e").trim(),
+                diff = m.optString("diff", "Medium").trim(),
+            )
+        }
+        return AiMindMapTree(
+            key = key,
+            title = obj.optString("title").trim().ifBlank { chapterName.ifBlank { subjectName } },
+            centralSummary = obj.optString("centralSummary").trim(),
+            branches = branches,
+            mcqs = mcqs,
+            ts = System.currentTimeMillis(),
         )
     }
 }

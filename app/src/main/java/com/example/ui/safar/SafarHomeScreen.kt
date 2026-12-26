@@ -1,5 +1,6 @@
 package com.example.ui.safar
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +65,10 @@ fun SafarHomeScreen(
     onOpenMindMap: () -> Unit,
     onOpenSync: () -> Unit,
     onOpenBackup: () -> Unit,
+    coachHeadline: String = "",
+    coachSubtitle: String = "",
+    onOpenAiTutor: () -> Unit = {},
+    onOpenWeakRescue: () -> Unit = {},
 ) {
     val zoom = LocalSafarZoom.current
     Box(
@@ -167,6 +172,74 @@ fun SafarHomeScreen(
                             onClick = onOpenSync,
                             tag = "safar_top_syncing_pill",
                         )
+                    }
+                }
+            }
+
+            if (coachHeadline.isNotBlank()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.5.dp, SafarColors.Gold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("safar_ai_coach_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "✨ AI COACH",
+                                color = SafarColors.Gold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.sp,
+                            )
+                            Text(
+                                text = coachHeadline,
+                                color = SafarColors.Ink,
+                                fontSize = (15f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (coachSubtitle.isNotBlank()) {
+                                Text(
+                                    text = coachSubtitle,
+                                    color = SafarColors.Muted,
+                                    fontSize = (12.5f * zoom).sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SafarToolPill(
+                                    label = "💬 AI Tutor",
+                                    highlight = true,
+                                    onClick = onOpenAiTutor,
+                                    tag = "safar_coach_tutor_btn",
+                                )
+                                SafarToolPill(
+                                    label = "🌳 AI Mind Map",
+                                    onClick = onOpenMindMap,
+                                    tag = "safar_coach_mindmap_btn",
+                                )
+                                if (mistakeCount > 0) {
+                                    SafarToolPill(
+                                        label = "🎯 Weak ($mistakeCount)",
+                                        onClick = onOpenWeakRescue,
+                                        tag = "safar_coach_weak_btn",
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

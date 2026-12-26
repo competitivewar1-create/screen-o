@@ -14,6 +14,9 @@ import com.example.data.ssc.AiChatMessage
 import com.example.data.ssc.AiCustomTest
 import com.example.data.ssc.AiExplainCard
 import com.example.data.ssc.AiGeneratedMcq
+import com.example.data.ssc.AiMindMapBranch
+import com.example.data.ssc.AiMindMapSubNode
+import com.example.data.ssc.AiMindMapTree
 import com.example.data.ssc.CustomQuizConfig
 import com.example.data.ssc.DayActivityPoint
 import com.example.data.ssc.Diag100Report
@@ -102,6 +105,11 @@ data class SscTutorUiState(
     val ntpcUpgradingIds: Set<String> = emptySet(),
     val ntpcUpgradedMcqs: Map<String, AiGeneratedMcq> = emptyMap(),
     val ntpcUpgradeErrors: Map<String, String> = emptyMap(),
+    // AI Mind Map Trees & Smart Mistake Rescue
+    val aiMindMaps: Map<String, AiMindMapTree> = emptyMap(),
+    val isGeneratingMindMapKey: String? = null,
+    val aiMindMapError: String? = null,
+    val isGeneratingRescue: Boolean = false,
 )
 
 class SscTutorViewModel(application: Application) : AndroidViewModel(application) {
@@ -123,10 +131,12 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private var quizQuestionStartedAtMs: Long = 0L
 
     private val uiPrefs = application.getSharedPreferences("ssc_ui_prefs", android.content.Context.MODE_PRIVATE)
+    private val mindMapPrefs = application.getSharedPreferences("ssc_ai_mindmaps", android.content.Context.MODE_PRIVATE)
 
     init {
         val savedLang = uiPrefs.getString("ui_lang", "hi")?.takeIf { it in setOf("hi", "en", "bi") } ?: "hi"
-        _uiState.update { it.copy(lang = savedLang) }
+        val cachedMaps = loadCachedAiMindMaps()
+        _uiState.update { it.copy(lang = savedLang, aiMindMaps = cachedMaps) }
         loadInitialData()
     }
 
@@ -2019,6 +2029,244 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isGeneratingChapKey = null,
                         aiGlobalError = e.localizedMessage ?: "Chapter Lab generate nahi ho paya."
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- AI Mind Map Trees (Subject & Chapter) ----
+
+    fun clearAiMindMapError() {
+        _uiState.update { it.copy(aiMindMapError = null) }
+    }
+
+    fun generateAiMindMap(
+        key: String,
+        subjectIndex: Int,
+        chapterIndex: Int = -1,
+        worldTitle: String = "",
+    ) {
+        if (_uiState.value.isGeneratingMindMapKey == key) return
+        val bank = _uiState.value.bank ?: return
+        val subj = bank.subjects.getOrNull(subjectIndex)
+        val subjName = worldTitle.ifBlank { subj?.name ?: "General Knowledge" }
+        val chapName = if (chapterIndex >= 0) subj?.chapters?.getOrNull(chapterIndex)?.name.orEmpty() else ""
+        val pool = if (chapterIndex >= 0) {
+            bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
+        } else {
+            bank.bySubject.getOrNull(subjectIndex).orEmpty()
+        }
+        val samples = pool
+            .sortedByDescending { (_uiState.value.progress.attempts[it.id]?.wrong ?: 0) }
+            .take(10)
+            .map { "${it.prompt} → ${it.correctAnswer}" }
+            .ifEmpty { subj?.chapters?.take(10)?.map { it.name }.orEmpty() }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingMindMapKey = key, aiMindMapError = null) }
+            try {
+                val tree = aiService.generateAiMindMap(
+                    key = key,
+                    subjectName = subjName,
+                    chapterName = chapName,
+                    sampleTopicsOrPrompts = samples,
+                    lang = _uiState.value.lang,
+                )
+                val updated = _uiState.value.aiMindMaps + (key to tree)
+                persistAiMindMap(key, tree)
+                _uiState.update {
+                    it.copy(
+                        aiMindMaps = updated,
+                        isGeneratingMindMapKey = null,
+                        statusBanner = "✨ AI Mind Map ready: ${tree.title}",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingMindMapKey = null,
+                        aiMindMapError = e.localizedMessage ?: "AI Mind Map nahi ban paya. Retry karein.",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun persistAiMindMap(key: String, tree: AiMindMapTree) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val obj = JSONObject().apply {
+                put("key", tree.key)
+                put("title", tree.title)
+                put("centralSummary", tree.centralSummary)
+                put("ts", tree.ts)
+                put("branches", JSONArray().apply {
+                    tree.branches.forEach { b ->
+                        put(JSONObject().apply {
+                            put("title", b.title)
+                            put("summary", b.summary)
+                            put("memoryHook", b.memoryHook)
+                            put("examTrap", b.examTrap)
+                            put("subNodes", JSONArray().apply {
+                                b.subNodes.forEach { sn ->
+                                    put(JSONObject().apply {
+                                        put("term", sn.term)
+                                        put("detail", sn.detail)
+                                    })
+                                }
+                            })
+                        })
+                    }
+                })
+                put("mcqs", JSONArray().apply {
+                    tree.mcqs.forEach { m ->
+                        put(JSONObject().apply {
+                            put("p", m.prompt)
+                            put("o", JSONArray(m.options))
+                            put("e", m.explanation)
+                            put("diff", m.diff)
+                        })
+                    }
+                })
+            }
+            mindMapPrefs.edit().putString("mm_$key", obj.toString()).apply()
+        }
+    }
+
+    private fun loadCachedAiMindMaps(): Map<String, AiMindMapTree> {
+        val out = HashMap<String, AiMindMapTree>()
+        mindMapPrefs.all.forEach { (prefKey, raw) ->
+            if (!prefKey.startsWith("mm_")) return@forEach
+            val jsonStr = raw as? String ?: return@forEach
+            runCatching {
+                val obj = JSONObject(jsonStr)
+                val bArr = obj.optJSONArray("branches") ?: JSONArray()
+                val branches = (0 until bArr.length()).mapNotNull { bi ->
+                    val b = bArr.optJSONObject(bi) ?: return@mapNotNull null
+                    val snArr = b.optJSONArray("subNodes") ?: JSONArray()
+                    val subNodes = (0 until snArr.length()).mapNotNull { si ->
+                        val sn = snArr.optJSONObject(si) ?: return@mapNotNull null
+                        AiMindMapSubNode(sn.optString("term"), sn.optString("detail"))
+                    }
+                    AiMindMapBranch(
+                        title = b.optString("title"),
+                        summary = b.optString("summary"),
+                        subNodes = subNodes,
+                        memoryHook = b.optString("memoryHook"),
+                        examTrap = b.optString("examTrap"),
+                    )
+                }
+                val mArr = obj.optJSONArray("mcqs") ?: JSONArray()
+                val mcqs = (0 until mArr.length()).mapNotNull { mi ->
+                    val m = mArr.optJSONObject(mi) ?: return@mapNotNull null
+                    val oArr = m.optJSONArray("o") ?: return@mapNotNull null
+                    val opts = (0 until oArr.length()).mapNotNull { oArr.optString(it).takeIf(String::isNotBlank) }
+                    if (opts.size < 2) null
+                    else AiGeneratedMcq(prompt = m.optString("p"), options = opts, explanation = m.optString("e"), diff = m.optString("diff", "Medium"))
+                }
+                val k = obj.optString("key").ifBlank { prefKey.removePrefix("mm_") }
+                if (branches.isNotEmpty()) {
+                    out[k] = AiMindMapTree(
+                        key = k,
+                        title = obj.optString("title"),
+                        centralSummary = obj.optString("centralSummary"),
+                        branches = branches,
+                        mcqs = mcqs,
+                        ts = obj.optLong("ts", 0L),
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    // ---- Launch Any AI-Generated MCQs Directly in Quiz Screen ----
+
+    fun launchAiMcqsQuiz(
+        title: String,
+        mcqs: List<AiGeneratedMcq>,
+        si: Int = 0,
+        gi: Int = 0,
+        isComp: Boolean = false,
+    ) {
+        if (mcqs.isEmpty()) return
+        val items = mcqs.mapIndexed { idx, m ->
+            val order = m.options.indices.shuffled(Random(System.nanoTime() + idx))
+            QuizSessionItem(
+                id = m.bankId ?: "aimm_${si}_${gi}_${m.prompt.hashCode()}",
+                si = si.coerceAtLeast(0),
+                gi = gi.coerceAtLeast(0),
+                isComp = isComp,
+                sectionLabel = "✨ AI · ${m.diff}",
+                prompt = m.prompt,
+                options = m.options,
+                shuffledOrder = order,
+                explanation = m.explanation,
+                detail = "",
+                extra = "",
+                pageLabel = "",
+                refLabel = title,
+            )
+        }
+        launchQuizSession(
+            title = title,
+            items = items,
+            isCustomAiQuiz = true,
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
+    // ---- Jump to AI Tutor With a Specific Question Doubt ----
+
+    fun askTutorAboutQuestion(item: QuizSessionItem, chosenOrigIdx: Int?) {
+        val chosenText = chosenOrigIdx?.let { item.options.getOrNull(it) }.orEmpty()
+        val correctText = item.options.firstOrNull().orEmpty()
+        val prompt = buildString {
+            append("Is sawaal mein mujhe confusion hai — crisp Hindi trick, exam trap aur related NTPC facts samjhao:\n")
+            append("Q: ${item.prompt}\n")
+            append("Sahi jawab: $correctText")
+            if (chosenText.isNotBlank() && chosenOrigIdx != 0) {
+                append("\nMaine galat chuna tha: $chosenText")
+            }
+        }
+        _uiState.update { it.copy(aiTutorTab = 2, aiGlobalError = null) }
+        navigateTo(SscSubScreen.AI_TUTOR)
+        sendChatMessage(prompt)
+    }
+
+    // ---- AI Mistake Rescue Quiz (Generates Targeted NTPC 2026 Test From Wrong Questions) ----
+
+    fun generateAndLaunchMistakeRescue(wrongQuestions: List<SscQuestion>, onLaunched: () -> Unit = {}) {
+        if (_uiState.value.isGeneratingRescue || wrongQuestions.isEmpty()) return
+        val topWrong = wrongQuestions.take(8)
+        val topicSummary = topWrong.joinToString("; ") { "${it.sectionLabel}: ${it.prompt.take(70)} (Ans: ${it.correctAnswer.take(30)})" }
+        val dominantSi = topWrong.groupingBy { it.subjectIndex }.eachCount().maxByOrNull { it.value }?.key ?: 0
+        val subjName = _uiState.value.bank?.subjects?.getOrNull(dominantSi)?.name ?: "SSC GK + Computer"
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingRescue = true, aiGlobalError = null) }
+            try {
+                val test = aiService.generateCustomTest(
+                    subjectName = subjName,
+                    subjectIndex = dominantSi,
+                    topic = "Student's exact wrong areas: $topicSummary",
+                    difficulty = "Hard NTPC 2026",
+                    count = 8,
+                    telemetryContext = buildTelemetrySummary(),
+                )
+                updateSnapshot(progressStore.saveAiCustomTest(test))
+                _uiState.update { it.copy(isGeneratingRescue = false) }
+                launchCustomAiTest(test)
+                onLaunched()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingRescue = false,
+                        aiGlobalError = e.localizedMessage ?: "AI Rescue Quiz nahi ban paya.",
+                        statusBanner = e.localizedMessage ?: "AI Rescue Quiz nahi ban paya.",
                     )
                 }
             }

@@ -3,6 +3,7 @@ package com.example.ui.safar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -26,7 +28,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ssc.ActiveQuizSession
 import com.example.data.ssc.AiExplainCard
+import com.example.data.ssc.AiGeneratedMcq
 import com.example.data.ssc.QuizSessionItem
 import kotlin.math.roundToInt
 
@@ -49,14 +55,26 @@ fun SafarQuizScreen(
     lang: String,
     isBookmarked: Boolean,
     secondaryPrompt: String?,
+    hasPairedTranslation: Boolean = false,
+    isTranslating: Boolean = false,
+    translationError: String? = null,
+    activeDepth: String = "simple",
     aiCard: AiExplainCard?,
     isAiLoading: Boolean,
     aiError: String?,
+    ntpcUpgradeMcq: AiGeneratedMcq? = null,
+    isNtpcUpgrading: Boolean = false,
+    ntpcUpgradeError: String? = null,
+    isNtpcSaved: Boolean = false,
     onBackToMap: () -> Unit,
     onToggleBookmark: (String) -> Unit,
     onToggleLang: () -> Unit,
+    onTranslateAi: (String) -> Unit = {},
     onSelectOption: (Int) -> Unit,
-    onAskAi: (QuizSessionItem) -> Unit,
+    onAskAi: (QuizSessionItem, String, Boolean) -> Unit,
+    onUpgradeNtpc: (QuizSessionItem) -> Unit = {},
+    onSaveNtpcMcq: (QuizSessionItem, AiGeneratedMcq) -> Unit = { _, _ -> },
+    onAskTutorFollowUp: (QuizSessionItem, Int?) -> Unit = { _, _ -> },
     onNext: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
@@ -73,7 +91,7 @@ fun SafarQuizScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Top segmented bar + Save & Language pills
+        // Top segmented bar + Save, AI Translate & Language pills
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -119,11 +137,23 @@ fun SafarQuizScreen(
                     fontSize = (13.5f * zoom).sp,
                     fontWeight = FontWeight.Bold,
                 )
-                SafarToolPill(
-                    label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
-                    onClick = onToggleLang,
-                    tag = "safar_quiz_lang_btn",
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!hasPairedTranslation && !session.isCustomAiQuiz) {
+                        SafarToolPill(
+                            label = if (isTranslating) "⏳" else "🌐 AI",
+                            onClick = { if (!isTranslating) onTranslateAi(item.id) },
+                            tag = "safar_quiz_translate_btn",
+                        )
+                    }
+                    SafarToolPill(
+                        label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
+                        onClick = onToggleLang,
+                        tag = "safar_quiz_lang_btn",
+                    )
+                }
             }
         }
 
@@ -167,6 +197,14 @@ fun SafarQuizScreen(
                     lineHeight = (20f * zoom).sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (!translationError.isNullOrBlank()) {
+                Text(
+                    text = translationError,
+                    color = SafarColors.BadOutline,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
 
@@ -235,7 +273,7 @@ fun SafarQuizScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
                             text = if (isOk) "✓ बिल्कुल सही!" else "✕ सही उत्तर: ${item.options.firstOrNull().orEmpty()}",
@@ -278,52 +316,84 @@ fun SafarQuizScreen(
                                 lineHeight = (21f * zoom).sp,
                             )
                         }
-                        if (aiCard != null) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = SafarColors.Pill,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = "✨ ${aiCard.conceptTitle.ifBlank { "AI Explanation" }}",
-                                        color = SafarColors.Gold,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (14f * zoom).sp,
-                                    )
-                                    if (aiCard.oneLiner.isNotBlank()) {
-                                        Text(aiCard.oneLiner, color = SafarColors.Ink, fontSize = (13.5f * zoom).sp)
-                                    }
-                                    if (aiCard.memoryTrick.isNotBlank()) {
-                                        Text("💡 ${aiCard.memoryTrick}", color = SafarColors.Mint, fontSize = (13f * zoom).sp)
-                                    }
-                                }
+
+                        // Full AI Brain Action Bar (every question!)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SafarToolPill(
+                                label = "✨ Simple AI",
+                                highlight = aiCard != null && activeDepth == "simple",
+                                onClick = { onAskAi(item, "simple", false) },
+                                tag = "safar_quiz_ai_btn",
+                            )
+                            SafarToolPill(
+                                label = "🧠 Deep NTPC",
+                                highlight = aiCard != null && activeDepth == "deep",
+                                onClick = { onAskAi(item, "deep", false) },
+                                tag = "safar_quiz_ai_deep_btn",
+                            )
+                            SafarToolPill(
+                                label = if (isNtpcUpgrading) "⏳ Upgrading…" else "🔥 NTPC 2026 Q",
+                                highlight = ntpcUpgradeMcq != null,
+                                onClick = { if (!isNtpcUpgrading) onUpgradeNtpc(item) },
+                                tag = "safar_quiz_ntpc_btn",
+                            )
+                            SafarToolPill(
+                                label = "💬 Doubt?",
+                                onClick = { onAskTutorFollowUp(item, session.selectedOrigIdx) },
+                                tag = "safar_quiz_doubt_btn",
+                            )
+                            if (aiCard != null && !isAiLoading) {
+                                SafarToolPill(
+                                    label = "↻",
+                                    onClick = { onAskAi(item, activeDepth, true) },
+                                    tag = "safar_quiz_ai_refresh",
+                                )
                             }
-                        } else if (isAiLoading) {
+                        }
+
+                        if (isAiLoading) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(vertical = 4.dp),
                             ) {
                                 CircularProgressIndicator(
                                     color = SafarColors.Gold,
                                     strokeWidth = 2.5.dp,
-                                    modifier = Modifier.height(20.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                Text("AI समझा रहा है…", color = SafarColors.Muted, fontSize = 13.5.sp)
+                                Text(
+                                    text = if (activeDepth == "deep") "Gemini Deep NTPC breakdown बना रहा है…" else "Gemini AI समझा रहा है…",
+                                    color = SafarColors.Muted,
+                                    fontSize = 13.5.sp,
+                                )
                             }
-                        } else {
-                            SafarToolPill(
-                                label = "✨ AI Explain",
-                                highlight = true,
-                                onClick = { onAskAi(item) },
-                                tag = "safar_quiz_ai_btn",
-                            )
+                        } else if (aiCard != null) {
+                            SafarFullAiExplainCard(card = aiCard, zoom = zoom)
                         }
+
                         if (!aiError.isNullOrBlank()) {
                             Text(aiError, color = SafarColors.BadOutline, fontSize = 12.5.sp)
+                        }
+
+                        // Inline interactive NTPC 2026 Upgraded Question card
+                        if (!ntpcUpgradeError.isNullOrBlank()) {
+                            Text(ntpcUpgradeError, color = SafarColors.BadOutline, fontSize = 12.5.sp)
+                        }
+                        if (ntpcUpgradeMcq != null) {
+                            SafarNtpcUpgradeCard(
+                                qid = item.id,
+                                mcq = ntpcUpgradeMcq,
+                                isSaved = isNtpcSaved,
+                                zoom = zoom,
+                                onSave = { onSaveNtpcMcq(item, ntpcUpgradeMcq) },
+                            )
                         }
                     }
                 }
@@ -335,6 +405,266 @@ fun SafarQuizScreen(
                 )
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SafarFullAiExplainCard(
+    card: AiExplainCard,
+    zoom: Float,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SafarColors.Pill,
+        border = BorderStroke(1.2.dp, SafarColors.Gold.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            // Header: Concept Title + Difficulty + Depth badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "✨ ${card.conceptTitle.ifBlank { "AI Explanation" }}",
+                    color = SafarColors.Gold,
+                    fontWeight = FontWeight.Black,
+                    fontSize = (14.5f * zoom).sp,
+                    modifier = Modifier.weight(1f),
+                )
+                val diffColor = when (card.difficulty.lowercase()) {
+                    "easy" -> SafarColors.Mint
+                    "hard" -> SafarColors.Pink
+                    else -> SafarColors.Cyan
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = diffColor.copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, diffColor.copy(alpha = 0.7f)),
+                ) {
+                    Text(
+                        text = "${if (card.depth == "deep") "DEEP · " else ""}${card.difficulty}",
+                        color = diffColor,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            if (card.topicTag.isNotBlank()) {
+                Text(
+                    text = "📌 ${card.topicTag}",
+                    color = SafarColors.Muted,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            if (card.oneLiner.isNotBlank()) {
+                Text(
+                    text = card.oneLiner,
+                    color = SafarColors.Ink,
+                    fontSize = (13.8f * zoom).sp,
+                    lineHeight = (20f * zoom).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            if (card.correctReason.isNotBlank()) {
+                Text(
+                    text = card.correctReason,
+                    color = SafarColors.Ink.copy(alpha = 0.92f),
+                    fontSize = (13.2f * zoom).sp,
+                    lineHeight = (19.5f * zoom).sp,
+                )
+            }
+
+            // Option-by-option breakdown
+            if (card.optionsBreakdown.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = "Option-by-Option Breakdown",
+                        color = SafarColors.Gold,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    card.optionsBreakdown.forEach { ob ->
+                        val tint = if (ob.isCorrect) SafarColors.Mint else SafarColors.Pink
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = tint.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "${if (ob.isCorrect) "✓" else "✕"} ${ob.option}: ${ob.why}",
+                                color = SafarColors.Ink,
+                                fontSize = (12.5f * zoom).sp,
+                                lineHeight = (17.5f * zoom).sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Memory Trick
+            if (card.memoryTrick.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SafarColors.Mint.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, SafarColors.Mint.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "💡 Memory Trick: ${card.memoryTrick}",
+                        color = SafarColors.Mint,
+                        fontSize = (13f * zoom).sp,
+                        lineHeight = (18.5f * zoom).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+
+            // Exam Trap Warning
+            if (card.examTrap.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SafarColors.Pink.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, SafarColors.Pink.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "⚠ Exam Trap: ${card.examTrap}",
+                        color = SafarColors.BadOutline,
+                        fontSize = (12.8f * zoom).sp,
+                        lineHeight = (18f * zoom).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+
+            // Bonus Related Facts
+            if (card.bonusFacts.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "⚡ Extra High-Yield Facts",
+                        color = SafarColors.Cyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    card.bonusFacts.forEach { fact ->
+                        Text(
+                            text = "• $fact",
+                            color = SafarColors.Ink.copy(alpha = 0.90f),
+                            fontSize = (12.5f * zoom).sp,
+                            lineHeight = (18f * zoom).sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SafarNtpcUpgradeCard(
+    qid: String,
+    mcq: AiGeneratedMcq,
+    isSaved: Boolean,
+    zoom: Float,
+    onSave: () -> Unit,
+) {
+    val shuffledOrder = remember(qid, mcq.prompt) { mcq.options.indices.shuffled() }
+    var pickedOrigIdx by remember(qid, mcq.prompt) { mutableStateOf<Int?>(null) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SafarColors.Bg.copy(alpha = 0.85f),
+        border = BorderStroke(1.5.dp, SafarColors.Gold),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "🔥 NTPC 2026 Level Upgrade",
+                    color = SafarColors.Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.weight(1f),
+                )
+                SafarToolPill(
+                    label = if (isSaved) "✓ Saved" else "+ Save",
+                    highlight = isSaved,
+                    onClick = { if (!isSaved) onSave() },
+                    tag = "safar_ntpc_save_btn",
+                )
+            }
+            Text(
+                text = mcq.prompt,
+                color = SafarColors.Ink,
+                fontSize = (13.5f * zoom).sp,
+                lineHeight = (19.5f * zoom).sp,
+                fontWeight = FontWeight.Bold,
+            )
+            shuffledOrder.forEach { origIdx ->
+                val opt = mcq.options.getOrNull(origIdx).orEmpty()
+                val answered = pickedOrigIdx != null
+                val isCorrect = origIdx == 0
+                val isPicked = pickedOrigIdx == origIdx
+                val bg = when {
+                    !answered -> SafarColors.Card
+                    isCorrect -> SafarColors.OkDark
+                    isPicked -> SafarColors.BadDark
+                    else -> SafarColors.Card.copy(alpha = 0.45f)
+                }
+                val brd = when {
+                    answered && isCorrect -> SafarColors.OkOutline
+                    answered && isPicked -> SafarColors.BadOutline
+                    else -> SafarColors.Border
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = bg,
+                    border = BorderStroke(1.dp, brd),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = !answered) { pickedOrigIdx = origIdx },
+                ) {
+                    Text(
+                        text = opt,
+                        color = SafarColors.Ink,
+                        fontSize = (12.8f * zoom).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            if (pickedOrigIdx != null && mcq.explanation.isNotBlank()) {
+                Text(
+                    text = "💡 ${mcq.explanation}",
+                    color = SafarColors.Mint,
+                    fontSize = (12.5f * zoom).sp,
+                    lineHeight = (18f * zoom).sp,
+                )
+            }
         }
     }
 }

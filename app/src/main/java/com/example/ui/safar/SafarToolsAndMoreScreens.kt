@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -38,6 +39,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import com.example.data.ssc.AiPlanBlock
+import com.example.data.ssc.AiTutorPlan
 import com.example.data.ssc.DayActivityPoint
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SubjectProgressStats
@@ -142,6 +146,11 @@ fun SafarStudyPlanScreen(
     dailyTarget: Int,
     dueRevisionCount: Int,
     weakWorlds: List<Pair<SafarWorld, Int>>,
+    aiPlan: AiTutorPlan? = null,
+    isGeneratingPlan: Boolean = false,
+    aiPlanError: String? = null,
+    onGenerateAiPlan: () -> Unit = {},
+    onOpenAiPlanBlock: (AiPlanBlock) -> Unit = {},
     onSaveExamDate: (String) -> Unit,
     onStartDueRevision: () -> Unit,
     onOpenWorld: (SafarWorld) -> Unit,
@@ -269,6 +278,127 @@ fun SafarStudyPlanScreen(
                     onClick = onStartDueRevision,
                     tag = "safar_plan_rev_btn",
                 )
+            }
+
+            // Gemini AI Smart Study Plan Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.5.dp, SafarColors.Gold.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "✨ AI Smart Plan",
+                                color = SafarColors.Gold,
+                                fontSize = (17f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                            SafarToolPill(
+                                label = when {
+                                    isGeneratingPlan -> "⏳ बना रहा…"
+                                    aiPlan != null -> "↻ Refresh"
+                                    else -> "✨ बनाएँ"
+                                },
+                                highlight = aiPlan == null,
+                                onClick = { if (!isGeneratingPlan) onGenerateAiPlan() },
+                                tag = "safar_ai_plan_btn",
+                            )
+                        }
+                        if (isGeneratingPlan) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    color = SafarColors.Gold,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "आपकी कमज़ोरी के हिसाब से आज का AI प्लान बन रहा है…",
+                                    color = SafarColors.Muted,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        } else if (aiPlan != null) {
+                            Text(
+                                text = aiPlan.greeting,
+                                color = SafarColors.Ink,
+                                fontSize = (14.5f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (aiPlan.focusReason.isNotBlank()) {
+                                Text(
+                                    text = aiPlan.focusReason,
+                                    color = SafarColors.Muted,
+                                    fontSize = (13f * zoom).sp,
+                                )
+                            }
+                            aiPlan.blocks.forEach { block ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = SafarColors.Pill,
+                                    border = BorderStroke(1.dp, SafarColors.Border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { onOpenAiPlanBlock(block) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = block.label,
+                                                color = SafarColors.Ink,
+                                                fontSize = (13.5f * zoom).sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                            if (block.goal.isNotBlank()) {
+                                                Text(
+                                                    text = block.goal,
+                                                    color = SafarColors.Muted,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${block.minutes}m ›",
+                                            color = SafarColors.Mint,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(start = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "आपके रियल टेस्ट डेटा और गलतियों को देखकर Gemini AI 45–60 मिनट का सटीक दैनिक प्लान बनाएगा।",
+                                color = SafarColors.Muted,
+                                fontSize = (13f * zoom).sp,
+                            )
+                        }
+                        if (!aiPlanError.isNullOrBlank()) {
+                            Text(aiPlanError, color = SafarColors.BadOutline, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
 
             if (weakWorlds.isNotEmpty()) {
@@ -484,6 +614,10 @@ fun SafarSavedOrMistakesScreen(
     title: String,
     questions: List<SscQuestion>,
     bookmarkedIds: Set<String>,
+    isMistakesMode: Boolean = false,
+    isGeneratingAiRescue: Boolean = false,
+    aiRescueError: String? = null,
+    onGenerateAiRescue: (() -> Unit)? = null,
     onStartQuiz: () -> Unit,
     onToggleBookmark: (String) -> Unit,
     onBack: () -> Unit,
@@ -507,11 +641,32 @@ fun SafarSavedOrMistakesScreen(
         ) {
             if (questions.isNotEmpty()) {
                 item {
-                    SafarWhitePillButton(
-                        text = "इनका क्विज़ शुरू करें (${questions.size.coerceAtMost(30)})",
-                        onClick = onStartQuiz,
-                        tag = "safar_list_quiz_btn",
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SafarWhitePillButton(
+                            text = "इनका क्विज़ शुरू करें (${questions.size.coerceAtMost(30)})",
+                            onClick = onStartQuiz,
+                            tag = "safar_list_quiz_btn",
+                        )
+                        if (isMistakesMode && onGenerateAiRescue != null) {
+                            SafarColorPillButton(
+                                text = if (isGeneratingAiRescue) "⏳ AI Rescue टेस्ट बना रहा…" else "🧠 AI NTPC 2026 Rescue Test बनाएँ",
+                                bgColor = SafarColors.Purple,
+                                enabled = !isGeneratingAiRescue,
+                                onClick = onGenerateAiRescue,
+                                heightDp = 52,
+                                tag = "safar_ai_rescue_btn",
+                            )
+                        }
+                        if (!aiRescueError.isNullOrBlank()) {
+                            Text(
+                                text = aiRescueError,
+                                color = SafarColors.BadOutline,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             } else {
                 item {
