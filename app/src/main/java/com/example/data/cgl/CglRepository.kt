@@ -537,7 +537,7 @@ class CglRepository private constructor(context: Context) {
 
     fun reviewVocab(vocabId: String, remembered: Boolean) = update { snap ->
         val v = snap.vocabEntries.firstOrNull { it.id == vocabId } ?: return@update snap
-        val nextStage = if (remembered) (v.intervalStage + 1).coerceAtMost(3) else 0
+        val nextStage = if (remembered) (v.intervalStage + 1).coerceAtMost(4) else 0
         val days = CglVocabEntry.INTERVAL_DAYS[nextStage]
         val nextIso = cglOffsetIso(days)
         val rk = "vocab_${vocabId}_${cglTodayIso()}"
@@ -886,7 +886,7 @@ class CglRepository private constructor(context: Context) {
                     example = v.optString("example", ""),
                     mnemonic = v.optString("mnemonic", ""),
                     isDifficult = v.optBoolean("isDifficult", false),
-                    intervalStage = v.optInt("intervalStage", 0).coerceIn(0, 3),
+                    intervalStage = v.optInt("intervalStage", 0).coerceIn(0, 4),
                     nextReviewIso = v.optString("nextReviewIso", cglTodayIso()),
                     lastReviewedAt = v.optLong("lastReviewedAt", 0L),
                     reviewCount = v.optInt("reviewCount", 0),

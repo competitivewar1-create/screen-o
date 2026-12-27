@@ -1309,6 +1309,170 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    /**
+     * Connects Smart Practice directly to the EXISTING SscQuestionBank (zero duplication).
+     * Modes: "chapter" | "topic" | "difficulty" | "random" | "wrong" | "unattempted" | "bookmarked" | "revision"
+     * When timedMinutes > 0, runs in the exam-style timed runner (ActiveDiag100Exam).
+     */
+    fun startSmartPracticeSession(
+        title: String,
+        mode: String,
+        subjectIndex: Int? = null,
+        chapterIndex: Int? = null,
+        topicName: String = "",
+        difficulty: String = "",
+        limit: Int = 25,
+        timedMinutes: Int = 0,
+    ): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val snap = _uiState.value.progress
+        val now = System.currentTimeMillis()
+        val basePool: List<SscQuestion> = when {
+            subjectIndex != null && chapterIndex != null ->
+                bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
+            subjectIndex != null ->
+                bank.bySubject.getOrNull(subjectIndex).orEmpty()
+            else -> bank.allQuestions
+        }
+        val filtered = when (mode) {
+            "topic" -> if (topicName.isBlank()) basePool else basePool.filter {
+                it.topicName.equals(topicName, ignoreCase = true) ||
+                    it.topicTag.equals(topicName, ignoreCase = true)
+            }
+            "difficulty" -> if (difficulty.isBlank()) basePool else basePool.filter { it.level == difficulty }
+            "wrong" -> basePool.filter { q ->
+                val a = snap.attempts[q.id]
+                val m = snap.memory[q.id]
+                (a != null && a.wrong > 0 && a.lastOk == 0) ||
+                    (m != null && m.wrong > 0 && m.box < 3 && q.id !in snap.known)
+            }
+            "unattempted" -> basePool.filter { (snap.attempts[it.id]?.attempts ?: 0) == 0 }
+            "bookmarked" -> basePool.filter { it.id in snap.bookmarks }
+            "revision" -> basePool.filter { q ->
+                val box = snap.srsBoxes[q.id]
+                val m = snap.memory[q.id]
+                (box != null && box.nextDueTs <= now) ||
+                    (box == null && m != null && (m.box == 0 || m.wrong > 0))
+            }
+            else -> basePool
+        }
+        if (filtered.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Iss filter mein koi question available nahi hai.") }
+            return false
+        }
+        val picked = filtered.shuffled().take(limit.coerceIn(1, filtered.size))
+        if (timedMinutes > 0) {
+            val totalSec = (timedMinutes * 60).coerceAtLeast(60)
+            stopDiagTimer()
+            _uiState.update {
+                it.copy(
+                    activeDiagExam = ActiveDiag100Exam(
+                        count = picked.size,
+                        scope = "mix",
+                        perQ = 1.0,
+                        negPen = 1.0 / 3.0,
+                        hasNeg = true,
+                        hasTimer = true,
+                        totalSeconds = totalSec,
+                        remainingSeconds = totalSec,
+                        items = picked.map(::toQuizItem),
+                        examStyle = "ntpc_2026",
+                    )
+                )
+            }
+            startDiagTimer()
+            navigateTo(SscSubScreen.DIAG_EXAM)
+        } else {
+            launchQuizSession(
+                title = "$title (${picked.size})",
+                items = picked.map(::toQuizItem),
+                returnScreen = _uiState.value.currentScreen,
+            )
+        }
+        return true
+    }
+
+    fun startQidsQuiz(title: String, qids: List<String>, limit: Int = 25): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val qs = qids.distinct().mapNotNull { bank.byId[it] }
+        if (qs.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Iss list mein koi question nahi mila.") }
+            return false
+        }
+        val picked = qs.shuffled().take(limit.coerceIn(1, qs.size))
+        launchQuizSession(
+            title = "$title (${picked.size})",
+            items = picked.map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+        return true
+    }
+
+    fun startQidsRecall(title: String, qids: List<String>, limit: Int = 25): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val qs = qids.distinct().mapNotNull { bank.byId[it] }
+        if (qs.isEmpty()) {
+            _uiState.update { it.copy(statusBanner = "Revision ke liye koi card available nahi hai.") }
+            return false
+        }
+        startRecallSession("$title (${qs.size.coerceAtMost(limit)})", qs.shuffled().take(limit.coerceIn(1, qs.size)))
+        return true
+    }
+
+    /**
+     * Launch RRB NTPC CBT-1 (100 Qs · 90m), CBT-2 (120 Qs · 90m), or Quick Sprint (50 Qs · 45m)
+     * directly from the existing read-only SscQuestionBank.
+     */
+    fun startCbtMock(tier: Int, scope: String = "mix"): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val snap = _uiState.value.progress
+        val targetCount = when (tier) {
+            2 -> 120
+            0 -> 50
+            else -> 100
+        }
+        val totalSec = if (tier == 0) 45 * 60 else 90 * 60
+        val gkAll = bank.allQuestions.filter { !it.isComp }
+        val compAll = bank.allQuestions.filter { it.isComp }
+        val chosenRaw = when (scope) {
+            "gk" -> pickNtpc2026Pool(gkAll, snap, targetCount)
+            "comp" -> pickNtpc2026Pool(compAll, snap, targetCount)
+            else -> {
+                val compCount = when (tier) { 2 -> 24; 0 -> 10; else -> 20 }
+                val caCount = when (tier) { 2 -> 22; 0 -> 10; else -> 18 }
+                val caPool = bank.bySubject.getOrNull(18).orEmpty()
+                val coreGk = gkAll.filter { it.subjectIndex != 18 }
+                val gkCount = (targetCount - compCount - caCount).coerceAtLeast(0)
+                (pickNtpc2026Pool(coreGk, snap, gkCount) +
+                    pickNtpc2026Pool(caPool, snap, caCount) +
+                    pickNtpc2026Pool(compAll, snap, compCount)).shuffled()
+            }
+        }
+        if (chosenRaw.isEmpty()) return false
+        val perQ = if (tier == 0) 2.0 else 1.0
+        val negPen = perQ / 3.0
+        stopDiagTimer()
+        _uiState.update {
+            it.copy(
+                activeDiagExam = ActiveDiag100Exam(
+                    count = chosenRaw.size,
+                    scope = scope,
+                    perQ = perQ,
+                    negPen = negPen,
+                    hasNeg = true,
+                    hasTimer = true,
+                    totalSeconds = totalSec,
+                    remainingSeconds = totalSec,
+                    items = chosenRaw.map(::toQuizItem),
+                    examStyle = "ntpc_2026",
+                )
+            )
+        }
+        startDiagTimer()
+        navigateTo(SscSubScreen.DIAG_EXAM)
+        return true
+    }
+
     fun startSmartMixedQuiz(mode: String = "weak", limit: Int = 20) {
         val bank = _uiState.value.bank ?: return
         val snap = _uiState.value.progress

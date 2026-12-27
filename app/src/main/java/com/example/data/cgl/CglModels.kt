@@ -182,17 +182,17 @@ data class CglVocabEntry(
     val example: String = "",  // Context / PYQ note
     val mnemonic: String = "", // Memory trick
     val isDifficult: Boolean = false,
-    val intervalStage: Int = 0, // 0 -> 1d, 1 -> 3d, 2 -> 7d, 3 -> 15d
+    val intervalStage: Int = 0, // 0 -> 1d, 1 -> 3d, 2 -> 7d, 3 -> 15d, 4 -> 30d
     val nextReviewIso: String = cglTodayIso(),
     val lastReviewedAt: Long = 0L,
     val reviewCount: Int = 0,
 ) {
     companion object {
-        val INTERVAL_DAYS = listOf(1, 3, 7, 15)
+        val INTERVAL_DAYS = listOf(1, 3, 7, 15, 30)
     }
 
     val intervalLabel: String
-        get() = "${INTERVAL_DAYS.getOrElse(intervalStage) { 15 }}d"
+        get() = "${INTERVAL_DAYS.getOrElse(intervalStage) { 30 }}d"
 }
 
 data class CglAchievementDef(

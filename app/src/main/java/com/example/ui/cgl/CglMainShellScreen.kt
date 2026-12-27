@@ -106,6 +106,16 @@ fun CglMainShellScreen(
             CglSubRoute.Analytics -> CglAnalyticsScreen(
                 state = cglState,
                 sscState = sscState,
+                onPracticeQids = { title, qids ->
+                    if (sscViewModel.startQidsQuiz(title, qids)) {
+                        subRoute = CglSubRoute.SafarStudio(SafarRoute.QUIZ)
+                    }
+                },
+                onPracticeChapter = { title, si, gi ->
+                    if (sscViewModel.startSmartPracticeSession(title, "chapter", si, gi, "", "", 25, 0)) {
+                        subRoute = CglSubRoute.SafarStudio(SafarRoute.QUIZ)
+                    }
+                },
                 onBack = { subRoute = CglSubRoute.None },
             )
 
@@ -118,6 +128,17 @@ fun CglMainShellScreen(
 
             CglSubRoute.Vocab -> CglVocabRevisionScreen(
                 state = cglState,
+                sscState = sscState,
+                onPracticeQids = { title, qids ->
+                    if (sscViewModel.startQidsQuiz(title, qids)) {
+                        subRoute = CglSubRoute.SafarStudio(SafarRoute.QUIZ)
+                    }
+                },
+                onRecallQids = { title, qids ->
+                    if (sscViewModel.startQidsRecall(title, qids)) {
+                        subRoute = CglSubRoute.SafarStudio(SafarRoute.RECALL)
+                    }
+                },
                 onAddOrUpdateVocab = repo::addOrUpdateVocab,
                 onDeleteVocab = repo::deleteVocab,
                 onToggleDifficult = repo::toggleVocabDifficult,
@@ -229,6 +250,17 @@ fun CglMainShellScreen(
                                     onAddOrUpdateChapter = repo::addOrUpdateChapter,
                                     onToggleChapterDone = repo::toggleChapterCompleted,
                                     onDeleteChapter = repo::deleteChapter,
+                                    onStartSmartPractice = { title, mode, si, gi, topic, diff, limit, timedMin ->
+                                        if (sscViewModel.startSmartPracticeSession(title, mode, si, gi, topic, diff, limit, timedMin)) {
+                                            subRoute = CglSubRoute.SafarStudio(
+                                                if (timedMin > 0) SafarRoute.MOCK_EXAM else SafarRoute.QUIZ
+                                            )
+                                        }
+                                    },
+                                    onStartChapterRecall = { si, gi ->
+                                        sscViewModel.startChapterRecall(si, gi)
+                                        subRoute = CglSubRoute.SafarStudio(SafarRoute.RECALL)
+                                    },
                                     onOpenSafarQuiz = { subRoute = CglSubRoute.SafarStudio(SafarRoute.HOME) },
                                     onOpenMindMap = { subRoute = CglSubRoute.SafarStudio(SafarRoute.MIND_MAP) },
                                     onOpenAiTutor = { subRoute = CglSubRoute.SafarStudio(SafarRoute.AI_TUTOR) },
@@ -238,18 +270,39 @@ fun CglMainShellScreen(
                                     onOpenAnalytics = { subRoute = CglSubRoute.Analytics },
                                 )
 
-                                CglTab.TESTS -> CglTestsScreen(
-                                    state = cglState,
-                                    inAppMockCount = sscState.progress.diagReports.size,
-                                    onLaunchInAppMock = { subRoute = CglSubRoute.SafarStudio(SafarRoute.MOCK_SETUP) },
-                                    onAddMockAnalysis = repo::addMockAnalysis,
-                                    onDeleteMockAnalysis = repo::deleteMockAnalysis,
-                                    onImportMockRaw = repo::importMockFromRawText,
-                                    onAddMistake = repo::addMistake,
-                                    onUpdateMistakeCategory = repo::updateMistakeCategory,
-                                    onToggleMistakeResolved = repo::toggleMistakeResolved,
-                                    onDeleteMistake = repo::deleteMistake,
-                                )
+                                CglTab.TESTS -> {
+                                    val wrongCount = remember(sscState.bank, sscState.progress) {
+                                        com.example.data.cgl.NtpcWeaknessAnalyzer.analyze(sscState.bank, sscState.progress).wrongQids.size
+                                    }
+                                    CglTestsScreen(
+                                        state = cglState,
+                                        inAppMockReports = sscState.progress.diagReports,
+                                        wrongBankCount = wrongCount,
+                                        onLaunchInAppMock = { subRoute = CglSubRoute.SafarStudio(SafarRoute.MOCK_SETUP) },
+                                        onLaunchCbtMock = { tier ->
+                                            if (sscViewModel.startCbtMock(tier)) {
+                                                subRoute = CglSubRoute.SafarStudio(SafarRoute.MOCK_EXAM)
+                                            }
+                                        },
+                                        onOpenDiagReport = { reportId ->
+                                            sscViewModel.openDiagReport(reportId)
+                                            subRoute = CglSubRoute.SafarStudio(SafarRoute.MOCK_REPORT)
+                                        },
+                                        onPracticeWrongQids = {
+                                            val wIds = com.example.data.cgl.NtpcWeaknessAnalyzer.analyze(sscState.bank, sscState.progress).wrongQids
+                                            if (sscViewModel.startQidsQuiz("Wrong Qs Rescue", wIds)) {
+                                                subRoute = CglSubRoute.SafarStudio(SafarRoute.QUIZ)
+                                            }
+                                        },
+                                        onAddMockAnalysis = repo::addMockAnalysis,
+                                        onDeleteMockAnalysis = repo::deleteMockAnalysis,
+                                        onImportMockRaw = repo::importMockFromRawText,
+                                        onAddMistake = repo::addMistake,
+                                        onUpdateMistakeCategory = repo::updateMistakeCategory,
+                                        onToggleMistakeResolved = repo::toggleMistakeResolved,
+                                        onDeleteMistake = repo::deleteMistake,
+                                    )
+                                }
 
                                 CglTab.PROFILE -> CglProfileScreen(
                                     state = cglState,

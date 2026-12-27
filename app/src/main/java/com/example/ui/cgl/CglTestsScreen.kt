@@ -54,11 +54,20 @@ import com.example.data.cgl.CglSubject
 import com.example.data.cgl.cglFormatMinutes
 import com.example.data.cgl.cglTodayIso
 
+import com.example.data.ssc.Diag100Report
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 @Composable
 fun CglTestsScreen(
     state: CglStateSnapshot,
-    inAppMockCount: Int,
+    inAppMockReports: List<Diag100Report>,
+    wrongBankCount: Int,
     onLaunchInAppMock: () -> Unit,
+    onLaunchCbtMock: (tier: Int) -> Unit,
+    onOpenDiagReport: (String) -> Unit,
+    onPracticeWrongQids: () -> Unit,
     onAddMockAnalysis: (CglMockAnalysis) -> Unit,
     onDeleteMockAnalysis: (String) -> Unit,
     onImportMockRaw: (String) -> Result<CglMockAnalysis>,
@@ -103,7 +112,7 @@ fun CglTestsScreen(
             }
         }
 
-        // Launch Existing 100-mark In-App Mock Engine
+        // Launch RRB NTPC CBT-1 / CBT-2 / Sprint using EXISTING question bank
         item {
             CglGlassCard(accent = CglColors.Primary, highlighted = true, contentPadding = 16.dp) {
                 Row(
@@ -112,9 +121,9 @@ fun CglTestsScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Built-In 100-Mark Mock Test", color = CglColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("RRB NTPC Mock Engine", color = CglColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "$inAppMockCount in-app reports saved · AI Diagnosis ready",
+                            "${inAppMockReports.size} reports saved · Timer, Palette, Mark for Review & -⅓ marking",
                             color = CglColors.TextMuted,
                             fontSize = 12.sp,
                         )
@@ -127,8 +136,13 @@ fun CglTestsScreen(
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text("Start", fontWeight = FontWeight.Bold)
+                        Text("Custom", fontWeight = FontWeight.Bold)
                     }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CglChip("CBT-1 · 100Q", selected = true, accent = CglColors.Success, onClick = { onLaunchCbtMock(1) }, modifier = Modifier.weight(1f), tag = "launch_cbt1_btn")
+                    CglChip("CBT-2 · 120Q", selected = true, accent = CglColors.Secondary, onClick = { onLaunchCbtMock(2) }, modifier = Modifier.weight(1f), tag = "launch_cbt2_btn")
+                    CglChip("Sprint · 50Q", accent = CglColors.Warning, onClick = { onLaunchCbtMock(0) }, modifier = Modifier.weight(1f), tag = "launch_sprint_btn")
                 }
             }
         }
@@ -136,8 +150,8 @@ fun CglTestsScreen(
         // Tabs: Mock Analysis | Mistake Notebook
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CglChip("Mock History (${state.mockAnalyses.size})", selected = activeTab == 0, onClick = { activeTab = 0 }, modifier = Modifier.weight(1f))
-                CglChip("Mistake Book (${state.mistakes.size})", selected = activeTab == 1, accent = CglColors.Danger, onClick = { activeTab = 1 }, modifier = Modifier.weight(1f))
+                CglChip("Mocks (${inAppMockReports.size + state.mockAnalyses.size})", selected = activeTab == 0, onClick = { activeTab = 0 }, modifier = Modifier.weight(1f))
+                CglChip("Mistakes (${state.mistakes.size})", selected = activeTab == 1, accent = CglColors.Danger, onClick = { activeTab = 1 }, modifier = Modifier.weight(1f))
             }
         }
 
@@ -171,19 +185,64 @@ fun CglTestsScreen(
                 }
             }
 
-            if (state.mockAnalyses.isEmpty()) {
+            if (inAppMockReports.isNotEmpty()) {
+                item { CglSectionHeader("In-App CBT Reports (${inAppMockReports.size})") }
+                items(inAppMockReports, key = { "inapp_${it.id}" }) { rep ->
+                    val dateStr = remember(rep.ts) {
+                        SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()).format(Date(rep.ts))
+                    }
+                    CglGlassCard(
+                        accent = CglColors.Success,
+                        contentPadding = 14.dp,
+                        onClick = { onOpenDiagReport(rep.id) },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("NTPC ${rep.count}Q Mock · $dateStr", color = CglColors.Text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Tap for full scorecard, subject & chapter analysis", color = CglColors.TextMuted, fontSize = 11.5.sp)
+                            }
+                            CglBadge("${"%.1f".format(rep.score)} / ${(rep.count * rep.perQ).toInt()}", CglColors.Success)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CglBadge("✓ ${rep.correct}", CglColors.Success)
+                            CglBadge("✕ ${rep.wrong}", CglColors.Danger)
+                            CglBadge("– ${rep.skipped}", CglColors.TextMuted)
+                            CglBadge("${rep.accuracy}% acc", CglColors.Primary)
+                            CglBadge(cglFormatMinutes(rep.timeSec / 60), CglColors.Secondary)
+                        }
+                    }
+                }
+            }
+
+            if (wrongBankCount > 0) {
+                item {
+                    CglGlassCard(accent = CglColors.Danger, onClick = onPracticeWrongQids, contentPadding = 13.dp) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("$wrongBankCount Wrong Bank Questions Ready to Rescue", color = CglColors.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            CglBadge("Practice →", CglColors.Danger)
+                        }
+                    }
+                }
+            }
+
+            if (state.mockAnalyses.isEmpty() && inAppMockReports.isEmpty()) {
                 item {
                     CglGlassCard {
                         CglEmptyState(
                             title = "No mock tests analyzed yet",
-                            subtitle = "Start the built-in mock, log a score manually, or import CSV/JSON results exported from Testbook/other platforms.",
+                            subtitle = "Launch CBT-1 (100Q) or CBT-2 (120Q) from your existing bank, log a score manually, or import CSV/JSON.",
                             icon = Icons.Rounded.Assessment,
-                            actionLabel = "Log First Mock",
-                            onAction = { showAddMock = true },
+                            actionLabel = "Start CBT-1 Mock",
+                            onAction = { onLaunchCbtMock(1) },
                         )
                     }
                 }
-            } else {
+            } else if (state.mockAnalyses.isNotEmpty()) {
+                item { CglSectionHeader("Logged / Imported Mocks (${state.mockAnalyses.size})") }
                 items(state.mockAnalyses, key = { it.id }) { m ->
                     CglGlassCard(accent = CglColors.Secondary, contentPadding = 14.dp) {
                         Row(

@@ -121,9 +121,14 @@ fun CglHomeDashboardScreen(
         }
     }
 
+    val bankReport = remember(sscState.bank, sscState.progress) {
+        com.example.data.cgl.NtpcWeaknessAnalyzer.analyze(sscState.bank, sscState.progress)
+    }
     val weakChapters = remember(state.chapters) { state.chapters.filter { it.isWeak }.take(4) }
     val backlogTasks = state.pendingBacklog
-    val dueVocabCount = remember(state.vocabEntries, today) { state.vocabEntries.count { it.nextReviewIso <= today } }
+    val dueVocabCount = remember(state.vocabEntries, today, bankReport.dueSrsQids.size) {
+        state.vocabEntries.count { it.nextReviewIso <= today } + bankReport.dueSrsQids.size
+    }
 
     val nextMockDate = remember(state.settings.mockTestDayOfWeek, today) {
         (0..6).map { cglOffsetIso(it, today) }
@@ -411,23 +416,33 @@ fun CglHomeDashboardScreen(
             }
         }
 
-        // Weak Chapters Callout
-        if (weakChapters.isNotEmpty()) {
+        // Real Weak Chapters Callout (from existing question bank attempts + planner)
+        if (bankReport.weakChapters.isNotEmpty() || weakChapters.isNotEmpty()) {
             item {
                 CglGlassCard(accent = CglColors.Warning, contentPadding = 15.dp) {
                     CglSectionHeader("Priority Weak Chapters", actionLabel = "View All", onAction = onOpenAnalytics)
-                    weakChapters.forEach { ch ->
+                    bankReport.weakChapters.take(4).forEach { ch ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = CglColors.Warning, modifier = Modifier.size(16.dp))
-                            Text(ch.name, color = CglColors.Text, fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            CglBadge(
-                                if (ch.attempted > 0) "${ch.accuracyPct}%" else "Hard",
-                                CglColors.Warning,
-                            )
+                            Text(ch.chapterName, color = CglColors.Text, fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            CglBadge("${ch.accuracyPct}%", CglColors.Warning)
+                        }
+                    }
+                    if (bankReport.weakChapters.isEmpty()) {
+                        weakChapters.forEach { ch ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = CglColors.Warning, modifier = Modifier.size(16.dp))
+                                Text(ch.name, color = CglColors.Text, fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                CglBadge(if (ch.attempted > 0) "${ch.accuracyPct}%" else "Hard", CglColors.Warning)
+                            }
                         }
                     }
                 }

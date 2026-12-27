@@ -103,7 +103,7 @@ fun CglProfileScreen(
         }
         item { ProfileNavCard("Subject Analytics", "Charts, weak topics & accuracy", Icons.Rounded.BarChart, CglColors.Secondary, onOpenAnalytics) }
         item { ProfileNavCard("Focus Timer", "Pomodoro, Stopwatch & history", Icons.Rounded.Timer, CglColors.Primary, onOpenTimer) }
-        item { ProfileNavCard("GK Facts & Revision", "1d · 3d · 7d · 15d spaced repetition", Icons.Rounded.MenuBook, CglColors.Success, onOpenVocab) }
+        item { ProfileNavCard("Revision Center", "Wrong, Bookmarks & 1/3/7/15/30d SRS", Icons.Rounded.MenuBook, CglColors.Success, onOpenVocab) }
         item { ProfileNavCard("Backlog Manager", "${state.pendingBacklog.size} pending tasks carried forward", Icons.Rounded.History, CglColors.Danger, onOpenBacklog) }
         item { ProfileNavCard("Achievements & XP", "Badges, milestones & streak", Icons.Rounded.EmojiEvents, CglColors.Warning, onOpenAchievements) }
         item { ProfileNavCard("PDF Studio & Notes", "Annotated PDFs & study library", Icons.Rounded.PictureAsPdf, CglColors.Secondary, onOpenPdfLibrary) }
