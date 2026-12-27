@@ -80,6 +80,8 @@ private val SafarNayaPalette = NayaPalette(
 fun SafarHostScreen(
     viewModel: SscTutorViewModel,
     githubRepoSlug: String = "",
+    initialRoute: SafarRoute = SafarRoute.HOME,
+    onExitToShell: (() -> Unit)? = null,
     onOpenPdfLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -137,7 +139,7 @@ fun SafarHostScreen(
         }
     }
 
-    var route by remember { mutableStateOf(SafarRoute.HOME) }
+    var route by remember(initialRoute) { mutableStateOf(initialRoute) }
     var routeStack by remember { mutableStateOf(emptyList<SafarRoute>()) }
     var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.0f).coerceIn(0.8f, 1.5f)) }
     var gkOnlyMode by remember { mutableStateOf(uiPrefs.getBoolean("gk_only", true)) }
@@ -183,6 +185,10 @@ fun SafarHostScreen(
             return true
         }
         if (routeStack.isEmpty()) {
+            if (onExitToShell != null) {
+                onExitToShell()
+                return true
+            }
             if (route != SafarRoute.HOME) {
                 route = SafarRoute.HOME
                 return true
@@ -234,7 +240,7 @@ fun SafarHostScreen(
         uiPrefs.edit().putFloat("zoom", next).apply()
     }
 
-    BackHandler(enabled = pendingLevel != null || route != SafarRoute.HOME) {
+    BackHandler(enabled = pendingLevel != null || route != SafarRoute.HOME || onExitToShell != null) {
         popRoute()
     }
 

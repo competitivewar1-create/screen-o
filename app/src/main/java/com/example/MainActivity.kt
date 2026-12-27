@@ -45,7 +45,7 @@ import com.example.model.GitHubReleaseInfo
 import androidx.activity.compose.BackHandler
 import com.example.ui.PdfEditorScreen
 import com.example.ui.components.GitHubUpdatePopupDialog
-import com.example.ui.safar.SafarHostScreen
+import com.example.ui.cgl.CglMainShellScreen
 import com.example.ui.safar.SafarPdfLibraryScreen
 import com.example.ui.safar.SafarSettingsScreen
 import com.example.ui.safar.SafarTheme
@@ -207,11 +207,11 @@ private fun AtelierStudyRoot(
             Box(modifier = Modifier.fillMaxSize()) {
             when (route) {
                 StudyRoute.GK_STUDIO -> {
-                    SafarHostScreen(
-                        viewModel = sscTutorViewModel,
+                    CglMainShellScreen(
+                        sscViewModel = sscTutorViewModel,
                         githubRepoSlug = settings.githubRepoSlug,
                         onOpenPdfLibrary = { route = StudyRoute.PDF_LIBRARY },
-                        onOpenSettings = { route = StudyRoute.SETTINGS },
+                        onOpenCloudSyncSettings = { route = StudyRoute.SETTINGS },
                     )
                 }
 
