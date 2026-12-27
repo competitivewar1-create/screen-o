@@ -1403,6 +1403,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     currentStreak = nextStreak,
                     bestSessionStreak = nextBest,
                     wrongIds = nextWrongIds,
+                    answersByIndex = qState.answersByIndex + (qState.currentIndex to origOptIdx),
                 )
             )
         }
@@ -1466,14 +1467,17 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         } else {
+            val nextIdx = qState.currentIndex + 1
+            val prevAns = qState.answersByIndex[nextIdx]
+            quizQuestionStartedAtMs = System.currentTimeMillis()
             _uiState.update {
                 it.copy(
                     activeQuiz = qState.copy(
-                        currentIndex = qState.currentIndex + 1,
+                        currentIndex = nextIdx,
                         skippedCount = qState.skippedCount + 1,
                         wrongIds = nextWrongIds,
-                        selectedOrigIdx = null,
-                        answered = false,
+                        selectedOrigIdx = prevAns,
+                        answered = prevAns != null,
                     )
                 )
             }
@@ -1499,16 +1503,36 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         if (qState.currentIndex + 1 >= qState.items.size) {
             _uiState.update { it.copy(activeQuiz = qState.copy(isFinished = true)) }
         } else {
+            val nextIdx = qState.currentIndex + 1
+            val prevAns = qState.answersByIndex[nextIdx]
             quizQuestionStartedAtMs = System.currentTimeMillis()
             _uiState.update {
                 it.copy(
                     activeQuiz = qState.copy(
-                        currentIndex = qState.currentIndex + 1,
-                        selectedOrigIdx = null,
-                        answered = false,
+                        currentIndex = nextIdx,
+                        selectedOrigIdx = prevAns,
+                        answered = prevAns != null,
                     )
                 )
             }
+        }
+    }
+
+    fun prevQuizQuestion() {
+        autoAdvanceJob?.cancel()
+        val qState = _uiState.value.activeQuiz ?: return
+        if (qState.isFinished || qState.currentIndex <= 0) return
+        val prevIdx = qState.currentIndex - 1
+        val prevAns = qState.answersByIndex[prevIdx]
+        quizQuestionStartedAtMs = System.currentTimeMillis()
+        _uiState.update {
+            it.copy(
+                activeQuiz = qState.copy(
+                    currentIndex = prevIdx,
+                    selectedOrigIdx = prevAns,
+                    answered = prevAns != null,
+                )
+            )
         }
     }
 

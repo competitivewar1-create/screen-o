@@ -3,6 +3,7 @@ package com.example.ui.safar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,9 +80,15 @@ fun SafarQuizScreen(
     onUpgradeNtpc: (QuizSessionItem) -> Unit = {},
     onSaveNtpcMcq: (QuizSessionItem, AiGeneratedMcq) -> Unit = { _, _ -> },
     onAskTutorFollowUp: (QuizSessionItem, Int?) -> Unit = { _, _ -> },
+    onPrev: () -> Unit = {},
+    onSkipOrNext: (() -> Unit)? = null,
     onNext: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
+    val effectiveSkipOrNext = onSkipOrNext ?: onNext
+    val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
+    var dragOffsetPx by remember(session.currentIndex) { mutableFloatStateOf(0f) }
     val item = session.items.getOrNull(session.currentIndex) ?: return
     val useSingleCol = item.options.any { it.length > 70 }
     val segments = 10
@@ -131,12 +142,53 @@ fun SafarQuizScreen(
                     onClick = { onToggleBookmark(item.id) },
                     tag = "safar_quiz_save_btn",
                 )
-                Text(
-                    text = "${session.currentIndex + 1} / ${session.items.size}",
-                    color = SafarColors.Muted,
-                    fontSize = (13.5f * zoom).sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val canPrev = session.currentIndex > 0
+                    val canNext = session.currentIndex + 1 < session.items.size || session.answered
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = canPrev, onClick = onPrev)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("safar_quiz_prev_btn"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "‹",
+                            color = if (canPrev) SafarColors.Ink else SafarColors.Muted.copy(alpha = 0.35f),
+                            fontSize = (20f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                    Text(
+                        text = "${session.currentIndex + 1} / ${session.items.size}",
+                        color = SafarColors.Muted,
+                        fontSize = (13.5f * zoom).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = canNext, onClick = {
+                                if (session.answered) onNext() else effectiveSkipOrNext()
+                            })
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("safar_quiz_next_arrow_btn"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "›",
+                            color = if (canNext) SafarColors.Ink else SafarColors.Muted.copy(alpha = 0.35f),
+                            fontSize = (20f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -157,27 +209,62 @@ fun SafarQuizScreen(
             }
         }
 
-        // Scrollable quiz body
+        // Scrollable quiz body (with left/right horizontal swipe support)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .widthIn(max = 640.dp)
                 .align(Alignment.CenterHorizontally)
+                .pointerInput(session.currentIndex, session.answered, session.items.size) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragOffsetPx = 0f },
+                        onDragCancel = { dragOffsetPx = 0f },
+                        onDragEnd = {
+                            val total = dragOffsetPx
+                            dragOffsetPx = 0f
+                            when {
+                                total < -swipeThresholdPx -> {
+                                    if (session.answered) onNext() else effectiveSkipOrNext()
+                                }
+                                total > swipeThresholdPx -> {
+                                    if (session.currentIndex > 0) onPrev()
+                                }
+                            }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-220f, 220f)
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    translationX = (dragOffsetPx * 0.25f).coerceIn(-64f, 64f)
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = session.title,
-                color = SafarColors.Gold,
-                fontSize = (13f * zoom).sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = session.title,
+                    color = SafarColors.Gold,
+                    fontSize = (13f * zoom).sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (session.currentIndex > 0) "← स्वाइप: पिछला / अगला →" else "← स्वाइप: अगला / स्किप",
+                    color = SafarColors.Muted.copy(alpha = 0.72f),
+                    fontSize = (10.5f * zoom).sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
 
             Text(
                 text = item.prompt,

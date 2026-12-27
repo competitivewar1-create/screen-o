@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -709,12 +713,46 @@ fun SafarMindMapScreen(
             return@Column
         }
 
+        val density = LocalDensity.current
+        val listSwipeThresholdPx = remember(density) { with(density) { 84.dp.toPx() } }
+        val activeWorldIdx = remember(worlds, activeWorld.id) {
+            worlds.indexOfFirst { it.id == activeWorld.id }
+        }
+        var listDragTotalPx by remember(activeWorld.id) { mutableFloatStateOf(0f) }
+
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .widthIn(max = 640.dp)
-                .align(Alignment.CenterHorizontally),
+                .align(Alignment.CenterHorizontally)
+                .pointerInput(activeWorld.id, worlds.size, searchQuery) {
+                    if (searchQuery.isNotBlank()) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { listDragTotalPx = 0f },
+                        onDragCancel = { listDragTotalPx = 0f },
+                        onDragEnd = {
+                            val total = listDragTotalPx
+                            listDragTotalPx = 0f
+                            if (total < -listSwipeThresholdPx && activeWorldIdx >= 0 && activeWorldIdx + 1 < worlds.size) {
+                                activeWorldId = worlds[activeWorldIdx + 1].id
+                                searchQuery = ""
+                                filterMode = "all"
+                            } else if (total > listSwipeThresholdPx && activeWorldIdx > 0) {
+                                activeWorldId = worlds[activeWorldIdx - 1].id
+                                searchQuery = ""
+                                filterMode = "all"
+                            } else if (total > listSwipeThresholdPx && activeWorldIdx == 0) {
+                                activeWorldId = null
+                                searchQuery = ""
+                                filterMode = "all"
+                            }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            listDragTotalPx += dragAmount
+                        },
+                    )
+                },
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

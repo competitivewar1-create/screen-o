@@ -429,6 +429,16 @@ fun SafarHostScreen(
                                 mindMapInitialWorldId = world.id
                                 pushRoute(SafarRoute.MIND_MAP)
                             },
+                            onPrevWorld = visibleWorlds.indexOfFirst { it.id == world.id }
+                                .takeIf { it > 0 }
+                                ?.let { idx ->
+                                    { selectedWorldId = visibleWorlds[idx - 1].id }
+                                },
+                            onNextWorld = visibleWorlds.indexOfFirst { it.id == world.id }
+                                .takeIf { it in 0 until visibleWorlds.lastIndex }
+                                ?.let { idx ->
+                                    { selectedWorldId = visibleWorlds[idx + 1].id }
+                                },
                         )
                     }
 
@@ -486,6 +496,10 @@ fun SafarHostScreen(
                                 onAskTutorFollowUp = { qi, chosenOrig ->
                                     viewModel.askTutorAboutQuestion(qi, chosenOrig)
                                     pushRoute(SafarRoute.AI_TUTOR)
+                                },
+                                onPrev = viewModel::prevQuizQuestion,
+                                onSkipOrNext = {
+                                    if (aq.answered) viewModel.nextQuizQuestion() else viewModel.skipQuizQuestion()
                                 },
                                 onNext = viewModel::nextQuizQuestion,
                             )

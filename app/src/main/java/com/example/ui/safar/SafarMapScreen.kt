@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,8 +31,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +45,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -79,11 +85,15 @@ fun SafarMapScreen(
     onSelectLevel: (SafarLevel) -> Unit,
     onStartSubjectTest: () -> Unit,
     onOpenMindMap: () -> Unit = {},
+    onPrevWorld: (() -> Unit)? = null,
+    onNextWorld: (() -> Unit)? = null,
 ) {
     val zoom = LocalSafarZoom.current
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { 84.dp.toPx() } }
+    var dragOffsetPx by remember(world.id) { mutableFloatStateOf(0f) }
 
     val firstIncompleteIdx = remember(world, starsMap) {
         val found = world.levels.indexOfFirst { (starsMap[it.id] ?: 0) == 0 }
@@ -201,12 +211,46 @@ fun SafarMapScreen(
             )
         }
 
+        if (onPrevWorld != null || onNextWorld != null) {
+            Text(
+                text = "← स्वाइप: दूसरा विषय →",
+                color = SafarColors.Muted.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+            )
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
+                .pointerInput(world.id, onPrevWorld != null, onNextWorld != null) {
+                    if (onPrevWorld == null && onNextWorld == null) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragOffsetPx = 0f },
+                        onDragCancel = { dragOffsetPx = 0f },
+                        onDragEnd = {
+                            val total = dragOffsetPx
+                            dragOffsetPx = 0f
+                            when {
+                                total < -swipeThresholdPx -> onNextWorld?.invoke()
+                                total > swipeThresholdPx -> onPrevWorld?.invoke()
+                            }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-220f, 220f)
+                        },
+                    )
+                }
+                .graphicsLayer {
+                    translationX = (dragOffsetPx * 0.22f).coerceIn(-52f, 52f)
+                }
                 .verticalScroll(scrollState),
         ) {
             val mapWidthPx = with(density) { maxWidth.toPx() }

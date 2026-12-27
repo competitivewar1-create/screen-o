@@ -480,6 +480,7 @@ data class ActiveQuizSession(
     val isFixQuiz: Boolean = false,
     val isCustomAiQuiz: Boolean = false,
     val returnScreen: SscSubScreen = SscSubScreen.DASHBOARD,
+    val answersByIndex: Map<Int, Int> = emptyMap(),
 )
 
 data class ActiveRecallSession(
