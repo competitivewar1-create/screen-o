@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.size
 import com.example.data.ssc.AiPlanBlock
 import com.example.data.ssc.AiTutorPlan
 import com.example.data.ssc.DayActivityPoint
+import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SubjectProgressStats
 import java.text.SimpleDateFormat
@@ -439,17 +440,87 @@ fun SafarStudyPlanScreen(
 @Composable
 fun SafarProgressScreen(
     totalAnswered: Int,
+    uniqueSolved: Int = totalAnswered,
+    totalQuestions: Int = 0,
     accuracyPct: Int,
     masteredCount: Int,
+    weakCount: Int = 0,
+    readinessPct: Int = 0,
     streakDays: Int,
     last7Days: List<DayActivityPoint>,
     worlds: List<SafarWorld>,
     subjectStats: Map<Int, SubjectProgressStats>,
     starsMap: Map<String, Int>,
+    progress: SscProgressSnapshot? = null,
+    onOpenWorld: (SafarWorld) -> Unit = {},
+    onOpenWeakHub: () -> Unit = {},
+    onOpenAiPlan: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
     val maxDay = (last7Days.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
+
+    // Compute TRUE per-world metrics (so split worlds like Biology/Physics/Chemistry never share the same %)
+    data class WorldAnalytics(
+        val world: SafarWorld,
+        val doneLevels: Int,
+        val uniqueSolved: Int,
+        val totalAttempts: Int,
+        val accuracy: Int,
+        val weakCount: Int,
+    )
+    val worldAnalytics = remember(worlds, starsMap, subjectStats, progress) {
+        worlds.map { w ->
+            val doneLevels = w.levels.count { (starsMap[it.id] ?: 0) > 0 }
+            if (progress != null) {
+                var uSolved = 0
+                var attSum = 0
+                var okSum = 0
+                var wWeak = 0
+                val seen = HashSet<String>(w.totalQuestions)
+                w.levels.forEach { lvl ->
+                    lvl.questions.forEach { q ->
+                        if (!seen.add(q.id)) return@forEach
+                        val a = progress.attempts[q.id]
+                        if (a != null && a.attempts > 0) {
+                            uSolved++
+                            attSum += a.attempts
+                            okSum += a.correct
+                        }
+                        val m = progress.memory[q.id]
+                        if (m != null && q.id !in progress.known && (m.wrong > 0 || m.box == 0)) {
+                            wWeak++
+                        }
+                    }
+                }
+                val acc = if (attSum > 0) ((okSum * 100f) / attSum).toInt().coerceIn(0, 100) else 0
+                WorldAnalytics(w, doneLevels, uSolved, attSum, acc, wWeak)
+            } else {
+                val st = subjectStats[w.subjectIndex]
+                WorldAnalytics(
+                    world = w,
+                    doneLevels = doneLevels,
+                    uniqueSolved = st?.attempted ?: 0,
+                    totalAttempts = st?.attempted ?: 0,
+                    accuracy = st?.accuracy ?: 0,
+                    weakCount = st?.weak ?: 0,
+                )
+            }
+        }
+    }
+
+    val weakLevels = remember(worlds, progress) {
+        if (progress == null) emptyList()
+        else worlds.flatMap { w ->
+            w.levels.mapNotNull { lvl ->
+                val bad = lvl.questions.count { q ->
+                    val m = progress.memory[q.id]
+                    m != null && q.id !in progress.known && m.wrong > 0 && m.box < 3
+                }
+                if (bad > 0) Triple(w, lvl, bad) else null
+            }
+        }.sortedByDescending { it.third }.take(5)
+    }
 
     Column(
         modifier = Modifier
@@ -457,7 +528,7 @@ fun SafarProgressScreen(
             .background(SafarColors.Bg)
             .statusBarsPadding(),
     ) {
-        SafarStickyHeader(title = "Progress", streakDays = streakDays, onBack = onBack)
+        SafarStickyHeader(title = "Progress & Analysis", streakDays = streakDays, onBack = onBack)
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -472,9 +543,63 @@ fun SafarProgressScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    StatBubble("$totalAnswered", "हल किए", SafarColors.Purple, Modifier.weight(1f))
+                    StatBubble(
+                        value = "$uniqueSolved",
+                        label = if (totalQuestions > 0) "/ $totalQuestions हल" else "हल किए",
+                        color = SafarColors.Purple,
+                        modifier = Modifier.weight(1f),
+                    )
                     StatBubble("$accuracyPct%", "सटीकता", SafarColors.Cyan, Modifier.weight(1f))
                     StatBubble("$masteredCount", "पक्के", SafarColors.OkDark, Modifier.weight(1f))
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Gold.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Exam Readiness: $readinessPct%",
+                                    color = SafarColors.Gold,
+                                    fontSize = (17f * zoom).sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text(
+                                    text = "कुल प्रयास: $totalAnswered · कमज़ोर सवाल: $weakCount",
+                                    color = SafarColors.Muted,
+                                    fontSize = 12.5.sp,
+                                )
+                            }
+                            SafarToolPill(
+                                label = "✨ AI Plan",
+                                highlight = true,
+                                onClick = onOpenAiPlan,
+                                tag = "progress_open_ai_plan",
+                            )
+                        }
+                        if (weakCount > 0) {
+                            SafarColorPillButton(
+                                text = "⚠ कमज़ोर सवाल सुधारें ($weakCount)",
+                                bgColor = SafarColors.Pink,
+                                heightDp = 48,
+                                tag = "progress_fix_weak_btn",
+                                onClick = onOpenWeakHub,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -494,46 +619,88 @@ fun SafarProgressScreen(
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
-                        last7Days.forEach { pt ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = pt.label,
-                                    color = SafarColors.Muted,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.width(34.dp),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(SafarColors.SegTrack),
+                        if (last7Days.all { it.count == 0 }) {
+                            Text(
+                                text = "अभी कोई हालिया प्रयास नहीं है। आज का पहला क्विज़ शुरू करें!",
+                                color = SafarColors.Muted,
+                                fontSize = 13.sp,
+                            )
+                        } else {
+                            last7Days.forEach { pt ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    val frac = (pt.count.toFloat() / maxDay.toFloat()).coerceIn(0f, 1f)
-                                    if (frac > 0f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(frac)
-                                                .height(14.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(SafarColors.Mint),
-                                        )
+                                    Text(
+                                        text = pt.label,
+                                        color = SafarColors.Muted,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.width(34.dp),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.SegTrack),
+                                    ) {
+                                        val frac = (pt.count.toFloat() / maxDay.toFloat()).coerceIn(0f, 1f)
+                                        if (frac > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(frac)
+                                                    .height(14.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(SafarColors.Mint),
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = "${pt.count}",
+                                        color = SafarColors.Ink,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.width(32.dp),
+                                    )
                                 }
-                                Text(
-                                    text = "${pt.count}",
-                                    color = SafarColors.Ink,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.width(32.dp),
-                                )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (weakLevels.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "सबसे कमज़ोर अध्याय-भाग (टैप करें)",
+                        color = SafarColors.Muted,
+                        fontSize = (14f * zoom).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                itemsIndexed(weakLevels, key = { i, t -> "weak_lvl_${i}_${t.second.id}" }) { _, (w, lvl, bad) ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Pink.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onOpenWorld(w) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(lvl.chapterTitle, color = SafarColors.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${w.title} · L${lvl.levelNumber} (${lvl.questions.size}Q)", color = SafarColors.Muted, fontSize = 11.5.sp)
+                            }
+                            Text("$bad गलत ›", color = SafarColors.BadOutline, fontSize = 12.5.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -541,22 +708,24 @@ fun SafarProgressScreen(
 
             item {
                 Text(
-                    text = "विषय-वार प्रगति",
+                    text = "विषय-वार प्रगति (टैप करके खोलें)",
                     color = SafarColors.Muted,
                     fontSize = (14f * zoom).sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
 
-            itemsIndexed(worlds, key = { _, w -> "prog_${w.id}" }) { idx, w ->
-                val done = w.levels.count { (starsMap[it.id] ?: 0) > 0 }
-                val st = subjectStats[w.subjectIndex]
-                val acc = st?.accuracy ?: 0
+            itemsIndexed(worldAnalytics, key = { _, wa -> "prog_${wa.world.id}" }) { idx, wa ->
+                val w = wa.world
+                val accent = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = SafarColors.Card,
-                    border = BorderStroke(1.5.dp, SafarColors.WorldColors[idx % SafarColors.WorldColors.size].copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.5.dp, accent.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable { onOpenWorld(w) },
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -565,10 +734,21 @@ fun SafarProgressScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(w.title, color = SafarColors.Ink, fontWeight = FontWeight.ExtraBold, fontSize = (16f * zoom).sp)
-                            Text("$done/${w.levels.size} लेवल · $acc%", color = SafarColors.Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(w.title, color = SafarColors.Ink, fontWeight = FontWeight.ExtraBold, fontSize = (16f * zoom).sp, modifier = Modifier.weight(1f))
+                            Text(
+                                text = if (wa.totalAttempts > 0) "${wa.accuracy}% सटीक" else "शुरू नहीं",
+                                color = if (wa.totalAttempts > 0) SafarColors.Gold else SafarColors.Muted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                            )
                         }
+                        Text(
+                            text = "${wa.doneLevels}/${w.levels.size} भाग · ${wa.uniqueSolved}/${w.totalQuestions} सवाल${if (wa.weakCount > 0) " · ${wa.weakCount} कमज़ोर" else ""}",
+                            color = SafarColors.Muted,
+                            fontSize = 12.sp,
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -576,13 +756,13 @@ fun SafarProgressScreen(
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(SafarColors.SegTrack),
                         ) {
-                            val frac = (done.toFloat() / w.levels.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                            val frac = (wa.uniqueSolved.toFloat() / w.totalQuestions.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(frac)
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(SafarColors.WorldColors[idx % SafarColors.WorldColors.size]),
+                                    .background(accent),
                             )
                         }
                     }

@@ -219,6 +219,7 @@ fun SafarHostScreen(
                     pushRoute(SafarRoute.QUIZ)
                 }
             }
+            SscSubScreen.DIAG_SETUP -> if (route == SafarRoute.FIXES || route == SafarRoute.MOCK_REPORT) pushRoute(SafarRoute.MOCK_SETUP)
             SscSubScreen.DIAG_EXAM -> if (state.activeDiagExam != null && route != SafarRoute.MOCK_EXAM) pushRoute(SafarRoute.MOCK_EXAM)
             SscSubScreen.DIAG_REPORT -> if (route == SafarRoute.MOCK_EXAM || route == SafarRoute.MOCK_SETUP) pushRoute(SafarRoute.MOCK_REPORT)
             SscSubScreen.FIXES -> if (route == SafarRoute.MOCK_SETUP || route == SafarRoute.MOCK_REPORT) pushRoute(SafarRoute.FIXES)
@@ -681,13 +682,29 @@ fun SafarHostScreen(
                     SafarRoute.PROGRESS -> {
                         SafarProgressScreen(
                             totalAnswered = state.overallStats.totalAttempts,
+                            uniqueSolved = state.overallStats.attemptedQuestions,
+                            totalQuestions = state.overallStats.totalQuestions,
                             accuracyPct = state.overallStats.accuracy,
                             masteredCount = state.overallStats.masteredCount,
+                            weakCount = state.overallStats.weakCount,
+                            readinessPct = state.overallStats.readiness,
                             streakDays = state.studyStreakDays,
                             last7Days = state.last7Days,
                             worlds = visibleWorlds,
                             subjectStats = state.subjectStats,
                             starsMap = effectiveStarsMap,
+                            progress = state.progress,
+                            onOpenWorld = { w ->
+                                selectedWorldId = w.id
+                                pushRoute(SafarRoute.MAP)
+                            },
+                            onOpenWeakHub = {
+                                viewModel.navigateTo(SscSubScreen.WEAK_HUB)
+                                pushRoute(SafarRoute.WEAK_HUB)
+                            },
+                            onOpenAiPlan = {
+                                pushRoute(SafarRoute.STUDY_PLAN)
+                            },
                             onBack = { popRoute() },
                         )
                     }

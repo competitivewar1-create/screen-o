@@ -352,8 +352,11 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     wrong += a.wrong
                 }
                 val m = snap.memory[q.id]
-                if (m != null) {
-                    if (m.box >= 3) mastered++ else if (m.wrong > 0 || m.box == 0) weak++
+                val isKnown = q.id in snap.known
+                if (isKnown || (m != null && m.box >= 3)) {
+                    mastered++
+                } else if (m != null && (m.wrong > 0 || m.box == 0)) {
+                    weak++
                 }
                 if (q.id in snap.reads) read++
                 if (q.id in snap.bookmarks) bm++
@@ -381,24 +384,39 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         var totalAtt = 0
         var totalOk = 0
         var totalBad = 0
+        val touchedIds = HashSet<String>(snap.attempts.size + snap.reads.size + snap.known.size)
         snap.attempts.forEach { (qid, a) ->
             if (bank.byId.containsKey(qid) && a.attempts > 0) {
                 attemptedQs++
+                touchedIds.add(qid)
                 totalAtt += a.attempts
                 totalOk += a.correct
                 totalBad += a.wrong
             }
         }
-        var mastered = 0
+        snap.reads.forEach { qid ->
+            if (bank.byId.containsKey(qid)) touchedIds.add(qid)
+        }
+        snap.known.forEach { qid ->
+            if (bank.byId.containsKey(qid)) touchedIds.add(qid)
+        }
+        val masteredIds = HashSet<String>(snap.known.size + snap.memory.size)
         var weak = 0
+        snap.known.forEach { qid ->
+            if (bank.byId.containsKey(qid)) masteredIds.add(qid)
+        }
         snap.memory.forEach { (qid, m) ->
             if (bank.byId.containsKey(qid)) {
-                if (m.box >= 3) mastered++ else if (m.wrong > 0 || m.box == 0) weak++
+                if (m.box >= 3) {
+                    masteredIds.add(qid)
+                } else if (qid !in snap.known && (m.wrong > 0 || m.box == 0)) {
+                    weak++
+                }
             }
         }
         val acc = if (totalAtt > 0) ((totalOk * 100f) / totalAtt).roundToInt().coerceIn(0, 100) else 0
         val coverage = if (bank.allQuestions.isNotEmpty()) {
-            ((attemptedQs + snap.reads.size).toFloat() / bank.allQuestions.size * 100f).coerceIn(0f, 100f)
+            (touchedIds.size.toFloat() / bank.allQuestions.size * 100f).coerceIn(0f, 100f)
         } else 0f
         val readiness = (acc * 0.65f + coverage * 0.35f).roundToInt().coerceIn(0, 100)
         val today = snap.dailyCounts[SscSyncedProgressStore.todayDateKey()] ?: 0
@@ -408,7 +426,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             totalAttempts = totalAtt,
             totalCorrect = totalOk,
             totalWrong = totalBad,
-            masteredCount = mastered,
+            masteredCount = masteredIds.size,
             weakCount = weak,
             readCount = snap.reads.count { bank.byId.containsKey(it) },
             bookmarkCount = snap.bookmarks.count { bank.byId.containsKey(it) },

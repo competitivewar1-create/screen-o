@@ -166,24 +166,61 @@ private fun buildLevelsFromChapters(
         val qs = bank.byChapter.getOrNull(subject.index)?.getOrNull(chIdx).orEmpty()
         if (qs.isEmpty()) return@forEach
         val div = dividerMap[chIdx].orEmpty()
-        var start = 0
-        var part = 1
-        while (start < qs.size) {
-            var end = start + 20
-            if (qs.size - end < 5) end = qs.size
-            val slice = qs.subList(start, end.coerceAtMost(qs.size))
+        val chTitle = safarCleanName(ch.name)
+
+        // Build 1 level per REAL chapter part (topic group) with its exact question count
+        if (ch.topics.isNotEmpty()) {
+            var part = 1
+            val usedIds = HashSet<String>(qs.size)
+            ch.topics.forEach { topic ->
+                val partQs = topic.questionIds.mapNotNull { qid -> bank.byId[qid] }
+                if (partQs.isEmpty()) return@forEach
+                partQs.forEach { usedIds.add(it.id) }
+                val cleanTopic = safarCleanName(topic.name)
+                val levelTitle = when {
+                    ch.topics.size == 1 -> chTitle
+                    cleanTopic.isBlank() || cleanTopic == "पूरा अध्याय" || cleanTopic.equals(chTitle, ignoreCase = true) -> chTitle
+                    else -> "$chTitle · $cleanTopic"
+                }
+                out.add(
+                    SafarLevel(
+                        id = "$subjectKey|${ch.name}|$part",
+                        levelNumber = levelNo++,
+                        partNumber = part++,
+                        chapterIndex = chIdx,
+                        chapterTitle = levelTitle,
+                        divider = div,
+                        questions = partQs,
+                    )
+                )
+            }
+            // Safety: include any chapter questions not referenced in topics so nothing is ever lost
+            val leftover = qs.filter { it.id !in usedIds }
+            if (leftover.isNotEmpty()) {
+                out.add(
+                    SafarLevel(
+                        id = "$subjectKey|${ch.name}|$part",
+                        levelNumber = levelNo++,
+                        partNumber = part,
+                        chapterIndex = chIdx,
+                        chapterTitle = chTitle,
+                        divider = div,
+                        questions = leftover,
+                    )
+                )
+            }
+        } else {
             out.add(
                 SafarLevel(
-                    id = "$subjectKey|${ch.name}|$part",
+                    id = "$subjectKey|${ch.name}|1",
                     levelNumber = levelNo++,
-                    partNumber = part++,
+                    partNumber = 1,
                     chapterIndex = chIdx,
-                    chapterTitle = safarCleanName(ch.name),
+                    chapterTitle = chTitle,
                     divider = div,
-                    questions = slice,
+                    questions = qs,
                 )
             )
-            start = end
         }
     }
     return out

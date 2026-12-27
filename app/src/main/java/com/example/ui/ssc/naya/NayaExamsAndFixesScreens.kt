@@ -485,17 +485,174 @@ fun NayaDiag100ReportScreen(
                 },
                 enabled = !isAnalyzing,
                 onClick = { viewModel.generateDiag100AiRx(report) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("diag_ai_report_button"),
             )
+            val aiErr = state.aiGlobalError?.takeIf { it.isNotBlank() }
+            if (aiErr != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NayaTokens.DangerSoft)
+                        .border(1.dp, NayaTokens.Danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("diag_ai_error_banner"),
+                ) {
+                    Text(
+                        text = if (isEn) "AI analysis failed: $aiErr" else "AI विश्लेषण नहीं हो पाया: $aiErr",
+                        color = NayaTokens.Danger,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                }
+            }
         }
         report.aiRx?.let { rx ->
             item {
+                val summaryParts = buildList {
+                    if (rx.headline.isNotBlank()) add(rx.headline)
+                    if (rx.marksToTarget.isNotBlank()) {
+                        add(if (isEn) "Target gap: ${rx.marksToTarget}" else "लक्ष्य अंतर: ${rx.marksToTarget}")
+                    }
+                    if (rx.verdict.isNotBlank()) add(rx.verdict)
+                }
                 NayaExplainNote(
                     label = if (isEn) "AI Diagnosis" else "AI सुझाव",
-                    body = listOf(rx.headline, rx.verdict, rx.computerAdvice)
-                        .filter { it.isNotBlank() }
-                        .joinToString("\n\n"),
+                    body = summaryParts.joinToString("\n\n"),
                 )
+            }
+            if (rx.mustStudyNow.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        NayaSectionLabel(if (isEn) "Must Study Now" else "अभी ज़रूर पढ़ें")
+                        rx.mustStudyNow.forEach { p ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(NayaTokens.Surface)
+                                    .border(1.dp, NayaTokens.Hairline, RoundedCornerShape(14.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = nayaCleanText(p.topic),
+                                        color = NayaTokens.Ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (p.priority.isNotBlank()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = p.priority.uppercase(Locale.getDefault()),
+                                            color = NayaTokens.Saffron,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                                if (p.subject.isNotBlank()) {
+                                    Text(
+                                        text = nayaCleanText(p.subject),
+                                        color = NayaTokens.InkMuted,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                                if (p.why.isNotBlank()) {
+                                    Text(
+                                        text = nayaCleanText(p.why),
+                                        color = NayaTokens.Ink,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                }
+                                if (p.howToStudy.isNotBlank()) {
+                                    Text(
+                                        text = (if (isEn) "How: " else "कैसे पढ़ें: ") + nayaCleanText(p.howToStudy),
+                                        color = NayaTokens.Sage,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (rx.easyBoosters.isNotEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(NayaTokens.SageSoft)
+                            .border(1.dp, NayaTokens.Sage.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        NayaSectionLabel(if (isEn) "Easy Mark Boosters" else "आसान अंक बढ़ाने के तरीके")
+                        rx.easyBoosters.forEach { tip ->
+                            if (tip.isNotBlank()) {
+                                Text(
+                                    text = "• ${nayaCleanText(tip)}",
+                                    color = NayaTokens.Ink,
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (rx.computerAdvice.isNotBlank()) {
+                item {
+                    NayaExplainNote(
+                        label = if (isEn) "Computer / Strategy Tip" else "रणनीति सुझाव",
+                        body = nayaCleanText(rx.computerAdvice),
+                    )
+                }
+            }
+            if (rx.weekPlan.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NayaSectionLabel(if (isEn) "7-Day Recovery Plan" else "7 दिन का सुधार प्लान")
+                        NayaRule()
+                        rx.weekPlan.forEach { d ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Text(
+                                    text = nayaCleanText(d.day),
+                                    color = NayaTokens.Saffron,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(68.dp),
+                                )
+                                Text(
+                                    text = nayaCleanText(d.focus),
+                                    color = NayaTokens.Ink,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            NayaRule()
+                        }
+                    }
+                }
             }
         }
         if (report.subjects.isNotEmpty()) {
