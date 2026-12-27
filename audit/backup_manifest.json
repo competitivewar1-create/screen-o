@@ -1,0 +1,1159 @@
+{
+  "sourceFile": "app/src/main/assets/ssc_master_workspace.html",
+  "sha256": "fb8176783c51157c5aa9b9042694d4342d25e9d8ab086a44a1c70db1118937d5",
+  "byteSize": 13593221,
+  "snapshotDateUtc": "2026-12-27T13:34:03.980676+00:00",
+  "totalSubjects": 20,
+  "totalQuestions": 11177,
+  "uniqueQids": 11177,
+  "qidCollisions": 0,
+  "englishPairs": 4738,
+  "note": "Source HTML was audited strictly read-only. Zero questions were modified or deleted.",
+  "subjects": [
+    {
+      "subjectIndex": 0,
+      "name": "📜 राजव्यवस्था",
+      "nameEn": "Polity",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 1056,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "संविधान का निर्माण",
+          "count": 188
+        },
+        {
+          "chapterIndex": 1,
+          "name": "संविधान की प्रमुख विशेषताएँ",
+          "count": 29
+        },
+        {
+          "chapterIndex": 2,
+          "name": "प्रस्तावना",
+          "count": 26
+        },
+        {
+          "chapterIndex": 3,
+          "name": "संविधान का भाग 1 और भाग 2",
+          "count": 49
+        },
+        {
+          "chapterIndex": 4,
+          "name": "मौलिक अधिकार",
+          "count": 90
+        },
+        {
+          "chapterIndex": 5,
+          "name": "राज्य के नीति निदेशक सिद्धांत और मौलिक कर्तव्य",
+          "count": 55
+        },
+        {
+          "chapterIndex": 6,
+          "name": "भारत के राष्ट्रपति और उपराष्ट्रपति",
+          "count": 57
+        },
+        {
+          "chapterIndex": 7,
+          "name": "प्रधानमंत्री और मंत्रिपरिषद",
+          "count": 40
+        },
+        {
+          "chapterIndex": 8,
+          "name": "संसद",
+          "count": 119
+        },
+        {
+          "chapterIndex": 9,
+          "name": "राज्य विधायिका",
+          "count": 48
+        },
+        {
+          "chapterIndex": 10,
+          "name": "केंद्र-राज्य संबंध",
+          "count": 17
+        },
+        {
+          "chapterIndex": 11,
+          "name": "आपातकाल और संविधान संशोधन",
+          "count": 48
+        },
+        {
+          "chapterIndex": 12,
+          "name": "सर्वोच्च न्यायालय और उच्च न्यायालय",
+          "count": 83
+        },
+        {
+          "chapterIndex": 13,
+          "name": "स्थानीय सरकार",
+          "count": 42
+        },
+        {
+          "chapterIndex": 14,
+          "name": "संवैधानिक और गैर-संवैधानिक निकाय",
+          "count": 71
+        },
+        {
+          "chapterIndex": 15,
+          "name": "नए आपराधिक कानून 2023",
+          "count": 30
+        },
+        {
+          "chapterIndex": 16,
+          "name": "महत्वपूर्ण अधिनियम",
+          "count": 38
+        },
+        {
+          "chapterIndex": 17,
+          "name": "भारतीय संविधान के स्रोत",
+          "count": 26
+        }
+      ]
+    },
+    {
+      "subjectIndex": 1,
+      "name": "🔬 विज्ञान",
+      "nameEn": "Science",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 1442,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "कोशिका",
+          "count": 306
+        },
+        {
+          "chapterIndex": 1,
+          "name": "पादप ऊतक और जंतु ऊतक",
+          "count": 80
+        },
+        {
+          "chapterIndex": 2,
+          "name": "वनस्पति और प्राणी जगत",
+          "count": 77
+        },
+        {
+          "chapterIndex": 3,
+          "name": "तंत्रिका तंत्र",
+          "count": 37
+        },
+        {
+          "chapterIndex": 4,
+          "name": "हार्मोन और पादपों की गति",
+          "count": 39
+        },
+        {
+          "chapterIndex": 5,
+          "name": "प्रजनन",
+          "count": 45
+        },
+        {
+          "chapterIndex": 6,
+          "name": "पाचन और श्वसन",
+          "count": 37
+        },
+        {
+          "chapterIndex": 7,
+          "name": "परिसंचरण तंत्र और उत्सर्जन तंत्र",
+          "count": 41
+        },
+        {
+          "chapterIndex": 8,
+          "name": "रोग",
+          "count": 55
+        },
+        {
+          "chapterIndex": 9,
+          "name": "पोषण",
+          "count": 40
+        },
+        {
+          "chapterIndex": 10,
+          "name": "आनुवंशिकता और विकास",
+          "count": 42
+        },
+        {
+          "chapterIndex": 11,
+          "name": "भौतिकी: गति",
+          "count": 68
+        },
+        {
+          "chapterIndex": 12,
+          "name": "भौतिकी: बल और गति के नियम",
+          "count": 52
+        },
+        {
+          "chapterIndex": 13,
+          "name": "भौतिकी: गुरुत्वाकर्षण और दाब",
+          "count": 60
+        },
+        {
+          "chapterIndex": 14,
+          "name": "भौतिकी: कार्य, ऊर्जा, शक्ति और ऊष्मागतिकी",
+          "count": 15
+        },
+        {
+          "chapterIndex": 15,
+          "name": "भौतिकी: ध्वनि",
+          "count": 32
+        },
+        {
+          "chapterIndex": 16,
+          "name": "भौतिकी: प्रकाश: परावर्तन और अपवर्तन",
+          "count": 39
+        },
+        {
+          "chapterIndex": 17,
+          "name": "भौतिकी: मानव नेत्र और प्रकाशीय घटनाएँ",
+          "count": 33
+        },
+        {
+          "chapterIndex": 18,
+          "name": "भौतिकी: विद्युत",
+          "count": 33
+        },
+        {
+          "chapterIndex": 19,
+          "name": "भौतिकी: विद्युत धारा का चुंबकीय प्रभाव",
+          "count": 24
+        },
+        {
+          "chapterIndex": 20,
+          "name": "रसायन: पदार्थ और मिश्रण",
+          "count": 41
+        },
+        {
+          "chapterIndex": 21,
+          "name": "रसायन: परमाणु संरचना और मोल",
+          "count": 41
+        },
+        {
+          "chapterIndex": 22,
+          "name": "रसायन: आवर्त सारणी और संयोजकता",
+          "count": 38
+        },
+        {
+          "chapterIndex": 23,
+          "name": "रसायन: रासायनिक अभिक्रियाएँ",
+          "count": 34
+        },
+        {
+          "chapterIndex": 24,
+          "name": "रसायन: धातु और अधातु",
+          "count": 44
+        },
+        {
+          "chapterIndex": 25,
+          "name": "रसायन: अम्ल, क्षार और लवण",
+          "count": 41
+        },
+        {
+          "chapterIndex": 26,
+          "name": "रसायन: कार्बन और उसके यौगिक",
+          "count": 48
+        }
+      ]
+    },
+    {
+      "subjectIndex": 2,
+      "name": "🌍 भूगोल",
+      "nameEn": "Geography",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 1819,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "सौरमंडल और पृथ्वी की गतियाँ",
+          "count": 106
+        },
+        {
+          "chapterIndex": 1,
+          "name": "पृथ्वी की आंतरिक संरचना और प्लेट विवर्तनिकी",
+          "count": 87
+        },
+        {
+          "chapterIndex": 2,
+          "name": "महाद्वीप और महासागर",
+          "count": 71
+        },
+        {
+          "chapterIndex": 3,
+          "name": "भू-आकृति विज्ञान और स्थलरूप",
+          "count": 126
+        },
+        {
+          "chapterIndex": 4,
+          "name": "वायुमंडल और जलवायु",
+          "count": 62
+        },
+        {
+          "chapterIndex": 5,
+          "name": "पवनें, महासागरीय धाराएँ और चक्रवात",
+          "count": 58
+        },
+        {
+          "chapterIndex": 6,
+          "name": "भारत — स्थिति, विस्तार, पड़ोसी, सीमाएँ और तट",
+          "count": 129
+        },
+        {
+          "chapterIndex": 7,
+          "name": "हिमालय",
+          "count": 83
+        },
+        {
+          "chapterIndex": 8,
+          "name": "प्रायद्वीपीय पठार और नदियाँ",
+          "count": 97
+        },
+        {
+          "chapterIndex": 9,
+          "name": "प्रायद्वीपीय पठार",
+          "count": 154
+        },
+        {
+          "chapterIndex": 10,
+          "name": "उत्तरी मैदान, तटीय मैदान और द्वीप",
+          "count": 104
+        },
+        {
+          "chapterIndex": 11,
+          "name": "बाँध, नहरें और झीलें",
+          "count": 79
+        },
+        {
+          "chapterIndex": 12,
+          "name": "मानसून और भारत की जलवायु",
+          "count": 81
+        },
+        {
+          "chapterIndex": 13,
+          "name": "प्राकृतिक वनस्पति — वन और विश्व के प्राकृतिक प्रदेश",
+          "count": 63
+        },
+        {
+          "chapterIndex": 14,
+          "name": "मृदा और कृषि",
+          "count": 126
+        },
+        {
+          "chapterIndex": 15,
+          "name": "खनिज और ऊर्जा संसाधन",
+          "count": 90
+        },
+        {
+          "chapterIndex": 16,
+          "name": "विश्व मानचित्र",
+          "count": 77
+        },
+        {
+          "chapterIndex": 17,
+          "name": "राष्ट्रीय उद्यान और संरक्षित क्षेत्र",
+          "count": 63
+        },
+        {
+          "chapterIndex": 18,
+          "name": "परिवहन",
+          "count": 89
+        },
+        {
+          "chapterIndex": 19,
+          "name": "जनांकिकी — जनगणना, घनत्व, नगरीकरण और जनजातियाँ",
+          "count": 37
+        },
+        {
+          "chapterIndex": 20,
+          "name": "विविध — नदियाँ, ऊर्जा, उद्योग, मानव भूगोल और अन्य तथ्य",
+          "count": 30
+        },
+        {
+          "chapterIndex": 21,
+          "name": "हिमालयी नदी तंत्र (सिंधु, गंगा, ब्रह्मपुत्र)",
+          "count": 7
+        }
+      ]
+    },
+    {
+      "subjectIndex": 3,
+      "name": "🏛️ इतिहास",
+      "nameEn": "History",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 1061,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "पाषाण युग",
+          "count": 36
+        },
+        {
+          "chapterIndex": 1,
+          "name": "सिंधु घाटी सभ्यता",
+          "count": 54
+        },
+        {
+          "chapterIndex": 2,
+          "name": "वैदिक युग",
+          "count": 60
+        },
+        {
+          "chapterIndex": 3,
+          "name": "संगम युग",
+          "count": 41
+        },
+        {
+          "chapterIndex": 4,
+          "name": "जैन धर्म और बौद्ध धर्म",
+          "count": 90
+        },
+        {
+          "chapterIndex": 5,
+          "name": "महाजनपद",
+          "count": 43
+        },
+        {
+          "chapterIndex": 6,
+          "name": "मौर्य साम्राज्य",
+          "count": 62
+        },
+        {
+          "chapterIndex": 7,
+          "name": "मौर्य उत्तरकालीन राजवंश",
+          "count": 62
+        },
+        {
+          "chapterIndex": 8,
+          "name": "गुप्त वंश",
+          "count": 52
+        },
+        {
+          "chapterIndex": 9,
+          "name": "गुप्तोत्तर काल",
+          "count": 79
+        },
+        {
+          "chapterIndex": 10,
+          "name": "त्रिपक्षीय संघर्ष और चोल",
+          "count": 94
+        },
+        {
+          "chapterIndex": 11,
+          "name": "दिल्ली सल्तनत",
+          "count": 82
+        },
+        {
+          "chapterIndex": 12,
+          "name": "विजयनगर और बहमनी साम्राज्य",
+          "count": 16
+        },
+        {
+          "chapterIndex": 13,
+          "name": "मुगल साम्राज्य",
+          "count": 49
+        },
+        {
+          "chapterIndex": 14,
+          "name": "मराठा",
+          "count": 12
+        },
+        {
+          "chapterIndex": 15,
+          "name": "भक्ति और सूफी आंदोलन",
+          "count": 16
+        },
+        {
+          "chapterIndex": 16,
+          "name": "यूरोपियों का आगमन",
+          "count": 24
+        },
+        {
+          "chapterIndex": 17,
+          "name": "सामाजिक धार्मिक सुधार",
+          "count": 26
+        },
+        {
+          "chapterIndex": 18,
+          "name": "1857 का विद्रोह",
+          "count": 33
+        },
+        {
+          "chapterIndex": 19,
+          "name": "भारतीय राष्ट्रीय कांग्रेस",
+          "count": 20
+        },
+        {
+          "chapterIndex": 20,
+          "name": "बंगाल विभाजन",
+          "count": 20
+        },
+        {
+          "chapterIndex": 21,
+          "name": "गांधी युग",
+          "count": 25
+        },
+        {
+          "chapterIndex": 22,
+          "name": "सविनय अवज्ञा आंदोलन और साइमन कमीशन",
+          "count": 22
+        },
+        {
+          "chapterIndex": 23,
+          "name": "भारत छोड़ो आंदोलन",
+          "count": 24
+        },
+        {
+          "chapterIndex": 24,
+          "name": "गवर्नर-जनरल और वायसराय",
+          "count": 19
+        }
+      ]
+    },
+    {
+      "subjectIndex": 4,
+      "name": "🧠 स्टैटिक GK",
+      "nameEn": "Static GK",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 1010,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "संगीत और चित्रकला",
+          "count": 36
+        },
+        {
+          "chapterIndex": 1,
+          "name": "शास्त्रीय नृत्य",
+          "count": 19
+        },
+        {
+          "chapterIndex": 2,
+          "name": "भारत के लोक नृत्य",
+          "count": 218
+        },
+        {
+          "chapterIndex": 3,
+          "name": "भारत के त्योहार",
+          "count": 184
+        },
+        {
+          "chapterIndex": 4,
+          "name": "जनगणना",
+          "count": 37
+        },
+        {
+          "chapterIndex": 5,
+          "name": "महत्वपूर्ण दिवस",
+          "count": 92
+        },
+        {
+          "chapterIndex": 6,
+          "name": "पुस्तकें और उनके लेखक",
+          "count": 153
+        },
+        {
+          "chapterIndex": 7,
+          "name": "खेल",
+          "count": 82
+        },
+        {
+          "chapterIndex": 8,
+          "name": "अंतर्राष्ट्रीय संगठन",
+          "count": 97
+        },
+        {
+          "chapterIndex": 9,
+          "name": "राष्ट्रीय संगठन",
+          "count": 50
+        },
+        {
+          "chapterIndex": 10,
+          "name": "पुरस्कार और सम्मान",
+          "count": 42
+        }
+      ]
+    },
+    {
+      "subjectIndex": 5,
+      "name": "🌿 पर्यावरण",
+      "nameEn": "Environment",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 97,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "पर्यावरण विज्ञान के मूल तत्व",
+          "count": 15
+        },
+        {
+          "chapterIndex": 1,
+          "name": "पारिस्थितिकी तंत्र",
+          "count": 18
+        },
+        {
+          "chapterIndex": 2,
+          "name": "पोषण गतिशीलता और ऊर्जा स्थानांतरण",
+          "count": 12
+        },
+        {
+          "chapterIndex": 3,
+          "name": "जैव-भू-रासायनिक चक्र",
+          "count": 10
+        },
+        {
+          "chapterIndex": 4,
+          "name": "पर्यावरण सम्मेलन",
+          "count": 15
+        },
+        {
+          "chapterIndex": 5,
+          "name": "राष्ट्रीय उद्यान",
+          "count": 27
+        }
+      ]
+    },
+    {
+      "subjectIndex": 6,
+      "name": "💰 अर्थव्यवस्था",
+      "nameEn": "Economy",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 129,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "अर्थव्यवस्था का मूल सिद्धांत",
+          "count": 12
+        },
+        {
+          "chapterIndex": 1,
+          "name": "व्यष्टि अर्थशास्त्र",
+          "count": 13
+        },
+        {
+          "chapterIndex": 2,
+          "name": "राष्ट्रीय आय",
+          "count": 11
+        },
+        {
+          "chapterIndex": 3,
+          "name": "बजट और कराधान",
+          "count": 13
+        },
+        {
+          "chapterIndex": 4,
+          "name": "मुद्रास्फीति और बेरोजगारी",
+          "count": 12
+        },
+        {
+          "chapterIndex": 5,
+          "name": "बैंकिंग भाग-1",
+          "count": 11
+        },
+        {
+          "chapterIndex": 6,
+          "name": "मौद्रिक नीति",
+          "count": 10
+        },
+        {
+          "chapterIndex": 7,
+          "name": "बैंकिंग भाग-2",
+          "count": 12
+        },
+        {
+          "chapterIndex": 8,
+          "name": "गरीबी और भुगतान संतुलन",
+          "count": 13
+        },
+        {
+          "chapterIndex": 9,
+          "name": "पंचवर्षीय योजनाएँ",
+          "count": 13
+        },
+        {
+          "chapterIndex": 10,
+          "name": "सूचकांक, रिपोर्ट और संस्थान",
+          "count": 9
+        }
+      ]
+    },
+    {
+      "subjectIndex": 7,
+      "name": "🚂 NTPC 2025 PYQ",
+      "nameEn": "",
+      "isComp": false,
+      "isPyq": true,
+      "questionCount": 80,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "CBT-1 जून 2025 — इतिहास व राजव्यवस्था (Graduate)",
+          "count": 24
+        },
+        {
+          "chapterIndex": 1,
+          "name": "CBT-1 जून 2025 — भूगोल, विज्ञान व स्टैटिक GK (Graduate)",
+          "count": 23
+        },
+        {
+          "chapterIndex": 2,
+          "name": "CBT-1 जून 2025 — करेंट अफेयर्स 2024–25, रक्षा, खेल व कंप्यूटर",
+          "count": 11
+        },
+        {
+          "chapterIndex": 3,
+          "name": "CBT-1 अगस्त–सितंबर 2025 — इतिहास, संस्कृति, भूगोल व करेंट (UG/Graduate)",
+          "count": 22
+        }
+      ]
+    },
+    {
+      "subjectIndex": 8,
+      "name": "📰 मासिक करेंट अफेयर्स 2026",
+      "nameEn": "Monthly Current Affairs 2026",
+      "isComp": false,
+      "isPyq": true,
+      "questionCount": 502,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "जनवरी 2026 (पद्म पुरस्कार, इंडेक्स, दिवस & वन-लाइनर)",
+          "count": 134
+        },
+        {
+          "chapterIndex": 1,
+          "name": "फ़रवरी 2026 (ओलंपिक, बजट, इंडेक्स, रक्षा & वन-लाइनर)",
+          "count": 114
+        },
+        {
+          "chapterIndex": 2,
+          "name": "मार्च 2026 (ऑस्कर, T20 WC, राज्यपाल, साहित्य & वन-लाइनर)",
+          "count": 116
+        },
+        {
+          "chapterIndex": 3,
+          "name": "अप्रैल 2026 (3rd CDS, लॉरियस, विज्ञान, रक्षा & वन-लाइनर)",
+          "count": 138
+        }
+      ]
+    },
+    {
+      "subjectIndex": 9,
+      "name": "💻 कंप्यूटर मूल बातें व इतिहास",
+      "nameEn": "Computer Basics & History",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 240,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "कंप्यूटर की मूल बातें एवं विशेषताएँ",
+          "count": 14
+        },
+        {
+          "chapterIndex": 1,
+          "name": "गति की इकाइयाँ (Hz, MIPS, FLOPS)",
+          "count": 12
+        },
+        {
+          "chapterIndex": 2,
+          "name": "कार्यप्रणाली, अनुप्रयोग व शब्दावली",
+          "count": 18
+        },
+        {
+          "chapterIndex": 3,
+          "name": "कंप्यूटर का इतिहास",
+          "count": 26
+        },
+        {
+          "chapterIndex": 4,
+          "name": "कंप्यूटर की पीढ़ियाँ (1st–5th Gen)",
+          "count": 20
+        },
+        {
+          "chapterIndex": 5,
+          "name": "कंप्यूटर का वर्गीकरण",
+          "count": 16
+        },
+        {
+          "chapterIndex": 6,
+          "name": "सुपरकंप्यूटर (भारत व विश्व)",
+          "count": 39
+        },
+        {
+          "chapterIndex": 7,
+          "name": "क्वांटम कंप्यूटर",
+          "count": 7
+        },
+        {
+          "chapterIndex": 8,
+          "name": "प्रोग्रामिंग भाषाएँ",
+          "count": 27
+        },
+        {
+          "chapterIndex": 9,
+          "name": "ASCII, EBCDIC और Unicode",
+          "count": 21
+        },
+        {
+          "chapterIndex": 10,
+          "name": "प्रमुख विविध तथ्य",
+          "count": 40
+        }
+      ]
+    },
+    {
+      "subjectIndex": 10,
+      "name": "⚙️ हार्डवेयर, मेमोरी व OS",
+      "nameEn": "Hardware, Memory & OS",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 235,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "कंप्यूटर संगठन व इनपुट डिवाइस",
+          "count": 28
+        },
+        {
+          "chapterIndex": 1,
+          "name": "आउटपुट डिवाइस व प्रिंटर",
+          "count": 48
+        },
+        {
+          "chapterIndex": 2,
+          "name": "आर्किटेक्चर व प्राइमरी मेमोरी",
+          "count": 36
+        },
+        {
+          "chapterIndex": 3,
+          "name": "स्टोरेज डिवाइस (HDD, SSD, Optical)",
+          "count": 40
+        },
+        {
+          "chapterIndex": 4,
+          "name": "मेमोरी इकाइयाँ व डेटा ट्रांसफर",
+          "count": 17
+        },
+        {
+          "chapterIndex": 5,
+          "name": "सॉफ्टवेयर व लैंग्वेज ट्रांसलेटर",
+          "count": 15
+        },
+        {
+          "chapterIndex": 6,
+          "name": "बूटिंग व ऑपरेटिंग सिस्टम (OS)",
+          "count": 22
+        },
+        {
+          "chapterIndex": 7,
+          "name": "अतिरिक्त महत्वपूर्ण तथ्य",
+          "count": 29
+        }
+      ]
+    },
+    {
+      "subjectIndex": 11,
+      "name": "🔌 बैकअप, पोर्ट्स व Windows",
+      "nameEn": "Backup, Ports & Windows",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 259,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "बैकअप डिवाइस व विधियाँ",
+          "count": 61
+        },
+        {
+          "chapterIndex": 1,
+          "name": "कंप्यूटर पोर्ट्स व कनेक्टर",
+          "count": 60
+        },
+        {
+          "chapterIndex": 2,
+          "name": "Windows एक्सप्लोरर व शॉर्टकट",
+          "count": 118
+        },
+        {
+          "chapterIndex": 3,
+          "name": "अतिरिक्त पोर्ट्स व Windows शॉर्टकट",
+          "count": 20
+        }
+      ]
+    },
+    {
+      "subjectIndex": 12,
+      "name": "📝 MS Word (संपूर्ण)",
+      "nameEn": "MS Word (Complete)",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 768,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "MS Word भाग 1 (मूल व टैब्स)",
+          "count": 157
+        },
+        {
+          "chapterIndex": 1,
+          "name": "MS Word भाग 2 (फॉर्मेटिंग व व्यू)",
+          "count": 131
+        },
+        {
+          "chapterIndex": 2,
+          "name": "MS Word भाग 3 (मेल मर्ज व रेफरेंस)",
+          "count": 136
+        },
+        {
+          "chapterIndex": 3,
+          "name": "MS Word भाग 4 (शॉर्टकट व एडवांस)",
+          "count": 135
+        },
+        {
+          "chapterIndex": 4,
+          "name": "MS Word अभ्यास सेट A",
+          "count": 116
+        },
+        {
+          "chapterIndex": 5,
+          "name": "MS Word अभ्यास सेट B",
+          "count": 72
+        },
+        {
+          "chapterIndex": 6,
+          "name": "MS Word अतिरिक्त प्रश्न",
+          "count": 21
+        }
+      ]
+    },
+    {
+      "subjectIndex": 13,
+      "name": "📊 MS Excel (संपूर्ण)",
+      "nameEn": "MS Excel (Complete)",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 753,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "MS Excel भाग 1 (सेल व वर्कशीट)",
+          "count": 143
+        },
+        {
+          "chapterIndex": 1,
+          "name": "MS Excel भाग 2 (फ़ॉर्मूला व फ़ंक्शन)",
+          "count": 76
+        },
+        {
+          "chapterIndex": 2,
+          "name": "MS Excel भाग 3 (चार्ट, त्रुटियाँ व शॉर्टकट)",
+          "count": 464
+        },
+        {
+          "chapterIndex": 3,
+          "name": "MS Excel अभ्यास MCQ",
+          "count": 18
+        },
+        {
+          "chapterIndex": 4,
+          "name": "MS Excel अतिरिक्त सेट A",
+          "count": 25
+        },
+        {
+          "chapterIndex": 5,
+          "name": "MS Excel अतिरिक्त सेट B",
+          "count": 27
+        }
+      ]
+    },
+    {
+      "subjectIndex": 14,
+      "name": "📽️ MS PowerPoint",
+      "nameEn": "MS PowerPoint",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 202,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "MS PowerPoint (स्लाइड्स व व्यू)",
+          "count": 131
+        },
+        {
+          "chapterIndex": 1,
+          "name": "MS PowerPoint अभ्यास MCQ",
+          "count": 50
+        },
+        {
+          "chapterIndex": 2,
+          "name": "MS PowerPoint अतिरिक्त प्रश्न",
+          "count": 21
+        }
+      ]
+    },
+    {
+      "subjectIndex": 15,
+      "name": "🛡️ साइबर सुरक्षा",
+      "nameEn": "Cyber Security",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 250,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "साइबर सुरक्षा व मैलवेयर",
+          "count": 141
+        },
+        {
+          "chapterIndex": 1,
+          "name": "साइबर सुरक्षा अभ्यास MCQ",
+          "count": 79
+        },
+        {
+          "chapterIndex": 2,
+          "name": "IT एक्ट व अतिरिक्त साइबर प्रश्न",
+          "count": 30
+        }
+      ]
+    },
+    {
+      "subjectIndex": 16,
+      "name": "🌐 इंटरनेट (Internet)",
+      "nameEn": "Internet & Web",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 482,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "इंटरनेट भाग 1 (प्रोटोकॉल व ब्राउज़र)",
+          "count": 155
+        },
+        {
+          "chapterIndex": 1,
+          "name": "इंटरनेट भाग 2 (IP, DNS व नेटवर्क)",
+          "count": 120
+        },
+        {
+          "chapterIndex": 2,
+          "name": "इंटरनेट भाग 3 (वेब व OSI मॉडल)",
+          "count": 138
+        },
+        {
+          "chapterIndex": 3,
+          "name": "इंटरनेट अभ्यास MCQ",
+          "count": 69
+        }
+      ]
+    },
+    {
+      "subjectIndex": 17,
+      "name": "📧 ई-मेल व नेटवर्किंग",
+      "nameEn": "Email & Ports",
+      "isComp": true,
+      "isPyq": true,
+      "questionCount": 131,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "ई-मेल प्रोटोकॉल व संरचना",
+          "count": 92
+        },
+        {
+          "chapterIndex": 1,
+          "name": "इंटरनेट व ई-मेल पोर्ट्स/प्रोटोकॉल",
+          "count": 39
+        }
+      ]
+    },
+    {
+      "subjectIndex": 18,
+      "name": "📰 RRB NTPC 2026 CA (द्विभाषी)",
+      "nameEn": "RRB NTPC 2026 Current Affairs (Bilingual • Sets 1–9)",
+      "isComp": false,
+      "isPyq": true,
+      "questionCount": 602,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "RRB NTPC CA Set 1 — Top 1000 CA (US Open, FIFA, BRICS, Ramsar, IIFA)",
+          "count": 46
+        },
+        {
+          "chapterIndex": 1,
+          "name": "RRB NTPC CA Set 2 — Top 1000 CA (G7, Census 2027, Schemes, Defence)",
+          "count": 69
+        },
+        {
+          "chapterIndex": 2,
+          "name": "RRB NTPC CA Set 3 — Top 1000 CA (Oscars, T20 WC, Winter Olympics, Ranji)",
+          "count": 52
+        },
+        {
+          "chapterIndex": 3,
+          "name": "RRB NTPC CA Set 4 — Top 1000 CA (Nobel 2026, CWG 2026, Booker, Space)",
+          "count": 56
+        },
+        {
+          "chapterIndex": 4,
+          "name": "RRB NTPC CA Set 5 — Top 1000 CA (Navy, Vaccines, Awards, Tech & Days)",
+          "count": 56
+        },
+        {
+          "chapterIndex": 5,
+          "name": "RRB NTPC CA Set 6 — Top 1000 CA (Sahitya Akademi, Books, Sports, Firsts)",
+          "count": 70
+        },
+        {
+          "chapterIndex": 6,
+          "name": "RRB NTPC CA Set 7 — Top 1000 CA (Grammy, Vigyan Shri, Finance Comm.)",
+          "count": 66
+        },
+        {
+          "chapterIndex": 7,
+          "name": "RRB NTPC CA Set 8 — Top 1000 CA (Asian Games, Para Games, Rivers, Tech)",
+          "count": 72
+        },
+        {
+          "chapterIndex": 8,
+          "name": "RRB NTPC CA Set 9 — Top 1000 CA (Swachh Survekshan, ASEAN, Defence, Books)",
+          "count": 66
+        },
+        {
+          "chapterIndex": 9,
+          "name": "One-Liners & Key Tables 2026 (Nobel, FIFA, Census, PARAM)",
+          "count": 49
+        }
+      ]
+    },
+    {
+      "subjectIndex": 19,
+      "name": "🔥 NTPC + SSC Combo (Easy·Mod·Hard)",
+      "nameEn": "",
+      "isComp": false,
+      "isPyq": false,
+      "questionCount": 59,
+      "chapters": [
+        {
+          "chapterIndex": 0,
+          "name": "🟢 Easy Foundation (20 Qs)",
+          "count": 19
+        },
+        {
+          "chapterIndex": 1,
+          "name": "🟡 Moderate CBT-1 (20 Qs)",
+          "count": 20
+        },
+        {
+          "chapterIndex": 2,
+          "name": "🔴 Hard CBT-2 & Statement (20 Qs)",
+          "count": 20
+        }
+      ]
+    }
+  ]
+}

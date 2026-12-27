@@ -1,0 +1,100 @@
+{
+  "batchId": "batch_01",
+  "verifiedDate": "2026-12-27",
+  "auditorNote": "All records in this batch were checked against official Government of India / Parliament / Legislative / NITI Aayog / MS Excel specifications.",
+  "records": [
+    {
+      "qid": "q1j17ur7",
+      "verificationStatus": "VERIFIED",
+      "source": "Constitution of India (Seventh Schedule, Art. 246) via Parliament/Govt records",
+      "sourceUrl": "https://constitutionofindia.net/",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "100",
+      "note": "Union List originally had 97 entries and currently contains 100 entries (subjects) numbered up to 97 with insertions like 2A, 92C, etc."
+    },
+    {
+      "qid": "q1nwfwxj",
+      "verificationStatus": "VERIFIED",
+      "source": "Constitution of India (Seventh Schedule, 42nd Amendment 1976)",
+      "sourceUrl": "https://constitutionofindia.net/",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "66 और 61",
+      "note": "State List originally had 66 subjects; 5 subjects (education, forests, weights & measures, protection of wild animals & birds, administration of justice) moved to Concurrent List by 42nd Amendment Act, 1976, leaving 61."
+    },
+    {
+      "qid": "qiecm9y",
+      "verificationStatus": "VERIFIED",
+      "source": "Parliament of India — Rajya Sabha (sansad.in)",
+      "sourceUrl": "https://sansad.in/rs",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "245 (233 निर्वाचित + 12 मनोनीत)",
+      "note": "Maximum strength is 250 (238 elected + 12 nominated). Present strength is 245 (233 elected from States & UTs + 12 nominated by President)."
+    },
+    {
+      "qid": "qmx8iof",
+      "verificationStatus": "VERIFIED",
+      "source": "Department of Justice, Ministry of Law & Justice (doj.gov.in)",
+      "sourceUrl": "https://doj.gov.in/",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "अनुच्छेद 214; 25",
+      "note": "Article 214 states there shall be a High Court for each State; India currently has 25 High Courts (Andhra Pradesh HC at Amaravati being the 25th)."
+    },
+    {
+      "qid": "qt81vdr",
+      "verificationStatus": "OUTDATED",
+      "source": "NITI Aayog Official Portal (niti.gov.in)",
+      "sourceUrl": "https://www.niti.gov.in/",
+      "lastVerifiedDate": "2026-12-27",
+      "existingAnswer": "सुमन के. बेरी; बी.वी.आर. सुब्रमण्यम",
+      "correctedAnswer": "अशोक कुमार लाहिड़ी (उपाध्यक्ष); अनुराग जैन, IAS (CEO)",
+      "note": "CONFIRMED OUTDATED: In 2026, Shri Ashok Kumar Lahiri was appointed Vice Chairperson (April 2026) and Shri Anurag Jain, IAS assumed charge as CEO (August 17, 2026)."
+    },
+    {
+      "qid": "q8wb107",
+      "verificationStatus": "OUTDATED",
+      "source": "Legislative Department / Supreme Court (Number of Judges) Amendment Act, 2026",
+      "sourceUrl": "https://legislative.gov.in/",
+      "lastVerifiedDate": "2026-12-27",
+      "existingAnswer": "8 (1+7) और 34 (1+33)",
+      "correctedAnswer": "8 (1+7) और 38 (1+37)",
+      "note": "CONFIRMED OUTDATED: Total sanctioned strength increased from 34 (1+33, since 2019) to 38 (1+37) via the Supreme Court (Number of Judges) Amendment Act, 2026."
+    },
+    {
+      "qid": "q1iv8y9q",
+      "verificationStatus": "CORRECTION REQUIRED",
+      "source": "Microsoft Excel Official LOWER() Function Specification",
+      "sourceUrl": "https://support.microsoft.com/en-us/office/lower-function-3f21df02-a80c-44b2-afaf-81358f9fdeb4",
+      "lastVerifiedDate": "2026-12-27",
+      "existingAnswer": "parmaracademy",
+      "correctedAnswer": "parmar academy",
+      "note": "CONFIRMED FACTUAL ERROR: Excel =LOWER('PARMAR academy') preserves internal spaces and returns 'parmar academy', NOT 'parmaracademy'."
+    },
+    {
+      "qid": "q188zuxr",
+      "verificationStatus": "VERIFIED",
+      "source": "Microsoft Excel Official TRUNC() Function Specification",
+      "sourceUrl": "https://support.microsoft.com/en-us/office/trunc-function-8b86a64c-3127-43db-ba14-aa5ceb292721",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "-8",
+      "note": "=TRUNC(-8.925) truncates toward zero with default num_digits=0, returning -8 (unlike INT(-8.925) which returns -9)."
+    },
+    {
+      "qid": "qemk2uv",
+      "verificationStatus": "VERIFIED",
+      "source": "Microsoft Excel Official MOD() Function Specification",
+      "sourceUrl": "https://support.microsoft.com/en-us/office/mod-function-9b6cd169-b6ee-406a-a97b-edf2a9dc24f3",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "-1",
+      "note": "Excel MOD(n, d) = n - d*INT(n/d); result always has the sign of divisor d. MOD(3, -2) = 3 - (-2)*(-2) = -1."
+    },
+    {
+      "qid": "q15py962",
+      "verificationStatus": "VERIFIED",
+      "source": "Microsoft Excel Official MOD() Function Specification",
+      "sourceUrl": "https://support.microsoft.com/en-us/office/mod-function-9b6cd169-b6ee-406a-a97b-edf2a9dc24f3",
+      "lastVerifiedDate": "2026-12-27",
+      "verifiedAnswer": "1",
+      "note": "MOD(-3, 2) = -3 - 2*INT(-1.5) = -3 - 2*(-2) = 1."
+    }
+  ]
+}

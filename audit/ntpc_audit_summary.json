@@ -1,0 +1,762 @@
+{
+  "auditDate": "2026-12-27",
+  "sourceFile": "app/src/main/assets/ssc_master_workspace.html",
+  "sourceSha256": "fb8176783c51157c5aa9b9042694d4342d25e9d8ab086a44a1c70db1118937d5",
+  "totalOriginalQuestions": 11177,
+  "uniqueQids": 11177,
+  "qidCollisions": 0,
+  "programmaticallyAudited": 11177,
+  "externallyFactCheckedVerified": 30,
+  "verificationStatusCounts": {
+    "NEEDS MANUAL REVIEW": 10684,
+    "VERIFIED": 30,
+    "AMBIGUOUS": 362,
+    "OUTDATED": 14,
+    "DUPLICATE": 12,
+    "CORRECTION REQUIRED": 75
+  },
+  "issueCounts": {
+    "MISSING_ENGLISH_PAIR": 6443,
+    "OPTION_LENGTH_CLUE_SKEW": 932,
+    "ANSWER_NOT_REFERENCED_IN_EXP": 359,
+    "IMAGE_DEPENDENT_QUESTION": 77,
+    "SHORT_OR_EMPTY_PROMPT": 74,
+    "PYQ_YEAR_MISSING": 59,
+    "TIME_SENSITIVE_OR_OUTDATED_FACT": 38,
+    "ALL_OR_NONE_OF_ABOVE_OPTION": 9,
+    "DUPLICATE_EXACT_PROMPT": 7,
+    "DUPLICATE_EXACT": 7,
+    "OLDER_CA_REFERENCE": 3,
+    "DUPLICATE_NEAR": 1
+  },
+  "domainCounts": {
+    "Computer Awareness": 3345,
+    "Geography": 1827,
+    "General Science": 1450,
+    "Current Affairs": 1118,
+    "Indian Polity": 1081,
+    "History": 1068,
+    "Art and Culture": 462,
+    "Static GK": 368,
+    "Economics": 135,
+    "Environment": 101,
+    "Important Days": 91,
+    "Sports": 91,
+    "Awards and Honours": 40
+  },
+  "difficultyCounts": {
+    "Hard": 1547,
+    "Moderate": 4034,
+    "Advanced": 627,
+    "Easy": 4969
+  },
+  "examLevelCounts": {
+    "Both": 10542,
+    "CBT-2": 635
+  },
+  "questionTypeCounts": {
+    "Direct Factual": 11100,
+    "Chronological order": 35,
+    "Match the following": 29,
+    "Correct/Incorrect statements": 9,
+    "Statement-based": 2,
+    "Assertion and Reason": 2
+  },
+  "pyqCounts": {
+    "NON_PYQ": 6614,
+    "PYQ": 4563
+  },
+  "duplicateStats": {
+    "exactClusters": 5,
+    "promptOnlyExtraClusters": 6,
+    "nearDuplicatePairs": 1,
+    "totalDuplicateSecondaryRecords": 15
+  },
+  "perSubjectSummary": [
+    {
+      "subjectIndex": 0,
+      "name": "📜 राजव्यवस्था",
+      "total": 1056,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 1004,
+        "OUTDATED": 6,
+        "AMBIGUOUS": 46
+      }
+    },
+    {
+      "subjectIndex": 1,
+      "name": "🔬 विज्ञान",
+      "total": 1442,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 1386,
+        "DUPLICATE": 2,
+        "AMBIGUOUS": 37,
+        "CORRECTION REQUIRED": 17
+      }
+    },
+    {
+      "subjectIndex": 2,
+      "name": "🌍 भूगोल",
+      "total": 1819,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 1761,
+        "AMBIGUOUS": 58
+      }
+    },
+    {
+      "subjectIndex": 3,
+      "name": "🏛️ इतिहास",
+      "total": 1061,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 970,
+        "AMBIGUOUS": 73,
+        "OUTDATED": 2,
+        "CORRECTION REQUIRED": 16
+      }
+    },
+    {
+      "subjectIndex": 4,
+      "name": "🧠 स्टैटिक GK",
+      "total": 1010,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 987,
+        "AMBIGUOUS": 1,
+        "CORRECTION REQUIRED": 19,
+        "OUTDATED": 3
+      }
+    },
+    {
+      "subjectIndex": 5,
+      "name": "🌿 पर्यावरण",
+      "total": 97,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 94,
+        "AMBIGUOUS": 2,
+        "CORRECTION REQUIRED": 1
+      }
+    },
+    {
+      "subjectIndex": 6,
+      "name": "💰 अर्थव्यवस्था",
+      "total": 129,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 122,
+        "CORRECTION REQUIRED": 6,
+        "OUTDATED": 1
+      }
+    },
+    {
+      "subjectIndex": 7,
+      "name": "🚂 NTPC 2025 PYQ",
+      "total": 80,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 78,
+        "OUTDATED": 1,
+        "DUPLICATE": 1
+      }
+    },
+    {
+      "subjectIndex": 8,
+      "name": "📰 मासिक करेंट अफेयर्स 2026",
+      "total": 502,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 449,
+        "OUTDATED": 11,
+        "AMBIGUOUS": 42
+      }
+    },
+    {
+      "subjectIndex": 9,
+      "name": "💻 कंप्यूटर मूल बातें व इतिहास",
+      "total": 240,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 237,
+        "AMBIGUOUS": 1,
+        "CORRECTION REQUIRED": 2
+      }
+    },
+    {
+      "subjectIndex": 10,
+      "name": "⚙️ हार्डवेयर, मेमोरी व OS",
+      "total": 235,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 230,
+        "CORRECTION REQUIRED": 5
+      }
+    },
+    {
+      "subjectIndex": 11,
+      "name": "🔌 बैकअप, पोर्ट्स व Windows",
+      "total": 259,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 258,
+        "DUPLICATE": 1
+      }
+    },
+    {
+      "subjectIndex": 12,
+      "name": "📝 MS Word (संपूर्ण)",
+      "total": 768,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 761,
+        "CORRECTION REQUIRED": 3,
+        "DUPLICATE": 1,
+        "AMBIGUOUS": 3
+      }
+    },
+    {
+      "subjectIndex": 13,
+      "name": "📊 MS Excel (संपूर्ण)",
+      "total": 753,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 737,
+        "AMBIGUOUS": 2,
+        "OUTDATED": 4,
+        "DUPLICATE": 10
+      }
+    },
+    {
+      "subjectIndex": 14,
+      "name": "📽️ MS PowerPoint",
+      "total": 202,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 199,
+        "AMBIGUOUS": 3
+      }
+    },
+    {
+      "subjectIndex": 15,
+      "name": "🛡️ साइबर सुरक्षा",
+      "total": 250,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 250
+      }
+    },
+    {
+      "subjectIndex": 16,
+      "name": "🌐 इंटरनेट (Internet)",
+      "total": 482,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 478,
+        "CORRECTION REQUIRED": 3,
+        "OUTDATED": 1
+      }
+    },
+    {
+      "subjectIndex": 17,
+      "name": "📧 ई-मेल व नेटवर्किंग",
+      "total": 131,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 129,
+        "CORRECTION REQUIRED": 2
+      }
+    },
+    {
+      "subjectIndex": 18,
+      "name": "📰 RRB NTPC 2026 CA (द्विभाषी)",
+      "total": 602,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 495,
+        "AMBIGUOUS": 95,
+        "OUTDATED": 12
+      }
+    },
+    {
+      "subjectIndex": 19,
+      "name": "🔥 NTPC + SSC Combo (Easy·Mod·Hard)",
+      "total": 59,
+      "statuses": {
+        "NEEDS MANUAL REVIEW": 59
+      }
+    }
+  ],
+  "flaggedSample": [
+    {
+      "qid": "q1j17ur7",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान की प्रमुख विशेषताएँ",
+      "status": "OUTDATED",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "TIME_SENSITIVE_OR_OUTDATED_FACT"
+      ],
+      "prompt": "संघ सूची में वर्तमान में कितने विषय हैं?",
+      "correctAnswer": "100"
+    },
+    {
+      "qid": "q1nwfwxj",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान की प्रमुख विशेषताएँ",
+      "status": "OUTDATED",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "TIME_SENSITIVE_OR_OUTDATED_FACT"
+      ],
+      "prompt": "राज्य सूची में प्रारंभ में और वर्तमान में विषयों की संख्या क्रमशः क्या है?",
+      "correctAnswer": "66 और 61"
+    },
+    {
+      "qid": "q29p0o6",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान की प्रमुख विशेषताएँ",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "42वें संशोधन द्वारा राज्य सूची से समवर्ती सूची में कौन-सा विषय स्थानांतरित नहीं हुआ?",
+      "correctAnswer": "पुलिस"
+    },
+    {
+      "qid": "qodd5s9",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान की प्रमुख विशेषताएँ",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "परिलब्धियों और भत्तों से संबंधित प्रावधान किस अनुसूची में हैं?",
+      "correctAnswer": "दूसरी"
+    },
+    {
+      "qid": "q8ns3u2",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान की प्रमुख विशेषताएँ",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "शपथ और प्रतिज्ञान संबंधी प्रावधान किस अनुसूची में हैं?",
+      "correctAnswer": "तीसरी"
+    },
+    {
+      "qid": "q11oyz0s",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान का भाग 1 और भाग 2",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "जम्मू-कश्मीर को केंद्र शासित प्रदेशों में कब पुनर्गठित किया गया?",
+      "correctAnswer": "31 अक्टूबर 2019"
+    },
+    {
+      "qid": "qimmsgy",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान का भाग 1 और भाग 2",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "गोवा, दमन और दीव को पुर्तगाली शासन से मुक्त कराने का अभियान कौन-सा था?",
+      "correctAnswer": "ऑपरेशन विजय (1961)"
+    },
+    {
+      "qid": "q1v07hod",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संविधान का भाग 1 और भाग 2",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "CAA 2019 में किन देशों के गैर-मुस्लिम प्रवासियों को प्राकृतिकीकरण से नागरिकता मिल सकती है?",
+      "correctAnswer": "बांग्लादेश, अफगानिस्तान, पाकिस्तान"
+    },
+    {
+      "qid": "q3ijopx",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "मूल संविधान में कितने मौलिक अधिकार थे और अब कितने हैं?",
+      "correctAnswer": "7 और 6"
+    },
+    {
+      "qid": "q1fsygg6",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "अनुच्छेद 15(4) पहले संविधान संशोधन (1951) से किस मामले के कारण जुड़ा?",
+      "correctAnswer": "चंपकम दोरैराजन"
+    },
+    {
+      "qid": "qhjxl8u",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "\"स्वर्ण त्रिभुज\" किन अनुच्छेदों से बनता है?",
+      "correctAnswer": "14, 19, 21"
+    },
+    {
+      "qid": "qp1ziwp",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "निष्क्रिय इच्छामृत्यु को वैध किस मामले ने बनाया (2011)?",
+      "correctAnswer": "अरुणा रामचंद्र शानबाग"
+    },
+    {
+      "qid": "q11e62jp",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "निवारक निरोध तीन महीने से अधिक किसकी अनुमति के बिना नहीं हो सकता?",
+      "correctAnswer": "सलाहकार बोर्ड"
+    },
+    {
+      "qid": "q1a2sefk",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "बंधुआ मजदूरी (उन्मूलन) अधिनियम कब बना?",
+      "correctAnswer": "1976"
+    },
+    {
+      "qid": "q2wveyk",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "मौलिक अधिकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "अनुच्छेद 33 किस संशोधन (1984) द्वारा संशोधित हुआ?",
+      "correctAnswer": "50वाँ संशोधन"
+    },
+    {
+      "qid": "qg14tgq",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "राज्य के नीति निदेशक सिद्धांत और मौलिक कर्तव्य",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "राष्ट्रीय सम्मान अपमान निवारण अधिनियम (1971) किस कर्तव्य से जुड़ा है?",
+      "correctAnswer": "कर्तव्य (a)"
+    },
+    {
+      "qid": "q11fsrxw",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "भारत के राष्ट्रपति और उपराष्ट्रपति",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "संविधान का भाग V कितने अध्यायों में बँटा है?",
+      "correctAnswer": "पाँच"
+    },
+    {
+      "qid": "q6l57ev",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "भारत के राष्ट्रपति और उपराष्ट्रपति",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "अनुच्छेद 56 के अनुसार राष्ट्रपति का कार्यकाल कितना है?",
+      "correctAnswer": "5 वर्ष"
+    },
+    {
+      "qid": "q1b2u49d",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "भारत के राष्ट्रपति और उपराष्ट्रपति",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "सजा की प्रकृति बदलना (जैसे मृत्युदंड को आजीवन कारावास) क्या कहलाता है?",
+      "correctAnswer": "लघुकरण (Commutation)"
+    },
+    {
+      "qid": "qa2it0c",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "भारत के राष्ट्रपति और उपराष्ट्रपति",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "उपराष्ट्रपति का कार्यकाल कितना है (अनु. 67)?",
+      "correctAnswer": "5 वर्ष"
+    },
+    {
+      "qid": "q51ntbb",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "प्रधानमंत्री और मंत्रिपरिषद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "मंत्री किसकी इच्छापर्यंत पद धारण करते हैं (अनु. 75(2))?",
+      "correctAnswer": "राष्ट्रपति"
+    },
+    {
+      "qid": "qwmnrdo",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "प्रधानमंत्री और मंत्रिपरिषद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "प्रधानमंत्री को \"सरकार की धुरी\" किसने कहा?",
+      "correctAnswer": "जवाहरलाल नेहरू"
+    },
+    {
+      "qid": "qiecm9y",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "OUTDATED",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "TIME_SENSITIVE_OR_OUTDATED_FACT"
+      ],
+      "prompt": "राज्यसभा की वर्तमान सदस्य संख्या कितनी है (पुस्तक अनुसार)?",
+      "correctAnswer": "245 (233 निर्वाचित + 12 मनोनीत)"
+    },
+    {
+      "qid": "qx8x1c4",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "परिसीमन आयोग का गठन किस अनुच्छेद के तहत होता है?",
+      "correctAnswer": "अनुच्छेद 82"
+    },
+    {
+      "qid": "qn9voxn",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "तमिलनाडु की राज्यसभा, लोकसभा और विधानसभा सीटें कितनी हैं?",
+      "correctAnswer": "18, 39, 234"
+    },
+    {
+      "qid": "q2t9p5z",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "लोकसभा की प्रथम महिला अध्यक्ष कौन थीं?",
+      "correctAnswer": "मीरा कुमार (15वीं)"
+    },
+    {
+      "qid": "q10lgao4",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "गणपूर्ति (Quorum) के लिए सदन की कुल संख्या का कितना भाग उपस्थित होना चाहिए (अनु. 100)?",
+      "correctAnswer": "1/10"
+    },
+    {
+      "qid": "q8ua7wk",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "संसद में प्रयोग की जाने वाली भाषा (अनु. 120) कौन-सी है?",
+      "correctAnswer": "हिंदी या अंग्रेजी"
+    },
+    {
+      "qid": "q2kmb0q",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संसद",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "सार्वजनिक सदस्य विधेयक के लिए कितनी पूर्व सूचना आवश्यक है?",
+      "correctAnswer": "1 सप्ताह"
+    },
+    {
+      "qid": "q1r6hh1n",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "राज्य विधायिका",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "राज्य मंत्रिपरिषद किसके प्रति सामूहिक रूप से उत्तरदायी होती है (अनु. 164(2))?",
+      "correctAnswer": "राज्य विधानसभा"
+    },
+    {
+      "qid": "q7i8ctc",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "केंद्र-राज्य संबंध",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "अंतर-राज्यीय नदी जल विवाद का न्यायनिर्णयन किस अनुच्छेद में है?",
+      "correctAnswer": "अनुच्छेद 262"
+    },
+    {
+      "qid": "q1iltr7k",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "आपातकाल और संविधान संशोधन",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "राष्ट्रीय आपातकाल की उद्घोषणा न्यायिक समीक्षा के अधीन है – यह किस मामले में कहा गया?",
+      "correctAnswer": "मिनर्वा मिल्स (1980)"
+    },
+    {
+      "qid": "q1fn036v",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "आपातकाल और संविधान संशोधन",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "अंतर-राज्य परिषद का अध्यक्ष कौन है?",
+      "correctAnswer": "प्रधानमंत्री"
+    },
+    {
+      "qid": "q8wb107",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "सर्वोच्च न्यायालय और उच्च न्यायालय",
+      "status": "OUTDATED",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "TIME_SENSITIVE_OR_OUTDATED_FACT"
+      ],
+      "prompt": "सर्वोच्च न्यायालय में मूल रूप से और वर्तमान में कुल कितने न्यायाधीश हैं?",
+      "correctAnswer": "8 (1+7) और 34 (1+33)"
+    },
+    {
+      "qid": "qmx8iof",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "सर्वोच्च न्यायालय और उच्च न्यायालय",
+      "status": "OUTDATED",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP",
+        "TIME_SENSITIVE_OR_OUTDATED_FACT"
+      ],
+      "prompt": "उच्च न्यायालयों का प्रावधान किस अनुच्छेद से है और वर्तमान में कितने हैं?",
+      "correctAnswer": "अनुच्छेद 214; 25"
+    },
+    {
+      "qid": "qx0kmsn",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "सर्वोच्च न्यायालय और उच्च न्यायालय",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "अनुच्छेद 233A किस संशोधन से जोड़ा गया?",
+      "correctAnswer": "20वाँ संशोधन 1966"
+    },
+    {
+      "qid": "q1yu6x2n",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "सर्वोच्च न्यायालय और उच्च न्यायालय",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "न्यायिक सेवा में जिला न्यायाधीशों के अलावा अन्य की भर्ती किसके द्वारा होती है (अनु. 234)?",
+      "correctAnswer": "राज्य के राज्यपाल"
+    },
+    {
+      "qid": "q1pz0uo5",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "स्थानीय सरकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "पंचायत सदस्यता के लिए न्यूनतम आयु क्या है (अनु. 243F)?",
+      "correctAnswer": "21 वर्ष"
+    },
+    {
+      "qid": "qruz9y9",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "स्थानीय सरकार",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "ट्रिक में \\\"Art 243 K\\\" किसे दर्शाता है?",
+      "correctAnswer": "किसके चुनाव (पंचायत)"
+    },
+    {
+      "qid": "q1psppxj",
+      "subject": "📜 राजव्यवस्था",
+      "chapter": "संवैधानिक और गैर-संवैधानिक निकाय",
+      "status": "AMBIGUOUS",
+      "issues": [
+        "MISSING_ENGLISH_PAIR",
+        "ANSWER_NOT_REFERENCED_IN_EXP"
+      ],
+      "prompt": "भारत के महान्यायवादी की नियुक्ति कौन करता है?",
+      "correctAnswer": "राष्ट्रपति"
+    }
+  ],
+  "externallyFactCheckedBatchSize": 33,
+  "remainingUnverifiedOutdated": 12,
+  "appliedBatches": [
+    "batch_01",
+    "batch_02"
+  ]
+}
