@@ -148,6 +148,7 @@ fun SafarHostScreen(
     var mindMapInitialWorldId by remember { mutableStateOf<String?>(null) }
     var pendingLevel by remember { mutableStateOf<SafarLevel?>(null) }
     var activeLevel by remember { mutableStateOf<SafarLevel?>(null) }
+    var lastQuizReplay by remember { mutableStateOf<Pair<String, List<com.example.data.ssc.SscQuestion>>?>(null) }
     var lastLevelStars by remember { mutableStateOf(0) }
     var lastLevelSavedId by remember { mutableStateOf<String?>(null) }
     var savedOrMistakesIsSaved by remember { mutableStateOf(true) }
@@ -317,10 +318,28 @@ fun SafarHostScreen(
                     val pool = safarFilterQuestions(lvl.questions, filter, state.progress)
                         .ifEmpty { lvl.questions }
                     activeLevel = lvl
+                    lastQuizReplay = "${lvl.chapterTitle} · L${lvl.levelNumber}" to pool
                     lastLevelSavedId = null
                     pendingLevel = null
                     viewModel.startFilteredQuiz(
                         title = "${lvl.chapterTitle} · L${lvl.levelNumber}",
+                        questions = pool,
+                        limit = pool.size,
+                    )
+                    pushRoute(SafarRoute.QUIZ)
+                }
+
+                fun launchFullChapter(lvl: SafarLevel) {
+                    val world = selectedWorld
+                    val chQs = if (world != null) {
+                        bank.byChapter.getOrNull(world.subjectIndex)?.getOrNull(lvl.chapterIndex).orEmpty()
+                    } else emptyList()
+                    val pool = chQs.ifEmpty { lvl.questions }
+                    activeLevel = null
+                    lastQuizReplay = "📚 ${lvl.chapterTitle} (${pool.size}Q)" to pool
+                    pendingLevel = null
+                    viewModel.startFilteredQuiz(
+                        title = "📚 ${lvl.chapterTitle} (${pool.size}Q)",
                         questions = pool,
                         limit = pool.size,
                     )
@@ -415,13 +434,15 @@ fun SafarHostScreen(
                                     pendingLevel = lvl
                                 }
                             },
-                            onStartSubjectTest = {
+                            onStartSubjectTest = { chosenLimit ->
                                 val pool = bank.bySubject.getOrNull(world.subjectIndex).orEmpty()
+                                val pickedLimit = chosenLimit.coerceIn(1, pool.size.coerceAtLeast(1))
                                 activeLevel = null
+                                lastQuizReplay = "${world.title} Test ($pickedLimit Q)" to pool
                                 viewModel.startFilteredQuiz(
-                                    title = "${world.title} Test",
+                                    title = "${world.title} Test (${pickedLimit}Q)",
                                     questions = pool.shuffled(),
-                                    limit = 20,
+                                    limit = pickedLimit,
                                 )
                                 pushRoute(SafarRoute.QUIZ)
                             },
@@ -485,11 +506,7 @@ fun SafarHostScreen(
                                 onToggleLang = viewModel::toggleLanguage,
                                 onTranslateAi = { qid -> viewModel.translateQuestionById(qid, silent = false) },
                                 onSelectOption = { origIdx ->
-                                    if (rawQ != null && !aq.answered) {
-                                        viewModel.answerQuizOption(origIdx)
-                                    } else {
-                                        viewModel.answerQuizOption(origIdx)
-                                    }
+                                    if (!aq.answered) viewModel.answerQuizOption(origIdx)
                                 },
                                 onAskAi = { qi, depth, force -> viewModel.requestAiExplain(qi, depth = depth, forceRefresh = force) },
                                 onUpgradeNtpc = viewModel::upgradeQuizItemToNtpc2026,
@@ -524,13 +541,32 @@ fun SafarHostScreen(
                             total = aq?.items?.size ?: 0,
                             stars = lastLevelStars,
                             hasNextLevel = nextLvl != null,
+                            isLevelQuiz = lvl != null,
+                            wrongCount = aq?.wrongIds?.size ?: 0,
                             onNextLevel = {
                                 if (nextLvl != null) launchFilteredLevel(nextLvl, "all")
                                 else popRoute()
                             },
+                            onRetryWrong = if ((aq?.wrongIds?.size ?: 0) > 0) {
+                                {
+                                    viewModel.retryWrongFromQuiz()
+                                    pushRoute(SafarRoute.QUIZ)
+                                }
+                            } else null,
                             onPlayAgain = {
-                                if (lvl != null) launchFilteredLevel(lvl, "all")
-                                else popRoute()
+                                val replay = lastQuizReplay
+                                if (lvl != null) {
+                                    launchFilteredLevel(lvl, "all")
+                                } else if (replay != null && replay.second.isNotEmpty()) {
+                                    viewModel.startFilteredQuiz(
+                                        title = replay.first,
+                                        questions = replay.second.shuffled(),
+                                        limit = replay.second.size,
+                                    )
+                                    pushRoute(SafarRoute.QUIZ)
+                                } else {
+                                    popRoute()
+                                }
                             },
                             onBackToMap = {
                                 viewModel.exitQuiz()
@@ -668,6 +704,7 @@ fun SafarHostScreen(
                             aiMindMapError = state.aiMindMapError,
                             onStartQuiz = { title, qs ->
                                 activeLevel = null
+                                lastQuizReplay = title to qs
                                 viewModel.startFilteredQuiz(title = title, questions = qs, limit = qs.size)
                                 pushRoute(SafarRoute.QUIZ)
                             },
@@ -703,10 +740,12 @@ fun SafarHostScreen(
                             } else null,
                             onStartQuiz = {
                                 activeLevel = null
+                                val replayTitle = if (savedOrMistakesIsSaved) "Saved Quiz (${list.size})" else "Mistakes Rescue (${list.size})"
+                                lastQuizReplay = replayTitle to list
                                 viewModel.startFilteredQuiz(
-                                    title = if (savedOrMistakesIsSaved) "Saved Quiz" else "Mistakes Rescue",
+                                    title = replayTitle,
                                     questions = list.shuffled(),
-                                    limit = 30,
+                                    limit = list.size,
                                 )
                                 pushRoute(SafarRoute.QUIZ)
                             },
@@ -790,12 +829,16 @@ fun SafarHostScreen(
                     val freshC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.FRESH }
                     val wrongC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
                     val knownC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
+                    val fullChCount = selectedWorld?.let { w ->
+                        bank.byChapter.getOrNull(w.subjectIndex)?.getOrNull(lvl.chapterIndex)?.size ?: 0
+                    } ?: 0
                     SafarQuizFilterOverlay(
                         levelTitle = "${lvl.chapterTitle} · Level ${lvl.levelNumber}",
                         allCount = allC,
                         freshCount = freshC,
                         wrongCount = wrongC,
                         knownCount = knownC,
+                        fullChapterCount = fullChCount,
                         skipNextTime = skipFilterPopup,
                         onToggleSkipNextTime = {
                             val nextSkip = !skipFilterPopup
@@ -803,6 +846,7 @@ fun SafarHostScreen(
                             uiPrefs.edit().putBoolean("skip_filter_popup", nextSkip).apply()
                         },
                         onPick = { mode -> launchFilteredLevel(lvl, mode) },
+                        onPlayFullChapter = if (fullChCount > allC) { { launchFullChapter(lvl) } } else null,
                         onDismiss = { pendingLevel = null },
                     )
                 }

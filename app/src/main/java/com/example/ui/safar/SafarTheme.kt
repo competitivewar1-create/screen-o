@@ -379,9 +379,11 @@ fun SafarQuizFilterOverlay(
     freshCount: Int,
     wrongCount: Int,
     knownCount: Int,
+    fullChapterCount: Int = 0,
     skipNextTime: Boolean,
     onToggleSkipNextTime: () -> Unit,
     onPick: (String) -> Unit,
+    onPlayFullChapter: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
@@ -475,6 +477,13 @@ fun SafarQuizFilterOverlay(
                     tag = "filter_known",
                     onClick = { onPick("known") },
                 )
+                if (onPlayFullChapter != null && fullChapterCount > allCount) {
+                    SafarWhitePillButton(
+                        text = "📚 पूरा अध्याय खेलें ($fullChapterCount Qs)",
+                        onClick = onPlayFullChapter,
+                        tag = "filter_full_chapter",
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (skipNextTime) SafarColors.Mint.copy(alpha = 0.2f) else SafarColors.Pill,

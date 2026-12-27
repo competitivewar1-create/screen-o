@@ -31,8 +31,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -83,7 +85,7 @@ fun SafarMapScreen(
     onToggleAskFilter: () -> Unit = {},
     onBack: () -> Unit,
     onSelectLevel: (SafarLevel) -> Unit,
-    onStartSubjectTest: () -> Unit,
+    onStartSubjectTest: (limit: Int) -> Unit,
     onOpenMindMap: () -> Unit = {},
     onPrevWorld: (() -> Unit)? = null,
     onNextWorld: (() -> Unit)? = null,
@@ -100,18 +102,21 @@ fun SafarMapScreen(
         if (found >= 0) found else world.levels.lastIndex.coerceAtLeast(0)
     }
 
+    var showTestSizePicker by remember { mutableStateOf(false) }
+
     val (rows, totalHeightDp, dividerOffsets) = remember(world, starsMap, firstIncompleteIdx) {
         val out = ArrayList<MapRow>(world.levels.size + 12)
         val divY = HashMap<String, Float>()
-        var y = 60f
+        var y = 84f
         var lastDiv = ""
-        // Bottom-to-top journey order like Mera Safar HTML
+        // Natural top-to-bottom journey order (Level 1 at top -> Level N downward)
         world.levels.forEachIndexed { idx, level ->
             val prevUnlocked = idx == 0 || (starsMap[world.levels[idx - 1].id] ?: 0) >= 1
             val stars = starsMap[level.id] ?: 0
             val isCurrent = idx == firstIncompleteIdx && prevUnlocked
             if (level.divider.isNotBlank() && level.divider != lastDiv) {
-                y += 18f
+                y += 14f
+                divY[level.divider] = y
                 out.add(MapRow.DividerRow(level.divider, y))
                 lastDiv = level.divider
                 y += 88f
@@ -127,24 +132,25 @@ fun SafarMapScreen(
                     isCurrent = isCurrent,
                 )
             )
-            y += if (isCurrent) 152f else 132f
+            y += if (isCurrent) 156f else 136f
         }
-        val maxH = y + 90f
-        // Invert Y so level 1 sits near bottom and user climbs upward
-        val inverted = out.map { row ->
-            when (row) {
-                is MapRow.DividerRow -> {
-                    val ny = maxH - row.yDp
-                    divY[row.label] = ny
-                    row.copy(yDp = ny)
-                }
-                is MapRow.LevelRow -> row.copy(yDp = maxH - row.yDp)
-            }
-        }
-        Triple(inverted, maxH, divY)
+        val maxH = y + 140f
+        Triple(out, maxH, divY)
     }
 
     val levelNodes = remember(rows) { rows.filterIsInstance<MapRow.LevelRow>() }
+    val currentLevelNode = remember(levelNodes) { levelNodes.firstOrNull { it.isCurrent } ?: levelNodes.firstOrNull() }
+
+    // Auto-scroll smoothly right to the student's active level when opening or switching subjects
+    LaunchedEffect(world.id, currentLevelNode?.level?.id) {
+        val target = currentLevelNode ?: return@LaunchedEffect
+        val targetPx = if (target.level.levelNumber <= 1) {
+            0
+        } else {
+            with(density) { (target.yDp - 140f).coerceAtLeast(0f).dp.toPx() }.roundToInt()
+        }
+        scrollState.scrollTo(targetPx)
+    }
 
     Column(
         modifier = Modifier
@@ -192,12 +198,12 @@ fun SafarMapScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SafarWhitePillButton(
-                text = "Subject Test",
-                onClick = onStartSubjectTest,
+                text = "Test (${world.totalQuestions}Q)",
+                onClick = { showTestSizePicker = true },
                 tag = "safar_subject_test_btn",
                 modifier = Modifier.weight(1f),
             )
@@ -208,6 +214,66 @@ fun SafarMapScreen(
                 onClick = onOpenMindMap,
                 tag = "safar_map_mindmap_btn",
                 modifier = Modifier.weight(1f),
+            )
+            if (currentLevelNode != null && world.levels.size > 3) {
+                SafarToolPill(
+                    label = "📍 L${currentLevelNode.level.levelNumber}",
+                    highlight = true,
+                    onClick = {
+                        val targetPx = if (currentLevelNode.level.levelNumber <= 1) {
+                            0
+                        } else {
+                            with(density) { (currentLevelNode.yDp - 140f).coerceAtLeast(0f).dp.toPx() }.roundToInt()
+                        }
+                        scope.launch { scrollState.animateScrollTo(targetPx) }
+                    },
+                    tag = "safar_map_jump_current",
+                )
+            }
+        }
+
+        if (showTestSizePicker) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showTestSizePicker = false },
+                containerColor = SafarColors.Card,
+                titleContentColor = SafarColors.Ink,
+                textContentColor = SafarColors.Muted,
+                title = {
+                    Text("${world.title} — कितने सवाल?", fontWeight = FontWeight.Black)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "कुल उपलब्ध: ${world.totalQuestions} सवाल। अपनी पसंद की टेस्ट लंबाई चुनें:",
+                            fontSize = 13.sp,
+                        )
+                        val options = buildList {
+                            add(20 to "20 सवाल (Quick)")
+                            if (world.totalQuestions > 20) add(40 to "40 सवाल (Standard)")
+                            if (world.totalQuestions > 40) add(60 to "60 सवाल (Practice)")
+                            if (world.totalQuestions > 60) add(100 to "100 सवाल (Full Mock)")
+                            add(world.totalQuestions to "सभी ${world.totalQuestions} सवाल (Marathon)")
+                        }.distinctBy { it.first }
+                        options.forEach { (count, label) ->
+                            SafarColorPillButton(
+                                text = label,
+                                bgColor = if (count == world.totalQuestions) SafarColors.OkDark else SafarColors.Purple,
+                                heightDp = 48,
+                                tag = "subject_test_size_$count",
+                                onClick = {
+                                    showTestSizePicker = false
+                                    onStartSubjectTest(count)
+                                },
+                            )
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showTestSizePicker = false }) {
+                        Text("रद्द करें", color = SafarColors.Ink)
+                    }
+                },
             )
         }
 

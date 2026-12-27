@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -860,16 +861,16 @@ private fun SafarOptionTile(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
         modifier = modifier
             .alpha(alpha)
-            .height(minHeightDp.dp)
+            .heightIn(min = minHeightDp.dp)
             .testTag(tag),
     ) {
         Text(
             text = text,
-            fontSize = (16f * zoom).sp,
+            fontSize = (15.5f * zoom).sp,
             lineHeight = (21f * zoom).sp,
             fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center,
-            maxLines = 4,
+            maxLines = 6,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -882,7 +883,10 @@ fun SafarLevelEndScreen(
     total: Int,
     stars: Int,
     hasNextLevel: Boolean,
+    isLevelQuiz: Boolean = true,
+    wrongCount: Int = 0,
     onNextLevel: () -> Unit,
+    onRetryWrong: (() -> Unit)? = null,
     onPlayAgain: () -> Unit,
     onBackToMap: () -> Unit,
 ) {
@@ -900,12 +904,12 @@ fun SafarLevelEndScreen(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 text = "★".repeat(stars.coerceIn(0, 3)) + "☆".repeat((3 - stars).coerceIn(0, 3)),
                 color = SafarColors.Gold,
-                fontSize = 72.sp,
+                fontSize = 68.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 6.sp,
                 modifier = Modifier.testTag("safar_end_stars"),
@@ -917,11 +921,19 @@ fun SafarLevelEndScreen(
                 fontWeight = FontWeight.Black,
             )
             Text(
-                text = when {
-                    stars >= 3 -> "शानदार! $pct% सटीकता · 3 सितारे पक्के!"
-                    stars == 2 -> "बढ़िया! $pct% सटीकता · अगला लेवल खुला!"
-                    stars == 1 -> "अच्छी शुरुआत! $pct% सटीकता · अगला लेवल खुला!"
-                    else -> "$pct% सटीकता · 50% लाकर अगला लेवल खोलें"
+                text = if (isLevelQuiz) {
+                    when {
+                        stars >= 3 -> "शानदार! $pct% सटीकता · 3 सितारे पक्के!"
+                        stars == 2 -> "बढ़िया! $pct% सटीकता · अगला लेवल खुला!"
+                        stars == 1 -> "अच्छी शुरुआत! $pct% सटीकता · अगला लेवल खुला!"
+                        else -> "$pct% सटीकता · 50% लाकर अगला लेवल खोलें"
+                    }
+                } else {
+                    when {
+                        pct >= 85 -> "शानदार स्कोर! $pct% सटीकता"
+                        pct >= 60 -> "बढ़िया अभ्यास! $pct% सटीकता"
+                        else -> "$pct% सटीकता · गलत सवाल दोहराकर स्कोर बढ़ाएँ"
+                    }
                 },
                 color = SafarColors.Muted,
                 fontSize = (15.5f * zoom).sp,
@@ -934,26 +946,35 @@ fun SafarLevelEndScreen(
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(10.dp))
-            if (hasNextLevel && stars >= 1) {
+            Spacer(Modifier.height(6.dp))
+            if (isLevelQuiz && hasNextLevel && stars >= 1) {
                 SafarWhitePillButton(
                     text = "Next Level ▶",
                     onClick = onNextLevel,
                     tag = "safar_end_next_btn",
                 )
             }
+            if (wrongCount > 0 && onRetryWrong != null) {
+                SafarColorPillButton(
+                    text = "🔁 गलत सवाल दोहराएँ ($wrongCount)",
+                    bgColor = SafarColors.Pink,
+                    onClick = onRetryWrong,
+                    heightDp = 56,
+                    tag = "safar_end_retry_wrong_btn",
+                )
+            }
             SafarColorPillButton(
                 text = "Play Again",
                 bgColor = SafarColors.Purple,
                 onClick = onPlayAgain,
-                heightDp = 58,
+                heightDp = 56,
                 tag = "safar_end_replay_btn",
             )
             SafarColorPillButton(
-                text = "Back to Map",
+                text = if (isLevelQuiz) "Back to Map" else "Back",
                 bgColor = SafarColors.Pill,
                 onClick = onBackToMap,
-                heightDp = 56,
+                heightDp = 54,
                 tag = "safar_end_map_btn",
             )
         }

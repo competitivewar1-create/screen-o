@@ -349,7 +349,7 @@ fun SafarMindMapScreen(
                         m != null && m.wrong > 0 && m.box < 3
                     }
                     if (weakQs.isNotEmpty()) {
-                        onStartQuiz("🎯 All Subjects Weak Qs", weakQs.shuffled().take(25))
+                        onStartQuiz("🎯 All Subjects Weak Qs (${weakQs.size})", weakQs.shuffled())
                     }
                 },
                 onOpenHitInQuiz = { hit ->
@@ -656,7 +656,7 @@ fun SafarMindMapScreen(
                                         highlight = true,
                                         onClick = {
                                             val qs = br.factNodes.mapNotNull { bank.byId[it.sourceId] }
-                                            if (qs.isNotEmpty()) onStartQuiz(br.title, qs.shuffled().take(25))
+                                            if (qs.isNotEmpty()) onStartQuiz("${br.title} (${qs.size}Q)", qs.shuffled())
                                         },
                                     )
                                     if (br.extraQuestions.isNotEmpty()) {
@@ -799,7 +799,7 @@ fun SafarMindMapScreen(
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable(enabled = allExtraQs.isNotEmpty()) {
-                                        onStartQuiz("${map.title} · Extra Qs", allExtraQs.shuffled().take(25))
+                                        onStartQuiz("${map.title} · Extra Qs (${allExtraQs.size})", allExtraQs.shuffled())
                                     }
                                     .testTag("mindmap_all_extra_quiz"),
                             ) {
@@ -821,7 +821,7 @@ fun SafarMindMapScreen(
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable(enabled = allWeakQs.isNotEmpty()) {
-                                        onStartQuiz("${map.title} · Weak", allWeakQs.shuffled().take(25))
+                                        onStartQuiz("${map.title} · Weak (${allWeakQs.size})", allWeakQs.shuffled())
                                     }
                                     .testTag("mindmap_all_weak_quiz"),
                             ) {
@@ -904,7 +904,7 @@ fun SafarMindMapScreen(
                     },
                     onQuizChapter = {
                         val qs = br.factNodes.mapNotNull { bank.byId[it.sourceId] }
-                        if (qs.isNotEmpty()) onStartQuiz(br.title, qs.shuffled().take(25))
+                        if (qs.isNotEmpty()) onStartQuiz("${br.title} (${qs.size}Q)", qs.shuffled())
                     },
                     onQuizExtra = {
                         if (br.extraQuestions.isNotEmpty()) {

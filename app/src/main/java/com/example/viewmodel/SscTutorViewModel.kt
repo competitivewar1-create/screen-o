@@ -2495,7 +2495,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         if (qs.isEmpty()) return
         launchQuizSession(
             title = "$title (${qs.size})",
-            items = qs.shuffled().take(25).map(::toQuizItem),
+            items = qs.shuffled().map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
         )
     }
