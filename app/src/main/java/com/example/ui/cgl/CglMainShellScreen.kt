@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.cgl.CglRepository
 import com.example.ui.safar.SafarHostScreen
 import com.example.ui.safar.SafarRoute
+import com.example.ui.ssc.naya.NayaPalette
 import com.example.viewmodel.SscTutorViewModel
 
 private enum class CglTab(val label: String, val icon: ImageVector) {
@@ -55,6 +56,7 @@ private sealed interface CglSubRoute {
     data object Backlog : CglSubRoute
     data object Achievements : CglSubRoute
     data object Settings : CglSubRoute
+    data object ThemeStudio : CglSubRoute
     data class SafarStudio(val initialRoute: SafarRoute) : CglSubRoute
 }
 
@@ -90,13 +92,56 @@ fun CglMainShellScreen(
         }
     }
 
-    CglTheme(darkTheme = cglState.settings.isDarkTheme) {
+    val activeCglPalette = remember(
+        cglState.settings.themePresetId,
+        cglState.settings.isDarkTheme,
+        cglState.settings.customAccentHex,
+    ) {
+        resolveCglPalette(
+            presetId = cglState.settings.themePresetId,
+            darkTheme = cglState.settings.isDarkTheme,
+            customAccentHex = cglState.settings.customAccentHex,
+        )
+    }
+    val activeNayaPalette = remember(activeCglPalette) {
+        NayaPalette(
+            bg = activeCglPalette.bg,
+            surface = activeCglPalette.surface,
+            surfacePressed = activeCglPalette.surfaceElevated,
+            hairline = activeCglPalette.border,
+            ink = activeCglPalette.text,
+            inkMuted = activeCglPalette.textMuted,
+            inkFaint = activeCglPalette.textDim,
+            accent = activeCglPalette.primary,
+            accentInk = activeCglPalette.onPrimary,
+            accentTint = activeCglPalette.primary.copy(alpha = if (activeCglPalette.isDark) 0.18f else 0.12f),
+            accentSoft = activeCglPalette.primary.copy(alpha = if (activeCglPalette.isDark) 0.30f else 0.22f),
+            sage = activeCglPalette.success,
+            sageTint = activeCglPalette.success.copy(alpha = 0.16f),
+            sageSoft = activeCglPalette.success.copy(alpha = 0.30f),
+            danger = activeCglPalette.danger,
+            dangerTint = activeCglPalette.danger.copy(alpha = 0.18f),
+            dangerSoft = activeCglPalette.danger.copy(alpha = 0.34f),
+            gold = activeCglPalette.warning,
+            cardRadius = 24.dp,
+            buttonRadius = 28.dp,
+            optionRadius = 22.dp,
+            isDark = activeCglPalette.isDark,
+        )
+    }
+
+    CglTheme(
+        darkTheme = cglState.settings.isDarkTheme,
+        presetId = cglState.settings.themePresetId,
+        customAccentHex = cglState.settings.customAccentHex,
+    ) {
         when (val sr = subRoute) {
             is CglSubRoute.SafarStudio -> {
                 SafarHostScreen(
                     viewModel = sscViewModel,
                     githubRepoSlug = githubRepoSlug,
                     initialRoute = sr.initialRoute,
+                    overridePalette = activeNayaPalette,
                     onExitToShell = { subRoute = CglSubRoute.None },
                     onOpenPdfLibrary = onOpenPdfLibrary,
                     onOpenSettings = onOpenCloudSyncSettings,
@@ -164,8 +209,15 @@ fun CglMainShellScreen(
             CglSubRoute.Settings -> CglSettingsScreen(
                 settings = cglState.settings,
                 onUpdateSettings = repo::updateSettings,
+                onOpenThemeStudio = { subRoute = CglSubRoute.ThemeStudio },
                 onExportBackup = repo::exportBackupJson,
                 onImportBackup = repo::importBackupJson,
+                onBack = { subRoute = CglSubRoute.None },
+            )
+
+            CglSubRoute.ThemeStudio -> CglThemeStudioScreen(
+                settings = cglState.settings,
+                onUpdateSettings = repo::updateSettings,
                 onBack = { subRoute = CglSubRoute.None },
             )
 
@@ -231,6 +283,7 @@ fun CglMainShellScreen(
                                     onOpenSafarQuiz = { subRoute = CglSubRoute.SafarStudio(SafarRoute.HOME) },
                                     onOpenMindMap = { subRoute = CglSubRoute.SafarStudio(SafarRoute.MIND_MAP) },
                                     onOpenAiTutor = { subRoute = CglSubRoute.SafarStudio(SafarRoute.AI_TUTOR) },
+                                    onOpenSearch = { subRoute = CglSubRoute.SafarStudio(SafarRoute.SEARCH) },
                                 )
 
                                 CglTab.PLANNER -> CglPlannerScreen(
@@ -268,6 +321,10 @@ fun CglMainShellScreen(
                                     onOpenPdfLibrary = onOpenPdfLibrary,
                                     onOpenVocab = { subRoute = CglSubRoute.Vocab },
                                     onOpenAnalytics = { subRoute = CglSubRoute.Analytics },
+                                    onOpenSearch = { subRoute = CglSubRoute.SafarStudio(SafarRoute.SEARCH) },
+                                    onOpenCustomQuiz = { subRoute = CglSubRoute.SafarStudio(SafarRoute.CUSTOM_QUIZ) },
+                                    onOpenWeakHub = { subRoute = CglSubRoute.SafarStudio(SafarRoute.WEAK_HUB) },
+                                    onOpenRevisionNotes = { subRoute = CglSubRoute.SafarStudio(SafarRoute.REVISION_NOTES) },
                                 )
 
                                 CglTab.TESTS -> {
@@ -294,6 +351,7 @@ fun CglMainShellScreen(
                                                 subRoute = CglSubRoute.SafarStudio(SafarRoute.QUIZ)
                                             }
                                         },
+                                        onOpenFixes = { subRoute = CglSubRoute.SafarStudio(SafarRoute.FIXES) },
                                         onAddMockAnalysis = repo::addMockAnalysis,
                                         onDeleteMockAnalysis = repo::deleteMockAnalysis,
                                         onImportMockRaw = repo::importMockFromRawText,
@@ -314,6 +372,10 @@ fun CglMainShellScreen(
                                     onOpenBacklog = { subRoute = CglSubRoute.Backlog },
                                     onOpenAchievements = { subRoute = CglSubRoute.Achievements },
                                     onOpenSettings = { subRoute = CglSubRoute.Settings },
+                                    onOpenThemeStudio = { subRoute = CglSubRoute.ThemeStudio },
+                                    onOpenSearch = { subRoute = CglSubRoute.SafarStudio(SafarRoute.SEARCH) },
+                                    onOpenSavedMistakes = { subRoute = CglSubRoute.SafarStudio(SafarRoute.SAVED_MISTAKES) },
+                                    onOpenMoreHub = { subRoute = CglSubRoute.SafarStudio(SafarRoute.MORE) },
                                     onOpenPdfLibrary = onOpenPdfLibrary,
                                     onOpenCloudSyncSettings = onOpenCloudSyncSettings,
                                     onToggleTheme = repo::toggleDarkTheme,

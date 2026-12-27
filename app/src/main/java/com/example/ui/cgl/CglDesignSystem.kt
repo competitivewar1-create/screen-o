@@ -71,46 +71,105 @@ data class CglPalette(
     val track: Color,
 )
 
-// Exact Modern Dark Academia palette specified by the user
-val CglDarkPalette = CglPalette(
-    isDark = true,
-    bg = Color(0xFF111827),
-    surface = Color(0xFF1E293B),
-    surfaceGlass = Color(0xE01E293B),
-    surfaceElevated = Color(0xFF263349),
-    border = Color(0xFF334155),
-    borderHighlight = Color(0x558B5CF6),
-    primary = Color(0xFF8B5CF6),
-    secondary = Color(0xFF3B82F6),
-    success = Color(0xFF22C55E),
-    warning = Color(0xFFF59E0B),
-    danger = Color(0xFFEF4444),
-    text = Color(0xFFE2E8F0),
-    textMuted = Color(0xFF94A3B8),
-    textDim = Color(0xFF64748B),
-    onPrimary = Color(0xFFFFFFFF),
-    track = Color(0xFF0F172A),
+data class CglThemePreset(
+    val id: String,
+    val name: String,
+    val tagline: String,
+    val darkBg: Long,
+    val darkSurface: Long,
+    val darkElevated: Long,
+    val darkBorder: Long,
+    val darkText: Long,
+    val lightBg: Long,
+    val lightSurface: Long,
+    val lightElevated: Long,
+    val lightBorder: Long,
+    val lightText: Long,
+    val primaryDark: Long,
+    val primaryLight: Long,
+    val secondary: Long,
 )
 
-val CglLightPalette = CglPalette(
-    isDark = false,
-    bg = Color(0xFFF3F6FB),
-    surface = Color(0xFFFFFFFF),
-    surfaceGlass = Color(0xEEFFFFFF),
-    surfaceElevated = Color(0xFFEEF2F8),
-    border = Color(0xFFD5DFEE),
-    borderHighlight = Color(0x447C3AED),
-    primary = Color(0xFF7C3AED),
-    secondary = Color(0xFF2563EB),
-    success = Color(0xFF16A34A),
-    warning = Color(0xFFD97706),
-    danger = Color(0xFFDC2626),
-    text = Color(0xFF0F172A),
-    textMuted = Color(0xFF475569),
-    textDim = Color(0xFF64748B),
-    onPrimary = Color(0xFFFFFFFF),
-    track = Color(0xFFE2E8F0),
+val CglThemePresets: List<CglThemePreset> = listOf(
+    CglThemePreset("dark_academia", "Dark Academia", "Violet & slate", 0xFF111827, 0xFF1E293B, 0xFF263349, 0xFF334155, 0xFFE2E8F0, 0xFFF3F6FB, 0xFFFFFFFF, 0xFFEEF2F8, 0xFFD5DFEE, 0xFF0F172A, 0xFF8B5CF6, 0xFF7C3AED, 0xFF3B82F6),
+    CglThemePreset("midnight_slate", "Midnight Slate", "Crisp indigo", 0xFF0B1120, 0xFF151E32, 0xFF1E2A44, 0xFF2D3C5E, 0xFFE5ECF6, 0xFFF1F5F9, 0xFFFFFFFF, 0xFFE2E8F0, 0xFFCBD5E1, 0xFF0F172A, 0xFF6366F1, 0xFF4F46E5, 0xFF0EA5E9),
+    CglThemePreset("forest_scholar", "Forest Scholar", "Calm emerald", 0xFF0D1B17, 0xFF142822, 0xFF1B362E, 0xFF2A4A40, 0xFFE3F2EC, 0xFFF1F8F5, 0xFFFFFFFF, 0xFFE3F0EA, 0xFFC5DBD0, 0xFF0F261F, 0xFF10B981, 0xFF059669, 0xFF14B8A6),
+    CglThemePreset("royal_indigo", "Royal Indigo", "Deep library", 0xFF121226, 0xFF1C1C38, 0xFF26264B, 0xFF373766, 0xFFEBECFA, 0xFFF4F3FF, 0xFFFFFFFF, 0xFFE8E6FA, 0xFFD0CCF0, 0xFF1A173B, 0xFFA78BFA, 0xFF6D28D9, 0xFF60A5FA),
+    CglThemePreset("oceanic_ink", "Oceanic Ink", "Focus cyan", 0xFF0C1821, 0xFF132534, 0xFF1B3347, 0xFF28465E, 0xFFE0F2FE, 0xFFF0F9FF, 0xFFFFFFFF, 0xFFE0F2FE, 0xFFBAE6FD, 0xFF082F49, 0xFF0EA5E9, 0xFF0284C7, 0xFF38BDF8),
+    CglThemePreset("warm_sepia", "Warm Sepia", "Paper comfort", 0xFF1C1712, 0xFF29211A, 0xFF362B22, 0xFF4D3E31, 0xFFF5EBDC, 0xFFFAF6EE, 0xFFFFFDF9, 0xFFF1E8D8, 0xFFDDD0BA, 0xFF2D2218, 0xFFD97706, 0xFFB45309, 0xFFEA580C),
+    CglThemePreset("solar_amber", "Solar Amber", "Golden grit", 0xFF17130C, 0xFF241E14, 0xFF32291C, 0xFF483B28, 0xFFFEF3C7, 0xFFFFFBEB, 0xFFFFFFFF, 0xFFFEF3C7, 0xFFFDE68A, 0xFF352208, 0xFFF59E0B, 0xFFD97706, 0xFFF97316),
+    CglThemePreset("rosewood", "Rosewood", "Warm berry", 0xFF1A1218, 0xFF281B25, 0xFF362532, 0xFF4E3648, 0xFFFCE7F3, 0xFFFDF2F8, 0xFFFFFFFF, 0xFFFCE7F3, 0xFFFBCFE8, 0xFF3B0F2A, 0xFFEC4899, 0xFFDB2777, 0xFFA855F7),
+    CglThemePreset("graphite_min", "Graphite Minimal", "Pure focus", 0xFF141619, 0xFF1F2227, 0xFF2A2E35, 0xFF3B404A, 0xFFE5E7EB, 0xFFF5F5F7, 0xFFFFFFFF, 0xFFECEEF2, 0xFFD6DAE2, 0xFF18181B, 0xFF3B82F6, 0xFF2563EB, 0xFF64748B),
+    CglThemePreset("arctic_paper", "Arctic Paper", "Ultra crisp", 0xFF101920, 0xFF182630, 0xFF213442, 0xFF314B5D, 0xFFE6F4FA, 0xFFF7FAFC, 0xFFFFFFFF, 0xFFEDF2F7, 0xFFCBD5E0, 0xFF1A202C, 0xFF06B6D4, 0xFF0891B2, 0xFF3B82F6),
 )
+
+val CglAccentSwatches: List<Pair<String, Long>> = listOf(
+    "Preset" to 0L,
+    "Violet" to 0xFF8B5CF6,
+    "Blue" to 0xFF3B82F6,
+    "Emerald" to 0xFF10B981,
+    "Amber" to 0xFFF59E0B,
+    "Rose" to 0xFFEC4899,
+    "Cyan" to 0xFF06B6D4,
+    "Coral" to 0xFFF97316,
+    "Indigo" to 0xFF6366F1,
+)
+
+fun resolveCglPalette(
+    presetId: String = "dark_academia",
+    darkTheme: Boolean = true,
+    customAccentHex: Long = 0L,
+): CglPalette {
+    val preset = CglThemePresets.firstOrNull { it.id == presetId } ?: CglThemePresets.first()
+    val customColor = customAccentHex.takeIf { it != 0L }?.let { Color(it) }
+    val primary = customColor ?: Color(if (darkTheme) preset.primaryDark else preset.primaryLight)
+    return if (darkTheme) {
+        val surface = Color(preset.darkSurface)
+        CglPalette(
+            isDark = true,
+            bg = Color(preset.darkBg),
+            surface = surface,
+            surfaceGlass = surface.copy(alpha = 0.88f),
+            surfaceElevated = Color(preset.darkElevated),
+            border = Color(preset.darkBorder),
+            borderHighlight = primary.copy(alpha = 0.40f),
+            primary = primary,
+            secondary = Color(preset.secondary),
+            success = Color(0xFF22C55E),
+            warning = Color(0xFFF59E0B),
+            danger = Color(0xFFEF4444),
+            text = Color(preset.darkText),
+            textMuted = Color(preset.darkText).copy(alpha = 0.68f),
+            textDim = Color(preset.darkText).copy(alpha = 0.46f),
+            onPrimary = Color(0xFFFFFFFF),
+            track = Color(preset.darkBg).copy(alpha = 0.85f),
+        )
+    } else {
+        val surface = Color(preset.lightSurface)
+        CglPalette(
+            isDark = false,
+            bg = Color(preset.lightBg),
+            surface = surface,
+            surfaceGlass = surface.copy(alpha = 0.94f),
+            surfaceElevated = Color(preset.lightElevated),
+            border = Color(preset.lightBorder),
+            borderHighlight = primary.copy(alpha = 0.34f),
+            primary = primary,
+            secondary = Color(preset.secondary),
+            success = Color(0xFF16A34A),
+            warning = Color(0xFFD97706),
+            danger = Color(0xFFDC2626),
+            text = Color(preset.lightText),
+            textMuted = Color(preset.lightText).copy(alpha = 0.70f),
+            textDim = Color(preset.lightText).copy(alpha = 0.50f),
+            onPrimary = Color(0xFFFFFFFF),
+            track = Color(preset.lightBorder),
+        )
+    }
+}
+
+val CglDarkPalette = resolveCglPalette("dark_academia", darkTheme = true)
+val CglLightPalette = resolveCglPalette("dark_academia", darkTheme = false)
 
 val LocalCglPalette = compositionLocalOf { CglDarkPalette }
 
@@ -139,9 +198,11 @@ object CglColors {
 @Composable
 fun CglTheme(
     darkTheme: Boolean = true,
+    presetId: String = "dark_academia",
+    customAccentHex: Long = 0L,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (darkTheme) CglDarkPalette else CglLightPalette
+    val palette = resolveCglPalette(presetId = presetId, darkTheme = darkTheme, customAccentHex = customAccentHex)
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = palette.primary,

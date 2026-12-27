@@ -239,6 +239,8 @@ data class CglPlannerSettings(
     val dailyGkRecallMin: Int = 30,
     val dailyCaMin: Int = 30,
     val dailyFactTarget: Int = 15,
+    val themePresetId: String = "dark_academia",
+    val customAccentHex: Long = 0L, // 0L = use theme preset's default primary accent
 )
 
 data class CglStateSnapshot(

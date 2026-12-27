@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
@@ -68,6 +69,7 @@ fun CglTestsScreen(
     onLaunchCbtMock: (tier: Int) -> Unit,
     onOpenDiagReport: (String) -> Unit,
     onPracticeWrongQids: () -> Unit,
+    onOpenFixes: () -> Unit,
     onAddMockAnalysis: (CglMockAnalysis) -> Unit,
     onDeleteMockAnalysis: (String) -> Unit,
     onImportMockRaw: (String) -> Result<CglMockAnalysis>,
@@ -165,9 +167,10 @@ fun CglTestsScreen(
 
         if (activeTab == 0) {
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CglChip("+ Log Mock", selected = true, accent = CglColors.Secondary, icon = Icons.Rounded.Add, onClick = { showAddMock = true }, modifier = Modifier.weight(1f))
-                    CglChip("Import CSV / JSON", accent = CglColors.Primary, icon = Icons.Rounded.FileUpload, onClick = { showImportDialog = true }, modifier = Modifier.weight(1f))
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CglChip("+ Log Mock", selected = true, accent = CglColors.Secondary, icon = Icons.Rounded.Add, onClick = { showAddMock = true })
+                    CglChip("Fix Mistakes Pack", accent = CglColors.Danger, icon = Icons.Rounded.Build, onClick = onOpenFixes, tag = "tests_fix_mistakes_pack_btn")
+                    CglChip("Import CSV / JSON", accent = CglColors.Primary, icon = Icons.Rounded.FileUpload, onClick = { showImportDialog = true })
                 }
             }
 

@@ -81,6 +81,7 @@ fun SafarHostScreen(
     viewModel: SscTutorViewModel,
     githubRepoSlug: String = "",
     initialRoute: SafarRoute = SafarRoute.HOME,
+    overridePalette: NayaPalette? = null,
     onExitToShell: (() -> Unit)? = null,
     onOpenPdfLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -244,12 +245,13 @@ fun SafarHostScreen(
         popRoute()
     }
 
+    val effectivePalette = overridePalette ?: SafarNayaPalette
     SafarTheme(zoom = zoom) {
-        CompositionLocalProvider(LocalNayaPalette provides SafarNayaPalette) {
+        CompositionLocalProvider(LocalNayaPalette provides effectivePalette) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(SafarColors.Bg),
+                    .background(effectivePalette.bg),
             ) {
                 val bank = state.bank
                 if (state.isLoadingBank || bank == null) {

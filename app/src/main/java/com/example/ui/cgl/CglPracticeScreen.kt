@@ -32,10 +32,13 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +83,10 @@ fun CglPracticeScreen(
     onOpenPdfLibrary: () -> Unit,
     onOpenVocab: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenCustomQuiz: () -> Unit,
+    onOpenWeakHub: () -> Unit,
+    onOpenRevisionNotes: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var mainTab by remember { mutableIntStateOf(0) } // 0 = Existing Question Bank, 1 = Planner Syllabus
@@ -149,6 +156,10 @@ fun CglPracticeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CglChip("Full Map", selected = true, accent = CglColors.Success, icon = Icons.Rounded.Quiz, onClick = onOpenSafarQuiz, tag = "open_safar_quiz_btn")
+                CglChip("Search", accent = CglColors.Primary, icon = Icons.Rounded.Search, onClick = onOpenSearch, tag = "open_search_btn")
+                CglChip("Custom Quiz", accent = CglColors.Secondary, icon = Icons.Rounded.Tune, onClick = onOpenCustomQuiz, tag = "open_custom_quiz_btn")
+                CglChip("Weak Hub", accent = CglColors.Warning, icon = Icons.Rounded.WarningAmber, onClick = onOpenWeakHub, tag = "open_weak_hub_btn")
+                CglChip("Notes", accent = CglColors.Primary, icon = Icons.Rounded.MenuBook, onClick = onOpenRevisionNotes, tag = "open_revision_notes_btn")
                 CglChip("Mind Map", accent = CglColors.Secondary, icon = Icons.Rounded.Hub, onClick = onOpenMindMap, tag = "open_mindmap_btn")
                 CglChip("Revision", accent = CglColors.Primary, icon = Icons.Rounded.MenuBook, onClick = onOpenVocab)
                 CglChip("AI Tutor", accent = CglColors.Warning, icon = Icons.Rounded.AutoAwesome, onClick = onOpenAiTutor)

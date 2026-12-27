@@ -16,11 +16,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
@@ -62,6 +66,10 @@ fun CglProfileScreen(
     onOpenBacklog: () -> Unit,
     onOpenAchievements: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenThemeStudio: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSavedMistakes: () -> Unit,
+    onOpenMoreHub: () -> Unit,
     onOpenPdfLibrary: () -> Unit,
     onOpenCloudSyncSettings: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -101,7 +109,11 @@ fun CglProfileScreen(
         item {
             CglSectionHeader("Study Hubs")
         }
+        item { ProfileNavCard("Theme Studio (10 Themes)", "Presets, Dark/Light & custom accent colors", Icons.Rounded.Palette, CglColors.Primary, onOpenThemeStudio) }
         item { ProfileNavCard("Subject Analytics", "Charts, weak topics & accuracy", Icons.Rounded.BarChart, CglColors.Secondary, onOpenAnalytics) }
+        item { ProfileNavCard("Question Search", "Search entire preserved question bank", Icons.Rounded.Search, CglColors.Primary, onOpenSearch) }
+        item { ProfileNavCard("Saved & Mistakes", "Bookmarked questions & past errors", Icons.Rounded.Bookmark, CglColors.Warning, onOpenSavedMistakes) }
+        item { ProfileNavCard("Full Progress & More Hub", "Legacy tools, stats, map & study plan", Icons.Rounded.Dashboard, CglColors.Secondary, onOpenMoreHub) }
         item { ProfileNavCard("Focus Timer", "Pomodoro, Stopwatch & history", Icons.Rounded.Timer, CglColors.Primary, onOpenTimer) }
         item { ProfileNavCard("Revision Center", "Wrong, Bookmarks & 1/3/7/15/30d SRS", Icons.Rounded.MenuBook, CglColors.Success, onOpenVocab) }
         item { ProfileNavCard("Backlog Manager", "${state.pendingBacklog.size} pending tasks carried forward", Icons.Rounded.History, CglColors.Danger, onOpenBacklog) }
@@ -122,7 +134,7 @@ fun CglProfileScreen(
         item {
             CglGlassCard(contentPadding = 14.dp) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dark Academia Theme", color = CglColors.Text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Dark Mode", color = CglColors.Text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     Switch(checked = state.settings.isDarkTheme, onCheckedChange = { onToggleTheme() })
                 }
             }
@@ -153,6 +165,7 @@ private fun ProfileNavCard(
 fun CglSettingsScreen(
     settings: CglPlannerSettings,
     onUpdateSettings: (CglPlannerSettings) -> Unit,
+    onOpenThemeStudio: () -> Unit,
     onExportBackup: () -> String,
     onImportBackup: (String) -> Result<Unit>,
     onBack: () -> Unit,
@@ -211,9 +224,17 @@ fun CglSettingsScreen(
                 Text("Daily Study Target: ${"%.1f".format(dailyHours)} hours", color = CglColors.Text, fontSize = 13.sp)
                 Slider(value = dailyHours, onValueChange = { dailyHours = it }, valueRange = 2f..12f, steps = 19)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dark Academia Theme", color = CglColors.Text, fontSize = 14.sp)
+                    Text("Dark Mode", color = CglColors.Text, fontSize = 14.sp)
                     Switch(checked = settings.isDarkTheme, onCheckedChange = { onUpdateSettings(settings.copy(isDarkTheme = it)) })
                 }
+                val activePresetName = CglThemePresets.firstOrNull { it.id == settings.themePresetId }?.name ?: "Dark Academia"
+                CglChip(
+                    label = "Theme Studio · $activePresetName",
+                    selected = true,
+                    accent = CglColors.Secondary,
+                    icon = Icons.Rounded.Palette,
+                    onClick = onOpenThemeStudio,
+                )
                 CglChip("Save Profile & Targets", selected = true, onClick = {
                     onUpdateSettings(settings.copy(userName = name.ifBlank { "Aspirant" }, examDateIso = examDate.trim(), dailyStudyHours = dailyHours))
                     feedback = "Profile & targets saved."

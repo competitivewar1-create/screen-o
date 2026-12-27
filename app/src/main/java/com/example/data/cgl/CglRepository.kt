@@ -629,6 +629,8 @@ class CglRepository private constructor(context: Context) {
             put("dailyGkRecallMin", st.dailyGkRecallMin)
             put("dailyCaMin", st.dailyCaMin)
             put("dailyFactTarget", st.dailyFactTarget)
+            put("themePresetId", st.themePresetId)
+            put("customAccentHex", st.customAccentHex)
             put("subjectPriorities", JSONObject().apply {
                 st.subjectPriorities.forEach { (k, v) -> put(k.id, v) }
             })
@@ -744,6 +746,8 @@ class CglRepository private constructor(context: Context) {
             dailyGkRecallMin = stObj.optInt("dailyGkRecallMin", stObj.optInt("dailyMathsRecallMin", 30)),
             dailyCaMin = stObj.optInt("dailyCaMin", 30),
             dailyFactTarget = stObj.optInt("dailyFactTarget", stObj.optInt("dailyVocabTarget", 15)),
+            themePresetId = stObj.optString("themePresetId", "dark_academia").ifBlank { "dark_academia" },
+            customAccentHex = stObj.optLong("customAccentHex", 0L),
         ) else CglPlannerSettings()
 
         val tObj = o.optJSONObject("activeTimer")

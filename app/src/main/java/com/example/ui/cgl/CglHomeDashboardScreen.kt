@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -85,6 +86,7 @@ fun CglHomeDashboardScreen(
     onOpenSafarQuiz: () -> Unit,
     onOpenMindMap: () -> Unit,
     onOpenAiTutor: () -> Unit,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val today = remember { cglTodayIso() }
@@ -269,6 +271,7 @@ fun CglHomeDashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 QuickActionCard("Focus Timer", Icons.Rounded.Timer, CglColors.Primary, onOpenTimer)
+                QuickActionCard("Search Qs", Icons.Rounded.Search, CglColors.Secondary, onOpenSearch)
                 QuickActionCard("GK Quiz", Icons.Rounded.Quiz, CglColors.Success, onOpenSafarQuiz)
                 QuickActionCard("Mind Map", Icons.Rounded.Hub, CglColors.Secondary, onOpenMindMap)
                 QuickActionCard("AI Tutor", Icons.Rounded.AutoAwesome, CglColors.Warning, onOpenAiTutor)
