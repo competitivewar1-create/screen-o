@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.ssc.ActiveQuizSession
 import com.example.data.ssc.AiExplainCard
 import com.example.data.ssc.AiGeneratedMcq
+import com.example.data.ssc.AuditedQuestionResult
 import com.example.data.ssc.QuizSessionItem
 import kotlin.math.roundToInt
 
@@ -71,6 +72,9 @@ fun SafarQuizScreen(
     isNtpcUpgrading: Boolean = false,
     ntpcUpgradeError: String? = null,
     isNtpcSaved: Boolean = false,
+    auditResult: AuditedQuestionResult? = null,
+    isAuditing: Boolean = false,
+    auditError: String? = null,
     onBackToMap: () -> Unit,
     onToggleBookmark: (String) -> Unit,
     onToggleLang: () -> Unit,
@@ -80,6 +84,7 @@ fun SafarQuizScreen(
     onUpgradeNtpc: (QuizSessionItem) -> Unit = {},
     onSaveNtpcMcq: (QuizSessionItem, AiGeneratedMcq) -> Unit = { _, _ -> },
     onAskTutorFollowUp: (QuizSessionItem, Int?) -> Unit = { _, _ -> },
+    onAuditQuestion: (QuizSessionItem) -> Unit = {},
     onPrev: () -> Unit = {},
     onSkipOrNext: (() -> Unit)? = null,
     onNext: () -> Unit,
@@ -435,6 +440,16 @@ fun SafarQuizScreen(
                                 onClick = { onAskTutorFollowUp(item, session.selectedOrigIdx) },
                                 tag = "safar_quiz_doubt_btn",
                             )
+                            SafarToolPill(
+                                label = when {
+                                    isAuditing -> "⏳ Auditing…"
+                                    auditResult != null -> "🛡️ Verified"
+                                    else -> "🛡️ Audit"
+                                },
+                                highlight = auditResult != null,
+                                onClick = { if (!isAuditing) onAuditQuestion(item) },
+                                tag = "safar_quiz_audit_btn",
+                            )
                             if (aiCard != null && !isAiLoading) {
                                 SafarToolPill(
                                     label = "↻",
@@ -442,6 +457,58 @@ fun SafarQuizScreen(
                                     tag = "safar_quiz_ai_refresh",
                                 )
                             }
+                        }
+
+                        if (auditResult != null) {
+                            val badgeCol = when (auditResult.verdict) {
+                                "fixed_error" -> SafarColors.BadOutline
+                                "verified" -> SafarColors.Mint
+                                else -> SafarColors.Gold
+                            }
+                            val badgeTitle = when (auditResult.verdict) {
+                                "fixed_error" -> "🛠 Specialist Fixed Error"
+                                "verified" -> "✅ Specialist Verified"
+                                else -> "✨ Specialist Upgraded"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = badgeCol.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, badgeCol.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "$badgeTitle · ${auditResult.issueSummary}",
+                                        color = badgeCol,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (auditResult.memoryTrick.isNotBlank()) {
+                                        Text(
+                                            text = "💡 ${auditResult.memoryTrick}",
+                                            color = SafarColors.Ink,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                    if (auditResult.examTrap.isNotBlank()) {
+                                        Text(
+                                            text = "⚠ ${auditResult.examTrap}",
+                                            color = SafarColors.BadOutline,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (!auditError.isNullOrBlank()) {
+                            Text(
+                                text = auditError,
+                                color = SafarColors.BadOutline,
+                                fontSize = 12.sp,
+                            )
                         }
 
                         if (isAiLoading) {

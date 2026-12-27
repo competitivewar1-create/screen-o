@@ -474,6 +474,9 @@ fun SafarHostScreen(
                                 isNtpcUpgrading = item != null && item.id in state.ntpcUpgradingIds,
                                 ntpcUpgradeError = item?.let { state.ntpcUpgradeErrors[it.id] },
                                 isNtpcSaved = item != null && viewModel.isAiMcqSavedInQuiz(item.id, ntpcMcq),
+                                auditResult = item?.let { state.auditedQuestions[it.id] },
+                                isAuditing = item != null && item.id in state.auditingQuestionIds,
+                                auditError = item?.let { state.auditErrors[it.id] },
                                 onBackToMap = {
                                     viewModel.exitQuiz()
                                     popRoute()
@@ -497,6 +500,7 @@ fun SafarHostScreen(
                                     viewModel.askTutorAboutQuestion(qi, chosenOrig)
                                     pushRoute(SafarRoute.AI_TUTOR)
                                 },
+                                onAuditQuestion = { qi -> viewModel.auditQuizItemById(qi.id) },
                                 onPrev = viewModel::prevQuizQuestion,
                                 onSkipOrNext = {
                                     if (aq.answered) viewModel.nextQuizQuestion() else viewModel.skipQuizQuestion()
@@ -569,6 +573,9 @@ fun SafarHostScreen(
                             SafarFeatureTile("Mind Map", "सभी विषय · फ़ैक्ट्स व Extra Qs", "feat_mindmap") {
                                 mindMapInitialWorldId = null
                                 pushRoute(SafarRoute.MIND_MAP)
+                            },
+                            SafarFeatureTile("GK Audit", "${state.auditedQuestions.size} AI Audited · क्वालिटी चेक", "feat_audit") {
+                                pushRoute(SafarRoute.AUDIT)
                             },
                             SafarFeatureTile("Web App ↗", "Chrome / ब्राउज़र में खोलें", "feat_webapp") {
                                 openWebAppExternally()
@@ -737,6 +744,28 @@ fun SafarHostScreen(
                     SafarRoute.AI_TUTOR -> SafarSubWrapper("AI Tutor", { popRoute() }) {
                         NayaAiTutorScreen(state = state, viewModel = viewModel)
                     }
+                    SafarRoute.AUDIT -> SafarAuditScreen(
+                        bank = bank,
+                        auditedQuestions = state.auditedQuestions,
+                        auditingQuestionIds = state.auditingQuestionIds,
+                        auditErrors = state.auditErrors,
+                        isBatchAuditing = state.isBatchAuditing,
+                        batchAuditDone = state.batchAuditDone,
+                        batchAuditTotal = state.batchAuditTotal,
+                        onAuditSingle = viewModel::auditQuestion,
+                        onRunBatchAudit = viewModel::runBatchAudit,
+                        onCancelBatch = viewModel::cancelBatchAudit,
+                        onPracticeAudited = { si ->
+                            viewModel.launchAuditedQuiz(si)
+                            pushRoute(SafarRoute.QUIZ)
+                        },
+                        onPracticeFlagged = { title, qs ->
+                            activeLevel = null
+                            viewModel.startFilteredQuiz(title = title, questions = qs, limit = qs.size)
+                            pushRoute(SafarRoute.QUIZ)
+                        },
+                        onBack = { popRoute() },
+                    )
                 }
 
                 // Floating translucent bottom pill nav on non-quiz / non-exam screens

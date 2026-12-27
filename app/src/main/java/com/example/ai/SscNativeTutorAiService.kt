@@ -13,6 +13,7 @@ import com.example.data.ssc.AiMindMapTree
 import com.example.data.ssc.AiOptionBreakdown
 import com.example.data.ssc.AiPlanBlock
 import com.example.data.ssc.AiTutorPlan
+import com.example.data.ssc.AuditedQuestionResult
 import com.example.data.ssc.Diag100PriorityItem
 import com.example.data.ssc.Diag100Report
 import com.example.data.ssc.Diag100Rx
@@ -255,6 +256,24 @@ class SscNativeTutorAiService(
         )
     )
 
+    private val questionAuditSchema = Schema.obj(
+        properties = mapOf(
+            "verdict" to Schema.enumeration(
+                listOf("verified", "upgraded", "fixed_error"),
+                description = "verified if factually accurate & crisp; upgraded if accurate but prompt/options/explanation needed polish; fixed_error if answer key/date/fact had an error"
+            ),
+            "issueSummary" to Schema.string(description = "1-line Hindi/Hinglish diagnosis of what was checked or fixed"),
+            "upgradedPrompt" to Schema.string(description = "Exam-grade RRB NTPC 2026 bilingual-friendly question prompt (convert short fragments into full crisp questions)"),
+            "upgradedOptions" to Schema.array(items = Schema.string(), description = "Exactly 4 close, realistic options where index 0 MUST be the verified correct answer"),
+            "explanation" to Schema.string(description = "Teacher-grade explanation: core concept, why correct option is right, and why the other 3 options are wrong"),
+            "memoryTrick" to Schema.string(description = "Short memorable Hindi/Hinglish mnemonic or recall hook"),
+            "examTrap" to Schema.string(description = "Common NTPC/SSC confusion or negative-marking trap to watch out for"),
+            "extraFacts" to Schema.array(items = Schema.string(), description = "2 to 4 verified high-yield related exam facts"),
+            "level" to Schema.enumeration(listOf("easy", "mod", "hard")),
+            "teacherNote" to Schema.string(description = "1-line revision advice from an NTPC GK subject specialist")
+        )
+    )
+
     private fun makeModels(schema: Schema, maxTokens: Int): Pair<GenerativeModel, GenerativeModel> {
         val primary = Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
@@ -277,6 +296,7 @@ class SscNativeTutorAiService(
     private val chapModels by lazy { makeModels(chapLabSchema, 4096) }
     private val aiMindMapModels by lazy { makeModels(aiMindMapSchema, 6144) }
     private val ntpcUpgradeModels by lazy { makeModels(singleNtpcMcqSchema, 2048) }
+    private val auditModels by lazy { makeModels(questionAuditSchema, 4096) }
     private val fastTranslateModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
@@ -761,6 +781,75 @@ class SscNativeTutorAiService(
             branches = branches,
             mcqs = mcqs,
             ts = System.currentTimeMillis(),
+        )
+    }
+
+    /**
+     * Acts as a strict RRB NTPC GK Subject Specialist & Teacher: verifies factual accuracy,
+     * checks answer key, upgrades short/fragment prompts into exam-grade bilingual MCQs,
+     * strengthens distractors, writes complete option-aware explanation, memory trick,
+     * exam trap, and related high-yield revision facts.
+     */
+    suspend fun auditAndUpgradeQuestion(
+        qid: String,
+        subjectIndex: Int,
+        chapterIndex: Int,
+        subjectName: String,
+        sectionLabel: String,
+        prompt: String,
+        options: List<String>,
+        explanation: String,
+        lang: String,
+    ): AuditedQuestionResult {
+        val langGuide = when (lang) {
+            "en" -> "Write primarily in crisp English (keep Hindi terms in brackets if helpful)."
+            "bi" -> "Write in crisp bilingual Hindi + English."
+            else -> "Write primarily in clear simple Hindi/Hinglish (keep standard English technical terms, articles, units, formulas accurate)."
+        }
+        val req = buildString {
+            appendLine("AUDIT & PERFECT this RRB NTPC GK/CA/Computer MCQ as a senior Subject Specialist & Teacher:")
+            appendLine("Subject: $subjectName | Section: $sectionLabel")
+            appendLine("Current Prompt: $prompt")
+            appendLine("Current Options (index 0 is claimed CORRECT): ${options.mapIndexed { i, o -> "[$i] $o" }.joinToString(" | ")}")
+            appendLine("Current Explanation: ${explanation.ifBlank { "(MISSING)" }}")
+            appendLine()
+            appendLine("Strict Specialist Checklist:")
+            appendLine("1. Verify factual correctness (dates, Articles, Amendments, formulas, units, SI, geography extremes, current facts 2025-2026). If index 0 is WRONG or outdated, mark verdict='fixed_error' and put the TRUE answer at index 0.")
+            appendLine("2. If the prompt is a short fragment (like 'RBC का आकार' or 'सबसे प्राचीन वेद'), mark verdict='upgraded' and rewrite it as a complete, crystal-clear exam question.")
+            appendLine("3. Provide EXACTLY 4 realistic, non-duplicate, balanced options (no 'All of the above' laziness unless genuinely tested).")
+            appendLine("4. Write a teacher-grade explanation covering why option[0] is right AND briefly eliminating the other 3 options.")
+            appendLine("5. Add a sharp memoryTrick, real examTrap warning, 2-4 verified extraFacts, and a 1-line teacherNote.")
+            appendLine(langGuide)
+        }
+        val obj = streamJson(auditModels, req)
+        val rawVerdict = obj.optString("verdict", "upgraded").trim()
+        val verdict = if (rawVerdict in setOf("verified", "upgraded", "fixed_error")) rawVerdict else "upgraded"
+        val upArr = obj.optJSONArray("upgradedOptions") ?: JSONArray()
+        val parsedOpts = (0 until upArr.length())
+            .mapNotNull { upArr.optString(it).trim().takeIf(String::isNotEmpty) }
+            .distinct()
+        val finalOpts = if (parsedOpts.size >= 4) parsedOpts.take(4) else options.ifEmpty { parsedOpts }
+        val efArr = obj.optJSONArray("extraFacts") ?: JSONArray()
+        val extraFacts = (0 until efArr.length())
+            .mapNotNull { efArr.optString(it).trim().takeIf(String::isNotEmpty) }
+            .take(5)
+        val rawLvl = obj.optString("level", "mod").trim().lowercase()
+        val level = if (rawLvl in setOf("easy", "mod", "hard")) rawLvl else "mod"
+        return AuditedQuestionResult(
+            qid = qid,
+            subjectIndex = subjectIndex,
+            chapterIndex = chapterIndex,
+            verdict = verdict,
+            issueSummary = obj.optString("issueSummary").trim().ifBlank { "NTPC विशेषज्ञ द्वारा जाँचा गया" },
+            upgradedPrompt = obj.optString("upgradedPrompt").trim().ifBlank { prompt },
+            upgradedOptions = finalOpts,
+            explanation = obj.optString("explanation").trim().ifBlank { explanation },
+            memoryTrick = obj.optString("memoryTrick").trim(),
+            examTrap = obj.optString("examTrap").trim(),
+            extraFacts = extraFacts,
+            level = level,
+            teacherNote = obj.optString("teacherNote").trim(),
+            auditedAt = System.currentTimeMillis(),
         )
     }
 }

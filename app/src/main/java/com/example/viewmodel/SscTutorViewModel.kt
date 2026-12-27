@@ -17,6 +17,7 @@ import com.example.data.ssc.AiGeneratedMcq
 import com.example.data.ssc.AiMindMapBranch
 import com.example.data.ssc.AiMindMapSubNode
 import com.example.data.ssc.AiMindMapTree
+import com.example.data.ssc.AuditedQuestionResult
 import com.example.data.ssc.CustomQuizConfig
 import com.example.data.ssc.DayActivityPoint
 import com.example.data.ssc.Diag100Report
@@ -110,6 +111,13 @@ data class SscTutorUiState(
     val isGeneratingMindMapKey: String? = null,
     val aiMindMapError: String? = null,
     val isGeneratingRescue: Boolean = false,
+    // NTPC GK Subject Specialist Question Audit & Upgrade
+    val auditedQuestions: Map<String, AuditedQuestionResult> = emptyMap(),
+    val auditingQuestionIds: Set<String> = emptySet(),
+    val auditErrors: Map<String, String> = emptyMap(),
+    val isBatchAuditing: Boolean = false,
+    val batchAuditDone: Int = 0,
+    val batchAuditTotal: Int = 0,
 )
 
 class SscTutorViewModel(application: Application) : AndroidViewModel(application) {
@@ -127,16 +135,19 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private var autoAdvanceJob: Job? = null
     private var statsJob: Job? = null
     private var searchJob: Job? = null
+    private var batchAuditJob: Job? = null
     private var lastLoadedAtMs: Long = 0L
     private var quizQuestionStartedAtMs: Long = 0L
 
     private val uiPrefs = application.getSharedPreferences("ssc_ui_prefs", android.content.Context.MODE_PRIVATE)
     private val mindMapPrefs = application.getSharedPreferences("ssc_ai_mindmaps", android.content.Context.MODE_PRIVATE)
+    private val auditPrefs = application.getSharedPreferences("ssc_audited_questions", android.content.Context.MODE_PRIVATE)
 
     init {
         val savedLang = uiPrefs.getString("ui_lang", "hi")?.takeIf { it in setOf("hi", "en", "bi") } ?: "hi"
         val cachedMaps = loadCachedAiMindMaps()
-        _uiState.update { it.copy(lang = savedLang, aiMindMaps = cachedMaps) }
+        val cachedAudits = loadCachedAuditedQuestions()
+        _uiState.update { it.copy(lang = savedLang, aiMindMaps = cachedMaps, auditedQuestions = cachedAudits) }
         loadInitialData()
     }
 
@@ -1199,23 +1210,48 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     // ---- Quiz Builders & Runner ----
 
     private fun toQuizItem(rawQ: SscQuestion): QuizSessionItem {
+        val audit = _uiState.value.auditedQuestions[rawQ.id]
         val q = getDisplayQuestion(rawQ)
-        val order = q.options.indices.shuffled(Random(System.nanoTime() xor q.id.hashCode().toLong()))
+        val useOpts = if (audit != null && audit.upgradedOptions.size >= 4) audit.upgradedOptions else q.options
+        val usePrompt = if (audit != null && audit.upgradedPrompt.isNotBlank()) audit.upgradedPrompt else q.prompt
+        val useExp = if (audit != null && audit.explanation.isNotBlank()) audit.explanation else q.explanation
+        val useDetail = if (audit != null) {
+            buildString {
+                if (audit.explanation.isNotBlank()) append(audit.explanation)
+                if (audit.memoryTrick.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append("💡 Trick: ").append(audit.memoryTrick)
+                }
+                if (audit.examTrap.isNotBlank()) {
+                    if (isNotEmpty()) append("\n")
+                    append("⚠ Trap: ").append(audit.examTrap)
+                }
+                if (audit.teacherNote.isNotBlank()) {
+                    if (isNotEmpty()) append("\n")
+                    append("🎓 Specialist: ").append(audit.teacherNote)
+                }
+            }.ifBlank { q.detail }
+        } else q.detail
+        val useExtra = if (audit != null && audit.extraFacts.isNotEmpty()) {
+            audit.extraFacts.joinToString(" • ")
+        } else q.extra
+        val useLevel = audit?.level?.takeIf { it in setOf("easy", "mod", "hard") } ?: q.level
+        val order = useOpts.indices.shuffled(Random(System.nanoTime() xor q.id.hashCode().toLong()))
         return QuizSessionItem(
             id = q.id,
             si = q.subjectIndex,
             gi = q.chapterIndex,
             isComp = q.isComp,
             sectionLabel = q.sectionLabel,
-            prompt = q.prompt,
-            options = q.options,
+            prompt = usePrompt,
+            options = useOpts,
             shuffledOrder = order,
-            explanation = q.explanation,
-            detail = q.detail,
-            extra = q.extra,
+            explanation = useExp,
+            detail = useDetail,
+            extra = useExtra,
             pageLabel = "",
             refLabel = "",
-            level = q.level,
+            level = useLevel,
             currentLink = q.currentLink,
         )
     }
@@ -2297,7 +2333,228 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // ---- NTPC GK Subject Specialist Question Audit & Upgrade ----
+
+    fun auditQuestion(rawQ: SscQuestion) {
+        if (rawQ.id in _uiState.value.auditingQuestionIds) return
+        val bank = _uiState.value.bank ?: return
+        val subjName = bank.subjects.getOrNull(rawQ.subjectIndex)?.name ?: "General Knowledge"
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    auditingQuestionIds = it.auditingQuestionIds + rawQ.id,
+                    auditErrors = it.auditErrors - rawQ.id,
+                )
+            }
+            try {
+                val res = aiService.auditAndUpgradeQuestion(
+                    qid = rawQ.id,
+                    subjectIndex = rawQ.subjectIndex,
+                    chapterIndex = rawQ.chapterIndex,
+                    subjectName = subjName,
+                    sectionLabel = rawQ.sectionLabel,
+                    prompt = rawQ.prompt,
+                    options = rawQ.options,
+                    explanation = rawQ.explanation,
+                    lang = _uiState.value.lang,
+                )
+                persistAuditedQuestion(res)
+                _uiState.update { st ->
+                    val updatedQuiz = st.activeQuiz?.let { aq ->
+                        val updatedItems = aq.items.map { item ->
+                            if (item.id == rawQ.id && res.upgradedOptions.size >= 4) {
+                                item.copy(
+                                    prompt = res.upgradedPrompt.ifBlank { item.prompt },
+                                    options = res.upgradedOptions,
+                                    explanation = res.explanation.ifBlank { item.explanation },
+                                    extra = res.extraFacts.joinToString(" • ").ifBlank { item.extra },
+                                    level = res.level,
+                                )
+                            } else item
+                        }
+                        aq.copy(items = updatedItems)
+                    }
+                    st.copy(
+                        auditedQuestions = st.auditedQuestions + (rawQ.id to res),
+                        auditingQuestionIds = st.auditingQuestionIds - rawQ.id,
+                        activeQuiz = updatedQuiz,
+                        statusBanner = when (res.verdict) {
+                            "fixed_error" -> "🛠 Error fixed: ${res.issueSummary.take(60)}"
+                            "upgraded" -> "✨ Question upgraded: ${res.issueSummary.take(60)}"
+                            else -> "✅ Specialist verified!"
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        auditingQuestionIds = it.auditingQuestionIds - rawQ.id,
+                        auditErrors = it.auditErrors + (rawQ.id to (e.localizedMessage ?: "Audit fail. Retry karein.")),
+                    )
+                }
+            }
+        }
+    }
+
+    fun auditQuizItemById(qid: String) {
+        val rawQ = _uiState.value.bank?.byId?.get(qid) ?: return
+        auditQuestion(rawQ)
+    }
+
+    fun runBatchAudit(questions: List<SscQuestion>, limit: Int = 5) {
+        if (_uiState.value.isBatchAuditing || questions.isEmpty()) return
+        val bank = _uiState.value.bank ?: return
+        val batch = questions.filter { it.id !in _uiState.value.auditedQuestions }.take(limit)
+        if (batch.isEmpty()) return
+        batchAuditJob?.cancel()
+        batchAuditJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBatchAuditing = true,
+                    batchAuditDone = 0,
+                    batchAuditTotal = batch.size,
+                )
+            }
+            var done = 0
+            for (q in batch) {
+                val subjName = bank.subjects.getOrNull(q.subjectIndex)?.name ?: "General Knowledge"
+                _uiState.update {
+                    it.copy(
+                        auditingQuestionIds = it.auditingQuestionIds + q.id,
+                        auditErrors = it.auditErrors - q.id,
+                    )
+                }
+                try {
+                    val res = aiService.auditAndUpgradeQuestion(
+                        qid = q.id,
+                        subjectIndex = q.subjectIndex,
+                        chapterIndex = q.chapterIndex,
+                        subjectName = subjName,
+                        sectionLabel = q.sectionLabel,
+                        prompt = q.prompt,
+                        options = q.options,
+                        explanation = q.explanation,
+                        lang = _uiState.value.lang,
+                    )
+                    persistAuditedQuestion(res)
+                    done += 1
+                    _uiState.update {
+                        it.copy(
+                            auditedQuestions = it.auditedQuestions + (q.id to res),
+                            auditingQuestionIds = it.auditingQuestionIds - q.id,
+                            batchAuditDone = done,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    _uiState.update { it.copy(auditingQuestionIds = it.auditingQuestionIds - q.id) }
+                    throw e
+                } catch (e: Exception) {
+                    done += 1
+                    _uiState.update {
+                        it.copy(
+                            auditingQuestionIds = it.auditingQuestionIds - q.id,
+                            auditErrors = it.auditErrors + (q.id to (e.localizedMessage ?: "Audit failed")),
+                            batchAuditDone = done,
+                        )
+                    }
+                }
+            }
+            _uiState.update {
+                it.copy(
+                    isBatchAuditing = false,
+                    statusBanner = "🛡️ Batch Audit complete ($done/${batch.size})",
+                )
+            }
+        }
+    }
+
+    fun cancelBatchAudit() {
+        batchAuditJob?.cancel()
+        batchAuditJob = null
+        _uiState.update {
+            it.copy(
+                isBatchAuditing = false,
+                auditingQuestionIds = emptySet(),
+            )
+        }
+    }
+
+    fun clearAuditError(qid: String) {
+        _uiState.update { it.copy(auditErrors = it.auditErrors - qid) }
+    }
+
+    fun launchAuditedQuiz(subjectIndex: Int? = null, title: String = "🛡️ Specialist Audited Qs") {
+        val bank = _uiState.value.bank ?: return
+        val ids = _uiState.value.auditedQuestions.values
+            .filter { subjectIndex == null || it.subjectIndex == subjectIndex }
+            .sortedByDescending { it.auditedAt }
+            .map { it.qid }
+        val qs = ids.mapNotNull { bank.byId[it] }
+        if (qs.isEmpty()) return
+        launchQuizSession(
+            title = "$title (${qs.size})",
+            items = qs.shuffled().take(25).map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+    }
+
+    private fun persistAuditedQuestion(res: AuditedQuestionResult) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val obj = JSONObject().apply {
+                put("qid", res.qid)
+                put("si", res.subjectIndex)
+                put("gi", res.chapterIndex)
+                put("verdict", res.verdict)
+                put("issueSummary", res.issueSummary)
+                put("upgradedPrompt", res.upgradedPrompt)
+                put("upgradedOptions", JSONArray(res.upgradedOptions))
+                put("explanation", res.explanation)
+                put("memoryTrick", res.memoryTrick)
+                put("examTrap", res.examTrap)
+                put("extraFacts", JSONArray(res.extraFacts))
+                put("level", res.level)
+                put("teacherNote", res.teacherNote)
+                put("auditedAt", res.auditedAt)
+            }
+            auditPrefs.edit().putString(res.qid, obj.toString()).apply()
+        }
+    }
+
+    private fun loadCachedAuditedQuestions(): Map<String, AuditedQuestionResult> {
+        val out = HashMap<String, AuditedQuestionResult>()
+        auditPrefs.all.forEach { (k, v) ->
+            val raw = v as? String ?: return@forEach
+            runCatching {
+                val obj = JSONObject(raw)
+                val optsArr = obj.optJSONArray("upgradedOptions") ?: JSONArray()
+                val opts = (0 until optsArr.length()).map { optsArr.optString(it) }.filter { it.isNotBlank() }
+                val efArr = obj.optJSONArray("extraFacts") ?: JSONArray()
+                val ef = (0 until efArr.length()).map { efArr.optString(it) }.filter { it.isNotBlank() }
+                out[k] = AuditedQuestionResult(
+                    qid = obj.optString("qid", k),
+                    subjectIndex = obj.optInt("si", 0),
+                    chapterIndex = obj.optInt("gi", 0),
+                    verdict = obj.optString("verdict", "upgraded"),
+                    issueSummary = obj.optString("issueSummary"),
+                    upgradedPrompt = obj.optString("upgradedPrompt"),
+                    upgradedOptions = opts,
+                    explanation = obj.optString("explanation"),
+                    memoryTrick = obj.optString("memoryTrick"),
+                    examTrap = obj.optString("examTrap"),
+                    extraFacts = ef,
+                    level = obj.optString("level", "mod"),
+                    teacherNote = obj.optString("teacherNote"),
+                    auditedAt = obj.optLong("auditedAt", 0L),
+                )
+            }
+        }
+        return out
+    }
+
     override fun onCleared() {
+        batchAuditJob?.cancel()
         stopDiagTimer()
         super.onCleared()
     }

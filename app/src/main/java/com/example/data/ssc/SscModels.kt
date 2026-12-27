@@ -544,3 +544,20 @@ data class ReaderPrefs(
     val selectedTopicName: String = "", // "" = All topics inside chapter
     val studyMode: String = "guided", // "guided" | "notes" | "oneliner" | "practice"
 )
+
+data class AuditedQuestionResult(
+    val qid: String,
+    val subjectIndex: Int,
+    val chapterIndex: Int,
+    val verdict: String, // "verified" | "upgraded" | "fixed_error"
+    val issueSummary: String,
+    val upgradedPrompt: String,
+    val upgradedOptions: List<String>, // index 0 = correct answer
+    val explanation: String,
+    val memoryTrick: String = "",
+    val examTrap: String = "",
+    val extraFacts: List<String> = emptyList(),
+    val level: String = "mod",
+    val teacherNote: String = "",
+    val auditedAt: Long = System.currentTimeMillis(),
+)
