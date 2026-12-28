@@ -503,16 +503,9 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(aiTutorTab = tab.coerceIn(0, 3), aiGlobalError = null) }
     }
 
-    fun toggleLanguage() {
-        var nextLang = "hi"
-        _uiState.update {
-            nextLang = when (it.lang) {
-                "hi" -> "en"
-                "en" -> "bi"
-                else -> "hi"
-            }
-            it.copy(lang = nextLang)
-        }
+    fun setLanguage(code: String) {
+        val nextLang = if (code == "en" || code == "bi") code else "hi"
+        _uiState.update { it.copy(lang = nextLang) }
         uiPrefs.edit().putString("ui_lang", nextLang).apply()
         viewModelScope.launch {
             runCatching { progressStore.setPreferredLanguage(nextLang) }
@@ -532,6 +525,15 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             }
             _uiState.update { if (it.lang == nextLang) it.copy(coachBrief = brief) else it }
         }
+    }
+
+    fun toggleLanguage() {
+        val nextLang = when (_uiState.value.lang) {
+            "hi" -> "en"
+            "en" -> "bi"
+            else -> "hi"
+        }
+        setLanguage(nextLang)
     }
 
     fun dismissBanner() {

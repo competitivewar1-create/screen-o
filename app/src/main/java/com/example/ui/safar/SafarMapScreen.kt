@@ -81,11 +81,9 @@ fun SafarMapScreen(
     world: SafarWorld,
     starsMap: Map<String, Int>,
     streakDays: Int,
-    askFilterEnabled: Boolean = true,
-    onToggleAskFilter: () -> Unit = {},
     onBack: () -> Unit,
     onSelectLevel: (SafarLevel) -> Unit,
-    onStartSubjectTest: (limit: Int) -> Unit,
+    onStartSubjectTest: () -> Unit,
     onOpenMindMap: () -> Unit = {},
     onPrevWorld: (() -> Unit)? = null,
     onNextWorld: (() -> Unit)? = null,
@@ -102,7 +100,6 @@ fun SafarMapScreen(
         if (found >= 0) found else world.levels.lastIndex.coerceAtLeast(0)
     }
 
-    var showTestSizePicker by remember { mutableStateOf(false) }
 
     val (rows, totalHeightDp, dividerOffsets) = remember(world, starsMap, firstIncompleteIdx) {
         val out = ArrayList<MapRow>(world.levels.size + 12)
@@ -162,14 +159,6 @@ fun SafarMapScreen(
             title = world.title,
             streakDays = streakDays,
             onBack = onBack,
-            trailing = {
-                SafarToolPill(
-                    label = if (askFilterEnabled) "Filter ✓" else "Direct ⚡",
-                    highlight = !askFilterEnabled,
-                    onClick = onToggleAskFilter,
-                    tag = "safar_map_filter_toggle",
-                )
-            },
         )
 
         if (world.dividers.isNotEmpty()) {
@@ -203,7 +192,7 @@ fun SafarMapScreen(
         ) {
             SafarWhitePillButton(
                 text = "Test (${world.totalQuestions}Q)",
-                onClick = { showTestSizePicker = true },
+                onClick = onStartSubjectTest,
                 tag = "safar_subject_test_btn",
                 modifier = Modifier.weight(1f),
             )
@@ -232,50 +221,7 @@ fun SafarMapScreen(
             }
         }
 
-        if (showTestSizePicker) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showTestSizePicker = false },
-                containerColor = SafarColors.Card,
-                titleContentColor = SafarColors.Ink,
-                textContentColor = SafarColors.Muted,
-                title = {
-                    Text("${world.title} — कितने सवाल?", fontWeight = FontWeight.Black)
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "कुल उपलब्ध: ${world.totalQuestions} सवाल। अपनी पसंद की टेस्ट लंबाई चुनें:",
-                            fontSize = 13.sp,
-                        )
-                        val options = buildList {
-                            add(20 to "20 सवाल (Quick)")
-                            if (world.totalQuestions > 20) add(40 to "40 सवाल (Standard)")
-                            if (world.totalQuestions > 40) add(60 to "60 सवाल (Practice)")
-                            if (world.totalQuestions > 60) add(100 to "100 सवाल (Full Mock)")
-                            add(world.totalQuestions to "सभी ${world.totalQuestions} सवाल (Marathon)")
-                        }.distinctBy { it.first }
-                        options.forEach { (count, label) ->
-                            SafarColorPillButton(
-                                text = label,
-                                bgColor = if (count == world.totalQuestions) SafarColors.OkDark else SafarColors.Purple,
-                                heightDp = 48,
-                                tag = "subject_test_size_$count",
-                                onClick = {
-                                    showTestSizePicker = false
-                                    onStartSubjectTest(count)
-                                },
-                            )
-                        }
-                    }
-                },
-                confirmButton = {},
-                dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { showTestSizePicker = false }) {
-                        Text("रद्द करें", color = SafarColors.Ink)
-                    }
-                },
-            )
-        }
+
 
         if (onPrevWorld != null || onNextWorld != null) {
             Text(

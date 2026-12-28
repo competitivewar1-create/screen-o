@@ -59,6 +59,8 @@ fun SafarFlashcardsScreen(
     worlds: List<SafarWorld>,
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
+    lang: String = "hi",
+    onToggleLang: () -> Unit = {},
     onRecordResult: (qid: String, isCorrect: Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -109,6 +111,14 @@ fun SafarFlashcardsScreen(
         SafarStickyHeader(
             title = if (cardPool.isEmpty()) "Flashcards" else "Flashcard ${cardIdx + 1}/${cardPool.size}",
             onBack = onBack,
+            trailing = {
+                SafarToolPill(
+                    label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
+                    highlight = lang != "hi",
+                    tag = "flash_lang_toggle",
+                    onClick = onToggleLang,
+                )
+            },
         )
 
         Column(
@@ -231,13 +241,32 @@ fun SafarFlashcardsScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
+                        val enEntry = bank.englishMap[current.id]
+                        val mainPrompt = if (lang == "en" && !enEntry?.prompt.isNullOrBlank()) enEntry!!.prompt else current.prompt
+                        val secPrompt = if (lang == "bi" && !enEntry?.prompt.isNullOrBlank() && enEntry!!.prompt != mainPrompt) enEntry.prompt else null
                         Text(
-                            text = current.prompt,
+                            text = mainPrompt,
                             color = SafarColors.Ink,
                             fontSize = (19f * zoom).sp,
                             lineHeight = (27f * zoom).sp,
                             fontWeight = FontWeight.Bold,
                         )
+                        if (!secPrompt.isNullOrBlank()) {
+                            Text(
+                                text = secPrompt,
+                                color = SafarColors.Muted,
+                                fontSize = (14.5f * zoom).sp,
+                                lineHeight = (21f * zoom).sp,
+                            )
+                        }
+                        if (lang != "hi" && enEntry == null) {
+                            Text(
+                                text = "Preloaded Hindi only",
+                                color = SafarColors.Muted,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
 
@@ -248,6 +277,17 @@ fun SafarFlashcardsScreen(
                         onClick = { revealed = true },
                     )
                 } else {
+                    val enEntry = bank.englishMap[current.id]
+                    val ansText = if (lang == "en" && !enEntry?.answer.isNullOrBlank()) {
+                        enEntry!!.answer
+                    } else {
+                        current.correctAnswer
+                    }
+                    val secAns = if (lang == "bi" && !enEntry?.answer.isNullOrBlank() && enEntry!!.answer != ansText) enEntry.answer else null
+                    val expRaw = current.explanation.ifBlank { current.detail }
+                    val expText = if (lang == "en" && !enEntry?.explanation.isNullOrBlank()) enEntry!!.explanation else expRaw
+                    val secExp = if (lang == "bi" && !enEntry?.explanation.isNullOrBlank() && enEntry!!.explanation != expText) enEntry.explanation else null
+
                     // Answer & explanation card
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -262,18 +302,33 @@ fun SafarFlashcardsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "✅ ${current.correctAnswer}",
+                                text = "✅ $ansText",
                                 color = SafarColors.OkOutline,
                                 fontSize = (17.5f * zoom).sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            val exp = current.explanation.ifBlank { current.detail }
-                            if (exp.isNotBlank()) {
+                            if (!secAns.isNullOrBlank()) {
                                 Text(
-                                    text = exp,
+                                    text = secAns,
+                                    color = SafarColors.Ink,
+                                    fontSize = (14.5f * zoom).sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            if (expText.isNotBlank()) {
+                                Text(
+                                    text = expText,
                                     color = SafarColors.Ink,
                                     fontSize = (14.5f * zoom).sp,
                                     lineHeight = (21f * zoom).sp,
+                                )
+                            }
+                            if (!secExp.isNullOrBlank()) {
+                                Text(
+                                    text = secExp,
+                                    color = SafarColors.Muted,
+                                    fontSize = (13.5f * zoom).sp,
+                                    lineHeight = (20f * zoom).sp,
                                 )
                             }
                         }
@@ -362,6 +417,8 @@ fun SafarChapterReadScreen(
     worlds: List<SafarWorld>,
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
+    lang: String = "hi",
+    onToggleLang: () -> Unit = {},
     onPracticeChapter: (title: String, questions: List<SscQuestion>) -> Unit,
     onToggleBookmark: (String) -> Unit,
     onBack: () -> Unit,
@@ -400,19 +457,30 @@ fun SafarChapterReadScreen(
                     else -> onBack()
                 }
             },
-            trailing = if (selectedChapter != null) {
-                {
+            trailing = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     SafarToolPill(
-                        label = "▶ Practice",
-                        highlight = true,
-                        tag = "chapter_read_practice_btn",
-                        onClick = {
-                            val ch = selectedChapter ?: return@SafarToolPill
-                            onPracticeChapter(ch.second, ch.third)
-                        },
+                        label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
+                        highlight = lang != "hi",
+                        tag = "chapter_read_lang_btn",
+                        onClick = onToggleLang,
                     )
+                    if (selectedChapter != null) {
+                        SafarToolPill(
+                            label = "▶ Test",
+                            highlight = true,
+                            tag = "chapter_read_practice_btn",
+                            onClick = {
+                                val ch = selectedChapter ?: return@SafarToolPill
+                                onPracticeChapter(ch.second, ch.third)
+                            },
+                        )
+                    }
                 }
-            } else null,
+            },
         )
 
         when {
@@ -589,19 +657,41 @@ fun SafarChapterReadScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val enEntry = bank.englishMap[q.id]
+                                val pText = if (lang == "en" && !enEntry?.prompt.isNullOrBlank()) enEntry!!.prompt else q.prompt
+                                val secP = if (lang == "bi" && !enEntry?.prompt.isNullOrBlank() && enEntry!!.prompt != pText) enEntry.prompt else null
+                                val aText = if (lang == "en" && !enEntry?.answer.isNullOrBlank()) enEntry!!.answer else q.correctAnswer
+                                val secA = if (lang == "bi" && !enEntry?.answer.isNullOrBlank() && enEntry!!.answer != aText) enEntry.answer else null
+                                val expRaw = q.explanation.ifBlank { q.detail }
+                                val eText = if (lang == "en" && !enEntry?.explanation.isNullOrBlank()) enEntry!!.explanation else expRaw
+                                val secE = if (lang == "bi" && !enEntry?.explanation.isNullOrBlank() && enEntry!!.explanation != eText) enEntry.explanation else null
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.Top,
                                 ) {
-                                    Text(
-                                        text = "${idx + 1}. ${q.prompt}",
-                                        color = SafarColors.Ink,
-                                        fontSize = (15.5f * zoom).sp,
-                                        lineHeight = (22f * zoom).sp,
-                                        fontWeight = FontWeight.Bold,
+
+                                    Column(
                                         modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    )
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}. $pText",
+                                            color = SafarColors.Ink,
+                                            fontSize = (15.5f * zoom).sp,
+                                            lineHeight = (22f * zoom).sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        if (!secP.isNullOrBlank()) {
+                                            Text(
+                                                text = secP,
+                                                color = SafarColors.Muted,
+                                                fontSize = (13f * zoom).sp,
+                                                lineHeight = (18.5f * zoom).sp,
+                                            )
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
@@ -619,18 +709,25 @@ fun SafarChapterReadScreen(
                                     }
                                 }
                                 Text(
-                                    text = "✅ ${q.correctAnswer}",
+                                    text = "✅ $aText" + (if (!secA.isNullOrBlank()) " · $secA" else ""),
                                     color = SafarColors.OkOutline,
                                     fontSize = (14.5f * zoom).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
-                                val exp = q.explanation.ifBlank { q.detail }
-                                if (exp.isNotBlank()) {
+                                if (eText.isNotBlank()) {
                                     Text(
-                                        text = exp,
+                                        text = eText,
                                         color = SafarColors.Muted,
                                         fontSize = (13.5f * zoom).sp,
                                         lineHeight = (20f * zoom).sp,
+                                    )
+                                }
+                                if (!secE.isNullOrBlank()) {
+                                    Text(
+                                        text = secE,
+                                        color = SafarColors.Muted.copy(alpha = 0.85f),
+                                        fontSize = (12.8f * zoom).sp,
+                                        lineHeight = (18.5f * zoom).sp,
                                     )
                                 }
                             }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ssc.SscProgressSnapshot
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -66,6 +64,12 @@ fun SafarHomeScreen(
     examDateIso: String,
     hasUnfinishedQuiz: Boolean,
     isSyncing: Boolean = false,
+    themeMode: SafarThemeMode = SafarThemeMode.DARK,
+    lang: String = "hi",
+    onSelectTheme: (SafarThemeMode) -> Unit = {},
+    onZoomChange: (Float) -> Unit = {},
+    onSelectLang: (String) -> Unit = {},
+    onOpenPdf: () -> Unit = {},
     onSmartPractice: () -> Unit,
     onOpenWorld: (SafarWorld) -> Unit,
     onResumeQuiz: () -> Unit,
@@ -82,7 +86,7 @@ fun SafarHomeScreen(
 ) {
     val zoom = LocalSafarZoom.current
 
-    // Compute exact v32 XP, Level, Readiness Score, 28-day heatmap, and weakest subjects
+    // Compute exact v32 XP, Level, Readiness Score, and weakest subjects
     val xp = remember(progress.attempts) {
         var totalAtt = 0
         var totalOk = 0
@@ -104,18 +108,6 @@ fun SafarHomeScreen(
             val dt = fmt.parse(examDateIso) ?: return@runCatching 0
             ceil((dt.time - System.currentTimeMillis()) / 86_400_000.0).toInt().coerceAtLeast(0)
         }.getOrDefault(0)
-    }
-
-    val last28Days = remember(progress.dailyCounts) {
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -27)
-        List(28) {
-            val key = fmt.format(cal.time)
-            val cnt = progress.dailyCounts[key] ?: 0
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-            key to cnt
-        }
     }
 
     val last7Accuracy = remember(progress.attempts) {
@@ -175,19 +167,29 @@ fun SafarHomeScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header: "मेरा सफ़र v32"  |  "🔥 X दिन"
+            // Header: Top-left Quick Controls (Theme / Size / Lang) | "मेरा सफ़र v32" | "🔥 X दिन"
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    SafarQuickControlsButton(
+                        themeMode = themeMode,
+                        zoom = zoom,
+                        lang = lang,
+                        onSelectTheme = onSelectTheme,
+                        onZoomChange = onZoomChange,
+                        onSelectLang = onSelectLang,
+                        onOpenPdf = onOpenPdf,
+                        onOpenSettings = onOpenSync,
+                    )
                     Text(
                         text = buildAnnotatedString {
                             withStyle(
                                 SpanStyle(
                                     color = SafarColors.Ink,
-                                    fontSize = (26f * zoom).sp,
+                                    fontSize = (23f * zoom).sp,
                                     fontWeight = FontWeight.Black,
                                 )
                             ) {
@@ -196,7 +198,7 @@ fun SafarHomeScreen(
                             withStyle(
                                 SpanStyle(
                                     color = SafarColors.Accent,
-                                    fontSize = (13f * zoom).sp,
+                                    fontSize = (12.5f * zoom).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                             ) {
@@ -204,12 +206,15 @@ fun SafarHomeScreen(
                             }
                         },
                         maxLines = 1,
-                        modifier = Modifier.testTag("safar_home_title"),
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("safar_home_title"),
                     )
                     Text(
                         text = "🔥 $streakDays दिन${if (isSyncing) " · ⏳" else ""}",
                         color = SafarColors.Gold,
-                        fontSize = (15f * zoom).sp,
+                        fontSize = (14f * zoom).sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.testTag("safar_streak_badge"),
                     )
@@ -285,10 +290,10 @@ fun SafarHomeScreen(
                 }
             }
 
-            // Primary Action: ⚡ Smart Practice · 20 सवाल
+            // Primary Action: ⚡ Smart Practice
             item {
                 SafarWhitePillButton(
-                    text = "⚡ Smart Practice · 20 सवाल",
+                    text = "⚡ Smart Practice",
                     onClick = onSmartPractice,
                     tag = "safar_smart_practice_btn",
                 )
@@ -385,52 +390,6 @@ fun SafarHomeScreen(
                                 tag = "safar_plan_weak_quick",
                                 modifier = Modifier.weight(1f),
                             )
-                        }
-                    }
-                }
-            }
-
-            // 4-Week Activity Heatmap (पिछले 4 हफ़्ते)
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = SafarColors.Card,
-                    border = BorderStroke(1.dp, SafarColors.Border),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "पिछले 4 हफ़्ते",
-                            color = SafarColors.Muted,
-                            fontSize = (13f * zoom).sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            last28Days.chunked(7).forEach { week ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    week.forEach { (_, cnt) ->
-                                        val cellColor = when {
-                                            cnt >= 50 -> SafarColors.HeatHigh
-                                            cnt >= 20 -> SafarColors.HeatMid
-                                            cnt > 0 -> SafarColors.HeatLow
-                                            else -> SafarColors.HeatEmpty
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .aspectRatio(1.4f)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(cellColor),
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.zIndex
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -111,6 +112,13 @@ private fun loadWrongReasons(rawJson: String?): Map<String, String> {
         out
     }.getOrDefault(emptyMap())
 }
+
+private data class PendingQuizLaunch(
+    val title: String,
+    val questions: List<SscQuestion>,
+    val level: SafarLevel? = null,
+    val fullChapterQuestions: List<SscQuestion> = emptyList(),
+)
 
 private fun encodeWrongReasons(map: Map<String, String>): String {
     val obj = JSONObject()
@@ -206,12 +214,11 @@ fun SafarHostScreen(
     var routeStack by remember { mutableStateOf(emptyList<SafarRoute>()) }
     var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.0f).coerceIn(0.8f, 1.5f)) }
     var gkOnlyMode by remember { mutableStateOf(uiPrefs.getBoolean("gk_only", false)) }
-    var skipFilterPopup by remember { mutableStateOf(uiPrefs.getBoolean("skip_filter_popup", false)) }
     var starsMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var examDateIso by remember { mutableStateOf("") }
     var selectedWorldId by remember { mutableStateOf<String?>(null) }
     var mindMapInitialWorldId by remember { mutableStateOf<String?>(null) }
-    var pendingLevel by remember { mutableStateOf<SafarLevel?>(null) }
+    var pendingQuiz by remember { mutableStateOf<PendingQuizLaunch?>(null) }
     var activeLevel by remember { mutableStateOf<SafarLevel?>(null) }
     var lastQuizReplay by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
     var lastLevelStars by remember { mutableStateOf(0) }
@@ -247,8 +254,8 @@ fun SafarHostScreen(
             activeNavSheet = SafarNavSheet.NONE
             return true
         }
-        if (pendingLevel != null) {
-            pendingLevel = null
+        if (pendingQuiz != null) {
+            pendingQuiz = null
             return true
         }
         if (routeStack.isEmpty()) {
@@ -308,7 +315,7 @@ fun SafarHostScreen(
 
     BackHandler(
         enabled = activeNavSheet != SafarNavSheet.NONE ||
-            pendingLevel != null ||
+            pendingQuiz != null ||
             route != SafarRoute.HOME ||
             onExitToShell != null
     ) {
@@ -392,41 +399,46 @@ fun SafarHostScreen(
                     bank.allQuestions.filter { q -> q.id in state.progress.bookmarks }
                 }
 
-                fun launchFilteredLevel(lvl: SafarLevel, filter: String, limit: Int? = null) {
-                    val base = safarFilterQuestions(lvl.questions, filter, state.progress)
-                        .ifEmpty { lvl.questions }
+                fun launchFilteredQuiz(
+                    title: String,
+                    baseQuestions: List<SscQuestion>,
+                    filter: String,
+                    limit: Int?,
+                    level: SafarLevel? = null,
+                ) {
+                    val base = safarFilterQuestions(baseQuestions, filter, state.progress)
+                        .ifEmpty { baseQuestions }
                     val finalLimit = (limit ?: base.size).coerceIn(1, base.size.coerceAtLeast(1))
                     val pool = if (finalLimit < base.size) base.shuffled().take(finalLimit) else base
-                    activeLevel = lvl
-                    lastQuizReplay = "${lvl.chapterTitle} · L${lvl.levelNumber}" to pool
+                    activeLevel = level
+                    lastQuizReplay = title to pool
                     lastLevelSavedId = null
-                    pendingLevel = null
+                    pendingQuiz = null
                     viewModel.startFilteredQuiz(
-                        title = "${lvl.chapterTitle} · L${lvl.levelNumber}",
+                        title = title,
                         questions = pool,
                         limit = pool.size,
                     )
                     pushRoute(SafarRoute.QUIZ)
                 }
 
-                fun launchFullChapter(lvl: SafarLevel) {
-                    val world = selectedWorld
-                    val chQs = if (world != null) {
-                        bank.byChapter.getOrNull(world.subjectIndex)?.getOrNull(lvl.chapterIndex).orEmpty()
-                    } else emptyList()
-                    val pool = chQs.ifEmpty { lvl.questions }
-                    activeLevel = null
-                    lastQuizReplay = "📚 ${lvl.chapterTitle} (${pool.size}Q)" to pool
-                    pendingLevel = null
-                    viewModel.startFilteredQuiz(
-                        title = "📚 ${lvl.chapterTitle} (${pool.size}Q)",
-                        questions = pool,
-                        limit = pool.size,
+                fun openQuizPicker(
+                    title: String,
+                    questions: List<SscQuestion>,
+                    level: SafarLevel? = null,
+                    fullChapterQuestions: List<SscQuestion> = emptyList(),
+                ) {
+                    if (questions.isEmpty()) return
+                    activeNavSheet = SafarNavSheet.NONE
+                    pendingQuiz = PendingQuizLaunch(
+                        title = title,
+                        questions = questions.distinctBy { it.id },
+                        level = level,
+                        fullChapterQuestions = fullChapterQuestions.distinctBy { it.id },
                     )
-                    pushRoute(SafarRoute.QUIZ)
                 }
 
-                fun launchSmartPractice() {
+                fun openSmartPracticePicker() {
                     val now = System.currentTimeMillis()
                     val due = bank.allQuestions.filter { q ->
                         val srs = state.progress.srsBoxes[q.id]
@@ -446,26 +458,22 @@ fun SafarHostScreen(
                         q.subjectIndex in weakSubjIndices && q.id !in state.progress.attempts
                     }.shuffled()
                     val remaining = bank.allQuestions.filter { q -> q.id !in state.progress.attempts }.shuffled()
-                    val smartPool = (due.take(8) + wrong.take(6) + weakUnseen.take(6) + remaining + bank.allQuestions)
-                        .distinctBy { it.id }
-                        .take(20)
-                    if (smartPool.isNotEmpty()) {
-                        activeLevel = null
-                        lastQuizReplay = "⚡ Smart Practice" to smartPool
-                        viewModel.startFilteredQuiz(
-                            title = "⚡ Smart Practice",
-                            questions = smartPool,
-                            limit = smartPool.size,
-                        )
-                        pushRoute(SafarRoute.QUIZ)
-                    }
+                    val smartPool = (due + wrong + weakUnseen + remaining + bank.allQuestions).distinctBy { it.id }
+                    openQuizPicker(title = "⚡ Smart Practice", questions = smartPool)
+                }
+
+                val currentNavSection = when (route) {
+                    SafarRoute.HOME, SafarRoute.MAP -> SafarNavSheet.NONE
+                    SafarRoute.CHAPTER_READ, SafarRoute.SEARCH, SafarRoute.REVISION_NOTES, SafarRoute.MIND_MAP -> SafarNavSheet.READ
+                    SafarRoute.MOCK_SETUP, SafarRoute.CUSTOM_QUIZ, SafarRoute.RECALL, SafarRoute.FIXES, SafarRoute.WEAK_HUB, SafarRoute.SAVED_MISTAKES -> SafarNavSheet.TEST
+                    else -> SafarNavSheet.MORE
                 }
 
                 val hideNav = route == SafarRoute.QUIZ ||
                     route == SafarRoute.MOCK_EXAM ||
                     route == SafarRoute.LEVEL_END ||
                     route == SafarRoute.FLASHCARDS ||
-                    pendingLevel != null
+                    pendingQuiz != null
 
                 val mainContent: @Composable (Modifier) -> Unit = { contentMod ->
                     Box(modifier = contentMod) {
@@ -484,7 +492,13 @@ fun SafarHostScreen(
                                     examDateIso = examDateIso,
                                     hasUnfinishedQuiz = state.activeQuiz != null && state.activeQuiz?.isFinished == false,
                                     isSyncing = state.isSyncingNow,
-                                    onSmartPractice = { launchSmartPractice() },
+                                    themeMode = themeMode,
+                                    lang = state.lang,
+                                    onSelectTheme = { setTheme(it) },
+                                    onZoomChange = { updateZoom(it) },
+                                    onSelectLang = { viewModel.setLanguage(it) },
+                                    onOpenPdf = onOpenPdfLibrary,
+                                    onSmartPractice = { openSmartPracticePicker() },
                                     onOpenWorld = { w ->
                                         selectedWorldId = w.id
                                         pushRoute(SafarRoute.MAP)
@@ -527,33 +541,22 @@ fun SafarHostScreen(
                                     world = world,
                                     starsMap = effectiveStarsMap,
                                     streakDays = state.studyStreakDays,
-                                    askFilterEnabled = !skipFilterPopup,
-                                    onToggleAskFilter = {
-                                        val nextSkip = !skipFilterPopup
-                                        skipFilterPopup = nextSkip
-                                        uiPrefs.edit().putBoolean("skip_filter_popup", nextSkip).apply()
-                                    },
                                     onBack = { popRoute() },
                                     onSelectLevel = { lvl ->
-                                        val wrongC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
-                                        val knownC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
-                                        if (skipFilterPopup || (wrongC == 0 && knownC == 0)) {
-                                            launchFilteredLevel(lvl, "all")
-                                        } else {
-                                            pendingLevel = lvl
-                                        }
-                                    },
-                                    onStartSubjectTest = { chosenLimit ->
-                                        val pool = bank.bySubject.getOrNull(world.subjectIndex).orEmpty()
-                                        val pickedLimit = chosenLimit.coerceIn(1, pool.size.coerceAtLeast(1))
-                                        activeLevel = null
-                                        lastQuizReplay = "${world.title} Test ($pickedLimit Q)" to pool
-                                        viewModel.startFilteredQuiz(
-                                            title = "${world.title} Test (${pickedLimit}Q)",
-                                            questions = pool.shuffled(),
-                                            limit = pickedLimit,
+                                        val fullChQs = bank.byChapter.getOrNull(world.subjectIndex)?.getOrNull(lvl.chapterIndex).orEmpty()
+                                        openQuizPicker(
+                                            title = "${lvl.chapterTitle} · Level ${lvl.levelNumber}",
+                                            questions = lvl.questions,
+                                            level = lvl,
+                                            fullChapterQuestions = fullChQs,
                                         )
-                                        pushRoute(SafarRoute.QUIZ)
+                                    },
+                                    onStartSubjectTest = {
+                                        val pool = bank.bySubject.getOrNull(world.subjectIndex).orEmpty()
+                                        openQuizPicker(
+                                            title = "${world.title} Test",
+                                            questions = pool,
+                                        )
                                     },
                                     onOpenMindMap = {
                                         mindMapInitialWorldId = world.id
@@ -574,7 +577,35 @@ fun SafarHostScreen(
                                     LaunchedEffect(Unit) { popRoute() }
                                 } else {
                                     val item = aq.items.getOrNull(aq.currentIndex)
-                                    val secPrompt = if (item != null) viewModel.getSecondaryPrompt(item.id, item.prompt) else null
+                                    val rawQ = item?.let { bank.byId[it.id] }
+                                    val enEntry = item?.let { bank.englishMap[it.id] }
+                                    val hasPreloadedEn = enEntry != null && enEntry.prompt.isNotBlank()
+                                    val liveDisplayPrompt = when {
+                                        item == null -> null
+                                        state.lang == "en" && hasPreloadedEn -> enEntry!!.prompt
+                                        rawQ != null -> rawQ.prompt
+                                        else -> item.prompt
+                                    }
+                                    val liveDisplayOptions = when {
+                                        item == null -> null
+                                        state.lang == "en" && enEntry != null && enEntry.options.size == item.options.size && enEntry.options.all(String::isNotBlank) -> enEntry.options
+                                        rawQ != null && rawQ.options.size == item.options.size -> rawQ.options
+                                        else -> item.options
+                                    }
+                                    val liveDisplayExplanation = when {
+                                        item == null -> null
+                                        state.lang == "en" && !enEntry?.explanation.isNullOrBlank() -> enEntry!!.explanation
+                                        rawQ != null && rawQ.explanation.isNotBlank() -> rawQ.explanation
+                                        else -> item.explanation
+                                    }
+                                    val secPrompt = if (item != null && state.lang == "bi" && hasPreloadedEn) {
+                                        val cand = enEntry!!.prompt.trim()
+                                        if (cand.equals(liveDisplayPrompt?.trim(), ignoreCase = true)) null else cand
+                                    } else null
+                                    val secOptions = if (item != null && state.lang == "bi" && enEntry != null && enEntry.options.size == item.options.size && enEntry.options.all(String::isNotBlank)) {
+                                        enEntry.options
+                                    } else null
+
                                     val activeDepth = item?.let { state.aiExplainActiveDepth[it.id] } ?: "simple"
                                     val aiCard = item?.let {
                                         state.progress.aiExplainCache[it.id]?.get(activeDepth)
@@ -587,10 +618,12 @@ fun SafarHostScreen(
                                         session = aq,
                                         lang = state.lang,
                                         isBookmarked = item != null && item.id in state.progress.bookmarks,
+                                        displayPrompt = liveDisplayPrompt,
+                                        displayOptions = liveDisplayOptions,
+                                        displayExplanation = liveDisplayExplanation,
                                         secondaryPrompt = secPrompt,
-                                        hasPairedTranslation = item != null && viewModel.hasPairedLanguage(item.id),
-                                        isTranslating = item != null && item.id in state.translatingIds,
-                                        translationError = item?.let { state.translationErrors[it.id] },
+                                        secondaryOptions = secOptions,
+                                        hasPairedTranslation = hasPreloadedEn,
                                         activeDepth = activeDepth,
                                         aiCard = aiCard,
                                         isAiLoading = loadingKey != null && loadingKey in state.aiExplainLoadingIds,
@@ -612,7 +645,7 @@ fun SafarHostScreen(
                                         },
                                         onToggleBookmark = viewModel::toggleBookmark,
                                         onToggleLang = viewModel::toggleLanguage,
-                                        onTranslateAi = { qid -> viewModel.translateQuestionById(qid, silent = false) },
+                                        onTranslateAi = {},
                                         onSelectOption = { origIdx ->
                                             if (!aq.answered) viewModel.answerQuizOption(origIdx)
                                         },
@@ -664,8 +697,10 @@ fun SafarHostScreen(
                                     wrongCount = aq?.wrongIds?.size ?: 0,
                                     weakChapters = weakChapters,
                                     onNextLevel = {
-                                        if (nextLvl != null) launchFilteredLevel(nextLvl, "all")
-                                        else popRoute()
+                                        if (nextLvl != null) {
+                                            val fullCh = world?.let { bank.byChapter.getOrNull(it.subjectIndex)?.getOrNull(nextLvl.chapterIndex).orEmpty() }.orEmpty()
+                                            openQuizPicker("${nextLvl.chapterTitle} · Level ${nextLvl.levelNumber}", nextLvl.questions, nextLvl, fullCh)
+                                        } else popRoute()
                                     },
                                     onRetryWrong = if ((aq?.wrongIds?.size ?: 0) > 0) {
                                         {
@@ -676,14 +711,10 @@ fun SafarHostScreen(
                                     onPlayAgain = {
                                         val replay = lastQuizReplay
                                         if (lvl != null) {
-                                            launchFilteredLevel(lvl, "all")
+                                            val fullCh = world?.let { bank.byChapter.getOrNull(it.subjectIndex)?.getOrNull(lvl.chapterIndex).orEmpty() }.orEmpty()
+                                            openQuizPicker("${lvl.chapterTitle} · Level ${lvl.levelNumber}", lvl.questions, lvl, fullCh)
                                         } else if (replay != null && replay.second.isNotEmpty()) {
-                                            viewModel.startFilteredQuiz(
-                                                title = replay.first,
-                                                questions = replay.second.shuffled(),
-                                                limit = replay.second.size,
-                                            )
-                                            pushRoute(SafarRoute.QUIZ)
+                                            openQuizPicker(replay.first, replay.second)
                                         } else {
                                             popRoute()
                                         }
@@ -701,6 +732,8 @@ fun SafarHostScreen(
                                     worlds = visibleWorlds,
                                     bank = bank,
                                     progress = state.progress,
+                                    lang = state.lang,
+                                    onToggleLang = viewModel::toggleLanguage,
                                     onRecordResult = { qid, ok ->
                                         viewModel.recordInlinePracticeAttempt(qid, ok)
                                     },
@@ -713,11 +746,10 @@ fun SafarHostScreen(
                                     worlds = visibleWorlds,
                                     bank = bank,
                                     progress = state.progress,
+                                    lang = state.lang,
+                                    onToggleLang = viewModel::toggleLanguage,
                                     onPracticeChapter = { title, qs ->
-                                        activeLevel = null
-                                        lastQuizReplay = title to qs
-                                        viewModel.startFilteredQuiz(title = title, questions = qs, limit = qs.size)
-                                        pushRoute(SafarRoute.QUIZ)
+                                        openQuizPicker(title = title, questions = qs)
                                     },
                                     onToggleBookmark = viewModel::toggleBookmark,
                                     onBack = { popRoute() },
@@ -868,10 +900,7 @@ fun SafarHostScreen(
                                     generatingMindMapKey = state.isGeneratingMindMapKey,
                                     aiMindMapError = state.aiMindMapError,
                                     onStartQuiz = { title, qs ->
-                                        activeLevel = null
-                                        lastQuizReplay = title to qs
-                                        viewModel.startFilteredQuiz(title = title, questions = qs, limit = qs.size)
-                                        pushRoute(SafarRoute.QUIZ)
+                                        openQuizPicker(title = title, questions = qs)
                                     },
                                     onStartAiMcqsQuiz = { title, mcqs, si, gi, isComp ->
                                         activeLevel = null
@@ -904,15 +933,8 @@ fun SafarHostScreen(
                                         }
                                     } else null,
                                     onStartQuiz = {
-                                        activeLevel = null
-                                        val replayTitle = if (savedOrMistakesIsSaved) "Saved Quiz (${list.size})" else "Mistakes Rescue (${list.size})"
-                                        lastQuizReplay = replayTitle to list
-                                        viewModel.startFilteredQuiz(
-                                            title = replayTitle,
-                                            questions = list.shuffled(),
-                                            limit = list.size,
-                                        )
-                                        pushRoute(SafarRoute.QUIZ)
+                                        val replayTitle = if (savedOrMistakesIsSaved) "Saved Quiz" else "Mistakes Rescue"
+                                        openQuizPicker(title = replayTitle, questions = list)
                                     },
                                     onToggleBookmark = viewModel::toggleBookmark,
                                     onBack = { popRoute() },
@@ -979,6 +1001,7 @@ fun SafarHostScreen(
                     androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxSize()) {
                         SafarDesktopRail(
                             activeSheet = activeNavSheet,
+                            currentSection = currentNavSection,
                             onBack = { popRoute() },
                             onHome = { pushRoute(SafarRoute.HOME) },
                             onToggleSheet = { target ->
@@ -992,18 +1015,27 @@ fun SafarHostScreen(
                     if (!hideNav) {
                         SafarFloatingNavBar(
                             activeSheet = activeNavSheet,
+                            currentSection = currentNavSection,
                             onBack = { popRoute() },
                             onHome = { pushRoute(SafarRoute.HOME) },
                             onToggleSheet = { target ->
                                 activeNavSheet = if (activeNavSheet == target) SafarNavSheet.NONE else target
                             },
-                            modifier = Modifier.align(Alignment.BottomCenter),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .zIndex(10f),
                         )
                     }
                 }
 
-                // Exact v32 2-column popup `#sheet` menu for Read / Test / More
+                // Exact v32 2-column popup `#sheet` menu for Read / Test / More (rendered cleanly above content)
                 if (activeNavSheet != SafarNavSheet.NONE && !hideNav) {
+                    val sheetTitle = when (activeNavSheet) {
+                        SafarNavSheet.READ -> "Read Menu"
+                        SafarNavSheet.TEST -> "Test Menu"
+                        SafarNavSheet.MORE -> "More Tools"
+                        SafarNavSheet.NONE -> ""
+                    }
                     val sheetItems = when (activeNavSheet) {
                         SafarNavSheet.READ -> listOf(
                             SafarSheetAction("Chapter Read", "sheet_chapter_read") { pushRoute(SafarRoute.CHAPTER_READ) },
@@ -1021,6 +1053,7 @@ fun SafarHostScreen(
                             },
                         )
                         SafarNavSheet.TEST -> listOf(
+                            SafarSheetAction("Smart Practice", "sheet_smart_quiz") { openSmartPracticePicker() },
                             SafarSheetAction("Mock Test", "sheet_mock") {
                                 viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
                                 pushRoute(SafarRoute.MOCK_SETUP)
@@ -1037,6 +1070,10 @@ fun SafarHostScreen(
                                 savedOrMistakesIsSaved = false
                                 pushRoute(SafarRoute.SAVED_MISTAKES)
                             },
+                            SafarSheetAction("Weak Questions", "sheet_weak") {
+                                viewModel.navigateTo(SscSubScreen.WEAK_HUB)
+                                pushRoute(SafarRoute.WEAK_HUB)
+                            },
                         )
                         SafarNavSheet.MORE -> listOf(
                             SafarSheetAction("Progress", "sheet_progress") { pushRoute(SafarRoute.PROGRESS) },
@@ -1048,51 +1085,60 @@ fun SafarHostScreen(
                             },
                             SafarSheetAction("PDF Reader", "sheet_pdf", onOpenPdfLibrary),
                             SafarSheetAction("Settings & Sync", "sheet_settings", onOpenSettings),
-                            SafarSheetAction("A−", "sheet_zoom_out") { updateZoom(-0.1f) },
-                            SafarSheetAction("A+", "sheet_zoom_in") { updateZoom(0.1f) },
+                            SafarSheetAction("A− Size", "sheet_zoom_out") { updateZoom(-0.1f) },
+                            SafarSheetAction("A+ Size", "sheet_zoom_in") { updateZoom(0.1f) },
                             SafarSheetAction("Theme: ${themeMode.label}", "sheet_theme") { cycleTheme() },
-                            SafarSheetAction("GK Audit", "sheet_audit") { pushRoute(SafarRoute.AUDIT) },
+                            SafarSheetAction("Lang: ${when (state.lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" }}", "sheet_lang") { viewModel.toggleLanguage() },
                         )
                         SafarNavSheet.NONE -> emptyList()
                     }
                     SafarNavSheetOverlay(
+                        title = sheetTitle,
                         items = sheetItems,
                         onDismiss = { activeNavSheet = SafarNavSheet.NONE },
+                        modifier = Modifier.zIndex(20f),
                     )
                 }
 
-                // Exact v32 `window.pickFilter` full-screen selector before starting a level
-                pendingLevel?.let { lvl ->
-                    val allC = lvl.questions.size
-                    val freshC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.FRESH }
-                    val wrongC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
-                    val knownC = lvl.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
-                    val fullChCount = selectedWorld?.let { w ->
-                        bank.byChapter.getOrNull(w.subjectIndex)?.getOrNull(lvl.chapterIndex)?.size ?: 0
-                    } ?: 0
-                    SafarQuizFilterOverlay(
-                        levelTitle = "${lvl.chapterTitle} · Level ${lvl.levelNumber}",
-                        allCount = allC,
-                        freshCount = freshC,
-                        wrongCount = wrongC,
-                        knownCount = knownC,
-                        fullChapterCount = fullChCount,
-                        initialPickCount = pickCountStr,
-                        skipNextTime = skipFilterPopup,
-                        onToggleSkipNextTime = {
-                            val nextSkip = !skipFilterPopup
-                            skipFilterPopup = nextSkip
-                            uiPrefs.edit().putBoolean("skip_filter_popup", nextSkip).apply()
-                        },
-                        onPick = { mode, limit ->
-                            val savedStr = if (limit >= allC && mode == "all") "सभी" else limit.toString()
-                            pickCountStr = savedStr
-                            uiPrefs.edit().putString("ms_n", savedStr).apply()
-                            launchFilteredLevel(lvl, mode, limit)
-                        },
-                        onPlayFullChapter = if (fullChCount > allC) { { launchFullChapter(lvl) } } else null,
-                        onDismiss = { pendingLevel = null },
-                    )
+                // Universal pre-quiz filter selector shown BEFORE EVERY quiz starts
+                pendingQuiz?.let { req ->
+                    val allC = req.questions.size
+                    val freshC = req.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.FRESH }
+                    val wrongC = req.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
+                    val knownC = req.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
+                    val fullChCount = req.fullChapterQuestions.size
+                    Box(modifier = Modifier.fillMaxSize().zIndex(30f)) {
+                        SafarQuizFilterOverlay(
+                            levelTitle = req.title,
+                            allCount = allC,
+                            freshCount = freshC,
+                            wrongCount = wrongC,
+                            knownCount = knownC,
+                            fullChapterCount = fullChCount,
+                            initialPickCount = pickCountStr,
+                            onPick = { mode, limit ->
+                                val savedStr = if (limit >= allC && mode == "all") "सभी" else limit.toString()
+                                pickCountStr = savedStr
+                                uiPrefs.edit().putString("ms_n", savedStr).apply()
+                                launchFilteredQuiz(
+                                    title = req.title,
+                                    baseQuestions = req.questions,
+                                    filter = mode,
+                                    limit = limit,
+                                    level = req.level,
+                                )
+                            },
+                            onPlayFullChapter = if (fullChCount > allC) {
+                                {
+                                    openQuizPicker(
+                                        title = "📚 पूरा अध्याय (${req.level?.chapterTitle ?: req.title})",
+                                        questions = req.fullChapterQuestions,
+                                    )
+                                }
+                            } else null,
+                            onDismiss = { pendingQuiz = null },
+                        )
+                    }
                 }
 
                 if (showWebUrlDialog) {
@@ -1162,10 +1208,12 @@ fun SafarHostScreen(
 @Composable
 private fun SafarDesktopRail(
     activeSheet: SafarNavSheet,
+    currentSection: SafarNavSheet = SafarNavSheet.NONE,
     onBack: () -> Unit,
     onHome: () -> Unit,
     onToggleSheet: (SafarNavSheet) -> Unit,
 ) {
+    val highlightTab = if (activeSheet != SafarNavSheet.NONE) activeSheet else currentSection
     Surface(
         color = SafarColors.Card,
         border = BorderStroke(1.dp, SafarColors.Border),
@@ -1183,10 +1231,10 @@ private fun SafarDesktopRail(
         ) {
             RailBtn(label = null, isBack = true, selected = false, onClick = onBack, tag = "rail_back")
             Spacer(Modifier.height(6.dp))
-            RailBtn(label = "Home", isBack = false, selected = activeSheet == SafarNavSheet.NONE, onClick = onHome, tag = "rail_home")
-            RailBtn(label = "Read", isBack = false, selected = activeSheet == SafarNavSheet.READ, onClick = { onToggleSheet(SafarNavSheet.READ) }, tag = "rail_read")
-            RailBtn(label = "Test", isBack = false, selected = activeSheet == SafarNavSheet.TEST, onClick = { onToggleSheet(SafarNavSheet.TEST) }, tag = "rail_test")
-            RailBtn(label = "More", isBack = false, selected = activeSheet == SafarNavSheet.MORE, onClick = { onToggleSheet(SafarNavSheet.MORE) }, tag = "rail_more")
+            RailBtn(label = "Home", isBack = false, selected = highlightTab == SafarNavSheet.NONE, onClick = onHome, tag = "rail_home")
+            RailBtn(label = "Read", isBack = false, selected = highlightTab == SafarNavSheet.READ, onClick = { onToggleSheet(SafarNavSheet.READ) }, tag = "rail_read")
+            RailBtn(label = "Test", isBack = false, selected = highlightTab == SafarNavSheet.TEST, onClick = { onToggleSheet(SafarNavSheet.TEST) }, tag = "rail_test")
+            RailBtn(label = "More", isBack = false, selected = highlightTab == SafarNavSheet.MORE, onClick = { onToggleSheet(SafarNavSheet.MORE) }, tag = "rail_more")
         }
     }
 }

@@ -63,7 +63,11 @@ fun SafarQuizScreen(
     session: ActiveQuizSession,
     lang: String,
     isBookmarked: Boolean,
+    displayPrompt: String? = null,
+    displayOptions: List<String>? = null,
+    displayExplanation: String? = null,
     secondaryPrompt: String?,
+    secondaryOptions: List<String>? = null,
     hasPairedTranslation: Boolean = false,
     isTranslating: Boolean = false,
     translationError: String? = null,
@@ -103,15 +107,46 @@ fun SafarQuizScreen(
     var dragOffsetPx by remember(session.currentIndex) { mutableFloatStateOf(0f) }
     val item = session.items.getOrNull(session.currentIndex) ?: return
 
-    // Live per-question timer matching v32 `.qmeta` (`⏱ 0s`)
+    val activePrompt = displayPrompt?.takeIf(String::isNotBlank) ?: item.prompt
+    val activeOptions = if (displayOptions != null && displayOptions.size == item.options.size) displayOptions else item.options
+    val activeExplanation = displayExplanation?.takeIf(String::isNotBlank) ?: item.explanation
+
+    // Live per-question timer + adaptive ETA (baseline 20s/Q, auto-adjusts faster as you answer quickly!)
     var elapsedSec by remember(session.currentIndex, item.id) { mutableIntStateOf(0) }
+    var recordedPaceSamples by remember(session.title, session.items.size) { mutableStateOf(emptyList<Int>()) }
+    var recordedIndices by remember(session.title, session.items.size) { mutableStateOf(emptySet<Int>()) }
+
     LaunchedEffect(session.currentIndex, item.id, session.answered) {
-        if (session.answered) return@LaunchedEffect
+        if (session.answered) {
+            if (session.currentIndex !in recordedIndices) {
+                recordedIndices = recordedIndices + session.currentIndex
+                val sample = elapsedSec.coerceIn(2, 90)
+                recordedPaceSamples = recordedPaceSamples + sample
+            }
+            return@LaunchedEffect
+        }
         while (true) {
             delay(1000L)
             elapsedSec += 1
         }
     }
+
+    val baselineSecPerQ = 20f
+    val currentPaceSec = remember(recordedPaceSamples) {
+        if (recordedPaceSamples.isEmpty()) {
+            baselineSecPerQ
+        } else {
+            val avg = recordedPaceSamples.average().toFloat()
+            val weight = (recordedPaceSamples.size / 3f).coerceIn(0f, 1f)
+            (baselineSecPerQ * (1f - weight) + avg * weight).coerceIn(3f, 90f)
+        }
+    }
+    val remainingCount = (session.items.size - session.currentIndex - if (session.answered) 1 else 0).coerceAtLeast(0)
+    val etaSeconds = if (remainingCount <= 0) 0 else {
+        val deduct = if (!session.answered) elapsedSec.coerceAtMost(currentPaceSec.roundToInt()) else 0
+        ((remainingCount * currentPaceSec) - deduct).roundToInt().coerceAtLeast(1)
+    }
+    val isFasterThanBaseline = recordedPaceSamples.isNotEmpty() && currentPaceSec < baselineSecPerQ - 0.5f
 
     val segments = 10
     val filledSeg = ((session.currentIndex + if (session.answered) 1 else 0) * segments / session.items.size.coerceAtLeast(1))
@@ -173,18 +208,29 @@ fun SafarQuizScreen(
                 }
             }
 
-            // v32 `.qmeta` row: counter + live timer + lang toggle
+            // v32 `.qmeta` row: counter + adaptive ETA (20s/Q baseline) + live timer + offline HI/EN toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "${session.currentIndex + 1} / ${session.items.size}",
-                    color = SafarColors.Muted,
-                    fontSize = (14f * zoom).sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${session.currentIndex + 1} / ${session.items.size}",
+                        color = SafarColors.Muted,
+                        fontSize = (14f * zoom).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (remainingCount > 0) {
+                        Text(
+                            text = "⏳ ETA ~${formatSafarEta(etaSeconds)} · ${currentPaceSec.roundToInt()}s/Q",
+                            color = if (isFasterThanBaseline) SafarColors.OkOutline else SafarColors.Accent,
+                            fontSize = (11.5f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.testTag("safar_quiz_eta"),
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -196,15 +242,9 @@ fun SafarQuizScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.testTag("safar_quiz_timer"),
                     )
-                    if (!hasPairedTranslation && !session.isCustomAiQuiz) {
-                        SafarToolPill(
-                            label = if (isTranslating) "⏳" else "🌐 AI",
-                            onClick = { if (!isTranslating) onTranslateAi(item.id) },
-                            tag = "safar_quiz_translate_btn",
-                        )
-                    }
                     SafarToolPill(
                         label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
+                        highlight = lang != "hi",
                         onClick = onToggleLang,
                         tag = "safar_quiz_lang_btn",
                     )
@@ -257,7 +297,7 @@ fun SafarQuizScreen(
             )
 
             Text(
-                text = item.prompt,
+                text = activePrompt,
                 color = SafarColors.Ink,
                 fontSize = (21f * zoom).sp,
                 lineHeight = (29f * zoom).sp,
@@ -275,28 +315,31 @@ fun SafarQuizScreen(
                     lineHeight = (20f * zoom).sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            if (!translationError.isNullOrBlank()) {
+            } else if (lang != "hi" && !hasPairedTranslation && !session.isCustomAiQuiz) {
                 Text(
-                    text = translationError,
-                    color = SafarColors.BadOutline,
-                    fontSize = 12.sp,
+                    text = "Offline: Hindi only (English not bundled for this question)",
+                    color = SafarColors.Muted.copy(alpha = 0.78f),
+                    fontSize = 11.5.sp,
                 )
             }
 
             Spacer(Modifier.height(4.dp))
 
             // Single-column options matching v32 `#skin` (`::before` A/B/C/D badge, minHeight 62.dp)
-            val order = item.shuffledOrder.ifEmpty { item.options.indices.toList() }
+            val order = item.shuffledOrder.ifEmpty { activeOptions.indices.toList() }
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 order.forEachIndexed { pos, origIdx ->
                     val letter = ('A' + pos).toString()
+                    val secOpt = secondaryOptions?.getOrNull(origIdx)?.takeIf {
+                        lang == "bi" && it.isNotBlank() && !it.equals(activeOptions.getOrNull(origIdx), ignoreCase = true)
+                    }
                     SafarV32OptionRow(
                         letter = letter,
-                        text = item.options.getOrNull(origIdx).orEmpty(),
+                        text = activeOptions.getOrNull(origIdx).orEmpty(),
+                        secondaryText = secOpt,
                         isAnswered = session.answered,
                         isCorrect = origIdx == 0,
                         isSelected = session.selectedOrigIdx == origIdx,
@@ -359,14 +402,14 @@ fun SafarQuizScreen(
                         }
 
                         Text(
-                            text = if (isOk) "✓ बिल्कुल सही!" else "✕ सही उत्तर: ${item.options.firstOrNull().orEmpty()}",
+                            text = if (isOk) "✓ बिल्कुल सही!" else "✕ सही उत्तर: ${activeOptions.firstOrNull().orEmpty()}",
                             color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
                             fontSize = (15.5f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
 
-                        val noteParts = remember(item.id, item.explanation, item.detail, item.extra) {
-                            listOf(item.explanation, item.detail, item.extra)
+                        val noteParts = remember(item.id, activeExplanation, item.detail, item.extra) {
+                            listOf(activeExplanation, item.detail, item.extra)
                                 .filter(String::isNotBlank)
                                 .joinToString("\n")
                                 .split(Regex("[।\\n•|;]+"))
@@ -615,6 +658,7 @@ private fun FocusToolButton(
 private fun SafarV32OptionRow(
     letter: String,
     text: String,
+    secondaryText: String? = null,
     isAnswered: Boolean,
     isCorrect: Boolean,
     isSelected: Boolean,
@@ -683,14 +727,26 @@ private fun SafarV32OptionRow(
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
-            Text(
-                text = text,
-                color = SafarColors.Ink,
-                fontSize = (15.5f * zoom).sp,
-                lineHeight = (22f * zoom).sp,
-                fontWeight = FontWeight.SemiBold,
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = text,
+                    color = SafarColors.Ink,
+                    fontSize = (15.5f * zoom).sp,
+                    lineHeight = (22f * zoom).sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (!secondaryText.isNullOrBlank()) {
+                    Text(
+                        text = secondaryText,
+                        color = SafarColors.Muted,
+                        fontSize = (12.8f * zoom).sp,
+                        lineHeight = (18f * zoom).sp,
+                    )
+                }
+            }
         }
     }
 }
