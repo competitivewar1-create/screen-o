@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
@@ -50,6 +51,32 @@ data class PdfExportResult(
 object PdfUtils {
 
     const val PDF_PAGE_WORLD_WIDTH = 1000f
+    private const val MAX_RENDER_WIDTH_PX = 3600
+    private const val MAX_RENDER_PIXELS = 12_000_000L
+    private const val MAX_EXPORT_RENDER_WIDTH_PX = 2800
+
+    private fun highQualityBitmapPaint(): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+
+    private fun computeSafeRenderSize(
+        intrinsicWidth: Int,
+        intrinsicHeight: Int,
+        requestedWidthPx: Int,
+        maxWidthPx: Int = MAX_RENDER_WIDTH_PX,
+    ): Pair<Int, Int> {
+        val safeIntW = intrinsicWidth.coerceAtLeast(1).toFloat()
+        val safeIntH = intrinsicHeight.coerceAtLeast(1).toFloat()
+        val aspect = safeIntH / safeIntW
+        var w = requestedWidthPx.coerceIn(200, maxWidthPx)
+        var h = (w * aspect).roundToInt().coerceAtLeast(100)
+        val pixels = w.toLong() * h.toLong()
+        if (pixels > MAX_RENDER_PIXELS) {
+            val scale = kotlin.math.sqrt(MAX_RENDER_PIXELS.toDouble() / pixels.toDouble())
+            w = (w * scale).toInt().coerceAtLeast(200)
+            h = (w * aspect).roundToInt().coerceAtLeast(100)
+        }
+        return w to h
+    }
 
     suspend fun copyPdfToInternalStorage(context: Context, uri: Uri): PdfImportResult? =
         withContext(Dispatchers.IO) {
@@ -103,7 +130,7 @@ object PdfUtils {
     suspend fun renderPdfPage(
         filePath: String,
         pageIndex: Int,
-        targetWidthPx: Int = 1400,
+        targetWidthPx: Int = 2200,
     ): RenderedPdfPage? = withContext(Dispatchers.IO) {
         try {
             val file = File(filePath)
@@ -112,9 +139,11 @@ object PdfUtils {
                 PdfRenderer(pfd).use { renderer ->
                     if (pageIndex < 0 || pageIndex >= renderer.pageCount) return@withContext null
                     renderer.openPage(pageIndex).use { page ->
-                        val w = targetWidthPx.coerceIn(200, 1800)
-                        val aspect = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
-                        val h = (w * aspect).roundToInt().coerceAtLeast(100)
+                        val (w, h) = computeSafeRenderSize(
+                            intrinsicWidth = page.width,
+                            intrinsicHeight = page.height,
+                            requestedWidthPx = targetWidthPx,
+                        )
                         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(bitmap)
                         canvas.drawColor(Color.WHITE)
@@ -127,6 +156,8 @@ object PdfUtils {
                     }
                 }
             }
+        } catch (_: OutOfMemoryError) {
+            null
         } catch (_: Exception) {
             null
         }
@@ -150,8 +181,7 @@ object PdfUtils {
                             val pageW = srcPage.width.coerceAtLeast(120)
                             val pageH = srcPage.height.coerceAtLeast(120)
 
-                            val renderW = (pageW * 2).coerceIn(720, 2048)
-                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val (renderW, renderH) = computeSafeRenderSize(pageW, pageH, pageW * 3, MAX_EXPORT_RENDER_WIDTH_PX)
                             val pageBmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                             Canvas(pageBmp).drawColor(Color.WHITE)
                             srcPage.render(pageBmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -164,7 +194,7 @@ object PdfUtils {
                                 pageBmp,
                                 Rect(0, 0, renderW, renderH),
                                 Rect(0, 0, pageW, pageH),
-                                null
+                                highQualityBitmapPaint()
                             )
                             pageBmp.recycle()
 
@@ -319,14 +349,13 @@ object PdfUtils {
                         renderer.openPage(srcIdx).use { srcPage ->
                             val pageW = srcPage.width.coerceAtLeast(120)
                             val pageH = srcPage.height.coerceAtLeast(120)
-                            val renderW = (pageW * 2).coerceIn(720, 2048)
-                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val (renderW, renderH) = computeSafeRenderSize(pageW, pageH, pageW * 3, MAX_EXPORT_RENDER_WIDTH_PX)
                             val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                             Canvas(bmp).drawColor(Color.WHITE)
                             srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                             val outPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, outIdx + 1).create())
-                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), highQualityBitmapPaint())
                             bmp.recycle()
                             pdfDocument.finishPage(outPage)
                         }
@@ -369,14 +398,13 @@ object PdfUtils {
                             renderer.openPage(i).use { srcPage ->
                                 val pageW = srcPage.width.coerceAtLeast(120)
                                 val pageH = srcPage.height.coerceAtLeast(120)
-                                val renderW = (pageW * 2).coerceIn(720, 2048)
-                                val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                                val (renderW, renderH) = computeSafeRenderSize(pageW, pageH, pageW * 3, MAX_EXPORT_RENDER_WIDTH_PX)
                                 val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                                 Canvas(bmp).drawColor(Color.WHITE)
                                 srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                                 val outPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, outIdx++).create())
-                                outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                                outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), highQualityBitmapPaint())
                                 bmp.recycle()
                                 pdfDocument.finishPage(outPage)
                             }
@@ -456,8 +484,7 @@ object PdfUtils {
                         renderer.openPage(idx).use { srcPage ->
                             val pageW = srcPage.width.coerceAtLeast(120)
                             val pageH = srcPage.height.coerceAtLeast(120)
-                            val renderW = (pageW * 2).coerceIn(720, 2048)
-                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val (renderW, renderH) = computeSafeRenderSize(pageW, pageH, pageW * 3, MAX_EXPORT_RENDER_WIDTH_PX)
                             val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                             Canvas(bmp).drawColor(Color.WHITE)
                             srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -466,7 +493,7 @@ object PdfUtils {
                             val outPage = pdfDocument.startPage(
                                 PdfDocument.PageInfo.Builder(pageW, pageH, totalOut).create()
                             )
-                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), highQualityBitmapPaint())
                             bmp.recycle()
                             pdfDocument.finishPage(outPage)
                         }
@@ -570,14 +597,13 @@ object PdfUtils {
                         renderer.openPage(idx).use { srcPage ->
                             val pageW = srcPage.width.coerceAtLeast(120)
                             val pageH = srcPage.height.coerceAtLeast(120)
-                            val renderW = (pageW * 2).coerceIn(720, 2048)
-                            val renderH = ((renderW.toFloat() / pageW) * pageH).roundToInt().coerceAtLeast(120)
+                            val (renderW, renderH) = computeSafeRenderSize(pageW, pageH, pageW * 3, MAX_EXPORT_RENDER_WIDTH_PX)
                             val bmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                             Canvas(bmp).drawColor(Color.WHITE)
                             srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                             val outPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, ++count).create())
-                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), null)
+                            outPage.canvas.drawBitmap(bmp, Rect(0, 0, renderW, renderH), Rect(0, 0, pageW, pageH), highQualityBitmapPaint())
                             bmp.recycle()
                             pdfDocument.finishPage(outPage)
                         }

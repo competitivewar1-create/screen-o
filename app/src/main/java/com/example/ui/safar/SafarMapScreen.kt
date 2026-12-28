@@ -404,13 +404,14 @@ fun SafarMapScreen(
                     val nodeBg = when {
                         node.stars > 0 -> SafarColors.Mint
                         node.isCurrent -> SafarColors.Gold
-                        node.unlocked -> SafarColors.Purple
+                        node.unlocked -> SafarColors.Accent
                         else -> SafarColors.NodeLocked
                     }
                     val nodeInk = when {
                         node.stars > 0 -> SafarColors.MintInk
                         node.isCurrent -> SafarColors.GoldInk
-                        else -> SafarColors.Ink
+                        node.unlocked -> SafarColors.AccentInk
+                        else -> SafarColors.Muted
                     }
 
                     Column(

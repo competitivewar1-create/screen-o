@@ -1,80 +1,170 @@
 package com.example.ui.safar
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.res.painterResource
-import com.example.R
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ssc.SscProgressSnapshot
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
+/**
+ * Exact Mera Safar v32 home screen mirroring home(), premium(), and dash()
+ * from Mera_Safar_v32__1__0b9647e3.html.
+ */
 @Composable
 fun SafarHomeScreen(
     worlds: List<SafarWorld>,
     starsMap: Map<String, Int>,
+    progress: SscProgressSnapshot,
+    totalQuestions: Int,
+    todayDone: Int,
     streakDays: Int,
     dueRevisionCount: Int,
     savedCount: Int,
     mistakeCount: Int,
+    examDateIso: String,
     hasUnfinishedQuiz: Boolean,
-    gkOnlyMode: Boolean,
     isSyncing: Boolean = false,
-    onToggleGkOnly: () -> Unit,
+    onSmartPractice: () -> Unit,
     onOpenWorld: (SafarWorld) -> Unit,
     onResumeQuiz: () -> Unit,
-    onOpenMore: () -> Unit,
     onOpenDailyRevision: () -> Unit,
     onOpenMockTest: () -> Unit,
     onOpenStudyPlan: () -> Unit,
     onOpenProgress: () -> Unit,
     onOpenRevisionNotes: () -> Unit,
+    onOpenFlashcards: () -> Unit,
     onOpenSaved: () -> Unit,
     onOpenMistakes: () -> Unit,
-    onOpenPdfLibrary: () -> Unit,
-    onOpenWebApp: () -> Unit,
-    onOpenMindMap: () -> Unit,
     onOpenSync: () -> Unit,
     onOpenBackup: () -> Unit,
-    coachHeadline: String = "",
-    coachSubtitle: String = "",
-    onOpenAiTutor: () -> Unit = {},
-    onOpenWeakRescue: () -> Unit = {},
 ) {
     val zoom = LocalSafarZoom.current
+
+    // Compute exact v32 XP, Level, Readiness Score, 28-day heatmap, and weakest subjects
+    val xp = remember(progress.attempts) {
+        var totalAtt = 0
+        var totalOk = 0
+        progress.attempts.values.forEach { a ->
+            totalAtt += a.attempts
+            totalOk += a.correct
+        }
+        totalAtt * 2 + totalOk * 8
+    }
+    val userLevel = xp / 500 + 1
+    val xpToNext = 500 - (xp % 500)
+    val dailyGoal = 50
+    val goalFrac = (todayDone.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
+
+    val daysToExam = remember(examDateIso) {
+        if (examDateIso.isBlank()) 0
+        else runCatching {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val dt = fmt.parse(examDateIso) ?: return@runCatching 0
+            ceil((dt.time - System.currentTimeMillis()) / 86_400_000.0).toInt().coerceAtLeast(0)
+        }.getOrDefault(0)
+    }
+
+    val last28Days = remember(progress.dailyCounts) {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, -27)
+        List(28) {
+            val key = fmt.format(cal.time)
+            val cnt = progress.dailyCounts[key] ?: 0
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            key to cnt
+        }
+    }
+
+    val last7Accuracy = remember(progress.attempts) {
+        val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
+        var att = 0
+        var ok = 0
+        progress.attempts.values.forEach { a ->
+            if (a.timestamp >= cutoff) {
+                att += a.attempts
+                ok += a.correct
+            }
+        }
+        if (att == 0) {
+            progress.attempts.values.forEach { a ->
+                att += a.attempts
+                ok += a.correct
+            }
+        }
+        if (att > 0) (ok * 100f) / att else 0f
+    }
+
+    val coverPct = remember(progress.known, totalQuestions) {
+        if (totalQuestions > 0) (progress.known.size * 100f) / totalQuestions else 0f
+    }
+    val readinessScore = ((coverPct + last7Accuracy) / 2f).roundToInt().coerceIn(0, 100)
+
+    val weakestRows = remember(worlds, progress.known, progress.memory) {
+        worlds.mapNotNull { w ->
+            var k = 0
+            var x = 0
+            val seen = HashSet<String>(w.totalQuestions)
+            w.levels.forEach { lvl ->
+                lvl.questions.forEach { q ->
+                    if (!seen.add(q.id)) return@forEach
+                    val m = progress.memory[q.id]
+                    when {
+                        q.id in progress.known -> k++
+                        m != null && m.wrong > 0 && m.box < 3 -> x++
+                    }
+                }
+            }
+            if (k + x == 0) null else w to ((k * 100f) / (k + x)).roundToInt()
+        }.sortedBy { it.second }.take(4)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SafarColors.HomeGradient),
+            .background(SafarColors.Bg),
     ) {
         LazyColumn(
             modifier = Modifier
@@ -82,160 +172,328 @@ fun SafarHomeScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Header: "मेरा सफ़र v32"  |  "🔥 X दिन"
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = SafarColors.Ink,
+                                    fontSize = (26f * zoom).sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                            ) {
+                                append("मेरा सफ़र ")
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    color = SafarColors.Accent,
+                                    fontSize = (13f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            ) {
+                                append("v32")
+                            }
+                        },
+                        maxLines = 1,
+                        modifier = Modifier.testTag("safar_home_title"),
+                    )
+                    Text(
+                        text = "🔥 $streakDays दिन${if (isSyncing) " · ⏳" else ""}",
+                        color = SafarColors.Gold,
+                        fontSize = (15f * zoom).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.testTag("safar_streak_badge"),
+                    )
+                }
+            }
+
+            // Premium Daily Goal Ring Card
+            item {
+                val ringTrack = SafarColors.HeatEmpty
+                val ringFill = SafarColors.Mint
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("safar_xp_card"),
+                ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_mera_safar_logo_1798275703548),
-                            contentDescription = "Mera Safar Logo",
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp)),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier.size(86.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val stroke = 9.dp.toPx()
+                                drawArc(
+                                    color = ringTrack,
+                                    startAngle = 0f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = stroke),
+                                )
+                                drawArc(
+                                    color = ringFill,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * goalFrac,
+                                    useCenter = false,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                            }
                             Text(
-                                text = "Mera Safar",
+                                text = "$todayDone/$dailyGoal",
                                 color = SafarColors.Ink,
-                                fontSize = (26f * zoom).sp,
+                                fontSize = (14.5f * zoom).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "Level $userLevel",
+                                color = SafarColors.Ink,
+                                fontSize = (17f * zoom).sp,
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = (-0.4).sp,
-                                maxLines = 1,
                             )
                             Text(
-                                text = if (gkOnlyMode) "GK सफ़र · केवल सामान्य ज्ञान" else "पूरा सफ़र · सभी विषय",
+                                text = "$xp XP · अगले level में $xpToNext",
                                 color = SafarColors.Muted,
-                                fontSize = (12.5f * zoom).sp,
+                                fontSize = (13.5f * zoom).sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                            )
+                            Text(
+                                text = if (todayDone >= dailyGoal) "🏅 आज का goal पूरा" else "आज का goal: $dailyGoal सवाल",
+                                color = if (todayDone >= dailyGoal) SafarColors.OkOutline else SafarColors.Ink,
+                                fontSize = (13.5f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = SafarColors.Gold,
-                        modifier = Modifier.testTag("safar_streak_badge"),
+                }
+            }
+
+            // Primary Action: ⚡ Smart Practice · 20 सवाल
+            item {
+                SafarWhitePillButton(
+                    text = "⚡ Smart Practice · 20 सवाल",
+                    onClick = onSmartPractice,
+                    tag = "safar_smart_practice_btn",
+                )
+            }
+
+            // Readiness Score Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "🔥 $streakDays दिन",
-                            color = SafarColors.GoldInk,
-                            fontSize = (14f * zoom).sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            text = if (daysToExam > 0) "तैयारी score · Exam $daysToExam दिन में" else "तैयारी score",
+                            color = SafarColors.Muted,
+                            fontSize = (13f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(
+                                    SpanStyle(
+                                        color = SafarColors.Ink,
+                                        fontSize = (38f * zoom).sp,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                ) {
+                                    append("$readinessScore")
+                                }
+                                withStyle(
+                                    SpanStyle(
+                                        color = SafarColors.Muted,
+                                        fontSize = (18f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                ) {
+                                    append(" / 100")
+                                }
+                            }
+                        )
+                        Text(
+                            text = "app के सवालों पर आधारित अंदाज़ा",
+                            color = SafarColors.Muted,
+                            fontSize = (12f * zoom).sp,
                         )
                     }
                 }
             }
 
+            // Today's Plan Card (आज का plan)
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                val weakestWorld = weakestRows.firstOrNull()?.first ?: worlds.firstOrNull()
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SafarToolPill(
-                        label = if (gkOnlyMode) "✓ GK Only" else "GK Only",
-                        highlight = gkOnlyMode,
-                        onClick = onToggleGkOnly,
-                        tag = "safar_gk_only_pill",
-                    )
-                    SafarToolPill(
-                        label = "🧠 Mind Map",
-                        onClick = onOpenMindMap,
-                        tag = "safar_top_mindmap_pill",
-                    )
-                    SafarToolPill(
-                        label = "📄 PDF Reader",
-                        onClick = onOpenPdfLibrary,
-                        tag = "safar_top_pdf_pill",
-                    )
-                    SafarToolPill(
-                        label = "🌐 Web App",
-                        onClick = onOpenWebApp,
-                        tag = "safar_top_webapp_pill",
-                    )
-                    if (isSyncing) {
-                        SafarToolPill(
-                            label = "⏳ Syncing…",
-                            onClick = onOpenSync,
-                            tag = "safar_top_syncing_pill",
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "आज का plan",
+                            color = SafarColors.Ink,
+                            fontSize = (15.5f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HomeToolButton(
+                                label = "Revision · $dueRevisionCount",
+                                onClick = onOpenDailyRevision,
+                                tag = "safar_plan_rev_quick",
+                                modifier = Modifier.weight(1f),
+                            )
+                            HomeToolButton(
+                                label = if (weakestRows.isNotEmpty() && weakestWorld != null) {
+                                    "कमज़ोर: ${weakestWorld.title}"
+                                } else {
+                                    "पहला test दें"
+                                },
+                                onClick = {
+                                    if (weakestWorld != null) onOpenWorld(weakestWorld)
+                                    else onOpenMockTest()
+                                },
+                                tag = "safar_plan_weak_quick",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
 
-            if (coachHeadline.isNotBlank()) {
+            // 4-Week Activity Heatmap (पिछले 4 हफ़्ते)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "पिछले 4 हफ़्ते",
+                            color = SafarColors.Muted,
+                            fontSize = (13f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            last28Days.chunked(7).forEach { week ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    week.forEach { (_, cnt) ->
+                                        val cellColor = when {
+                                            cnt >= 50 -> SafarColors.HeatHigh
+                                            cnt >= 20 -> SafarColors.HeatMid
+                                            cnt > 0 -> SafarColors.HeatLow
+                                            else -> SafarColors.HeatEmpty
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1.4f)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(cellColor),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Weakest Accuracy Card
+            if (weakestRows.isNotEmpty()) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = SafarColors.Card,
-                        border = BorderStroke(1.5.dp, SafarColors.Gold.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("safar_ai_coach_card"),
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "✨ AI COACH",
-                                color = SafarColors.Gold,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp,
-                            )
-                            Text(
-                                text = coachHeadline,
+                                text = "Accuracy (सबसे कमज़ोर पहले)",
                                 color = SafarColors.Ink,
                                 fontSize = (15f * zoom).sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.ExtraBold,
                             )
-                            if (coachSubtitle.isNotBlank()) {
-                                Text(
-                                    text = coachSubtitle,
-                                    color = SafarColors.Muted,
-                                    fontSize = (12.5f * zoom).sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                SafarToolPill(
-                                    label = "💬 AI Tutor",
-                                    highlight = true,
-                                    onClick = onOpenAiTutor,
-                                    tag = "safar_coach_tutor_btn",
-                                )
-                                SafarToolPill(
-                                    label = "🌳 AI Mind Map",
-                                    onClick = onOpenMindMap,
-                                    tag = "safar_coach_mindmap_btn",
-                                )
-                                if (mistakeCount > 0) {
-                                    SafarToolPill(
-                                        label = "🎯 Weak ($mistakeCount)",
-                                        onClick = onOpenWeakRescue,
-                                        tag = "safar_coach_weak_btn",
+                            weakestRows.forEach { (w, pct) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenWorld(w) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = w.title,
+                                        color = SafarColors.Ink,
+                                        fontSize = (13.5f * zoom).sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(96.dp)
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.Border),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(SafarColors.OkOutline),
+                                        )
+                                    }
+                                    Text(
+                                        text = "$pct%",
+                                        color = SafarColors.Muted,
+                                        fontSize = (13f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.width(38.dp),
                                     )
                                 }
                             }
@@ -244,44 +502,36 @@ fun SafarHomeScreen(
                 }
             }
 
-            if (hasUnfinishedQuiz) {
-                item {
-                    SafarWhitePillButton(
-                        text = "▶ Resume Quiz",
-                        onClick = onResumeQuiz,
-                        tag = "safar_resume_btn",
-                    )
-                }
-            }
-
+            // Subject World Cards (#171d26 surface + 5.dp left border #8fb4ff)
             itemsIndexed(
                 items = worlds,
                 key = { _, w -> "world_${w.id}" },
-            ) { idx, world ->
+            ) { _, world ->
                 val doneCount = world.levels.count { (starsMap[it.id] ?: 0) > 0 }
                 val starSum = world.levels.sumOf { starsMap[it.id] ?: 0 }
-                val totalLevels = world.levels.size.coerceAtLeast(1)
-                val fraction = (doneCount.toFloat() / totalLevels.toFloat()).coerceIn(0f, 1f)
-                val cardBg = SafarColors.WorldColors[idx % SafarColors.WorldColors.size]
 
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = cardBg,
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onOpenWorld(world) }
                         .testTag("safar_world_${world.id}"),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .height(78.dp)
+                                .background(SafarColors.Accent),
+                        )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -292,14 +542,14 @@ fun SafarHomeScreen(
                                 Text(
                                     text = world.title,
                                     color = SafarColors.Ink,
-                                    fontSize = (21f * zoom).sp,
-                                    fontWeight = FontWeight.Black,
+                                    fontSize = (18.5f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "$doneCount / ${world.levels.size} लेवल · ★ $starSum · ${world.totalQuestions} सवाल",
-                                    color = SafarColors.Ink.copy(alpha = 0.90f),
+                                    text = "$doneCount / ${world.levels.size} लेवल · ⭐ $starSum",
+                                    color = SafarColors.Muted,
                                     fontSize = (13.5f * zoom).sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -308,82 +558,104 @@ fun SafarHomeScreen(
                             }
                             Text(
                                 text = "›",
-                                color = SafarColors.Ink,
-                                fontSize = 30.sp,
+                                color = SafarColors.Muted,
+                                fontSize = 26.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(SafarColors.Ink.copy(alpha = 0.25f)),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction)
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(SafarColors.Ink),
                             )
                         }
                     }
                 }
             }
 
-            item {
-                Spacer(Modifier.height(4.dp))
-                SafarWhitePillButton(
-                    text = "More Features",
-                    onClick = onOpenMore,
-                    tag = "safar_more_features_btn",
-                )
-            }
-
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SafarToolPill(
-                        label = "Daily Revision ($dueRevisionCount)",
-                        highlight = dueRevisionCount > 0,
-                        onClick = onOpenDailyRevision,
-                        tag = "safar_pill_revision",
+            // Resume Quiz button (if unfinished)
+            if (hasUnfinishedQuiz) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    SafarWhitePillButton(
+                        text = "▶ Resume Quiz",
+                        onClick = onResumeQuiz,
+                        tag = "safar_resume_btn",
                     )
-                    SafarToolPill(label = "Mock Test", onClick = onOpenMockTest, tag = "safar_pill_mock")
-                    SafarToolPill(label = "Study Plan", onClick = onOpenStudyPlan, tag = "safar_pill_plan")
-                    SafarToolPill(label = "Progress", onClick = onOpenProgress, tag = "safar_pill_progress")
-                    SafarToolPill(label = "Revision Notes", onClick = onOpenRevisionNotes, tag = "safar_pill_notes")
                 }
             }
 
+            // Tool Grid Row 1 (matches v32 `.tools`)
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SafarToolPill(
-                        label = "Saved ($savedCount)",
-                        onClick = onOpenSaved,
-                        tag = "safar_pill_saved",
-                    )
-                    SafarToolPill(
-                        label = "Mistakes ($mistakeCount)",
-                        onClick = onOpenMistakes,
-                        tag = "safar_pill_mistakes",
-                    )
-                    SafarToolPill(label = "PDF Reader", onClick = onOpenPdfLibrary, tag = "safar_pill_pdf")
-                    SafarToolPill(label = "Sync", onClick = onOpenSync, tag = "safar_pill_sync")
-                    SafarToolPill(label = "Backup", onClick = onOpenBackup, tag = "safar_pill_backup")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeToolButton("🔁 Daily Revision ($dueRevisionCount)", onOpenDailyRevision, "safar_pill_revision", Modifier.weight(1f))
+                        HomeToolButton("📝 Mock Test", onOpenMockTest, "safar_pill_mock", Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeToolButton("🎯 Study Plan", onOpenStudyPlan, "safar_pill_plan", Modifier.weight(1f))
+                        HomeToolButton("📊 Progress", onOpenProgress, "safar_pill_progress", Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeToolButton("📒 Revision Notes", onOpenRevisionNotes, "safar_pill_notes", Modifier.weight(1f))
+                        HomeToolButton("🃏 Flashcards", onOpenFlashcards, "safar_pill_flashcards", Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // Tool Grid Row 2 (matches v32 second `.tools`)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeToolButton("⭐ Saved ($savedCount)", onOpenSaved, "safar_pill_saved", Modifier.weight(1f))
+                        HomeToolButton("❌ Mistakes ($mistakeCount)", onOpenMistakes, "safar_pill_mistakes", Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeToolButton("☁️ Sync", onOpenSync, "safar_pill_sync", Modifier.weight(1f))
+                        HomeToolButton("💾 Backup", onOpenBackup, "safar_pill_backup", Modifier.weight(1f))
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeToolButton(
+    label: String,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    val zoom = LocalSafarZoom.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SafarColors.Card,
+        border = BorderStroke(1.dp, SafarColors.Border),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+    ) {
+        Text(
+            text = label,
+            color = SafarColors.Ink,
+            fontSize = (13.5f * zoom).sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+        )
     }
 }

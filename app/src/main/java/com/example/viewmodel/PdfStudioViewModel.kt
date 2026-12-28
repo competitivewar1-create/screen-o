@@ -148,7 +148,9 @@ class PdfStudioViewModel(
     companion object {
         private const val MIN_ZOOM = 0.25f
         private const val MAX_ZOOM = 8.0f
-        private const val MAX_CACHED_PAGES = 16
+        private const val MAX_CACHED_PAGES = 10
+        private const val DEFAULT_RENDER_WIDTH_PX = 2200
+        private const val MAX_DYNAMIC_RENDER_WIDTH_PX = 3400
 
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -456,14 +458,41 @@ class PdfStudioViewModel(
     }
 
     private val loadingPagesInFlight = mutableSetOf<Int>()
+    private var preferredPageWidthPx: Int = DEFAULT_RENDER_WIDTH_PX
 
-    fun loadPageForContinuousView(pageIndex: Int) {
+    fun updatePdfRenderWidth(viewportWidthPx: Int, zoomFactor: Float = 1f) {
+        if (viewportWidthPx <= 0) return
+        val raw = (viewportWidthPx * zoomFactor.coerceIn(1f, 2.5f) * 1.15f).toInt()
+        val bucketed = (((raw + 255) / 256) * 256).coerceIn(1800, MAX_DYNAMIC_RENDER_WIDTH_PX)
+        if (bucketed > preferredPageWidthPx || bucketed < preferredPageWidthPx - 512) {
+            preferredPageWidthPx = bucketed
+        }
+    }
+
+    fun ensureHighResPage(pageIndex: Int, zoomFactor: Float = 1f) {
         val state = _uiState.value
         if (state.filePath.isBlank() || pageIndex !in 0 until state.pageCount) return
-        if (state.renderedPagesCache.containsKey(pageIndex) || !loadingPagesInFlight.add(pageIndex)) return
+        val desired = (preferredPageWidthPx * zoomFactor.coerceIn(1f, 1.6f)).toInt()
+            .coerceIn(DEFAULT_RENDER_WIDTH_PX, MAX_DYNAMIC_RENDER_WIDTH_PX)
+        val cached = state.renderedPagesCache[pageIndex]
+        if (cached != null && cached.bitmap.width >= (desired * 0.80f).toInt()) return
+        loadPageForContinuousView(pageIndex, requestedWidthPx = desired, forceUpgrade = true)
+    }
+
+    fun loadPageForContinuousView(
+        pageIndex: Int,
+        requestedWidthPx: Int = preferredPageWidthPx,
+        forceUpgrade: Boolean = false,
+    ) {
+        val state = _uiState.value
+        if (state.filePath.isBlank() || pageIndex !in 0 until state.pageCount) return
+        val targetW = requestedWidthPx.coerceIn(1800, MAX_DYNAMIC_RENDER_WIDTH_PX)
+        val existing = state.renderedPagesCache[pageIndex]
+        if (existing != null && (!forceUpgrade || existing.bitmap.width >= (targetW * 0.82f).toInt())) return
+        if (!loadingPagesInFlight.add(pageIndex)) return
         viewModelScope.launch {
             try {
-                val rendered = PdfUtils.renderPdfPage(state.filePath, pageIndex, targetWidthPx = 1100)
+                val rendered = PdfUtils.renderPdfPage(state.filePath, pageIndex, targetWidthPx = targetW)
                 val photo = rendered?.let { r ->
                     val worldW = PdfUtils.PDF_PAGE_WORLD_WIDTH
                     val aspect = r.intrinsicHeight.toFloat() / r.intrinsicWidth.coerceAtLeast(1).toFloat()
@@ -482,16 +511,22 @@ class PdfStudioViewModel(
                     } else null
                     _uiState.update { current ->
                         if (current.filePath == state.filePath) {
-                            val updatedCache = prunePageCache(
-                                cache = current.renderedPagesCache + (pageIndex to photo),
-                                preservePage = current.currentPageIndex
-                            )
-                            val updatedPhoto = if (current.currentPageIndex == pageIndex && current.renderedPagePhoto == null) {
+                            val prev = current.renderedPagesCache[pageIndex]
+                            val keepNew = prev == null || photo.bitmap.width >= prev.bitmap.width
+                            val updatedCache = if (keepNew) {
+                                prunePageCache(
+                                    cache = current.renderedPagesCache + (pageIndex to photo),
+                                    preservePage = current.currentPageIndex
+                                )
+                            } else {
+                                current.renderedPagesCache
+                            }
+                            val updatedPhoto = if (keepNew && current.currentPageIndex == pageIndex) {
                                 photo
                             } else current.renderedPagePhoto
                             current.copy(
                                 renderedPagesCache = updatedCache,
-                                cropBoundsByPage = if (cropRect != null) current.cropBoundsByPage + (pageIndex to cropRect) else current.cropBoundsByPage,
+                                cropBoundsByPage = if (keepNew && cropRect != null) current.cropBoundsByPage + (pageIndex to cropRect) else current.cropBoundsByPage,
                                 renderedPagePhoto = updatedPhoto,
                                 isLoadingPage = if (current.currentPageIndex == pageIndex && updatedPhoto != null) false else current.isLoadingPage
                             )
@@ -546,7 +581,8 @@ class PdfStudioViewModel(
     }
 
     private suspend fun loadPageBitmap(filePath: String, pageIndex: Int, token: Long) {
-        val rendered = PdfUtils.renderPdfPage(filePath, pageIndex)
+        val targetW = preferredPageWidthPx.coerceIn(DEFAULT_RENDER_WIDTH_PX, MAX_DYNAMIC_RENDER_WIDTH_PX)
+        val rendered = PdfUtils.renderPdfPage(filePath, pageIndex, targetWidthPx = targetW)
         val photo = rendered?.let { r ->
             val worldW = PdfUtils.PDF_PAGE_WORLD_WIDTH
             val aspect = r.intrinsicHeight.toFloat() / r.intrinsicWidth.coerceAtLeast(1).toFloat()
@@ -585,6 +621,7 @@ class PdfStudioViewModel(
         if (size.width <= 0 || size.height <= 0) return
         val changed = viewportSize != size
         viewportSize = size
+        updatePdfRenderWidth(size.width, 1f)
         if (changed) fitPageToViewport()
     }
 

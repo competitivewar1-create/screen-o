@@ -3,12 +3,10 @@ package com.example.ui.safar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,15 +21,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,9 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,8 +52,12 @@ import com.example.data.ssc.AiExplainCard
 import com.example.data.ssc.AiGeneratedMcq
 import com.example.data.ssc.AuditedQuestionResult
 import com.example.data.ssc.QuizSessionItem
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+/**
+ * Exact Mera Safar v32 focus quiz UI (#skin + #qtools + .qmeta + .why + single-column A/B/C/D options).
+ */
 @Composable
 fun SafarQuizScreen(
     session: ActiveQuizSession,
@@ -76,6 +78,10 @@ fun SafarQuizScreen(
     auditResult: AuditedQuestionResult? = null,
     isAuditing: Boolean = false,
     auditError: String? = null,
+    wrongReason: String = "",
+    onSetWrongReason: (String, String) -> Unit = { _, _ -> },
+    onCycleTheme: () -> Unit = {},
+    onSaveAndExit: () -> Unit = {},
     onBackToMap: () -> Unit,
     onToggleBookmark: (String) -> Unit,
     onToggleLang: () -> Unit,
@@ -96,7 +102,17 @@ fun SafarQuizScreen(
     val swipeThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
     var dragOffsetPx by remember(session.currentIndex) { mutableFloatStateOf(0f) }
     val item = session.items.getOrNull(session.currentIndex) ?: return
-    val useSingleCol = item.options.any { it.length > 70 }
+
+    // Live per-question timer matching v32 `.qmeta` (`⏱ 0s`)
+    var elapsedSec by remember(session.currentIndex, item.id) { mutableIntStateOf(0) }
+    LaunchedEffect(session.currentIndex, item.id, session.answered) {
+        if (session.answered) return@LaunchedEffect
+        while (true) {
+            delay(1000L)
+            elapsedSec += 1
+        }
+    }
+
     val segments = 10
     val filledSeg = ((session.currentIndex + if (session.answered) 1 else 0) * segments / session.items.size.coerceAtLeast(1))
         .coerceIn(0, segments)
@@ -108,22 +124,41 @@ fun SafarQuizScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Top segmented bar + Save, AI Translate & Language pills
+        // Floating focus toolbar matching v32 `#qtools`: ✕ | ☆ Save | 💾 | 🎨 Theme
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 640.dp)
                 .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FocusToolButton("✕", "Close quiz", onBackToMap, "safar_quiz_close_btn")
+                Spacer(Modifier.weight(1f))
+                FocusToolButton(
+                    text = if (isBookmarked) "★" else "☆",
+                    desc = "Bookmark question",
+                    onClick = { onToggleBookmark(item.id) },
+                    tag = "safar_quiz_save_btn",
+                    highlight = isBookmarked,
+                )
+                FocusToolButton("💾", "Save progress and exit", onSaveAndExit, "safar_quiz_save_exit_btn")
+                FocusToolButton("🎨", "Switch theme", onCycleTheme, "safar_quiz_theme_btn")
+            }
+
+            // Segmented 10-bar progress strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(999.dp))
                     .clickable(onClick = onBackToMap)
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = 4.dp)
                     .testTag("safar_quiz_progress_bar"),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -131,74 +166,36 @@ fun SafarQuizScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(10.dp)
+                            .height(7.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (seg < filledSeg) SafarColors.Mint else SafarColors.SegTrack),
                     )
                 }
             }
+
+            // v32 `.qmeta` row: counter + live timer + lang toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SafarToolPill(
-                    label = if (isBookmarked) "★ Saved" else "☆ Save",
-                    highlight = isBookmarked,
-                    onClick = { onToggleBookmark(item.id) },
-                    tag = "safar_quiz_save_btn",
+                Text(
+                    text = "${session.currentIndex + 1} / ${session.items.size}",
+                    color = SafarColors.Muted,
+                    fontSize = (14f * zoom).sp,
+                    fontWeight = FontWeight.Bold,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val canPrev = session.currentIndex > 0
-                    val canNext = session.currentIndex + 1 < session.items.size || session.answered
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(enabled = canPrev, onClick = onPrev)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("safar_quiz_prev_btn"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "‹",
-                            color = if (canPrev) SafarColors.Ink else SafarColors.Muted.copy(alpha = 0.35f),
-                            fontSize = (20f * zoom).sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
                     Text(
-                        text = "${session.currentIndex + 1} / ${session.items.size}",
+                        text = "⏱ ${elapsedSec}s",
                         color = SafarColors.Muted,
                         fontSize = (13.5f * zoom).sp,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("safar_quiz_timer"),
                     )
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(enabled = canNext, onClick = {
-                                if (session.answered) onNext() else effectiveSkipOrNext()
-                            })
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("safar_quiz_next_arrow_btn"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "›",
-                            color = if (canNext) SafarColors.Ink else SafarColors.Muted.copy(alpha = 0.35f),
-                            fontSize = (20f * zoom).sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                     if (!hasPairedTranslation && !session.isCustomAiQuiz) {
                         SafarToolPill(
                             label = if (isTranslating) "⏳" else "🌐 AI",
@@ -215,7 +212,7 @@ fun SafarQuizScreen(
             }
         }
 
-        // Scrollable quiz body (with left/right horizontal swipe support)
+        // Scrollable quiz body with swipe left/right navigation
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -247,39 +244,27 @@ fun SafarQuizScreen(
                     translationX = (dragOffsetPx * 0.25f).coerceIn(-64f, 64f)
                 }
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = session.title,
-                    color = SafarColors.Gold,
-                    fontSize = (13f * zoom).sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (session.currentIndex > 0) "← स्वाइप: पिछला / अगला →" else "← स्वाइप: अगला / स्किप",
-                    color = SafarColors.Muted.copy(alpha = 0.72f),
-                    fontSize = (10.5f * zoom).sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            Text(
+                text = session.title,
+                color = SafarColors.Accent,
+                fontSize = (12.5f * zoom).sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
 
             Text(
                 text = item.prompt,
                 color = SafarColors.Ink,
-                fontSize = (22f * zoom).sp,
-                lineHeight = (30f * zoom).sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                fontSize = (21f * zoom).sp,
+                lineHeight = (29f * zoom).sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
             )
 
             if (!secondaryPrompt.isNullOrBlank()) {
@@ -288,7 +273,6 @@ fun SafarQuizScreen(
                     color = SafarColors.Muted,
                     fontSize = (14.5f * zoom).sp,
                     lineHeight = (20f * zoom).sp,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -297,84 +281,91 @@ fun SafarQuizScreen(
                     text = translationError,
                     color = SafarColors.BadOutline,
                     fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
                 )
             }
 
             Spacer(Modifier.height(4.dp))
 
-            // 2x2 colorful option grid (auto-switches to 1 column for long options)
+            // Single-column options matching v32 `#skin` (`::before` A/B/C/D badge, minHeight 62.dp)
             val order = item.shuffledOrder.ifEmpty { item.options.indices.toList() }
-            if (useSingleCol) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    order.forEachIndexed { pos, origIdx ->
-                        SafarOptionTile(
-                            text = item.options.getOrNull(origIdx).orEmpty(),
-                            baseColor = SafarColors.OptionColors[pos % SafarColors.OptionColors.size],
-                            isAnswered = session.answered,
-                            isCorrect = origIdx == 0,
-                            isSelected = session.selectedOrigIdx == origIdx,
-                            minHeightDp = 72,
-                            tag = "safar_opt_$pos",
-                            onClick = { onSelectOption(origIdx) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    order.chunked(2).forEachIndexed { rowIdx, pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            pair.forEachIndexed { colIdx, origIdx ->
-                                val pos = rowIdx * 2 + colIdx
-                                SafarOptionTile(
-                                    text = item.options.getOrNull(origIdx).orEmpty(),
-                                    baseColor = SafarColors.OptionColors[pos % SafarColors.OptionColors.size],
-                                    isAnswered = session.answered,
-                                    isCorrect = origIdx == 0,
-                                    isSelected = session.selectedOrigIdx == origIdx,
-                                    minHeightDp = 126,
-                                    tag = "safar_opt_$pos",
-                                    onClick = { onSelectOption(origIdx) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                order.forEachIndexed { pos, origIdx ->
+                    val letter = ('A' + pos).toString()
+                    SafarV32OptionRow(
+                        letter = letter,
+                        text = item.options.getOrNull(origIdx).orEmpty(),
+                        isAnswered = session.answered,
+                        isCorrect = origIdx == 0,
+                        isSelected = session.selectedOrigIdx == origIdx,
+                        tag = "safar_opt_$pos",
+                        onClick = { onSelectOption(origIdx) },
+                    )
                 }
             }
 
             if (session.answered) {
                 val isOk = session.selectedOrigIdx == 0
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = SafarColors.Card,
-                    border = BorderStroke(2.dp, if (isOk) SafarColors.Mint else SafarColors.Pink),
+                    border = BorderStroke(1.dp, if (isOk) SafarColors.OkOutline else SafarColors.BadOutline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // Exact v32 "गलती क्यों?" mistake-reason chips on wrong answer
+                        if (!isOk) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "गलती क्यों?",
+                                    color = SafarColors.Muted,
+                                    fontSize = (13f * zoom).sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    listOf("पता नहीं था", "Confuse हुआ", "जल्दबाज़ी").forEach { reason ->
+                                        val selected = wrongReason == reason
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (selected) SafarColors.Accent else SafarColors.Bg,
+                                            border = BorderStroke(1.dp, if (selected) SafarColors.Accent else SafarColors.Border),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable { onSetWrongReason(item.id, reason) }
+                                                .testTag("why_${reason.hashCode()}"),
+                                        ) {
+                                            Text(
+                                                text = reason,
+                                                color = if (selected) SafarColors.AccentInk else SafarColors.Ink,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Text(
                             text = if (isOk) "✓ बिल्कुल सही!" else "✕ सही उत्तर: ${item.options.firstOrNull().orEmpty()}",
-                            color = if (isOk) SafarColors.Mint else SafarColors.BadOutline,
-                            fontSize = (16f * zoom).sp,
+                            color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
+                            fontSize = (15.5f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
-                        val noteParts = remember(item.id, item.explanation, item.detail) {
+
+                        val noteParts = remember(item.id, item.explanation, item.detail, item.extra) {
                             listOf(item.explanation, item.detail, item.extra)
                                 .filter(String::isNotBlank)
                                 .joinToString("\n")
@@ -387,8 +378,8 @@ fun SafarQuizScreen(
                         if (noteParts.size >= 2) {
                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
-                                    text = "मुख्य फ़ैक्ट्स (Split)",
-                                    color = SafarColors.Gold,
+                                    text = "मुख्य फ़ैक्ट्स",
+                                    color = SafarColors.Accent,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Black,
                                 )
@@ -410,7 +401,7 @@ fun SafarQuizScreen(
                             )
                         }
 
-                        // Full AI Brain Action Bar (every question!)
+                        // Full AI Brain Action Bar (preserved seamlessly)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -463,7 +454,7 @@ fun SafarQuizScreen(
                         if (auditResult != null) {
                             val badgeCol = when (auditResult.verdict) {
                                 "fixed_error" -> SafarColors.BadOutline
-                                "verified" -> SafarColors.Mint
+                                "verified" -> SafarColors.OkOutline
                                 else -> SafarColors.Gold
                             }
                             val badgeTitle = when (auditResult.verdict) {
@@ -505,11 +496,7 @@ fun SafarQuizScreen(
                             }
                         }
                         if (!auditError.isNullOrBlank()) {
-                            Text(
-                                text = auditError,
-                                color = SafarColors.BadOutline,
-                                fontSize = 12.sp,
-                            )
+                            Text(auditError, color = SafarColors.BadOutline, fontSize = 12.sp)
                         }
 
                         if (isAiLoading) {
@@ -519,7 +506,7 @@ fun SafarQuizScreen(
                                 modifier = Modifier.padding(vertical = 4.dp),
                             ) {
                                 CircularProgressIndicator(
-                                    color = SafarColors.Gold,
+                                    color = SafarColors.Accent,
                                     strokeWidth = 2.5.dp,
                                     modifier = Modifier.size(20.dp),
                                 )
@@ -536,8 +523,6 @@ fun SafarQuizScreen(
                         if (!aiError.isNullOrBlank()) {
                             Text(aiError, color = SafarColors.BadOutline, fontSize = 12.5.sp)
                         }
-
-                        // Inline interactive NTPC 2026 Upgraded Question card
                         if (!ntpcUpgradeError.isNullOrBlank()) {
                             Text(ntpcUpgradeError, color = SafarColors.BadOutline, fontSize = 12.5.sp)
                         }
@@ -559,7 +544,153 @@ fun SafarQuizScreen(
                     tag = "safar_quiz_next_btn",
                 )
             }
+
+            // Compact Prev / Skip footer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SafarColorPillButton(
+                    text = "‹ Previous",
+                    bgColor = SafarColors.Card,
+                    enabled = session.currentIndex > 0,
+                    heightDp = 48,
+                    tag = "safar_quiz_prev_btn",
+                    onClick = onPrev,
+                    modifier = Modifier.weight(1f),
+                )
+                SafarColorPillButton(
+                    text = if (session.answered) "Next ›" else "Skip ›",
+                    bgColor = SafarColors.Card,
+                    enabled = session.currentIndex + 1 < session.items.size || session.answered,
+                    heightDp = 48,
+                    tag = "safar_quiz_next_arrow_btn",
+                    onClick = { if (session.answered) onNext() else effectiveSkipOrNext() },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun FocusToolButton(
+    text: String,
+    desc: String,
+    onClick: () -> Unit,
+    tag: String,
+    highlight: Boolean = false,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlight) SafarColors.SelBg else SafarColors.Card,
+        border = BorderStroke(1.dp, if (highlight) SafarColors.Accent else SafarColors.Border),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(width = 48.dp, height = 46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                color = if (highlight) SafarColors.Gold else SafarColors.Ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/**
+ * Exact Mera Safar v32 option row:
+ *   Single column, minHeight 62.dp, 16.dp radius, 34.dp rounded-10.dp letter badge (A/B/C/D).
+ */
+@Composable
+private fun SafarV32OptionRow(
+    letter: String,
+    text: String,
+    isAnswered: Boolean,
+    isCorrect: Boolean,
+    isSelected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    val bgColor = when {
+        !isAnswered -> SafarColors.Card
+        isCorrect -> SafarColors.OkDark
+        isSelected -> SafarColors.BadDark
+        else -> SafarColors.Card
+    }
+    val borderColor = when {
+        !isAnswered -> SafarColors.Border
+        isCorrect -> SafarColors.OkOutline
+        isSelected -> SafarColors.BadOutline
+        else -> SafarColors.Border
+    }
+    val badgeBg = when {
+        !isAnswered -> SafarColors.Pill
+        isCorrect -> SafarColors.OkOutline.copy(alpha = 0.25f)
+        isSelected -> SafarColors.BadOutline.copy(alpha = 0.25f)
+        else -> SafarColors.Pill
+    }
+    val alpha = if (isAnswered && !isCorrect && !isSelected) 0.45f else 1f
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        border = BorderStroke(1.2.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(alpha)
+            .heightIn(min = 62.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = !isAnswered, onClick = onClick)
+            .testTag(tag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when {
+                        isAnswered && isCorrect -> "✓"
+                        isAnswered && isSelected -> "✕"
+                        else -> letter
+                    },
+                    color = when {
+                        isAnswered && isCorrect -> SafarColors.OkOutline
+                        isAnswered && isSelected -> SafarColors.BadOutline
+                        else -> SafarColors.Ink
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+            Text(
+                text = text,
+                color = SafarColors.Ink,
+                fontSize = (15.5f * zoom).sp,
+                lineHeight = (22f * zoom).sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -570,16 +701,15 @@ private fun SafarFullAiExplainCard(
     zoom: Float,
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = SafarColors.Pill,
-        border = BorderStroke(1.2.dp, SafarColors.Gold.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, SafarColors.Accent.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            // Header: Concept Title + Difficulty + Depth badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -587,20 +717,20 @@ private fun SafarFullAiExplainCard(
             ) {
                 Text(
                     text = "✨ ${card.conceptTitle.ifBlank { "AI Explanation" }}",
-                    color = SafarColors.Gold,
+                    color = SafarColors.Accent,
                     fontWeight = FontWeight.Black,
                     fontSize = (14.5f * zoom).sp,
                     modifier = Modifier.weight(1f),
                 )
                 val diffColor = when (card.difficulty.lowercase()) {
-                    "easy" -> SafarColors.Mint
-                    "hard" -> SafarColors.Pink
-                    else -> SafarColors.Cyan
+                    "easy" -> SafarColors.OkOutline
+                    "hard" -> SafarColors.BadOutline
+                    else -> SafarColors.Gold
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = diffColor.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, diffColor.copy(alpha = 0.7f)),
+                    color = diffColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, diffColor.copy(alpha = 0.6f)),
                 ) {
                     Text(
                         text = "${if (card.depth == "deep") "DEEP · " else ""}${card.difficulty}",
@@ -611,48 +741,22 @@ private fun SafarFullAiExplainCard(
                     )
                 }
             }
-
             if (card.topicTag.isNotBlank()) {
-                Text(
-                    text = "📌 ${card.topicTag}",
-                    color = SafarColors.Muted,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Text("📌 ${card.topicTag}", color = SafarColors.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
-
             if (card.oneLiner.isNotBlank()) {
-                Text(
-                    text = card.oneLiner,
-                    color = SafarColors.Ink,
-                    fontSize = (13.8f * zoom).sp,
-                    lineHeight = (20f * zoom).sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Text(card.oneLiner, color = SafarColors.Ink, fontSize = (13.8f * zoom).sp, fontWeight = FontWeight.Bold)
             }
-
             if (card.correctReason.isNotBlank()) {
-                Text(
-                    text = card.correctReason,
-                    color = SafarColors.Ink.copy(alpha = 0.92f),
-                    fontSize = (13.2f * zoom).sp,
-                    lineHeight = (19.5f * zoom).sp,
-                )
+                Text(card.correctReason, color = SafarColors.Ink.copy(alpha = 0.92f), fontSize = (13.2f * zoom).sp)
             }
-
-            // Option-by-option breakdown
             if (card.optionsBreakdown.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = "Option-by-Option Breakdown",
-                        color = SafarColors.Gold,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                    Text("Option-by-Option Breakdown", color = SafarColors.Accent, fontSize = 11.5.sp, fontWeight = FontWeight.Black)
                     card.optionsBreakdown.forEach { ob ->
-                        val tint = if (ob.isCorrect) SafarColors.Mint else SafarColors.Pink
+                        val tint = if (ob.isCorrect) SafarColors.OkOutline else SafarColors.BadOutline
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = tint.copy(alpha = 0.12f),
                             border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth(),
@@ -661,68 +765,49 @@ private fun SafarFullAiExplainCard(
                                 text = "${if (ob.isCorrect) "✓" else "✕"} ${ob.option}: ${ob.why}",
                                 color = SafarColors.Ink,
                                 fontSize = (12.5f * zoom).sp,
-                                lineHeight = (17.5f * zoom).sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             )
                         }
                     }
                 }
             }
-
-            // Memory Trick
             if (card.memoryTrick.isNotBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SafarColors.Mint.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, SafarColors.Mint.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(10.dp),
+                    color = SafarColors.OkDark,
+                    border = BorderStroke(1.dp, SafarColors.OkOutline.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "💡 Memory Trick: ${card.memoryTrick}",
-                        color = SafarColors.Mint,
+                        color = SafarColors.OkOutline,
                         fontSize = (13f * zoom).sp,
-                        lineHeight = (18.5f * zoom).sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(10.dp),
                     )
                 }
             }
-
-            // Exam Trap Warning
             if (card.examTrap.isNotBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SafarColors.Pink.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, SafarColors.Pink.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(10.dp),
+                    color = SafarColors.BadDark,
+                    border = BorderStroke(1.dp, SafarColors.BadOutline.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "⚠ Exam Trap: ${card.examTrap}",
                         color = SafarColors.BadOutline,
                         fontSize = (12.8f * zoom).sp,
-                        lineHeight = (18f * zoom).sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(10.dp),
                     )
                 }
             }
-
-            // Bonus Related Facts
             if (card.bonusFacts.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "⚡ Extra High-Yield Facts",
-                        color = SafarColors.Cyan,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                    Text("⚡ Extra High-Yield Facts", color = SafarColors.Accent, fontSize = 11.5.sp, fontWeight = FontWeight.Black)
                     card.bonusFacts.forEach { fact ->
-                        Text(
-                            text = "• $fact",
-                            color = SafarColors.Ink.copy(alpha = 0.90f),
-                            fontSize = (12.5f * zoom).sp,
-                            lineHeight = (18f * zoom).sp,
-                        )
+                        Text("• $fact", color = SafarColors.Ink.copy(alpha = 0.9f), fontSize = (12.5f * zoom).sp)
                     }
                 }
             }
@@ -742,9 +827,9 @@ private fun SafarNtpcUpgradeCard(
     var pickedOrigIdx by remember(qid, mcq.prompt) { mutableStateOf<Int?>(null) }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SafarColors.Bg.copy(alpha = 0.85f),
-        border = BorderStroke(1.5.dp, SafarColors.Gold),
+        shape = RoundedCornerShape(16.dp),
+        color = SafarColors.Bg,
+        border = BorderStroke(1.2.dp, SafarColors.Accent),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -770,109 +855,41 @@ private fun SafarNtpcUpgradeCard(
                     tag = "safar_ntpc_save_btn",
                 )
             }
-            Text(
-                text = mcq.prompt,
-                color = SafarColors.Ink,
-                fontSize = (13.5f * zoom).sp,
-                lineHeight = (19.5f * zoom).sp,
-                fontWeight = FontWeight.Bold,
-            )
+            Text(mcq.prompt, color = SafarColors.Ink, fontSize = (13.5f * zoom).sp, fontWeight = FontWeight.Bold)
             shuffledOrder.forEach { origIdx ->
                 val opt = mcq.options.getOrNull(origIdx).orEmpty()
                 val answered = pickedOrigIdx != null
                 val isCorrect = origIdx == 0
                 val isPicked = pickedOrigIdx == origIdx
-                val bg = when {
-                    !answered -> SafarColors.Card
-                    isCorrect -> SafarColors.OkDark
-                    isPicked -> SafarColors.BadDark
-                    else -> SafarColors.Card.copy(alpha = 0.45f)
-                }
-                val brd = when {
-                    answered && isCorrect -> SafarColors.OkOutline
-                    answered && isPicked -> SafarColors.BadOutline
-                    else -> SafarColors.Border
-                }
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = bg,
-                    border = BorderStroke(1.dp, brd),
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        !answered -> SafarColors.Card
+                        isCorrect -> SafarColors.OkDark
+                        isPicked -> SafarColors.BadDark
+                        else -> SafarColors.Card.copy(alpha = 0.5f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            answered && isCorrect -> SafarColors.OkOutline
+                            answered && isPicked -> SafarColors.BadOutline
+                            else -> SafarColors.Border
+                        },
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !answered) { pickedOrigIdx = origIdx },
                 ) {
-                    Text(
-                        text = opt,
-                        color = SafarColors.Ink,
-                        fontSize = (12.8f * zoom).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
+                    Text(opt, color = SafarColors.Ink, fontSize = (12.8f * zoom).sp, modifier = Modifier.padding(12.dp))
                 }
             }
             if (pickedOrigIdx != null && mcq.explanation.isNotBlank()) {
-                Text(
-                    text = "💡 ${mcq.explanation}",
-                    color = SafarColors.Mint,
-                    fontSize = (12.5f * zoom).sp,
-                    lineHeight = (18f * zoom).sp,
-                )
+                Text("💡 ${mcq.explanation}", color = SafarColors.OkOutline, fontSize = (12.5f * zoom).sp)
             }
         }
-    }
-}
-
-@Composable
-private fun SafarOptionTile(
-    text: String,
-    baseColor: Color,
-    isAnswered: Boolean,
-    isCorrect: Boolean,
-    isSelected: Boolean,
-    minHeightDp: Int,
-    tag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val zoom = LocalSafarZoom.current
-    val bgColor = when {
-        !isAnswered -> baseColor
-        isCorrect -> SafarColors.OkDark
-        isSelected -> SafarColors.BadDark
-        else -> baseColor
-    }
-    val border = when {
-        isAnswered && isCorrect -> BorderStroke(3.dp, SafarColors.OkOutline)
-        isAnswered && isSelected && !isCorrect -> BorderStroke(3.dp, SafarColors.BadOutline)
-        else -> null
-    }
-    val alpha = if (isAnswered && !isCorrect && !isSelected) 0.30f else 1f
-
-    Button(
-        onClick = { if (!isAnswered) onClick() },
-        shape = RoundedCornerShape(28.dp),
-        border = border,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = bgColor,
-            contentColor = SafarColors.Ink,
-        ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-        modifier = modifier
-            .alpha(alpha)
-            .heightIn(min = minHeightDp.dp)
-            .testTag(tag),
-    ) {
-        Text(
-            text = text,
-            fontSize = (15.5f * zoom).sp,
-            lineHeight = (21f * zoom).sp,
-            fontWeight = FontWeight.ExtraBold,
-            textAlign = TextAlign.Center,
-            maxLines = 6,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -885,6 +902,7 @@ fun SafarLevelEndScreen(
     hasNextLevel: Boolean,
     isLevelQuiz: Boolean = true,
     wrongCount: Int = 0,
+    weakChapters: List<Pair<String, Int>> = emptyList(),
     onNextLevel: () -> Unit,
     onRetryWrong: (() -> Unit)? = null,
     onPlayAgain: () -> Unit,
@@ -892,24 +910,28 @@ fun SafarLevelEndScreen(
 ) {
     val zoom = LocalSafarZoom.current
     val pct = if (total > 0) ((correct * 100f) / total).roundToInt() else 0
+    val xpEarned = total * 2 + correct * 8
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SafarColors.HomeGradient)
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .background(SafarColors.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp),
+                .widthIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = "★".repeat(stars.coerceIn(0, 3)) + "☆".repeat((3 - stars).coerceIn(0, 3)),
                 color = SafarColors.Gold,
-                fontSize = 68.sp,
+                fontSize = 58.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 6.sp,
                 modifier = Modifier.testTag("safar_end_stars"),
@@ -917,39 +939,52 @@ fun SafarLevelEndScreen(
             Text(
                 text = "$correct / $total सही",
                 color = SafarColors.Ink,
-                fontSize = (34f * zoom).sp,
+                fontSize = (32f * zoom).sp,
                 fontWeight = FontWeight.Black,
             )
             Text(
                 text = if (isLevelQuiz) {
-                    when {
-                        stars >= 3 -> "शानदार! $pct% सटीकता · 3 सितारे पक्के!"
-                        stars == 2 -> "बढ़िया! $pct% सटीकता · अगला लेवल खुला!"
-                        stars == 1 -> "अच्छी शुरुआत! $pct% सटीकता · अगला लेवल खुला!"
-                        else -> "$pct% सटीकता · 50% लाकर अगला लेवल खोलें"
-                    }
+                    if (stars >= 1) "लेवल पूरा! ($pct%)" else "आधे सही कीजिए ($pct%), तभी अगला लेवल खुलेगा"
                 } else {
-                    when {
-                        pct >= 85 -> "शानदार स्कोर! $pct% सटीकता"
-                        pct >= 60 -> "बढ़िया अभ्यास! $pct% सटीकता"
-                        else -> "$pct% सटीकता · गलत सवाल दोहराकर स्कोर बढ़ाएँ"
-                    }
+                    "$pct% सटीकता · $title"
                 },
                 color = SafarColors.Muted,
-                fontSize = (15.5f * zoom).sp,
+                fontSize = (15f * zoom).sp,
                 textAlign = TextAlign.Center,
             )
-            Text(
-                text = title,
-                color = SafarColors.Mint,
-                fontSize = (14f * zoom).sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
+            // Exact v32 XP + Weak Chapters card
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SafarColors.Card,
+                border = BorderStroke(1.dp, SafarColors.Border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "+$xpEarned XP",
+                        color = SafarColors.OkOutline,
+                        fontSize = (20f * zoom).sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    weakChapters.take(3).forEach { (chap, cnt) ->
+                        Text(
+                            text = "कमज़ोर: $chap ($cnt)",
+                            color = SafarColors.BadOutline,
+                            fontSize = (13.5f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
             if (isLevelQuiz && hasNextLevel && stars >= 1) {
                 SafarWhitePillButton(
-                    text = "Next Level ▶",
+                    text = "Next Level",
                     onClick = onNextLevel,
                     tag = "safar_end_next_btn",
                 )
@@ -957,24 +992,24 @@ fun SafarLevelEndScreen(
             if (wrongCount > 0 && onRetryWrong != null) {
                 SafarColorPillButton(
                     text = "🔁 गलत सवाल दोहराएँ ($wrongCount)",
-                    bgColor = SafarColors.Pink,
+                    bgColor = SafarColors.Card,
                     onClick = onRetryWrong,
-                    heightDp = 56,
+                    heightDp = 52,
                     tag = "safar_end_retry_wrong_btn",
                 )
             }
             SafarColorPillButton(
                 text = "Play Again",
-                bgColor = SafarColors.Purple,
+                bgColor = SafarColors.Card,
                 onClick = onPlayAgain,
-                heightDp = 56,
+                heightDp = 52,
                 tag = "safar_end_replay_btn",
             )
             SafarColorPillButton(
-                text = if (isLevelQuiz) "Back to Map" else "Back",
+                text = if (isLevelQuiz) "Map" else "My Journey",
                 bgColor = SafarColors.Pill,
                 onClick = onBackToMap,
-                heightDp = 54,
+                heightDp = 50,
                 tag = "safar_end_map_btn",
             )
         }

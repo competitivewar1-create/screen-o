@@ -1,0 +1,662 @@
+package com.example.ui.safar
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.ssc.SscProgressSnapshot
+import com.example.data.ssc.SscQuestion
+import com.example.data.ssc.SscQuestionBank
+import kotlin.math.roundToInt
+
+/**
+ * Exact Mera Safar v32 Flashcards screen (`cards()`):
+ * - Header: "Flashcard n/N"
+ * - Prompt card
+ * - "जवाब देखें" reveal button
+ * - Answer + Explanation card
+ * - "दोबारा" (wrong/retry) and "आता है" (known) action row
+ */
+@Composable
+fun SafarFlashcardsScreen(
+    worlds: List<SafarWorld>,
+    bank: SscQuestionBank,
+    progress: SscProgressSnapshot,
+    onRecordResult: (qid: String, isCorrect: Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    var selectedWorldId by remember { mutableStateOf<String?>(null) }
+
+    val cardPool = remember(selectedWorldId, bank, progress.memory, progress.bookmarks, worlds) {
+        val base = if (selectedWorldId == null) {
+            bank.allQuestions
+        } else {
+            val w = worlds.firstOrNull { it.id == selectedWorldId }
+            if (w != null) bank.bySubject.getOrNull(w.subjectIndex).orEmpty() else bank.allQuestions
+        }
+        val wrong = base.filter { q ->
+            val m = progress.memory[q.id]
+            m != null && m.wrong > 0 && m.box < 3
+        }
+        val wrongIds = wrong.map { it.id }.toSet()
+        val now = System.currentTimeMillis()
+        val due = base.filter { q ->
+            if (q.id in wrongIds) return@filter false
+            val srs = progress.srsBoxes[q.id]
+            if (srs != null) srs.nextDueTs <= now
+            else {
+                val m = progress.memory[q.id]
+                m != null && (m.box == 0 || m.wrong > 0)
+            }
+        }
+        val saved = base.filter { it.id in progress.bookmarks }
+        val fresh = base.filter { it.id !in progress.attempts }
+        val merged = (wrong + due + saved + fresh + base).distinctBy { it.id }
+        merged.take(40)
+    }
+
+    var cardIdx by remember(selectedWorldId) { mutableIntStateOf(0) }
+    var revealed by remember(cardIdx, selectedWorldId) { mutableStateOf(false) }
+    var sessionDone by remember(selectedWorldId) { mutableIntStateOf(0) }
+    var sessionKnown by remember(selectedWorldId) { mutableIntStateOf(0) }
+
+    val current = cardPool.getOrNull(cardIdx)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(
+            title = if (cardPool.isEmpty()) "Flashcards" else "Flashcard ${cardIdx + 1}/${cardPool.size}",
+            onBack = onBack,
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+                .align(Alignment.CenterHorizontally)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Optional subject chip row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SafarToolPill(
+                    label = "सभी (Smart)",
+                    highlight = selectedWorldId == null,
+                    tag = "flash_filter_all",
+                    onClick = { selectedWorldId = null },
+                )
+                worlds.take(12).forEach { w ->
+                    SafarToolPill(
+                        label = w.title,
+                        highlight = selectedWorldId == w.id,
+                        tag = "flash_filter_${w.id}",
+                        onClick = { selectedWorldId = w.id },
+                    )
+                }
+            }
+
+            // Progress strip
+            if (cardPool.isNotEmpty()) {
+                val frac = ((cardIdx + 1).toFloat() / cardPool.size.toFloat()).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(SafarColors.SegTrack),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(frac)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SafarColors.Accent),
+                    )
+                }
+            }
+
+            if (current == null) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (sessionDone > 0) "बहुत बढ़िया! $sessionKnown/$sessionDone सही" else "अभी कोई कार्ड नहीं",
+                            color = SafarColors.Ink,
+                            fontSize = (20f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "फिर से अभ्यास करने के लिए नीचे टैप करें।",
+                            color = SafarColors.Muted,
+                            fontSize = (14f * zoom).sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        SafarWhitePillButton(
+                            text = "दोबारा शुरू करें",
+                            tag = "flash_restart_btn",
+                            onClick = {
+                                cardIdx = 0
+                                sessionDone = 0
+                                sessionKnown = 0
+                                revealed = false
+                            },
+                        )
+                    }
+                }
+            } else {
+                // Prompt card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("flash_prompt_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val tagText = buildString {
+                            if (current.topicName.isNotBlank()) append(current.topicName)
+                            else if (current.sectionLabel.isNotBlank()) append(current.sectionLabel)
+                            if (current.isPyq) {
+                                if (isNotEmpty()) append(" · ")
+                                append("PYQ")
+                            }
+                        }
+                        if (tagText.isNotBlank()) {
+                            Text(
+                                text = tagText,
+                                color = SafarColors.Accent,
+                                fontSize = (12.5f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = current.prompt,
+                            color = SafarColors.Ink,
+                            fontSize = (19f * zoom).sp,
+                            lineHeight = (27f * zoom).sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                if (!revealed) {
+                    SafarWhitePillButton(
+                        text = "जवाब देखें",
+                        tag = "flash_reveal_btn",
+                        onClick = { revealed = true },
+                    )
+                } else {
+                    // Answer & explanation card
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = SafarColors.OkDark,
+                        border = BorderStroke(1.2.dp, SafarColors.OkOutline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("flash_answer_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "✅ ${current.correctAnswer}",
+                                color = SafarColors.OkOutline,
+                                fontSize = (17.5f * zoom).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            val exp = current.explanation.ifBlank { current.detail }
+                            if (exp.isNotBlank()) {
+                                Text(
+                                    text = exp,
+                                    color = SafarColors.Ink,
+                                    fontSize = (14.5f * zoom).sp,
+                                    lineHeight = (21f * zoom).sp,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SafarColors.BadDark,
+                            border = BorderStroke(1.2.dp, SafarColors.BadOutline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    onRecordResult(current.id, false)
+                                    sessionDone += 1
+                                    cardIdx += 1
+                                }
+                                .testTag("flash_again_btn"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "दोबारा",
+                                    color = SafarColors.BadOutline,
+                                    fontSize = (16f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SafarColors.OkDark,
+                            border = BorderStroke(1.2.dp, SafarColors.OkOutline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    onRecordResult(current.id, true)
+                                    sessionDone += 1
+                                    sessionKnown += 1
+                                    cardIdx += 1
+                                }
+                                .testTag("flash_know_btn"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "आता है",
+                                    color = SafarColors.OkOutline,
+                                    fontSize = (16f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sessionDone > 0 && current != null) {
+                Text(
+                    text = "इस सेशन में: $sessionKnown/$sessionDone आता है",
+                    color = SafarColors.Muted,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
+
+            Spacer(Modifier.height(92.dp))
+        }
+    }
+}
+
+/**
+ * Exact Mera Safar v32 Chapter Read screen (`reader()` + `study()`):
+ *   1. Subject list
+ *   2. Chapter list with `%` completion progress bar
+ *   3. Read view (15 questions per page with ✅ answer + explanation, "Read More", and "▶ Practice")
+ */
+@Composable
+fun SafarChapterReadScreen(
+    worlds: List<SafarWorld>,
+    bank: SscQuestionBank,
+    progress: SscProgressSnapshot,
+    onPracticeChapter: (title: String, questions: List<SscQuestion>) -> Unit,
+    onToggleBookmark: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    var selectedWorld by remember { mutableStateOf<SafarWorld?>(null) }
+    var selectedChapter by remember { mutableStateOf<Triple<Int, String, List<SscQuestion>>?>(null) }
+    var visibleCount by remember(selectedChapter) { mutableIntStateOf(15) }
+
+    BackHandler {
+        when {
+            selectedChapter != null -> selectedChapter = null
+            selectedWorld != null -> selectedWorld = null
+            else -> onBack()
+        }
+    }
+
+    val headerTitle = when {
+        selectedChapter != null -> selectedChapter!!.second
+        selectedWorld != null -> selectedWorld!!.title
+        else -> "अध्याय पढ़ें"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg)
+            .statusBarsPadding(),
+    ) {
+        SafarStickyHeader(
+            title = headerTitle,
+            onBack = {
+                when {
+                    selectedChapter != null -> selectedChapter = null
+                    selectedWorld != null -> selectedWorld = null
+                    else -> onBack()
+                }
+            },
+            trailing = if (selectedChapter != null) {
+                {
+                    SafarToolPill(
+                        label = "▶ Practice",
+                        highlight = true,
+                        tag = "chapter_read_practice_btn",
+                        onClick = {
+                            val ch = selectedChapter ?: return@SafarToolPill
+                            onPracticeChapter(ch.second, ch.third)
+                        },
+                    )
+                }
+            } else null,
+        )
+
+        when {
+            // Level 1: Subject List
+            selectedWorld == null -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 620.dp)
+                        .align(Alignment.CenterHorizontally),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 104.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(worlds, key = { _, w -> w.id }) { _, world ->
+                        val subjectQs = bank.bySubject.getOrNull(world.subjectIndex).orEmpty()
+                        val done = subjectQs.count { it.id in progress.attempts }
+                        val pct = if (subjectQs.isNotEmpty()) ((done * 100f) / subjectQs.size).roundToInt() else 0
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { selectedWorld = world }
+                                .testTag("read_world_${world.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = world.title,
+                                        color = SafarColors.Ink,
+                                        fontSize = (16f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "$done / ${world.totalQuestions} सवाल पढ़े/हल ($pct%)",
+                                        color = SafarColors.Muted,
+                                        fontSize = (12.5f * zoom).sp,
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    color = SafarColors.Accent,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Level 2: Chapter List with % progress bars
+            selectedChapter == null -> {
+                val world = selectedWorld!!
+                val chapters = remember(world, bank) {
+                    val subject = bank.subjects.getOrNull(world.subjectIndex)
+                    val chIndices = world.levels.map { it.chapterIndex }.distinct()
+                    chIndices.mapNotNull { chIdx ->
+                        val chQs = bank.byChapter.getOrNull(world.subjectIndex)?.getOrNull(chIdx).orEmpty()
+                        if (chQs.isEmpty()) return@mapNotNull null
+                        val chName = subject?.chapters?.getOrNull(chIdx)?.name
+                            ?: world.levels.firstOrNull { it.chapterIndex == chIdx }?.chapterTitle
+                            ?: "Chapter ${chIdx + 1}"
+                        Triple(chIdx, chName, chQs)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 620.dp)
+                        .align(Alignment.CenterHorizontally),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 104.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(chapters, key = { _, ch -> ch.first }) { _, ch ->
+                        val done = ch.third.count { it.id in progress.attempts }
+                        val pct = if (ch.third.isNotEmpty()) ((done * 100f) / ch.third.size).roundToInt() else 0
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { selectedChapter = ch }
+                                .testTag("read_chapter_${ch.first}"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = ch.second,
+                                        color = SafarColors.Ink,
+                                        fontSize = (15.5f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    )
+                                    Text(
+                                        text = "${ch.third.size} Q · $pct%",
+                                        color = SafarColors.Accent,
+                                        fontSize = (12.5f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SafarColors.SegTrack),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.Mint),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Level 3: Paginated Chapter Reading Cards (15 per page + Read More + Practice)
+            else -> {
+                val ch = selectedChapter!!
+                val slice = ch.third.take(visibleCount)
+                val remaining = (ch.third.size - slice.size).coerceAtLeast(0)
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 640.dp)
+                        .align(Alignment.CenterHorizontally),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 104.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(slice, key = { _, q -> q.id }) { idx, q ->
+                        val isSaved = q.id in progress.bookmarks
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${q.prompt}",
+                                        color = SafarColors.Ink,
+                                        fontSize = (15.5f * zoom).sp,
+                                        lineHeight = (22f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onToggleBookmark(q.id) }
+                                            .padding(4.dp)
+                                            .testTag("read_save_${q.id}"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (isSaved) "★" else "☆",
+                                            color = if (isSaved) SafarColors.Gold else SafarColors.Muted,
+                                            fontSize = 20.sp,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "✅ ${q.correctAnswer}",
+                                    color = SafarColors.OkOutline,
+                                    fontSize = (14.5f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                val exp = q.explanation.ifBlank { q.detail }
+                                if (exp.isNotBlank()) {
+                                    Text(
+                                        text = exp,
+                                        color = SafarColors.Muted,
+                                        fontSize = (13.5f * zoom).sp,
+                                        lineHeight = (20f * zoom).sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (remaining > 0) {
+                        item(key = "read_more") {
+                            SafarColorPillButton(
+                                text = "Read More (+${remaining.coerceAtMost(15)} / $remaining बाकी)",
+                                bgColor = SafarColors.Card,
+                                tag = "chapter_read_more_btn",
+                                onClick = { visibleCount += 15 },
+                            )
+                        }
+                    }
+
+                    item(key = "practice_footer") {
+                        SafarWhitePillButton(
+                            text = "▶ इस अध्याय का Test दें (${ch.third.size} Qs)",
+                            tag = "chapter_read_practice_footer_btn",
+                            onClick = { onPracticeChapter(ch.second, ch.third) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

@@ -133,6 +133,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asComposeColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -730,6 +731,29 @@ fun PdfEditorScreen(
         ) {
             val isTabletLayout = maxWidth >= 720.dp
             val maxPopoverHeight = (maxHeight * 0.52f).coerceIn(220.dp, 400.dp)
+            val viewportWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx().roundToInt() }
+            LaunchedEffect(viewportWidthPx, uiState.filePath) {
+                if (viewportWidthPx > 0) {
+                    viewModel.updatePdfRenderWidth(viewportWidthPx, 1f)
+                }
+            }
+            LaunchedEffect(continuousZoom, uiState.zoom, uiState.currentPageIndex, uiState.filePath, uiState.isAnnotateMode, uiState.readingMode, listState.firstVisibleItemIndex) {
+                if (uiState.filePath.isBlank()) return@LaunchedEffect
+                if (!uiState.isAnnotateMode && uiState.readingMode == PdfReadingMode.CONTINUOUS) {
+                    if (continuousZoom > 1.2f) {
+                        kotlinx.coroutines.delay(220L)
+                        val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }.ifEmpty {
+                            listOf(listState.firstVisibleItemIndex)
+                        }
+                        visible.take(3).forEach { idx ->
+                            viewModel.ensureHighResPage(idx, continuousZoom)
+                        }
+                    }
+                } else if (uiState.zoom > 1.2f) {
+                    kotlinx.coroutines.delay(220L)
+                    viewModel.ensureHighResPage(uiState.currentPageIndex, uiState.zoom)
+                }
+            }
 
             if (!uiState.isAnnotateMode && uiState.readingMode == PdfReadingMode.CONTINUOUS) {
                 // Adobe Reader Continuous Vertical Scroll Mode
@@ -846,6 +870,7 @@ fun PdfEditorScreen(
                                         contentDescription = "PDF Page ${pageIdx + 1}",
                                         contentScale = ContentScale.FillBounds,
                                         colorFilter = composeThemeFilter,
+                                        filterQuality = FilterQuality.High,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
