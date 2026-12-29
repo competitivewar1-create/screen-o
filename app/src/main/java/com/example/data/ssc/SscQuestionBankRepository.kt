@@ -9,15 +9,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.zip.GZIPInputStream
 
 /**
  * Loads the merged 20-subject, 11,181-question SSC + CA + Computer Awareness bank
- * directly from assets/ssc_master_workspace.html so there is zero duplicated data
- * in the APK and every qid matches the HTML Viewer and GitHub Pages website identically.
+ * directly from assets/ssc_master_workspace.html plus optional Subject-wise RRB PYQ Vault
+ * from assets/rrb_pyq_bank.json.gz so base qids and progress stay 100% preserved.
  */
 object SscQuestionBankRepository {
 
     const val ASSET_FILE_NAME = "ssc_master_workspace.html"
+    const val PYQ_ASSET_FILE_NAME = "rrb_pyq_bank.json.gz"
     const val BUNDLED_SOURCE_URI = "asset://ssc_master_workspace.html"
 
     private val loadMutex = Mutex()
@@ -68,8 +70,14 @@ object SscQuestionBankRepository {
                         }
                     }
 
+                    val pyqJson = runCatching {
+                        appCtx.assets.open(PYQ_ASSET_FILE_NAME).use { raw ->
+                            GZIPInputStream(raw).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        }
+                    }.getOrNull()
+
                     val rawSubj = subjJson ?: error("SUBJ data block not found in $ASSET_FILE_NAME")
-                    val bank = parseBank(rawSubj, enJson ?: "{}")
+                    val bank = parseBank(rawSubj, enJson ?: "{}", pyqJson)
                     cachedBank = bank
 
                     // Persist binary cache in background so first launch returns immediately
@@ -99,22 +107,36 @@ object SscQuestionBankRepository {
         return if (markerIdx > startIdx) line.substring(startIdx, markerIdx + 1) else "{}"
     }
 
-    private fun parseBank(subjJson: String, enJson: String): SscQuestionBank {
-        val subjArr = JSONArray(subjJson)
-        val subjects = ArrayList<SscSubject>(subjArr.length())
-        val allQuestions = ArrayList<SscQuestion>(11_000)
-        val byId = HashMap<String, SscQuestion>(12_000)
-        val bySubject = ArrayList<MutableList<SscQuestion>>(subjArr.length())
-        val byChapter = ArrayList<MutableList<MutableList<SscQuestion>>>(subjArr.length())
+    private fun parseBank(subjJson: String, enJson: String, pyqJson: String? = null): SscQuestionBank {
+        val baseArr = JSONArray(subjJson)
+        val subjectEntries = ArrayList<JSONObject>(baseArr.length() + 20)
+        for (i in 0 until baseArr.length()) {
+            baseArr.optJSONObject(i)?.let { subjectEntries.add(it) }
+        }
+        if (!pyqJson.isNullOrBlank()) {
+            runCatching {
+                val pyqArr = JSONArray(pyqJson)
+                for (i in 0 until pyqArr.length()) {
+                    pyqArr.optJSONObject(i)?.let { subjectEntries.add(it) }
+                }
+            }
+        }
 
-        for (si in 0 until subjArr.length()) {
-            val sObj = subjArr.optJSONObject(si) ?: continue
+        val subjects = ArrayList<SscSubject>(subjectEntries.size)
+        val allQuestions = ArrayList<SscQuestion>(18_000)
+        val byId = HashMap<String, SscQuestion>(18_500)
+        val bySubject = ArrayList<MutableList<SscQuestion>>(subjectEntries.size)
+        val byChapter = ArrayList<MutableList<MutableList<SscQuestion>>>(subjectEntries.size)
+
+        for (si in subjectEntries.indices) {
+            val sObj = subjectEntries[si]
             val sName = sObj.optString("n", "Subject $si")
             val sEn = sObj.optString("en", "")
             val sTitle = sObj.optString("title", sName)
             val isComp = sObj.optBoolean("isComp", false)
             val isCombo = sObj.optBoolean("combo", false)
-            val isPyq = sObj.optBoolean("isPyq", si >= 7) || isComp || isCombo
+            val isPyqVault = sObj.optBoolean("isPyqVault", false)
+            val isPyq = sObj.optBoolean("isPyq", si >= 7) || isComp || isCombo || isPyqVault
 
             val sList = ArrayList<SscQuestion>()
             val gArr = sObj.optJSONArray("G") ?: JSONArray()
@@ -254,6 +276,7 @@ object SscQuestionBankRepository {
                     chapters = chapters,
                     questionCount = sList.size,
                     isCombo = isCombo,
+                    isPyqVault = isPyqVault,
                 )
             )
             bySubject.add(sList)

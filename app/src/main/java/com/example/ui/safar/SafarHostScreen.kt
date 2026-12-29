@@ -386,6 +386,12 @@ fun SafarHostScreen(
                         allWorlds
                     }
                 }
+                val coreVisibleWorlds = remember(visibleWorlds) {
+                    visibleWorlds.filter { !it.isPyqVault }
+                }
+                val pyqWorlds = remember(allWorlds) {
+                    allWorlds.filter { it.isPyqVault }
+                }
                 val selectedWorld = remember(selectedWorldId, allWorlds) {
                     allWorlds.firstOrNull { it.id == selectedWorldId } ?: visibleWorlds.firstOrNull()
                 }
@@ -465,7 +471,7 @@ fun SafarHostScreen(
                 val currentNavSection = when (route) {
                     SafarRoute.HOME, SafarRoute.MAP -> SafarNavSheet.NONE
                     SafarRoute.CHAPTER_READ, SafarRoute.SEARCH, SafarRoute.REVISION_NOTES, SafarRoute.MIND_MAP -> SafarNavSheet.READ
-                    SafarRoute.MOCK_SETUP, SafarRoute.CUSTOM_QUIZ, SafarRoute.RECALL, SafarRoute.FIXES, SafarRoute.WEAK_HUB, SafarRoute.SAVED_MISTAKES -> SafarNavSheet.TEST
+                    SafarRoute.MOCK_SETUP, SafarRoute.CUSTOM_QUIZ, SafarRoute.RECALL, SafarRoute.FIXES, SafarRoute.WEAK_HUB, SafarRoute.SAVED_MISTAKES, SafarRoute.PYQ_HUB -> SafarNavSheet.TEST
                     else -> SafarNavSheet.MORE
                 }
 
@@ -527,8 +533,27 @@ fun SafarHostScreen(
                                         savedOrMistakesIsSaved = false
                                         pushRoute(SafarRoute.SAVED_MISTAKES)
                                     },
+                                    onOpenPyqHub = { pushRoute(SafarRoute.PYQ_HUB) },
                                     onOpenSync = onOpenSettings,
                                     onOpenBackup = onOpenSettings,
+                                )
+                            }
+
+                            SafarRoute.PYQ_HUB -> {
+                                SafarPyqHubScreen(
+                                    pyqWorlds = pyqWorlds,
+                                    bank = bank,
+                                    starsMap = effectiveStarsMap,
+                                    progress = state.progress,
+                                    streakDays = state.studyStreakDays,
+                                    onBack = { popRoute() },
+                                    onOpenWorld = { w ->
+                                        selectedWorldId = w.id
+                                        pushRoute(SafarRoute.MAP)
+                                    },
+                                    onStartFilteredQuiz = { title, qs ->
+                                        openQuizPicker(title = title, questions = qs)
+                                    },
                                 )
                             }
 
@@ -537,6 +562,7 @@ fun SafarHostScreen(
                                     route = SafarRoute.HOME
                                     return@Box
                                 }
+                                val siblingWorlds = if (world.isPyqVault) pyqWorlds else coreVisibleWorlds
                                 SafarMapScreen(
                                     world = world,
                                     starsMap = effectiveStarsMap,
@@ -562,12 +588,12 @@ fun SafarHostScreen(
                                         mindMapInitialWorldId = world.id
                                         pushRoute(SafarRoute.MIND_MAP)
                                     },
-                                    onPrevWorld = visibleWorlds.indexOfFirst { it.id == world.id }
+                                    onPrevWorld = siblingWorlds.indexOfFirst { it.id == world.id }
                                         .takeIf { it > 0 }
-                                        ?.let { idx -> { selectedWorldId = visibleWorlds[idx - 1].id } },
-                                    onNextWorld = visibleWorlds.indexOfFirst { it.id == world.id }
-                                        .takeIf { it in 0 until visibleWorlds.lastIndex }
-                                        ?.let { idx -> { selectedWorldId = visibleWorlds[idx + 1].id } },
+                                        ?.let { idx -> { selectedWorldId = siblingWorlds[idx - 1].id } },
+                                    onNextWorld = siblingWorlds.indexOfFirst { it.id == world.id }
+                                        .takeIf { it in 0 until siblingWorlds.lastIndex }
+                                        ?.let { idx -> { selectedWorldId = siblingWorlds[idx + 1].id } },
                                 )
                             }
 
@@ -1053,6 +1079,7 @@ fun SafarHostScreen(
                             },
                         )
                         SafarNavSheet.TEST -> listOf(
+                            SafarSheetAction("RRB PYQ Bank", "sheet_pyq_hub") { pushRoute(SafarRoute.PYQ_HUB) },
                             SafarSheetAction("Smart Practice", "sheet_smart_quiz") { openSmartPracticePicker() },
                             SafarSheetAction("Mock Test", "sheet_mock") {
                                 viewModel.navigateTo(SscSubScreen.DIAG_SETUP)

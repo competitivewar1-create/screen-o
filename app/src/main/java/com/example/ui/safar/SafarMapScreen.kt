@@ -125,7 +125,7 @@ fun SafarMapScreen(
                     xFrac = xFrac,
                     yDp = y,
                     stars = stars,
-                    unlocked = prevUnlocked || stars > 0,
+                    unlocked = prevUnlocked || stars > 0 || world.isPyqVault,
                     isCurrent = isCurrent,
                 )
             )

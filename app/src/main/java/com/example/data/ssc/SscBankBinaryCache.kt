@@ -16,10 +16,10 @@ import java.io.File
  */
 internal object SscBankBinaryCache {
 
-    private const val CACHE_FILE_NAME = "safar_bank_v3.bin"
-    private const val TMP_FILE_NAME = "safar_bank_v3.bin.tmp"
+    private const val CACHE_FILE_NAME = "safar_bank_v4.bin"
+    private const val TMP_FILE_NAME = "safar_bank_v4.bin.tmp"
     private const val MAGIC = 0x53414652 // "SAFR"
-    private const val FORMAT_VERSION = 3
+    private const val FORMAT_VERSION = 4
 
     fun computeFingerprint(context: Context): String {
         return runCatching {
@@ -118,6 +118,7 @@ internal object SscBankBinaryCache {
                     val isPyq = (sFlags and 1) != 0
                     val isComp = (sFlags and 2) != 0
                     val isCombo = (sFlags and 4) != 0
+                    val isPyqVault = (sFlags and 8) != 0
                     val sqCount = din.readInt()
                     val chapCount = din.readInt()
 
@@ -149,7 +150,7 @@ internal object SscBankBinaryCache {
                         chapters.add(SscChapter(cIdx, cSubjIdx, cName, cEn, cRef, cTag, cQCount, cComp, topics))
                         chapLists.add(ArrayList(cQCount))
                     }
-                    subjects.add(SscSubject(idx, name, nameEn, title, isPyq, isComp, chapters, sqCount, isCombo))
+                    subjects.add(SscSubject(idx, name, nameEn, title, isPyq, isComp, chapters, sqCount, isCombo, isPyqVault))
                     bySubject.add(ArrayList(sqCount))
                     byChapter.add(chapLists)
                 }
@@ -259,6 +260,7 @@ internal object SscBankBinaryCache {
                     if (s.isPyq) sFlags = sFlags or 1
                     if (s.isComp) sFlags = sFlags or 2
                     if (s.isCombo) sFlags = sFlags or 4
+                    if (s.isPyqVault) sFlags = sFlags or 8
                     dout.writeByte(sFlags)
                     dout.writeInt(s.questionCount)
                     dout.writeInt(s.chapters.size)

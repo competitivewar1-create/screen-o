@@ -19,6 +19,7 @@ data class SafarWorld(
     val colorIndex: Int,
     val levels: List<SafarLevel>,
     val totalQuestions: Int,
+    val isPyqVault: Boolean = false,
 ) {
     val dividers: List<String>
         get() = levels.mapNotNull { it.divider.takeIf(String::isNotBlank) }.distinct()
@@ -59,6 +60,7 @@ enum class SafarRoute {
     AUDIT,
     FLASHCARDS,
     CHAPTER_READ,
+    PYQ_HUB,
 }
 
 private val POLITY_PARTS: List<Pair<String, List<Int>>> = listOf(
@@ -86,8 +88,8 @@ fun buildSafarWorlds(bank: SscQuestionBank): List<SafarWorld> {
 
     bank.subjects.forEach { subj ->
         val rawName = subj.name.trim()
-        val isPolity = rawName.contains("राजव्यवस्था")
-        val isScience = rawName.contains("विज्ञान") && !rawName.contains("जीव") && !rawName.contains("भौतिक") && !rawName.contains("रसायन")
+        val isPolity = !subj.isPyqVault && rawName.contains("राजव्यवस्था")
+        val isScience = !subj.isPyqVault && rawName.contains("विज्ञान") && !rawName.contains("जीव") && !rawName.contains("भौतिक") && !rawName.contains("रसायन")
 
         if (isScience && subj.chapters.size >= 6) {
             val buckets = SCIENCE_SPLITS.map { (title, _) -> title to mutableListOf<Pair<Int, List<SscQuestion>>>() }
@@ -116,6 +118,7 @@ fun buildSafarWorlds(bank: SscQuestionBank): List<SafarWorld> {
                             colorIndex = colorCursor++,
                             levels = levels,
                             totalQuestions = levels.sumOf { it.questions.size },
+                            isPyqVault = subj.isPyqVault,
                         )
                     )
                 }
@@ -146,6 +149,7 @@ fun buildSafarWorlds(bank: SscQuestionBank): List<SafarWorld> {
                         colorIndex = colorCursor++,
                         levels = levels,
                         totalQuestions = levels.sumOf { it.questions.size },
+                        isPyqVault = subj.isPyqVault,
                     )
                 )
             }
@@ -167,8 +171,10 @@ private fun buildLevelsFromChapters(
         val ch = subject.chapters.getOrNull(chIdx) ?: return@forEach
         val qs = bank.byChapter.getOrNull(subject.index)?.getOrNull(chIdx).orEmpty()
         if (qs.isEmpty()) return@forEach
-        val div = dividerMap[chIdx].orEmpty()
         val chTitle = safarCleanName(ch.name)
+        val div = dividerMap[chIdx].orEmpty().ifBlank {
+            if (subject.isPyqVault) chTitle else ""
+        }
 
         // Build 1 level per REAL chapter part (topic group) with its exact question count
         if (ch.topics.isNotEmpty()) {
@@ -180,6 +186,7 @@ private fun buildLevelsFromChapters(
                 partQs.forEach { usedIds.add(it.id) }
                 val cleanTopic = safarCleanName(topic.name)
                 val levelTitle = when {
+                    subject.isPyqVault && cleanTopic.isNotBlank() -> cleanTopic
                     ch.topics.size == 1 -> chTitle
                     cleanTopic.isBlank() || cleanTopic == "पूरा अध्याय" || cleanTopic.equals(chTitle, ignoreCase = true) -> chTitle
                     else -> "$chTitle · $cleanTopic"

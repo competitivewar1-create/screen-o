@@ -81,10 +81,14 @@ fun SafarHomeScreen(
     onOpenFlashcards: () -> Unit,
     onOpenSaved: () -> Unit,
     onOpenMistakes: () -> Unit,
+    onOpenPyqHub: () -> Unit = {},
     onOpenSync: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
+    val coreWorlds = remember(worlds) { worlds.filter { !it.isPyqVault } }
+    val pyqWorlds = remember(worlds) { worlds.filter { it.isPyqVault } }
+    val pyqQuestionCount = remember(pyqWorlds) { pyqWorlds.sumOf { it.totalQuestions } }
 
     // Compute exact v32 XP, Level, Readiness Score, and weakest subjects
     val xp = remember(progress.attempts) {
@@ -350,7 +354,7 @@ fun SafarHomeScreen(
 
             // Today's Plan Card (आज का plan)
             item {
-                val weakestWorld = weakestRows.firstOrNull()?.first ?: worlds.firstOrNull()
+                val weakestWorld = weakestRows.firstOrNull()?.first ?: coreWorlds.firstOrNull() ?: worlds.firstOrNull()
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = SafarColors.Card,
@@ -461,9 +465,78 @@ fun SafarHomeScreen(
                 }
             }
 
+            // Subject-wise RRB PYQ Bank Hub Entry Card
+            if (pyqWorlds.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.5.dp, SafarColors.Gold.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onOpenPyqHub)
+                            .testTag("safar_pyq_hub_card"),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(5.dp)
+                                    .height(86.dp)
+                                    .background(SafarColors.Gold),
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = "📚 Subject-wise RRB PYQ Bank",
+                                        color = SafarColors.Ink,
+                                        fontSize = (18f * zoom).sp,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pyqWorlds.size} विषय · $pyqQuestionCount PYQs · व्याख्या सहित",
+                                        color = SafarColors.Gold,
+                                        fontSize = (13f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "NTPC CBT-1 GL (2025) · Group-D GK & Science",
+                                        color = SafarColors.Muted,
+                                        fontSize = (11.5f * zoom).sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = "›",
+                                    color = SafarColors.Gold,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Subject World Cards (#171d26 surface + 5.dp left border #8fb4ff)
             itemsIndexed(
-                items = worlds,
+                items = coreWorlds,
                 key = { _, w -> "world_${w.id}" },
             ) { _, world ->
                 val doneCount = world.levels.count { (starsMap[it.id] ?: 0) > 0 }

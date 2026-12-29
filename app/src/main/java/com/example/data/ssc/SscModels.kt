@@ -71,11 +71,12 @@ data class SscSubject(
     val chapters: List<SscChapter>,
     val questionCount: Int,
     val isCombo: Boolean = false,
+    val isPyqVault: Boolean = false,
 ) {
     val domain: SscDomain
         get() = when {
             isComp -> SscDomain.COMPUTER
-            isCombo || name.contains("PYQ", ignoreCase = true) -> SscDomain.PYQ_MOCK
+            isPyqVault || isCombo || name.contains("PYQ", ignoreCase = true) -> SscDomain.PYQ_MOCK
             name.contains("करेंट", ignoreCase = true) ||
                 nameEn.contains("Current Affairs", ignoreCase = true) ||
                 name.contains(" CA", ignoreCase = true) -> SscDomain.CURRENT_AFFAIRS
