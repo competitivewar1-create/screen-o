@@ -1,7 +1,6 @@
 package com.example.ui.safar
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,48 +29,66 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ssc.SscProgressSnapshot
+import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-private enum class HomeContentTab(val label: String) {
-    CORE("📚 मुख्य विषय"),
-    PYQ("🚂 RRB PYQ"),
-    COMPUTER("💻 कंप्यूटर"),
-    TOOLS("🛠️ टूल्स"),
+private enum class HomePyqExamChip(val label: String, val tagToken: String?) {
+    ALL("सभी परीक्षाएँ", null),
+    NTPC_GL("NTPC CBT-1 GL", "NTPC CBT-1 GL"),
+    NTPC_UG("NTPC CBT-1 UG", "NTPC CBT-1 UG"),
+    GROUP_D_GK("Group-D GK", "Group-D GK"),
+    GROUP_D_SCI("Group-D Science", "Group-D Science"),
 }
 
-private enum class HomePyqExamChip(val label: String, val tagToken: String?) {
-    ALL("सभी", null),
-    NTPC_GL("NTPC GL", "NTPC CBT-1 GL"),
-    NTPC_UG("NTPC UG", "NTPC CBT-1 UG"),
-    GROUP_D("Group-D", "Group-D"),
+private enum class HomePyqCatChip(val label: String) {
+    ALL("सभी विषय"),
+    GK("सामान्य ज्ञान"),
+    SCI("विज्ञान"),
+    CA_COMP("CA · कंप्यूटर"),
+}
+
+private fun classifyWebPyqCat(subjectEn: String, isComp: Boolean): HomePyqCatChip = when {
+    isComp || subjectEn.contains("Current Affairs", ignoreCase = true) -> HomePyqCatChip.CA_COMP
+    subjectEn.contains("Physics", ignoreCase = true) ||
+        subjectEn.contains("Chemistry", ignoreCase = true) ||
+        subjectEn.contains("Biology", ignoreCase = true) -> HomePyqCatChip.SCI
+    else -> HomePyqCatChip.GK
+}
+
+private fun webPyqExamBadges(qs: List<SscQuestion>): List<String> = buildList {
+    if (qs.any { it.topicTag.contains("NTPC CBT-1 GL", ignoreCase = true) }) add("NTPC GL")
+    if (qs.any { it.topicTag.contains("NTPC CBT-1 UG", ignoreCase = true) }) add("NTPC UG")
+    if (qs.any { it.topicTag.contains("Group-D GK", ignoreCase = true) }) add("Group-D GK")
+    if (qs.any { it.topicTag.contains("Group-D Science", ignoreCase = true) }) add("Group-D Sci")
 }
 
 /**
- * Redesigned First-Page Dashboard for Mera Safar:
- * - Compact Header + Unified Command Hero (Goal Ring, XP Level, Readiness Score, Smart + Custom CTAs)
- * - Horizontal Quick Launch Strip
- * - 4 Mode Tabs: Core GK | RRB PYQ Bank | Unified Computer | Study Tools
+ * Web-Exact Home Screen (`home()` in docs/index.html):
+ * - Resume Unfinished Quiz Banner & Latest 100-Marks Fix Card
+ * - Calm Focus Hero Card (`🎯 आज का स्मार्ट अभ्यास`) with `.stat3` counters, progress bar,
+ *   100-Marks Full Test + Custom Quiz + AI GK Tutor gradient CTAs, Smart Practice + Quiz (25),
+ *   and 🟢 Easy / 🟡 Moderate / 🔴 Hard combo strip
+ * - Grouped Subject Sections matching `.home-sec-head` & `.subj-row`:
+ *     1. 📚 SSC GK, Core & Current Affairs
+ *     2. 💻 Computer Awareness (Merged)
+ *     3. 🚂 Subject-wise RRB PYQ Bank (with exam + category filters & filter Read/Quiz)
  */
 @Composable
 fun SafarHomeScreen(
@@ -88,37 +104,28 @@ fun SafarHomeScreen(
     examDateIso: String,
     hasUnfinishedQuiz: Boolean,
     isSyncing: Boolean = false,
-    themeMode: SafarThemeMode = SafarThemeMode.DARK,
-    lang: String = "hi",
-    onSelectTheme: (SafarThemeMode) -> Unit = {},
-    onZoomChange: (Float) -> Unit = {},
-    onSelectLang: (String) -> Unit = {},
-    onOpenPdf: () -> Unit = {},
+    bank: SscQuestionBank? = null,
     onSmartPractice: () -> Unit,
     onOpenWorld: (SafarWorld) -> Unit,
+    onOpenSubjectRead: (Int) -> Unit = {},
+    onStartFilteredQuiz: (title: String, questions: List<SscQuestion>) -> Unit = { _, _ -> },
     onResumeQuiz: () -> Unit,
     onOpenDailyRevision: () -> Unit,
     onOpenMockTest: () -> Unit,
+    onOpenFixes: () -> Unit = {},
     onOpenStudyPlan: () -> Unit,
     onOpenProgress: () -> Unit,
-    onOpenRevisionNotes: () -> Unit,
-    onOpenFlashcards: () -> Unit,
     onOpenSaved: () -> Unit,
     onOpenMistakes: () -> Unit,
     onOpenPyqHub: () -> Unit = {},
-    onOpenSync: () -> Unit,
     onOpenBackup: () -> Unit,
-    bank: SscQuestionBank? = null,
     onOpenCustomQuiz: () -> Unit = {},
-    onOpenChapterRead: () -> Unit = {},
-    onOpenMindMap: () -> Unit = {},
-    onOpenSearch: () -> Unit = {},
-    onOpenAudit: () -> Unit = {},
     onOpenAiTutor: () -> Unit = {},
+    onOpenAudit: () -> Unit = {},
 ) {
     val zoom = LocalSafarZoom.current
-    var activeTab by rememberSaveable { mutableStateOf(HomeContentTab.CORE) }
-    var homePyqExam by remember { mutableStateOf(HomePyqExamChip.ALL) }
+    var pyqExam by remember { mutableStateOf(HomePyqExamChip.ALL) }
+    var pyqCat by remember { mutableStateOf(HomePyqCatChip.ALL) }
 
     val compSubjectIndices = remember(bank) {
         if (bank == null) emptySet()
@@ -128,37 +135,58 @@ fun SafarHomeScreen(
         worlds.filter { !it.isPyqVault && it.subjectIndex !in compSubjectIndices }
     }
     val compWorlds = remember(worlds, compSubjectIndices) {
-        worlds.filter { it.subjectIndex in compSubjectIndices }
+        worlds.filter { !it.isPyqVault && it.subjectIndex in compSubjectIndices }
     }
     val pyqWorlds = remember(worlds) { worlds.filter { it.isPyqVault } }
-    val pyqQuestionCount = remember(pyqWorlds) { pyqWorlds.sumOf { it.totalQuestions } }
 
-    val filteredPyqWorlds = remember(pyqWorlds, bank, homePyqExam) {
-        val tok = homePyqExam.tagToken
+    val easyQs = remember(bank) { bank?.allQuestions?.filter { it.level == "easy" }.orEmpty() }
+    val modQs = remember(bank) { bank?.allQuestions?.filter { it.level == "mod" }.orEmpty() }
+    val hardQs = remember(bank) { bank?.allQuestions?.filter { it.level == "hard" }.orEmpty() }
+    val remainingPool = remember(bank, progress.known) {
+        bank?.allQuestions?.filter { it.id !in progress.known }.orEmpty().ifEmpty { bank?.allQuestions.orEmpty() }
+    }
+
+    val coreGkTotal = remember(coreGkWorlds) { coreGkWorlds.sumOf { it.totalQuestions } }
+    val coreGkRem = remember(coreGkWorlds, bank, progress.known) {
+        coreGkWorlds.sumOf { w ->
+            val qs = bank?.bySubject?.getOrNull(w.subjectIndex).orEmpty()
+            qs.count { it.id !in progress.known }
+        }
+    }
+    val compTotal = remember(compWorlds) { compWorlds.sumOf { it.totalQuestions } }
+    val compRem = remember(compWorlds, bank, progress.known) {
+        compWorlds.sumOf { w ->
+            val qs = bank?.bySubject?.getOrNull(w.subjectIndex).orEmpty()
+            qs.count { it.id !in progress.known }
+        }
+    }
+    val pyqTotal = remember(pyqWorlds) { pyqWorlds.sumOf { it.totalQuestions } }
+    val pyqKnown = remember(pyqWorlds, bank, progress.known) {
+        pyqWorlds.sumOf { w ->
+            val qs = bank?.bySubject?.getOrNull(w.subjectIndex).orEmpty()
+            qs.count { it.id in progress.known }
+        }
+    }
+    val pyqRem = (pyqTotal - pyqKnown).coerceAtLeast(0)
+
+    val filteredPyqEntries = remember(pyqWorlds, bank, pyqExam, pyqCat) {
+        val tok = pyqExam.tagToken
         pyqWorlds.mapNotNull { w ->
-            val subjQs = bank?.bySubject?.getOrNull(w.subjectIndex).orEmpty()
-            val qCnt = when {
-                bank == null || tok == null -> w.totalQuestions
-                else -> subjQs.count { it.topicTag.contains(tok, ignoreCase = true) }
+            val subj = bank?.subjects?.getOrNull(w.subjectIndex)
+            if (pyqCat != HomePyqCatChip.ALL) {
+                val cat = classifyWebPyqCat(subj?.nameEn.orEmpty(), subj?.isComp == true)
+                if (cat != pyqCat) return@mapNotNull null
             }
-            if (tok != null && qCnt == 0) return@mapNotNull null
-            w to qCnt
+            val subjQs = bank?.bySubject?.getOrNull(w.subjectIndex).orEmpty()
+            val list = if (tok == null) subjQs else subjQs.filter { it.topicTag.contains(tok, ignoreCase = true) }
+            if (tok != null && list.isEmpty()) return@mapNotNull null
+            val badges = webPyqExamBadges(subjQs)
+            Triple(w, list, badges)
         }
     }
-
-    val xp = remember(progress.attempts) {
-        var totalAtt = 0
-        var totalOk = 0
-        progress.attempts.values.forEach { a ->
-            totalAtt += a.attempts
-            totalOk += a.correct
-        }
-        totalAtt * 2 + totalOk * 8
+    val filteredPyqPool = remember(filteredPyqEntries) {
+        filteredPyqEntries.flatMap { it.second }
     }
-    val userLevel = xp / 500 + 1
-    val xpToNext = 500 - (xp % 500)
-    val dailyGoal = 50
-    val goalFrac = (todayDone.toFloat() / dailyGoal.toFloat()).coerceIn(0f, 1f)
 
     val daysToExam = remember(examDateIso) {
         if (examDateIso.isBlank()) 0
@@ -169,719 +197,616 @@ fun SafarHomeScreen(
         }.getOrDefault(0)
     }
 
-    val last7Accuracy = remember(progress.attempts) {
-        val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
-        var att = 0
-        var ok = 0
-        progress.attempts.values.forEach { a ->
-            if (a.timestamp >= cutoff) {
-                att += a.attempts
-                ok += a.correct
-            }
-        }
-        if (att == 0) {
-            progress.attempts.values.forEach { a ->
-                att += a.attempts
-                ok += a.correct
-            }
-        }
-        if (att > 0) (ok * 100f) / att else 0f
-    }
+    val coveredCount = progress.attempts.size
+    val masteredCount = progress.known.size
+    val remainingCount = (totalQuestions - masteredCount).coerceAtLeast(0)
+    val masteryPct = if (totalQuestions > 0) (masteredCount.toFloat() / totalQuestions.toFloat()).coerceIn(0f, 1f) else 0f
+    val dailyGoal = 50
 
-    val coverPct = remember(progress.known, totalQuestions) {
-        if (totalQuestions > 0) (progress.known.size * 100f) / totalQuestions else 0f
-    }
-    val readinessScore = ((coverPct + last7Accuracy) / 2f).roundToInt().coerceIn(0, 100)
-
-    val weakestRows = remember(worlds, progress.known, progress.memory) {
-        worlds.mapNotNull { w ->
-            var k = 0
-            var x = 0
-            val seen = HashSet<String>(w.totalQuestions)
-            w.levels.forEach { lvl ->
-                lvl.questions.forEach { q ->
-                    if (!seen.add(q.id)) return@forEach
-                    val m = progress.memory[q.id]
-                    when {
-                        q.id in progress.known -> k++
-                        m != null && m.wrong > 0 && m.box < 3 -> x++
-                    }
-                }
-            }
-            if (k + x == 0) null else w to ((k * 100f) / (k + x)).roundToInt()
-        }.sortedBy { it.second }.take(4)
-    }
-
-    Box(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(SafarColors.Bg),
+            .background(SafarColors.Bg)
+            .widthIn(max = 860.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 640.dp)
-                .align(Alignment.TopCenter)
-                .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // 1. Clean Top Header
+        // 1. Unfinished Quiz Banner
+        if (hasUnfinishedQuiz) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.OkDark,
+                    border = BorderStroke(1.5.dp, SafarColors.OkOutline.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onResumeQuiz)
+                        .testTag("safar_resume_btn"),
                 ) {
-                    SafarQuickControlsButton(
-                        themeMode = themeMode,
-                        zoom = zoom,
-                        lang = lang,
-                        onSelectTheme = onSelectTheme,
-                        onZoomChange = onZoomChange,
-                        onSelectLang = onSelectLang,
-                        onOpenPdf = onOpenPdf,
-                        onOpenSettings = onOpenSync,
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("safar_home_title"),
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = buildAnnotatedString {
-                                withStyle(
-                                    SpanStyle(
-                                        color = SafarColors.Ink,
-                                        fontSize = (22f * zoom).sp,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                ) {
-                                    append("मेरा सफ़र ")
-                                }
-                                withStyle(
-                                    SpanStyle(
-                                        color = SafarColors.Accent,
-                                        fontSize = (12f * zoom).sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                ) {
-                                    append("v32")
-                                }
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (daysToExam > 0) {
-                                "$totalQuestions प्रश्न · Exam $daysToExam दिन में"
-                            } else {
-                                "$totalQuestions प्रश्न · NTPC + Group-D"
-                            },
-                            color = SafarColors.Muted,
-                            fontSize = (11.5f * zoom).sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = SafarColors.Card,
-                        border = BorderStroke(1.dp, SafarColors.Gold.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = "🔥 $streakDays दिन${if (isSyncing) " ⏳" else ""}",
-                            color = SafarColors.Gold,
-                            fontSize = (13f * zoom).sp,
+                            text = "▶ अधूरा क्विज़ जारी रखें",
+                            color = SafarColors.OkOutline,
+                            fontSize = (14.5f * zoom).sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
-                                .testTag("safar_streak_badge"),
+                        )
+                        Text(
+                            text = "खोलें ›",
+                            color = SafarColors.Ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
             }
+        }
 
-            // 2. Resume Unfinished Quiz Banner (if present)
-            if (hasUnfinishedQuiz) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = SafarColors.Mint.copy(alpha = 0.14f),
-                        border = BorderStroke(1.5.dp, SafarColors.Mint.copy(alpha = 0.65f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = onResumeQuiz)
-                            .testTag("safar_resume_btn"),
+        // 2. Latest 100-Marks Fixes Card (Web home() line 1534)
+        val fixPack = progress.fixPack
+        if (fixPack != null) {
+            item {
+                val pend = fixPack.pendingCount
+                val tot = (fixPack.fixedCount + fixPack.pendingCount).coerceAtLeast(1)
+                val fixFrac = (fixPack.fixedCount.toFloat() / tot.toFloat()).coerceIn(0f, 1f)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (pend == 0) SafarColors.OkDark else SafarColors.Card,
+                    border = BorderStroke(1.dp, if (pend == 0) SafarColors.OkOutline else SafarColors.Gold),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "▶ अधूरा क्विज़ जारी रखें",
-                                color = SafarColors.Mint,
-                                fontSize = (15f * zoom).sp,
+                                text = "🛠️ Latest Test Fixes (${fixPack.score.roundToInt()}/${fixPack.count})",
+                                color = SafarColors.Ink,
+                                fontSize = (14f * zoom).sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            Text(
-                                text = "खोलें ›",
-                                color = SafarColors.Ink,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Unified Command Hero Card
-            item {
-                val ringTrack = SafarColors.HeatEmpty
-                val ringFill = SafarColors.Mint
-                val remaining = (totalQuestions - progress.known.size).coerceAtLeast(0)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = SafarColors.Card,
-                    border = BorderStroke(1.dp, SafarColors.Accent.copy(alpha = 0.4f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("safar_xp_card"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier.size(74.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val stroke = 8.dp.toPx()
-                                    drawArc(
-                                        color = ringTrack,
-                                        startAngle = 0f,
-                                        sweepAngle = 360f,
-                                        useCenter = false,
-                                        style = Stroke(width = stroke),
-                                    )
-                                    drawArc(
-                                        color = ringFill,
-                                        startAngle = -90f,
-                                        sweepAngle = 360f * goalFrac,
-                                        useCenter = false,
-                                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                                    )
-                                }
-                                Text(
-                                    text = "$todayDone/$dailyGoal",
-                                    color = SafarColors.Ink,
-                                    fontSize = (13f * zoom).sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "Level $userLevel · $xp XP",
-                                    color = SafarColors.Ink,
-                                    fontSize = (16f * zoom).sp,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (todayDone >= dailyGoal) {
-                                        "🏅 आज का लक्ष्य पूरा!"
-                                    } else {
-                                        "अगला लेवल: $xpToNext XP · लक्ष्य $dailyGoal/दिन"
-                                    },
-                                    color = if (todayDone >= dailyGoal) SafarColors.OkOutline else SafarColors.Muted,
-                                    fontSize = (12.5f * zoom).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = SafarColors.Pill,
-                                border = BorderStroke(1.dp, SafarColors.Border),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (pend == 0) SafarColors.OkDark else SafarColors.BadDark,
+                                border = BorderStroke(1.dp, if (pend == 0) SafarColors.OkOutline else SafarColors.BadOutline),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = "$readinessScore",
-                                        color = SafarColors.Mint,
-                                        fontSize = (18f * zoom).sp,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                    Text(
-                                        text = "तैयारी/100",
-                                        color = SafarColors.Muted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
+                                Text(
+                                    text = if (pend == 0) "✓ All Fixed" else "$pend Ready to Fix",
+                                    color = if (pend == 0) SafarColors.OkOutline else SafarColors.BadOutline,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                )
                             }
                         }
-
-                        // Compact 3-Metric Strip
+                        WebProgressBar(fraction = fixFrac)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            HeroStatTile(
-                                value = "${progress.attempts.size}",
-                                label = "हल किए",
-                                accent = SafarColors.Ink,
+                            WebGradientPillButton(
+                                text = "🛠️ Open Fix Card (${fixPack.fixedCount}/$tot)",
+                                brush = Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF06B6D4))),
+                                textColor = Color.White,
+                                onClick = onOpenFixes,
+                                tag = "home_open_fixes_btn",
                                 modifier = Modifier.weight(1f),
                             )
-                            HeroStatTile(
-                                value = "${progress.known.size}",
-                                label = "पक्के",
-                                accent = SafarColors.Mint,
-                                modifier = Modifier.weight(1f),
+                            SafarColorPillButton(
+                                text = "🏆 New Test",
+                                bgColor = SafarColors.Pill,
+                                heightDp = 48,
+                                tag = "home_new_diag_btn",
+                                onClick = onOpenMockTest,
+                                modifier = Modifier.weight(0.8f),
                             )
-                            HeroStatTile(
-                                value = "$remaining",
-                                label = "बचे हुए",
-                                accent = SafarColors.Gold,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        // Dual Primary CTAs: Smart Practice + Custom Quiz
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = SafarColors.Accent,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .height(50.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable(onClick = onSmartPractice)
-                                    .testTag("safar_smart_practice_btn"),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "⚡ Smart Practice",
-                                        color = SafarColors.AccentInk,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = SafarColors.Pill,
-                                border = BorderStroke(1.dp, SafarColors.Accent.copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .height(50.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable(onClick = onOpenCustomQuiz)
-                                    .testTag("safar_home_custom_quiz_btn"),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "🎛️ Custom Quiz",
-                                        color = SafarColors.Accent,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
                         }
                     }
                 }
             }
+        }
 
-            // 4. Horizontal Quick-Launch Strip
-            item {
-                Row(
+        // 3. Single Calm Focus Hero Card (Web `.card.hero` — `🎯 आज का स्मार्ट अभ्यास`)
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = SafarColors.Card,
+                border = BorderStroke(1.2.dp, SafarColors.Accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("safar_xp_card"),
+            ) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .background(SafarColors.HeroBrush)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    SafarToolPill(
-                        label = "🔁 रिवीज़न ($dueRevisionCount)",
-                        highlight = dueRevisionCount > 0,
-                        tag = "safar_pill_revision",
-                        onClick = onOpenDailyRevision,
-                    )
-                    SafarToolPill(
-                        label = "📝 100-Mock",
-                        highlight = false,
-                        tag = "safar_pill_mock",
-                        onClick = onOpenMockTest,
-                    )
-                    SafarToolPill(
-                        label = "❌ गलतियाँ ($mistakeCount)",
-                        highlight = false,
-                        tag = "safar_pill_mistakes",
-                        onClick = onOpenMistakes,
-                    )
-                    SafarToolPill(
-                        label = "⭐ सहेजे ($savedCount)",
-                        highlight = false,
-                        tag = "safar_pill_saved",
-                        onClick = onOpenSaved,
-                    )
-                    SafarToolPill(
-                        label = "🃏 फ़्लैशकार्ड",
-                        highlight = false,
-                        tag = "safar_pill_flashcards",
-                        onClick = onOpenFlashcards,
-                    )
-                    SafarToolPill(
-                        label = "📖 अध्याय पढ़ें",
-                        highlight = false,
-                        tag = "safar_pill_chapter_read",
-                        onClick = onOpenChapterRead,
-                    )
-                }
-            }
-
-            // 5. Clean First-Page Section Switcher Tabs
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    HomeContentTab.entries.forEach { tab ->
-                        val active = activeTab == tab
-                        val countBadge = when (tab) {
-                            HomeContentTab.CORE -> "${coreGkWorlds.size}"
-                            HomeContentTab.PYQ -> "${pyqWorlds.size}"
-                            HomeContentTab.COMPUTER -> "${compWorlds.size}"
-                            HomeContentTab.TOOLS -> ""
-                        }
-                        val pillText = if (countBadge.isNotEmpty()) "${tab.label} ($countBadge)" else tab.label
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "🎯 आज का स्मार्ट अभ्यास",
+                            color = SafarColors.Ink,
+                            fontSize = (16.5f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.weight(1f),
+                        )
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) SafarColors.Accent else SafarColors.Card,
-                            border = BorderStroke(1.dp, if (active) SafarColors.Accent else SafarColors.Border),
+                            shape = RoundedCornerShape(10.dp),
+                            color = SafarColors.OkDark,
+                            border = BorderStroke(1.dp, SafarColors.OkOutline.copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { activeTab = tab }
-                                .testTag("home_tab_${tab.name.lowercase()}"),
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenProgress)
+                                .testTag("home_progress_chip"),
                         ) {
                             Text(
-                                text = pillText,
-                                color = if (active) SafarColors.AccentInk else SafarColors.Ink,
-                                fontSize = 13.5.sp,
+                                text = "📊 ${(masteryPct * 100f).roundToInt()}% पक्का",
+                                color = SafarColors.OkOutline,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+
+                    // Web .stat3 3-Tile Summary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WebHeroStatTile(
+                            value = "$coveredCount",
+                            label = "💾 हल/पढ़े",
+                            valueColor = SafarColors.Ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebHeroStatTile(
+                            value = "$masteredCount",
+                            label = "✅ पक्के",
+                            valueColor = SafarColors.Mint,
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebHeroStatTile(
+                            value = "$remainingCount",
+                            label = "🔥 बचे हुए",
+                            valueColor = SafarColors.Accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    WebProgressBar(fraction = masteryPct)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (daysToExam > 0) {
+                                "🔥 आज: $todayDone / $dailyGoal सवाल · 📅 Exam $daysToExam दिन में"
+                            } else {
+                                "🔥 आज: $todayDone / $dailyGoal सवाल · 🔥 $streakDays दिन स्ट्रीक"
+                            },
+                            color = SafarColors.Muted,
+                            fontSize = (12f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SafarColors.Pill,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenStudyPlan)
+                                .testTag("home_plan_btn"),
+                        ) {
+                            Text(
+                                text = "📅 लक्ष्य",
+                                color = SafarColors.Ink,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    // Primary Web CTA Row: 100-Marks Full Test | Custom Quiz | AI GK Tutor
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WebGradientPillButton(
+                            text = "🏆 100-Marks",
+                            brush = Brush.linearGradient(listOf(Color(0xFFF59E0B), Color(0xFFEF4444))),
+                            textColor = Color.White,
+                            onClick = onOpenMockTest,
+                            tag = "safar_pill_mock",
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebGradientPillButton(
+                            text = "🎛️ कस्टम क्विज़",
+                            brush = SafarColors.AccentBrush,
+                            textColor = Color.White,
+                            onClick = onOpenCustomQuiz,
+                            tag = "safar_home_custom_quiz_btn",
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebGradientPillButton(
+                            text = "🤖 AI Tutor",
+                            brush = Brush.linearGradient(listOf(SafarColors.Accent2, SafarColors.Accent)),
+                            textColor = Color.White,
+                            onClick = onOpenAiTutor,
+                            tag = "safar_pill_ai",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Secondary Smart Practice + Quick Quiz (25)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WebGradientPillButton(
+                            text = "⚡ स्मार्ट प्रैक्टिस ($remainingCount बचे)",
+                            brush = Brush.linearGradient(listOf(Color(0xFF159A5D), Color(0xFF1FC77B))),
+                            textColor = Color.White,
+                            onClick = onSmartPractice,
+                            tag = "safar_smart_practice_btn",
+                            modifier = Modifier.weight(1.35f),
+                        )
+                        WebGradientPillButton(
+                            text = "🎯 क्विज़ (25)",
+                            brush = Brush.linearGradient(listOf(SafarColors.Accent, SafarColors.Accent)),
+                            textColor = SafarColors.AccentInk,
+                            onClick = {
+                                if (remainingPool.isNotEmpty()) {
+                                    onStartFilteredQuiz("🎯 तेज़ अभ्यास (25)", remainingPool.shuffled().take(25))
+                                } else {
+                                    onSmartPractice()
+                                }
+                            },
+                            tag = "home_quick25_btn",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Web .lvl-combo-strip (Easy | Moderate | Hard)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        WebLevelComboButton(
+                            title = "🟢 Easy",
+                            countText = "${easyQs.size} Qs",
+                            tint = SafarColors.OkOutline,
+                            onClick = {
+                                if (easyQs.isNotEmpty()) {
+                                    onStartFilteredQuiz("🟢 Easy Foundation", easyQs.shuffled().take(30))
+                                }
+                            },
+                            tag = "home_lvl_easy",
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebLevelComboButton(
+                            title = "🟡 Moderate",
+                            countText = "${modQs.size} Qs",
+                            tint = SafarColors.Gold,
+                            onClick = {
+                                if (modQs.isNotEmpty()) {
+                                    onStartFilteredQuiz("🟡 Moderate CBT-1", modQs.shuffled().take(30))
+                                }
+                            },
+                            tag = "home_lvl_mod",
+                            modifier = Modifier.weight(1f),
+                        )
+                        WebLevelComboButton(
+                            title = "🔴 Hard",
+                            countText = "${hardQs.size} Qs",
+                            tint = SafarColors.BadOutline,
+                            onClick = {
+                                if (hardQs.isNotEmpty()) {
+                                    onStartFilteredQuiz("🔴 Hard CBT-2", hardQs.shuffled().take(30))
+                                }
+                            },
+                            tag = "home_lvl_hard",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    // Quick Review Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SafarToolPill(
+                            label = "🔁 रिवीज़न ($dueRevisionCount)",
+                            highlight = dueRevisionCount > 0,
+                            tag = "safar_pill_revision",
+                            onClick = onOpenDailyRevision,
+                        )
+                        SafarToolPill(
+                            label = "⭐ सहेजे ($savedCount)",
+                            highlight = false,
+                            tag = "safar_pill_saved",
+                            onClick = onOpenSaved,
+                        )
+                        SafarToolPill(
+                            label = "🔴 कमज़ोर ($mistakeCount)",
+                            highlight = mistakeCount > 0,
+                            tag = "safar_pill_mistakes",
+                            onClick = onOpenMistakes,
+                        )
+                        SafarToolPill(
+                            label = "✅ GK ऑडिट",
+                            highlight = false,
+                            tag = "safar_pill_audit",
+                            onClick = onOpenAudit,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Section 1: SSC GK, Core & Current Affairs (.home-sec-head + .subj-row)
+        item {
+            WebSectionHeader(
+                title = "📚 SSC GK, Core & Current Affairs",
+                subtitle = "$coreGkRem / $coreGkTotal बचे",
+                tint = SafarColors.Accent,
+            )
+        }
+        itemsIndexed(
+            items = coreGkWorlds,
+            key = { _, w -> "web_core_${w.id}" },
+        ) { _, world ->
+            val subjQs = bank?.bySubject?.getOrNull(world.subjectIndex).orEmpty()
+            WebSubjectRowCard(
+                world = world,
+                questionList = subjQs,
+                chapterCount = bank?.subjects?.getOrNull(world.subjectIndex)?.chapters?.size
+                    ?: world.levels.distinctBy { it.chapterIndex }.size,
+                progress = progress,
+                examBadges = emptyList(),
+                onRead = { onOpenSubjectRead(world.subjectIndex) },
+                onQuiz = { onOpenWorld(world) },
+            )
+        }
+
+        // 5. Section 2: Computer Awareness (Merged) (.home-sec-head.comp)
+        if (compWorlds.isNotEmpty()) {
+            item {
+                WebSectionHeader(
+                    title = "💻 Computer Awareness (Merged)",
+                    subtitle = "$compRem / $compTotal बचे",
+                    tint = SafarColors.Mint,
+                )
+            }
+            itemsIndexed(
+                items = compWorlds,
+                key = { _, w -> "web_comp_${w.id}" },
+            ) { _, world ->
+                val subjQs = bank?.bySubject?.getOrNull(world.subjectIndex).orEmpty()
+                WebSubjectRowCard(
+                    world = world,
+                    questionList = subjQs,
+                    chapterCount = bank?.subjects?.getOrNull(world.subjectIndex)?.chapters?.size
+                        ?: world.levels.distinctBy { it.chapterIndex }.size,
+                    progress = progress,
+                    examBadges = emptyList(),
+                    onRead = { onOpenSubjectRead(world.subjectIndex) },
+                    onQuiz = { onOpenWorld(world) },
+                )
+            }
+        }
+
+        // 6. Section 3: Subject-wise RRB PYQ Bank (.home-sec-head.pyq + .pyq-vault-card + .subj-row)
+        if (pyqWorlds.isNotEmpty()) {
+            item {
+                WebSectionHeader(
+                    title = "🚂 Subject-wise RRB PYQ Bank",
+                    subtitle = "$pyqRem / $pyqTotal बचे · ${pyqWorlds.size} विषय",
+                    tint = SafarColors.Gold,
+                )
+            }
+            item {
+                val pyqFrac = if (pyqTotal > 0) (pyqKnown.toFloat() / pyqTotal.toFloat()).coerceIn(0f, 1f) else 0f
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.2.dp, SafarColors.Gold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("safar_pyq_hub_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "🚂 NTPC GL & UG (2025) · Group-D",
+                                color = SafarColors.Ink,
+                                fontSize = (14.5f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "$pyqTotal PYQs",
+                                color = SafarColors.Gold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+
+                        WebProgressBar(fraction = pyqFrac)
+
+                        // Exam Filter Chips
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            HomePyqExamChip.entries.forEach { chip ->
+                                SafarToolPill(
+                                    label = chip.label,
+                                    highlight = pyqExam == chip,
+                                    tag = "home_pyq_exam_${chip.name.lowercase()}",
+                                    onClick = { pyqExam = chip },
+                                )
+                            }
+                        }
+
+                        // Category Filter Chips
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            HomePyqCatChip.entries.forEach { cat ->
+                                SafarToolPill(
+                                    label = cat.label,
+                                    highlight = pyqCat == cat,
+                                    tag = "home_pyq_cat_${cat.name.lowercase()}",
+                                    onClick = { pyqCat = cat },
+                                )
+                            }
+                        }
+
+                        // Filter Quiz + Hub Actions
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            WebGradientPillButton(
+                                text = "🎯 फ़िल्टर क्विज़ (${filteredPyqPool.size})",
+                                brush = SafarColors.AccentBrush,
+                                textColor = Color.White,
+                                enabled = filteredPyqPool.isNotEmpty(),
+                                onClick = {
+                                    onStartFilteredQuiz(
+                                        "🚂 RRB PYQ · ${pyqExam.label}",
+                                        filteredPyqPool.shuffled().take(30),
+                                    )
+                                },
+                                tag = "home_pyq_filter_quiz",
+                                modifier = Modifier.weight(1.2f),
+                            )
+                            SafarColorPillButton(
+                                text = "📑 सभी अध्याय Hub",
+                                bgColor = SafarColors.Pill,
+                                heightDp = 48,
+                                tag = "home_pyq_open_hub",
+                                onClick = onOpenPyqHub,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
             }
 
-            // 6. Active First-Page Tab Content
-            when (activeTab) {
-                HomeContentTab.CORE -> {
-                    if (weakestRows.isNotEmpty()) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = SafarColors.Card,
-                                border = BorderStroke(1.dp, SafarColors.Border),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = "📊 फोकस सुधारें (सबसे कमज़ोर विषय)",
-                                        color = SafarColors.Ink,
-                                        fontSize = (14f * zoom).sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                    weakestRows.forEach { (w, pct) ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .minimumInteractiveComponentSize()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable { onOpenWorld(w) }
-                                                .padding(vertical = 4.dp, horizontal = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            Text(
-                                                text = w.title,
-                                                color = SafarColors.Ink,
-                                                fontSize = (13f * zoom).sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(86.dp)
-                                                    .height(7.dp)
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(SafarColors.Border),
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
-                                                        .fillMaxHeight()
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(SafarColors.OkOutline),
-                                                )
-                                            }
-                                            Text(
-                                                text = "$pct%",
-                                                color = SafarColors.Muted,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.width(36.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+            itemsIndexed(
+                items = filteredPyqEntries,
+                key = { _, triple -> "web_pyq_${triple.first.id}" },
+            ) { _, (world, filteredList, badges) ->
+                val chCount = bank?.subjects?.getOrNull(world.subjectIndex)?.chapters?.size
+                    ?: world.levels.distinctBy { it.chapterIndex }.size
+                WebSubjectRowCard(
+                    world = world,
+                    questionList = filteredList,
+                    chapterCount = chCount,
+                    progress = progress,
+                    examBadges = badges,
+                    onRead = { onOpenSubjectRead(world.subjectIndex) },
+                    onQuiz = {
+                        if (pyqExam == HomePyqExamChip.ALL) {
+                            onOpenWorld(world)
+                        } else {
+                            onStartFilteredQuiz(
+                                "${world.title} · ${pyqExam.label}",
+                                filteredList,
+                            )
                         }
-                    }
+                    },
+                )
+            }
+        }
 
-                    itemsIndexed(
-                        items = coreGkWorlds,
-                        key = { _, w -> "core_world_${w.id}" },
-                    ) { idx, world ->
-                        HomeSubjectWorldCard(
-                            world = world,
-                            starsMap = starsMap,
-                            accentColor = when (idx % 4) {
-                                0 -> SafarColors.Accent
-                                1 -> SafarColors.Mint
-                                2 -> SafarColors.Gold
-                                else -> SafarColors.Purple
-                            },
-                            questionCountOverride = world.totalQuestions,
-                            onClick = { onOpenWorld(world) },
-                        )
-                    }
-                }
-
-                HomeContentTab.PYQ -> {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = SafarColors.Card,
-                            border = BorderStroke(1.5.dp, SafarColors.Gold.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(onClick = onOpenPyqHub)
-                                .testTag("safar_pyq_hub_card"),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "🚂 RRB PYQ Hub (विषय व अध्याय-वार)",
-                                            color = SafarColors.Ink,
-                                            fontSize = (16f * zoom).sp,
-                                            fontWeight = FontWeight.Black,
-                                        )
-                                        Text(
-                                            text = "$pyqQuestionCount PYQs · ${pyqWorlds.size} विषय · NTPC GL/UG & Group-D",
-                                            color = SafarColors.Gold,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                    Text(
-                                        text = "खोलें ›",
-                                        color = SafarColors.Gold,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    HomePyqExamChip.entries.forEach { chip ->
-                                        SafarToolPill(
-                                            label = chip.label,
-                                            highlight = homePyqExam == chip,
-                                            tag = "home_pyq_exam_${chip.name.lowercase()}",
-                                            onClick = { homePyqExam = chip },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    itemsIndexed(
-                        items = filteredPyqWorlds,
-                        key = { _, pair -> "home_pyq_${pair.first.id}" },
-                    ) { idx, (world, qCount) ->
-                        HomeSubjectWorldCard(
-                            world = world,
-                            starsMap = starsMap,
-                            accentColor = when (idx % 4) {
-                                0 -> SafarColors.Gold
-                                1 -> SafarColors.Accent
-                                2 -> SafarColors.Mint
-                                else -> SafarColors.Purple
-                            },
-                            questionCountOverride = qCount,
-                            onClick = { onOpenWorld(world) },
-                        )
-                    }
-                }
-
-                HomeContentTab.COMPUTER -> {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = SafarColors.Card,
-                            border = BorderStroke(1.dp, SafarColors.Mint.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = "💻 कंप्यूटर जागरूकता (संपूर्ण एक स्थान पर)",
-                                    color = SafarColors.Ink,
-                                    fontSize = (16f * zoom).sp,
-                                    fontWeight = FontWeight.Black,
-                                )
-                                Text(
-                                    text = "सभी कंप्यूटर अध्याय व RRB NTPC कंप्यूटर PYQ महा-संग्रह यहीं एक साथ उपलब्ध हैं।",
-                                    color = SafarColors.Muted,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 18.sp,
-                                )
-                            }
-                        }
-                    }
-
-                    itemsIndexed(
-                        items = compWorlds,
-                        key = { _, w -> "comp_world_${w.id}" },
-                    ) { idx, world ->
-                        HomeSubjectWorldCard(
-                            world = world,
-                            starsMap = starsMap,
-                            accentColor = if (world.isPyqVault) SafarColors.Gold else if (idx % 2 == 0) SafarColors.Mint else SafarColors.Accent,
-                            questionCountOverride = world.totalQuestions,
-                            onClick = { onOpenWorld(world) },
-                        )
-                    }
-                }
-
-                HomeContentTab.TOOLS -> {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                HomeToolButton("🎯 Study Plan", onOpenStudyPlan, "safar_pill_plan", Modifier.weight(1f))
-                                HomeToolButton("📊 Progress", onOpenProgress, "safar_pill_progress", Modifier.weight(1f))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                HomeToolButton("📖 Chapter Read", onOpenChapterRead, "safar_pill_read", Modifier.weight(1f))
-                                HomeToolButton("🧠 Mind Map", onOpenMindMap, "safar_pill_mindmap", Modifier.weight(1f))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                HomeToolButton("📒 Revision Notes", onOpenRevisionNotes, "safar_pill_notes", Modifier.weight(1f))
-                                HomeToolButton("🔍 Search All Qs", onOpenSearch, "safar_pill_search", Modifier.weight(1f))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                HomeToolButton("✅ GK Quality Audit", onOpenAudit, "safar_pill_audit", Modifier.weight(1f))
-                                HomeToolButton("🤖 AI GK Tutor", onOpenAiTutor, "safar_pill_ai", Modifier.weight(1f))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                HomeToolButton("☁️ Sync", onOpenSync, "safar_pill_sync", Modifier.weight(1f))
-                                HomeToolButton("💾 Backup", onOpenBackup, "safar_pill_backup", Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
+        // 7. Bottom Quick Utility Row (Web home() line 1637)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SafarColorPillButton(
+                    text = "⭐ बुकमार्क ($savedCount)",
+                    bgColor = SafarColors.Card,
+                    heightDp = 48,
+                    tag = "home_footer_saved",
+                    onClick = onOpenSaved,
+                    modifier = Modifier.weight(1f),
+                )
+                SafarColorPillButton(
+                    text = "💾 बैकअप & Sync",
+                    bgColor = SafarColors.Card,
+                    heightDp = 48,
+                    tag = "home_footer_backup",
+                    onClick = onOpenBackup,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun HeroStatTile(
+private fun WebHeroStatTile(
     value: String,
     label: String,
-    accent: Color,
+    valueColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(13.dp),
         color = SafarColors.Pill,
         border = BorderStroke(1.dp, SafarColors.Border),
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = value,
-                color = accent,
-                fontSize = 16.sp,
+                color = valueColor,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Black,
                 maxLines = 1,
             )
@@ -889,7 +814,107 @@ private fun HeroStatTile(
                 text = label,
                 color = SafarColors.Muted,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebProgressBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(SafarColors.Pill),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(999.dp))
+                .background(SafarColors.ProgressBrush),
+        )
+    }
+}
+
+@Composable
+private fun WebGradientPillButton(
+    text: String,
+    brush: Brush,
+    textColor: Color,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .then(
+                if (enabled) Modifier.background(brush) else Modifier.background(SafarColors.Pill)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) textColor else SafarColors.Muted,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun WebLevelComboButton(
+    title: String,
+    countText: String,
+    tint: Color,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = tint.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.42f)),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                color = tint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+            Text(
+                text = countText,
+                color = SafarColors.Muted,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
         }
@@ -897,117 +922,156 @@ private fun HeroStatTile(
 }
 
 @Composable
-private fun HomeSubjectWorldCard(
-    world: SafarWorld,
-    starsMap: Map<String, Int>,
-    accentColor: Color,
-    questionCountOverride: Int,
-    onClick: () -> Unit,
+private fun WebSectionHeader(
+    title: String,
+    subtitle: String,
+    tint: Color,
 ) {
-    val zoom = LocalSafarZoom.current
-    val doneCount = remember(world, starsMap) { world.levels.count { (starsMap[it.id] ?: 0) > 0 } }
-    val starSum = remember(world, starsMap) { world.levels.sumOf { starsMap[it.id] ?: 0 } }
-    val chapCount = remember(world) { world.levels.distinctBy { it.chapterIndex }.size }
-    val pct = if (world.levels.isNotEmpty()) ((doneCount * 100f) / world.levels.size).roundToInt() else 0
-
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = SafarColors.Card,
-        border = BorderStroke(1.dp, SafarColors.Border),
+        shape = RoundedCornerShape(12.dp),
+        color = tint.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.34f)),
         modifier = Modifier
             .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag("safar_world_${world.id}"),
+            .padding(top = 4.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .height(84.dp)
-                    .background(accentColor),
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = SafarColors.Ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = world.title,
-                        color = SafarColors.Ink,
-                        fontSize = (17f * zoom).sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "›",
-                        color = SafarColors.Muted,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "$questionCountOverride Qs · $chapCount अध्याय · $doneCount/${world.levels.size} लेवल",
-                        color = SafarColors.Muted,
-                        fontSize = (12.5f * zoom).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "⭐ $starSum ($pct%)",
-                        color = accentColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+            Text(
+                text = subtitle,
+                color = SafarColors.Muted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
 
 @Composable
-private fun HomeToolButton(
-    label: String,
-    onClick: () -> Unit,
-    tag: String,
-    modifier: Modifier = Modifier,
+private fun WebSubjectRowCard(
+    world: SafarWorld,
+    questionList: List<SscQuestion>,
+    chapterCount: Int,
+    progress: SscProgressSnapshot,
+    examBadges: List<String>,
+    onRead: () -> Unit,
+    onQuiz: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
+    val total = questionList.size.coerceAtLeast(if (world.isPyqVault) 0 else world.totalQuestions)
+    val known = remember(questionList, progress.known) {
+        questionList.count { it.id in progress.known }
+    }
+    val rem = (total - known).coerceAtLeast(0)
+    val pct = if (total > 0) ((known * 100f) / total).roundToInt() else 0
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(15.dp),
         color = SafarColors.Card,
         border = BorderStroke(1.dp, SafarColors.Border),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag(tag),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("safar_world_${world.id}"),
     ) {
-        Text(
-            text = label,
-            color = SafarColors.Ink,
-            fontSize = (13.5f * zoom).sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Main info (tap opens Chapter Read directly to this subject like Web `onclick="openSubjectRead(si)"`)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onRead)
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = world.title,
+                    color = SafarColors.Ink,
+                    fontSize = (15f * zoom).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$chapterCount अध्याय · $rem/$total बचे · $pct%",
+                    color = SafarColors.Accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+                if (examBadges.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        examBadges.forEach { bg ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SafarColors.Gold.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, SafarColors.Gold.copy(alpha = 0.4f)),
+                            ) {
+                                Text(
+                                    text = bg,
+                                    color = SafarColors.Gold,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                WebProgressBar(fraction = if (total > 0) known.toFloat() / total.toFloat() else 0f)
+            }
+
+            // Right .subj-row-acts (`📖` Read & `🎯` Quiz buttons, >= 48.dp touch target)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SafarColors.Pill,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onRead)
+                        .testTag("subj_read_${world.id}"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(text = "📖", fontSize = 16.sp)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SafarColors.AccentBrush)
+                        .clickable(onClick = onQuiz)
+                        .testTag("subj_quiz_${world.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = "🎯", fontSize = 16.sp)
+                }
+            }
+        }
     }
 }

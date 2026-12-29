@@ -10,15 +10,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -37,6 +44,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -147,12 +155,21 @@ fun SafarHostScreen(
         context.applicationContext.getSharedPreferences("safar_ui_prefs", Context.MODE_PRIVATE)
     }
 
-    // Exact v32 theme (Dark / Light / Sepia), persisted under "ms_theme"
+    // Multi-theme + Accent gradient persisted under "ms_theme" and "ms_accent"
     var themeMode by remember {
         val initial = SafarThemeMode.fromKey(uiPrefs.getString("ms_theme", "dark"))
-        SafarColors.applyTheme(initial)
+        val initialAcc = SafarAccentPreset.fromKey(uiPrefs.getString("ms_accent", "default"))
+        SafarColors.applyTheme(initial, initialAcc)
         mutableStateOf(initial)
     }
+    var accentPreset by remember {
+        mutableStateOf(SafarAccentPreset.fromKey(uiPrefs.getString("ms_accent", "default")))
+    }
+    var showCustomizerDialog by remember { mutableStateOf(false) }
+    var activeWebTab by remember { mutableStateOf(SafarWebTab.HOME) }
+    var librarySubTab by remember { mutableIntStateOf(0) } // 0=Search, 1=Saved, 2=Mistakes, 3=AI, 4=Tools
+    var chapterReadInitialSubjectIndex by remember { mutableIntStateOf(-1) }
+
     var pickCountStr by remember {
         mutableStateOf(uiPrefs.getString("ms_n", "20").orEmpty().ifBlank { "20" })
     }
@@ -163,8 +180,14 @@ fun SafarHostScreen(
 
     fun setTheme(mode: SafarThemeMode) {
         themeMode = mode
-        SafarColors.applyTheme(mode)
+        SafarColors.applyTheme(mode, accentPreset)
         uiPrefs.edit().putString("ms_theme", mode.key).apply()
+    }
+
+    fun setAccent(preset: SafarAccentPreset) {
+        accentPreset = preset
+        SafarColors.applyTheme(themeMode, preset)
+        uiPrefs.edit().putString("ms_accent", preset.key).apply()
     }
 
     fun cycleTheme() = setTheme(themeMode.next())
@@ -250,12 +273,20 @@ fun SafarHostScreen(
     }
 
     fun popRoute(): Boolean {
+        if (showCustomizerDialog) {
+            showCustomizerDialog = false
+            return true
+        }
         if (activeNavSheet != SafarNavSheet.NONE) {
             activeNavSheet = SafarNavSheet.NONE
             return true
         }
         if (pendingQuiz != null) {
             pendingQuiz = null
+            return true
+        }
+        if (route == SafarRoute.HOME && activeWebTab != SafarWebTab.HOME) {
+            activeWebTab = SafarWebTab.HOME
             return true
         }
         if (routeStack.isEmpty()) {
@@ -314,18 +345,20 @@ fun SafarHostScreen(
     }
 
     BackHandler(
-        enabled = activeNavSheet != SafarNavSheet.NONE ||
+        enabled = showCustomizerDialog ||
+            activeNavSheet != SafarNavSheet.NONE ||
             pendingQuiz != null ||
             route != SafarRoute.HOME ||
+            activeWebTab != SafarWebTab.HOME ||
             onExitToShell != null
     ) {
         popRoute()
     }
 
-    val activePalette = SafarPalettes.forMode(themeMode)
-    val effectivePalette = overridePalette ?: remember(themeMode) { buildSafarNayaPalette(activePalette) }
+    val activePalette = SafarPalettes.forMode(themeMode, accentPreset)
+    val effectivePalette = overridePalette ?: remember(themeMode, accentPreset) { buildSafarNayaPalette(activePalette) }
 
-    SafarTheme(zoom = zoom, themeMode = themeMode) {
+    SafarTheme(zoom = zoom, themeMode = themeMode, accentPreset = accentPreset) {
         CompositionLocalProvider(LocalNayaPalette provides effectivePalette) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -491,77 +524,348 @@ fun SafarHostScreen(
                     Box(modifier = contentMod) {
                         when (route) {
                             SafarRoute.HOME -> {
-                                SafarHomeScreen(
-                                    worlds = visibleWorlds,
-                                    starsMap = effectiveStarsMap,
-                                    progress = state.progress,
-                                    totalQuestions = bank.allQuestions.size,
-                                    todayDone = state.overallStats.todayCount,
-                                    streakDays = state.studyStreakDays,
-                                    dueRevisionCount = state.dueRecallCount,
-                                    savedCount = savedQuestions.size,
-                                    mistakeCount = mistakeQuestions.size,
-                                    examDateIso = examDateIso,
-                                    hasUnfinishedQuiz = state.activeQuiz != null && state.activeQuiz?.isFinished == false,
-                                    isSyncing = state.isSyncingNow,
-                                    themeMode = themeMode,
-                                    lang = state.lang,
-                                    onSelectTheme = { setTheme(it) },
-                                    onZoomChange = { updateZoom(it) },
-                                    onSelectLang = { viewModel.setLanguage(it) },
-                                    onOpenPdf = onOpenPdfLibrary,
-                                    onSmartPractice = { openSmartPracticePicker() },
-                                    onOpenWorld = { w ->
-                                        selectedWorldId = w.id
-                                        pushRoute(SafarRoute.MAP)
-                                    },
-                                    onResumeQuiz = { pushRoute(SafarRoute.QUIZ) },
-                                    onOpenDailyRevision = {
-                                        viewModel.navigateTo(SscSubScreen.RECALL)
-                                        pushRoute(SafarRoute.RECALL)
-                                    },
-                                    onOpenMockTest = {
-                                        viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
-                                        pushRoute(SafarRoute.MOCK_SETUP)
-                                    },
-                                    onOpenStudyPlan = { pushRoute(SafarRoute.STUDY_PLAN) },
-                                    onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
-                                    onOpenRevisionNotes = {
-                                        mindMapInitialWorldId = null
-                                        pushRoute(SafarRoute.REVISION_NOTES)
-                                    },
-                                    onOpenFlashcards = { pushRoute(SafarRoute.FLASHCARDS) },
-                                    onOpenSaved = {
-                                        savedOrMistakesIsSaved = true
-                                        pushRoute(SafarRoute.SAVED_MISTAKES)
-                                    },
-                                    onOpenMistakes = {
-                                        savedOrMistakesIsSaved = false
-                                        pushRoute(SafarRoute.SAVED_MISTAKES)
-                                    },
-                                    onOpenPyqHub = { pushRoute(SafarRoute.PYQ_HUB) },
-                                    onOpenSync = onOpenSettings,
-                                    onOpenBackup = onOpenSettings,
-                                    bank = bank,
-                                    onOpenCustomQuiz = {
-                                        viewModel.navigateTo(SscSubScreen.CUSTOM_QUIZ)
-                                        pushRoute(SafarRoute.CUSTOM_QUIZ)
-                                    },
-                                    onOpenChapterRead = { pushRoute(SafarRoute.CHAPTER_READ) },
-                                    onOpenMindMap = {
-                                        mindMapInitialWorldId = null
-                                        pushRoute(SafarRoute.MIND_MAP)
-                                    },
-                                    onOpenSearch = {
-                                        viewModel.navigateTo(SscSubScreen.SEARCH)
-                                        pushRoute(SafarRoute.SEARCH)
-                                    },
-                                    onOpenAudit = { pushRoute(SafarRoute.AUDIT) },
-                                    onOpenAiTutor = {
-                                        viewModel.navigateTo(SscSubScreen.AI_TUTOR)
-                                        pushRoute(SafarRoute.AI_TUTOR)
-                                    },
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(activePalette.bg)
+                                        .navigationBarsPadding(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    SafarWebTopBar(
+                                        activeTab = activeWebTab,
+                                        solvedCount = state.progress.attempts.size,
+                                        masteredCount = state.progress.known.size,
+                                        totalCount = bank.allQuestions.size,
+                                        streakDays = state.studyStreakDays,
+                                        isSyncing = state.isSyncingNow,
+                                        themeMode = themeMode,
+                                        onSelectTab = { activeWebTab = it },
+                                        onOpenSavedProgress = {
+                                            activeWebTab = SafarWebTab.LIBRARY
+                                            librarySubTab = 1
+                                        },
+                                        onOpenSync = onOpenSettings,
+                                        onCycleTheme = { cycleTheme() },
+                                        onOpenCustomizer = { showCustomizerDialog = true },
+                                    )
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.TopCenter,
+                                    ) {
+                                        when (activeWebTab) {
+                                            SafarWebTab.HOME -> {
+                                                SafarHomeScreen(
+                                                    worlds = visibleWorlds,
+                                                    starsMap = effectiveStarsMap,
+                                                    progress = state.progress,
+                                                    totalQuestions = bank.allQuestions.size,
+                                                    todayDone = state.overallStats.todayCount,
+                                                    streakDays = state.studyStreakDays,
+                                                    dueRevisionCount = state.dueRecallCount,
+                                                    savedCount = savedQuestions.size,
+                                                    mistakeCount = mistakeQuestions.size,
+                                                    examDateIso = examDateIso,
+                                                    hasUnfinishedQuiz = state.activeQuiz != null && state.activeQuiz?.isFinished == false,
+                                                    isSyncing = state.isSyncingNow,
+                                                    bank = bank,
+                                                    onSmartPractice = { openSmartPracticePicker() },
+                                                    onOpenWorld = { w ->
+                                                        selectedWorldId = w.id
+                                                        pushRoute(SafarRoute.MAP)
+                                                    },
+                                                    onOpenSubjectRead = { subjIdx ->
+                                                        chapterReadInitialSubjectIndex = subjIdx
+                                                        pushRoute(SafarRoute.CHAPTER_READ)
+                                                    },
+                                                    onStartFilteredQuiz = { title, qs ->
+                                                        openQuizPicker(title = title, questions = qs)
+                                                    },
+                                                    onResumeQuiz = { pushRoute(SafarRoute.QUIZ) },
+                                                    onOpenDailyRevision = {
+                                                        viewModel.navigateTo(SscSubScreen.RECALL)
+                                                        pushRoute(SafarRoute.RECALL)
+                                                    },
+                                                    onOpenMockTest = {
+                                                        viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
+                                                        pushRoute(SafarRoute.MOCK_SETUP)
+                                                    },
+                                                    onOpenFixes = {
+                                                        viewModel.navigateTo(SscSubScreen.FIXES)
+                                                        pushRoute(SafarRoute.FIXES)
+                                                    },
+                                                    onOpenStudyPlan = { pushRoute(SafarRoute.STUDY_PLAN) },
+                                                    onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
+                                                    onOpenSaved = {
+                                                        savedOrMistakesIsSaved = true
+                                                        pushRoute(SafarRoute.SAVED_MISTAKES)
+                                                    },
+                                                    onOpenMistakes = {
+                                                        savedOrMistakesIsSaved = false
+                                                        pushRoute(SafarRoute.SAVED_MISTAKES)
+                                                    },
+                                                    onOpenPyqHub = { pushRoute(SafarRoute.PYQ_HUB) },
+                                                    onOpenBackup = onOpenSettings,
+                                                    onOpenCustomQuiz = {
+                                                        activeWebTab = SafarWebTab.PRACTICE
+                                                    },
+                                                    onOpenAiTutor = {
+                                                        activeWebTab = SafarWebTab.LIBRARY
+                                                        librarySubTab = 3
+                                                    },
+                                                    onOpenAudit = { pushRoute(SafarRoute.AUDIT) },
+                                                )
+                                            }
+
+                                            SafarWebTab.READ -> {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .widthIn(max = 860.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .horizontalScroll(rememberScrollState())
+                                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        SafarToolPill(
+                                                            label = "📖 अध्याय",
+                                                            highlight = true,
+                                                            tag = "read_sub_chapters",
+                                                            onClick = {},
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "📒 नोट्स",
+                                                            highlight = false,
+                                                            tag = "read_sub_notes",
+                                                            onClick = {
+                                                                mindMapInitialWorldId = null
+                                                                pushRoute(SafarRoute.REVISION_NOTES)
+                                                            },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🧠 Mind Map",
+                                                            highlight = false,
+                                                            tag = "read_sub_mindmap",
+                                                            onClick = {
+                                                                mindMapInitialWorldId = null
+                                                                pushRoute(SafarRoute.MIND_MAP)
+                                                            },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🃏 फ़्लैशकार्ड",
+                                                            highlight = false,
+                                                            tag = "read_sub_flashcards",
+                                                            onClick = { pushRoute(SafarRoute.FLASHCARDS) },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "📄 PDF",
+                                                            highlight = false,
+                                                            tag = "read_sub_pdf",
+                                                            onClick = onOpenPdfLibrary,
+                                                        )
+                                                    }
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        SafarChapterReadScreen(
+                                                            worlds = visibleWorlds,
+                                                            bank = bank,
+                                                            progress = state.progress,
+                                                            lang = state.lang,
+                                                            initialSubjectIndex = -1,
+                                                            showTopHeader = false,
+                                                            onToggleLang = viewModel::toggleLanguage,
+                                                            onPracticeChapter = { title, qs ->
+                                                                openQuizPicker(title = title, questions = qs)
+                                                            },
+                                                            onToggleBookmark = viewModel::toggleBookmark,
+                                                            onBack = { activeWebTab = SafarWebTab.HOME },
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            SafarWebTab.PRACTICE -> {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .widthIn(max = 860.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .horizontalScroll(rememberScrollState())
+                                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        SafarToolPill(
+                                                            label = "🎛️ कस्टम क्विज़",
+                                                            highlight = true,
+                                                            tag = "prac_sub_custom",
+                                                            onClick = {},
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🏆 100-Marks",
+                                                            highlight = false,
+                                                            tag = "prac_sub_mock",
+                                                            onClick = {
+                                                                viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
+                                                                pushRoute(SafarRoute.MOCK_SETUP)
+                                                            },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🚂 RRB PYQ Hub",
+                                                            highlight = false,
+                                                            tag = "prac_sub_pyq",
+                                                            onClick = { pushRoute(SafarRoute.PYQ_HUB) },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🔁 रिकॉल (${state.dueRecallCount})",
+                                                            highlight = false,
+                                                            tag = "prac_sub_recall",
+                                                            onClick = {
+                                                                viewModel.navigateTo(SscSubScreen.RECALL)
+                                                                pushRoute(SafarRoute.RECALL)
+                                                            },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "⚡ स्मार्ट",
+                                                            highlight = false,
+                                                            tag = "prac_sub_smart",
+                                                            onClick = { openSmartPracticePicker() },
+                                                        )
+                                                    }
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        NayaCustomQuizScreen(state = state, viewModel = viewModel)
+                                                    }
+                                                }
+                                            }
+
+                                            SafarWebTab.LIBRARY -> {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .widthIn(max = 860.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .horizontalScroll(rememberScrollState())
+                                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        SafarToolPill(
+                                                            label = "🔍 खोजें",
+                                                            highlight = librarySubTab == 0,
+                                                            tag = "lib_sub_search",
+                                                            onClick = { librarySubTab = 0 },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "⭐ सहेजे (${savedQuestions.size})",
+                                                            highlight = librarySubTab == 1,
+                                                            tag = "lib_sub_saved",
+                                                            onClick = { librarySubTab = 1 },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🔴 कमज़ोर (${mistakeQuestions.size})",
+                                                            highlight = librarySubTab == 2,
+                                                            tag = "lib_sub_mistakes",
+                                                            onClick = { librarySubTab = 2 },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🤖 AI Tutor",
+                                                            highlight = librarySubTab == 3,
+                                                            tag = "lib_sub_ai",
+                                                            onClick = { librarySubTab = 3 },
+                                                        )
+                                                        SafarToolPill(
+                                                            label = "🧰 टूल्स",
+                                                            highlight = librarySubTab == 4,
+                                                            tag = "lib_sub_tools",
+                                                            onClick = { librarySubTab = 4 },
+                                                        )
+                                                    }
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        when (librarySubTab) {
+                                                            0 -> NayaSearchScreen(state = state, viewModel = viewModel)
+                                                            1 -> SafarSavedOrMistakesScreen(
+                                                                title = "⭐ बुकमार्क",
+                                                                questions = savedQuestions,
+                                                                bookmarkedIds = state.progress.bookmarks,
+                                                                isMistakesMode = false,
+                                                                showTopHeader = false,
+                                                                isGeneratingAiRescue = false,
+                                                                aiRescueError = null,
+                                                                onGenerateAiRescue = null,
+                                                                onStartQuiz = {
+                                                                    openQuizPicker(title = "Saved Quiz", questions = savedQuestions)
+                                                                },
+                                                                onToggleBookmark = viewModel::toggleBookmark,
+                                                                onBack = { librarySubTab = 0 },
+                                                            )
+                                                            2 -> SafarSavedOrMistakesScreen(
+                                                                title = "🔴 कमज़ोर / गलतियाँ",
+                                                                questions = mistakeQuestions,
+                                                                bookmarkedIds = state.progress.bookmarks,
+                                                                isMistakesMode = true,
+                                                                showTopHeader = false,
+                                                                isGeneratingAiRescue = state.isGeneratingRescue,
+                                                                aiRescueError = state.aiGlobalError,
+                                                                onGenerateAiRescue = {
+                                                                    activeLevel = null
+                                                                    viewModel.generateAndLaunchMistakeRescue(mistakeQuestions) {
+                                                                        pushRoute(SafarRoute.QUIZ)
+                                                                    }
+                                                                },
+                                                                onStartQuiz = {
+                                                                    openQuizPicker(title = "Mistakes Rescue", questions = mistakeQuestions)
+                                                                },
+                                                                onToggleBookmark = viewModel::toggleBookmark,
+                                                                onBack = { librarySubTab = 0 },
+                                                            )
+                                                            3 -> NayaAiTutorScreen(state = state, viewModel = viewModel)
+                                                            else -> LazyColumn(
+                                                                modifier = Modifier.fillMaxSize(),
+                                                                contentPadding = PaddingValues(14.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                            ) {
+                                                                val tools = listOf(
+                                                                    "📊 प्रगति रिपोर्ट (Progress)" to { pushRoute(SafarRoute.PROGRESS) },
+                                                                    "📅 स्टडी प्लान & लक्ष्य" to { pushRoute(SafarRoute.STUDY_PLAN) },
+                                                                    "🛠️ 100-Marks Fix Card" to {
+                                                                        viewModel.navigateTo(SscSubScreen.FIXES)
+                                                                        pushRoute(SafarRoute.FIXES)
+                                                                    },
+                                                                    "🎯 कमज़ोर प्रश्न Hub" to {
+                                                                        viewModel.navigateTo(SscSubScreen.WEAK_HUB)
+                                                                        pushRoute(SafarRoute.WEAK_HUB)
+                                                                    },
+                                                                    "✅ GK क्वालिटी ऑडिट (${state.auditedQuestions.size})" to { pushRoute(SafarRoute.AUDIT) },
+                                                                    "📄 PDF किताब व नोट्स" to onOpenPdfLibrary,
+                                                                    "🎨 थीम स्टूडियो (${SafarThemeMode.entries.size} Themes)" to { showCustomizerDialog = true },
+                                                                    "☁️ क्लाउड Sync & बैकअप" to onOpenSettings,
+                                                                )
+                                                                items(tools.size) { idx ->
+                                                                    val (label, act) = tools[idx]
+                                                                    SafarColorPillButton(
+                                                                        text = label,
+                                                                        bgColor = SafarColors.Card,
+                                                                        heightDp = 54,
+                                                                        tag = "lib_tool_$idx",
+                                                                        onClick = act,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             SafarRoute.PYQ_HUB -> {
@@ -798,12 +1102,16 @@ fun SafarHostScreen(
                                     bank = bank,
                                     progress = state.progress,
                                     lang = state.lang,
+                                    initialSubjectIndex = chapterReadInitialSubjectIndex,
                                     onToggleLang = viewModel::toggleLanguage,
                                     onPracticeChapter = { title, qs ->
                                         openQuizPicker(title = title, questions = qs)
                                     },
                                     onToggleBookmark = viewModel::toggleBookmark,
-                                    onBack = { popRoute() },
+                                    onBack = {
+                                        chapterReadInitialSubjectIndex = -1
+                                        popRoute()
+                                    },
                                 )
                             }
 
@@ -1047,108 +1355,33 @@ fun SafarHostScreen(
                     }
                 }
 
-                // Exact v32 responsive shell: left vertical rail on >= 900.dp, bottom floating nav pill otherwise
-                if (isWideRail && !hideNav) {
-                    androidx.compose.foundation.layout.Row(modifier = Modifier.fillMaxSize()) {
-                        SafarDesktopRail(
-                            activeSheet = activeNavSheet,
-                            currentSection = currentNavSection,
-                            onBack = { popRoute() },
-                            onHome = { pushRoute(SafarRoute.HOME) },
-                            onToggleSheet = { target ->
-                                activeNavSheet = if (activeNavSheet == target) SafarNavSheet.NONE else target
-                            },
-                        )
-                        mainContent(Modifier.weight(1f).fillMaxHeight())
-                    }
-                } else {
-                    mainContent(Modifier.fillMaxSize())
-                    if (!hideNav) {
-                        SafarFloatingNavBar(
-                            activeSheet = activeNavSheet,
-                            currentSection = currentNavSection,
-                            onBack = { popRoute() },
-                            onHome = { pushRoute(SafarRoute.HOME) },
-                            onToggleSheet = { target ->
-                                activeNavSheet = if (activeNavSheet == target) SafarNavSheet.NONE else target
-                            },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .zIndex(10f),
-                        )
-                    }
-                }
+                // Clean full-screen Web shell when on HOME (4 Web TopTabs handle Read/Practice/Library);
+                // keep floating pill nav ONLY on secondary screens when desired? No — Web interface has NO bottom pill overlay blocking content!
+                mainContent(Modifier.fillMaxSize())
 
-                // Exact v32 2-column popup `#sheet` menu for Read / Test / More (rendered cleanly above content)
-                if (activeNavSheet != SafarNavSheet.NONE && !hideNav) {
-                    val sheetTitle = when (activeNavSheet) {
-                        SafarNavSheet.READ -> "Read Menu"
-                        SafarNavSheet.TEST -> "Test Menu"
-                        SafarNavSheet.MORE -> "More Tools"
-                        SafarNavSheet.NONE -> ""
-                    }
-                    val sheetItems = when (activeNavSheet) {
-                        SafarNavSheet.READ -> listOf(
-                            SafarSheetAction("Chapter Read", "sheet_chapter_read") { pushRoute(SafarRoute.CHAPTER_READ) },
-                            SafarSheetAction("Search", "sheet_search") {
-                                viewModel.navigateTo(SscSubScreen.SEARCH)
-                                pushRoute(SafarRoute.SEARCH)
-                            },
-                            SafarSheetAction("Revision Notes", "sheet_notes") {
-                                mindMapInitialWorldId = null
-                                pushRoute(SafarRoute.REVISION_NOTES)
-                            },
-                            SafarSheetAction("Saved", "sheet_saved") {
-                                savedOrMistakesIsSaved = true
-                                pushRoute(SafarRoute.SAVED_MISTAKES)
-                            },
-                        )
-                        SafarNavSheet.TEST -> listOf(
-                            SafarSheetAction("RRB PYQ Bank", "sheet_pyq_hub") { pushRoute(SafarRoute.PYQ_HUB) },
-                            SafarSheetAction("Smart Practice", "sheet_smart_quiz") { openSmartPracticePicker() },
-                            SafarSheetAction("Mock Test", "sheet_mock") {
-                                viewModel.navigateTo(SscSubScreen.DIAG_SETUP)
-                                pushRoute(SafarRoute.MOCK_SETUP)
-                            },
-                            SafarSheetAction("Custom Quiz", "sheet_custom") {
-                                viewModel.navigateTo(SscSubScreen.CUSTOM_QUIZ)
-                                pushRoute(SafarRoute.CUSTOM_QUIZ)
-                            },
-                            SafarSheetAction("Daily Revision", "sheet_revision") {
-                                viewModel.navigateTo(SscSubScreen.RECALL)
-                                pushRoute(SafarRoute.RECALL)
-                            },
-                            SafarSheetAction("Mistakes", "sheet_mistakes") {
-                                savedOrMistakesIsSaved = false
-                                pushRoute(SafarRoute.SAVED_MISTAKES)
-                            },
-                            SafarSheetAction("Weak Questions", "sheet_weak") {
-                                viewModel.navigateTo(SscSubScreen.WEAK_HUB)
-                                pushRoute(SafarRoute.WEAK_HUB)
-                            },
-                        )
-                        SafarNavSheet.MORE -> listOf(
-                            SafarSheetAction("Progress", "sheet_progress") { pushRoute(SafarRoute.PROGRESS) },
-                            SafarSheetAction("Study Plan", "sheet_plan") { pushRoute(SafarRoute.STUDY_PLAN) },
-                            SafarSheetAction("Flashcards", "sheet_flashcards") { pushRoute(SafarRoute.FLASHCARDS) },
-                            SafarSheetAction("AI GK Tutor", "sheet_ai_tutor") {
-                                viewModel.navigateTo(SscSubScreen.AI_TUTOR)
-                                pushRoute(SafarRoute.AI_TUTOR)
-                            },
-                            SafarSheetAction("PDF Reader", "sheet_pdf", onOpenPdfLibrary),
-                            SafarSheetAction("Settings & Sync", "sheet_settings", onOpenSettings),
-                            SafarSheetAction("A− Size", "sheet_zoom_out") { updateZoom(-0.1f) },
-                            SafarSheetAction("A+ Size", "sheet_zoom_in") { updateZoom(0.1f) },
-                            SafarSheetAction("Theme: ${themeMode.label}", "sheet_theme") { cycleTheme() },
-                            SafarSheetAction("Lang: ${when (state.lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" }}", "sheet_lang") { viewModel.toggleLanguage() },
-                        )
-                        SafarNavSheet.NONE -> emptyList()
-                    }
-                    SafarNavSheetOverlay(
-                        title = sheetTitle,
-                        items = sheetItems,
-                        onDismiss = { activeNavSheet = SafarNavSheet.NONE },
-                        modifier = Modifier.zIndex(20f),
+                if (showCustomizerDialog) {
+                    SafarCustomizerDialog(
+                        themeMode = themeMode,
+                        accentPreset = accentPreset,
+                        zoom = zoom,
+                        lang = state.lang,
+                        onSelectTheme = { setTheme(it) },
+                        onSelectAccent = { setAccent(it) },
+                        onSetZoom = { next ->
+                            val clamped = next.coerceIn(0.8f, 1.5f)
+                            zoom = clamped
+                            uiPrefs.edit().putFloat("zoom", clamped).apply()
+                        },
+                        onSelectLang = { viewModel.setLanguage(it) },
+                        onResetDefault = {
+                            setAccent(SafarAccentPreset.DEFAULT)
+                            setTheme(SafarThemeMode.DARK)
+                            zoom = 1.0f
+                            uiPrefs.edit().putFloat("zoom", 1.0f).apply()
+                        },
+                        onOpenPdf = onOpenPdfLibrary,
+                        onOpenSync = onOpenSettings,
+                        onDismiss = { showCustomizerDialog = false },
                     )
                 }
 
@@ -1364,14 +1597,11 @@ private fun SafarSubWrapper(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         SafarStickyHeader(title = title, onBack = onBack)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = 78.dp),
-        ) {
+        Box(modifier = Modifier.weight(1f)) {
             content()
         }
     }

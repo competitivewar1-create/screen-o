@@ -795,6 +795,7 @@ fun SafarSavedOrMistakesScreen(
     questions: List<SscQuestion>,
     bookmarkedIds: Set<String>,
     isMistakesMode: Boolean = false,
+    showTopHeader: Boolean = true,
     isGeneratingAiRescue: Boolean = false,
     aiRescueError: String? = null,
     onGenerateAiRescue: (() -> Unit)? = null,
@@ -807,9 +808,11 @@ fun SafarSavedOrMistakesScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding(),
+            .then(if (showTopHeader) Modifier.statusBarsPadding() else Modifier),
     ) {
-        SafarStickyHeader(title = "$title (${questions.size})", onBack = onBack)
+        if (showTopHeader) {
+            SafarStickyHeader(title = "$title (${questions.size})", onBack = onBack)
+        }
         LazyColumn(
             modifier = Modifier
                 .weight(1f)

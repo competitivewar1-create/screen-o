@@ -418,22 +418,34 @@ fun SafarChapterReadScreen(
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
     lang: String = "hi",
+    initialSubjectIndex: Int = -1,
+    showTopHeader: Boolean = true,
     onToggleLang: () -> Unit = {},
     onPracticeChapter: (title: String, questions: List<SscQuestion>) -> Unit,
     onToggleBookmark: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
-    var selectedWorld by remember { mutableStateOf<SafarWorld?>(null) }
-    var selectedChapter by remember { mutableStateOf<Triple<Int, String, List<SscQuestion>>?>(null) }
+    var selectedWorld by remember(initialSubjectIndex, worlds) {
+        mutableStateOf(
+            if (initialSubjectIndex >= 0) worlds.firstOrNull { it.subjectIndex == initialSubjectIndex } else null
+        )
+    }
+    var selectedChapter by remember(initialSubjectIndex) {
+        mutableStateOf<Triple<Int, String, List<SscQuestion>>?>(null)
+    }
     var visibleCount by remember(selectedChapter) { mutableIntStateOf(15) }
 
-    BackHandler {
+    val handleBack = {
         when {
             selectedChapter != null -> selectedChapter = null
-            selectedWorld != null -> selectedWorld = null
+            selectedWorld != null && initialSubjectIndex < 0 -> selectedWorld = null
             else -> onBack()
         }
+    }
+
+    BackHandler(enabled = showTopHeader || selectedChapter != null || selectedWorld != null) {
+        handleBack()
     }
 
     val headerTitle = when {
@@ -446,42 +458,46 @@ fun SafarChapterReadScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding(),
+            .then(if (showTopHeader) Modifier.statusBarsPadding() else Modifier),
     ) {
-        SafarStickyHeader(
-            title = headerTitle,
-            onBack = {
-                when {
-                    selectedChapter != null -> selectedChapter = null
-                    selectedWorld != null -> selectedWorld = null
-                    else -> onBack()
-                }
-            },
-            trailing = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    SafarToolPill(
-                        label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
-                        highlight = lang != "hi",
-                        tag = "chapter_read_lang_btn",
-                        onClick = onToggleLang,
-                    )
+        if (showTopHeader || selectedWorld != null || selectedChapter != null) {
+            SafarStickyHeader(
+                title = headerTitle,
+                onBack = {
                     if (selectedChapter != null) {
-                        SafarToolPill(
-                            label = "▶ Test",
-                            highlight = true,
-                            tag = "chapter_read_practice_btn",
-                            onClick = {
-                                val ch = selectedChapter ?: return@SafarToolPill
-                                onPracticeChapter(ch.second, ch.third)
-                            },
-                        )
+                        selectedChapter = null
+                    } else if (selectedWorld != null) {
+                        if (showTopHeader && initialSubjectIndex >= 0) onBack() else selectedWorld = null
+                    } else {
+                        onBack()
                     }
-                }
-            },
-        )
+                },
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SafarToolPill(
+                            label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
+                            highlight = lang != "hi",
+                            tag = "chapter_read_lang_btn",
+                            onClick = onToggleLang,
+                        )
+                        if (selectedChapter != null) {
+                            SafarToolPill(
+                                label = "▶ Test",
+                                highlight = true,
+                                tag = "chapter_read_practice_btn",
+                                onClick = {
+                                    val ch = selectedChapter ?: return@SafarToolPill
+                                    onPracticeChapter(ch.second, ch.third)
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
 
         when {
             // Level 1: Subject List
