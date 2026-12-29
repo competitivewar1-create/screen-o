@@ -1020,6 +1020,12 @@ fun SafarQuizFilterOverlay(
     knownCount: Int,
     fullChapterCount: Int = 0,
     initialPickCount: String = "20",
+    selectedDifficulty: String = "all",
+    easyCount: Int = 0,
+    modCount: Int = 0,
+    hardCount: Int = 0,
+    onSelectDifficulty: ((String) -> Unit)? = null,
+    onPickCustom: ((mode: String, limit: Int, shuffle: Boolean) -> Unit)? = null,
     onPick: (mode: String, limit: Int) -> Unit,
     onPlayFullChapter: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -1027,12 +1033,21 @@ fun SafarQuizFilterOverlay(
     val zoom = LocalSafarZoom.current
     var selectedCountStr by remember(initialPickCount) { mutableStateOf(initialPickCount.ifBlank { "20" }) }
     var customInput by remember { mutableStateOf("") }
+    var shuffleOrder by remember { mutableStateOf(true) }
 
     fun resolveLimit(available: Int): Int {
         if (available <= 0) return 0
         if (selectedCountStr == "सभी") return available
         val n = selectedCountStr.toIntOrNull() ?: 20
         return n.coerceIn(1, available)
+    }
+
+    fun emitPick(mode: String, limit: Int) {
+        if (onPickCustom != null) {
+            onPickCustom(mode, limit, shuffleOrder)
+        } else {
+            onPick(mode, limit)
+        }
     }
 
     val previewCount = resolveLimit(allCount)
@@ -1135,31 +1150,83 @@ fun SafarQuizFilterOverlay(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // Expected completion time preview (20 sec per question)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SafarColors.Pill,
-                border = BorderStroke(1.dp, SafarColors.Border),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            // Optional Difficulty + Shuffle Order row
+            if (onSelectDifficulty != null) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "⏳ अनुमानित समय ($previewCount Qs)",
-                        color = SafarColors.Muted,
-                        fontSize = (13f * zoom).sp,
-                        fontWeight = FontWeight.SemiBold,
+                    SafarToolPill(
+                        label = "सभी स्तर",
+                        highlight = selectedDifficulty == "all",
+                        tag = "overlay_diff_all",
+                        onClick = { onSelectDifficulty("all") },
                     )
-                    Text(
-                        text = "~$previewEta (20s/Q)",
-                        color = SafarColors.Accent,
-                        fontSize = (13.5f * zoom).sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                    if (easyCount > 0) {
+                        SafarToolPill(
+                            label = "🟢 Easy ($easyCount)",
+                            highlight = selectedDifficulty == "easy",
+                            tag = "overlay_diff_easy",
+                            onClick = { onSelectDifficulty("easy") },
+                        )
+                    }
+                    if (modCount > 0) {
+                        SafarToolPill(
+                            label = "🟡 Mod ($modCount)",
+                            highlight = selectedDifficulty == "mod",
+                            tag = "overlay_diff_mod",
+                            onClick = { onSelectDifficulty("mod") },
+                        )
+                    }
+                    if (hardCount > 0) {
+                        SafarToolPill(
+                            label = "🔴 Hard ($hardCount)",
+                            highlight = selectedDifficulty == "hard",
+                            tag = "overlay_diff_hard",
+                            onClick = { onSelectDifficulty("hard") },
+                        )
+                    }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SafarColors.Pill,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "⏳ $previewCount Qs",
+                            color = SafarColors.Muted,
+                            fontSize = (13f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "~$previewEta",
+                            color = SafarColors.Accent,
+                            fontSize = (13.5f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+                SafarToolPill(
+                    label = if (shuffleOrder) "🔀 मिक्स ON" else "➡️ क्रम से",
+                    highlight = shuffleOrder,
+                    tag = "overlay_shuffle_toggle",
+                    onClick = { shuffleOrder = !shuffleOrder },
+                )
             }
 
             Spacer(Modifier.height(4.dp))
@@ -1180,7 +1247,7 @@ fun SafarQuizFilterOverlay(
                 enabled = allCount > 0,
                 heightDp = 56,
                 tag = "filter_all",
-                onClick = { onPick("all", allLim) },
+                onClick = { emitPick("all", allLim) },
             )
             SafarColorPillButton(
                 text = "🆕 Unattempted · $freshLim / $freshCount",
@@ -1188,7 +1255,7 @@ fun SafarQuizFilterOverlay(
                 enabled = freshCount > 0,
                 heightDp = 56,
                 tag = "filter_fresh",
-                onClick = { onPick("fresh", freshLim) },
+                onClick = { emitPick("fresh", freshLim) },
             )
             SafarColorPillButton(
                 text = "❌ Wrong · $wrongLim / $wrongCount",
@@ -1196,7 +1263,7 @@ fun SafarQuizFilterOverlay(
                 enabled = wrongCount > 0,
                 heightDp = 56,
                 tag = "filter_wrong",
-                onClick = { onPick("wrong", wrongLim) },
+                onClick = { emitPick("wrong", wrongLim) },
             )
             SafarColorPillButton(
                 text = "✅ Known · $knownLim / $knownCount",
@@ -1204,7 +1271,7 @@ fun SafarQuizFilterOverlay(
                 enabled = knownCount > 0,
                 heightDp = 56,
                 tag = "filter_known",
-                onClick = { onPick("known", knownLim) },
+                onClick = { emitPick("known", knownLim) },
             )
             if (onPlayFullChapter != null && fullChapterCount > allCount) {
                 SafarWhitePillButton(

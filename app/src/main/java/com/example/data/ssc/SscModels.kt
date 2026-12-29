@@ -496,10 +496,13 @@ data class ActiveRecallSession(
 )
 
 data class CustomQuizConfig(
-    val selectedSubjects: Set<Int> = emptySet(), // empty = all subjects
+    val selectedSubjects: Set<Int> = emptySet(), // empty = all subjects matching examSource
+    val selectedChapters: Set<String> = emptySet(), // "si:gi" keys; empty = all chapters
+    val examSource: String = "all", // "all" | "core" | "comp" | "pyq" | "ntpc_gl" | "ntpc_ug" | "group_d"
+    val difficultyLevels: Set<String> = emptySet(), // empty = all; "easy" | "mod" | "hard"
     val scope: String = "all", // "all" | "gk" | "comp"
     val statusFilter: String = "all", // "all" | "weak" | "unattempted" | "unread" | "bookmarked" | "known"
-    val count: Int = 20,
+    val count: Int = 20, // 0 = all matching
     val shuffle: Boolean = true,
     val autoAdvance: Boolean = false,
     val examStyle: String = "ntpc_2026", // "ntpc_2026" | "standard"

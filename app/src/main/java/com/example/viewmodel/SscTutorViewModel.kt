@@ -33,6 +33,7 @@ import com.example.data.ssc.SscEnglishEntry
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
+import com.example.data.ssc.SscSubject
 import com.example.data.ssc.SscQuestionBankRepository
 import com.example.data.ssc.SscSubScreen
 import com.example.data.ssc.SscSyncedProgressStore
@@ -828,16 +829,60 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         navigateBack()
     }
 
-    // ---- Custom Multi-Subject Quiz Builder ----
+    // ---- Custom Multi-Subject & Multi-Chapter Quiz Builder ----
 
     fun updateCustomQuizCfg(cfg: CustomQuizConfig) {
         _uiState.update { it.copy(customQuizCfg = cfg) }
     }
 
     fun toggleCustomQuizSubject(si: Int) {
-        val cur = _uiState.value.customQuizCfg.selectedSubjects
+        val curCfg = _uiState.value.customQuizCfg
+        val cur = curCfg.selectedSubjects
         val next = if (si in cur) cur - si else cur + si
-        _uiState.update { it.copy(customQuizCfg = it.customQuizCfg.copy(selectedSubjects = next)) }
+        val prunedChapters = if (next.isEmpty()) {
+            curCfg.selectedChapters
+        } else {
+            curCfg.selectedChapters.filterTo(LinkedHashSet()) { key ->
+                key.substringBefore(':').toIntOrNull()?.let { it in next } == true
+            }
+        }
+        _uiState.update {
+            it.copy(
+                customQuizCfg = it.customQuizCfg.copy(
+                    selectedSubjects = next,
+                    selectedChapters = prunedChapters,
+                )
+            )
+        }
+    }
+
+    fun toggleCustomQuizChapter(si: Int, gi: Int) {
+        val key = "$si:$gi"
+        val cur = _uiState.value.customQuizCfg.selectedChapters
+        val next = if (key in cur) cur - key else cur + key
+        _uiState.update { it.copy(customQuizCfg = it.customQuizCfg.copy(selectedChapters = next)) }
+    }
+
+    fun toggleCustomQuizDifficulty(level: String) {
+        val cur = _uiState.value.customQuizCfg.difficultyLevels
+        val next = if (level in cur) cur - level else cur + level
+        _uiState.update { it.copy(customQuizCfg = it.customQuizCfg.copy(difficultyLevels = next)) }
+    }
+
+    fun resetCustomQuizCfg() {
+        _uiState.update { it.copy(customQuizCfg = CustomQuizConfig()) }
+    }
+
+    fun matchesCustomExamSource(q: SscQuestion, subj: SscSubject?, examSource: String): Boolean {
+        return when (examSource) {
+            "core" -> subj != null && !subj.isComp && !subj.isPyqVault
+            "comp" -> q.isComp || subj?.isComp == true
+            "pyq" -> subj?.isPyqVault == true
+            "ntpc_gl" -> q.topicTag.contains("NTPC CBT-1 GL", ignoreCase = true)
+            "ntpc_ug" -> q.topicTag.contains("NTPC CBT-1 UG", ignoreCase = true)
+            "group_d" -> q.topicTag.contains("Group-D", ignoreCase = true)
+            else -> true
+        }
     }
 
     fun getCustomQuizCandidates(): List<SscQuestion> {
@@ -848,7 +893,11 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         return bank.allQuestions.filter { q ->
             if (cfg.scope == "gk" && q.isComp) return@filter false
             if (cfg.scope == "comp" && !q.isComp) return@filter false
+            val subj = bank.subjects.getOrNull(q.subjectIndex)
+            if (!matchesCustomExamSource(q, subj, cfg.examSource)) return@filter false
             if (cfg.selectedSubjects.isNotEmpty() && q.subjectIndex !in cfg.selectedSubjects) return@filter false
+            if (cfg.selectedChapters.isNotEmpty() && "${q.subjectIndex}:${q.chapterIndex}" !in cfg.selectedChapters) return@filter false
+            if (cfg.difficultyLevels.isNotEmpty() && q.level !in cfg.difficultyLevels) return@filter false
             when (cfg.statusFilter) {
                 "weak" -> {
                     val m = snap.memory[q.id]
@@ -869,16 +918,18 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val snap = _uiState.value.progress
         val pool = getCustomQuizCandidates()
         if (pool.isEmpty()) {
-            _uiState.update { it.copy(statusBanner = "Iss filter me koi question nahi mila!") }
+            _uiState.update { it.copy(statusBanner = "इस फ़िल्टर में कोई प्रश्न नहीं मिला!") }
             return
         }
+        val targetCount = if (cfg.count <= 0) pool.size else cfg.count.coerceIn(1, pool.size)
         val list = if (cfg.examStyle == "ntpc_2026") {
-            pickNtpc2026Pool(pool, snap, cfg.count.coerceIn(1, pool.size))
+            val picked = pickNtpc2026Pool(pool, snap, targetCount)
+            if (cfg.shuffle) picked else pool.filter { it.id in picked.mapTo(HashSet()) { x -> x.id } }
         } else {
-            (if (cfg.shuffle) pool.shuffled() else pool).take(cfg.count.coerceIn(1, pool.size))
+            (if (cfg.shuffle) pool.shuffled() else pool).take(targetCount)
         }
         _uiState.update { it.copy(quizAutoAdvance = cfg.autoAdvance) }
-        val tag = if (cfg.examStyle == "ntpc_2026") "NTPC 2026 Quiz" else "Custom Quiz"
+        val tag = if (cfg.examStyle == "ntpc_2026") "NTPC 2026 Custom" else "Custom Quiz"
         launchQuizSession(
             title = "$tag (${list.size})",
             items = list.map(::toQuizItem),
@@ -1302,11 +1353,12 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun startFilteredQuiz(title: String, questions: List<SscQuestion>, limit: Int = 25) {
+    fun startFilteredQuiz(title: String, questions: List<SscQuestion>, limit: Int = 25, shuffle: Boolean = true) {
         if (questions.isEmpty()) return
+        val picked = if (shuffle) questions.shuffled().take(limit) else questions.take(limit)
         launchQuizSession(
             title = title,
-            items = questions.shuffled().take(limit).map(::toQuizItem),
+            items = picked.map(::toQuizItem),
             returnScreen = _uiState.value.currentScreen,
         )
     }

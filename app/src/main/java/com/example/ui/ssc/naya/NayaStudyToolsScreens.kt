@@ -367,69 +367,8 @@ fun NayaCustomQuizScreen(
     state: SscTutorUiState,
     viewModel: SscTutorViewModel,
 ) {
-    val isEn = state.lang == "en"
-    val cfg = state.customQuizCfg
-    val matching = viewModel.getCustomQuizCandidates().size
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NayaTokens.Bg),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item {
-            NayaSectionLabel(if (isEn) "Custom Test Builder" else "अपना टेस्ट")
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (isEn) "$matching questions ready" else "$matching प्रश्न उपलब्ध",
-                color = NayaTokens.Ink,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        item {
-            NayaRule()
-            Spacer(Modifier.height(16.dp))
-            NayaSectionLabel(if (isEn) "Scope" else "क्षेत्र")
-            Spacer(Modifier.height(8.dp))
-            NayaFilterStrip(
-                options = listOf(
-                    "all" to (if (isEn) "All" else "सब"),
-                    "gk" to "GK",
-                    "comp" to (if (isEn) "Computer" else "कंप्यूटर"),
-                ),
-                selectedKey = cfg.scope,
-                onSelect = { viewModel.updateCustomQuizCfg(cfg.copy(scope = it)) },
-            )
-            Spacer(Modifier.height(18.dp))
-            NayaSectionLabel(if (isEn) "Filter" else "स्थिति")
-            Spacer(Modifier.height(8.dp))
-            NayaFilterStrip(
-                options = listOf(
-                    "all" to (if (isEn) "All" else "सब"),
-                    "weak" to (if (isEn) "Weak" else "कमज़ोर"),
-                    "unread" to (if (isEn) "Unread" else "अपठित"),
-                    "bookmarked" to (if (isEn) "Saved" else "सहेजे"),
-                ),
-                selectedKey = cfg.statusFilter,
-                onSelect = { viewModel.updateCustomQuizCfg(cfg.copy(statusFilter = it)) },
-            )
-            Spacer(Modifier.height(18.dp))
-            NayaSectionLabel(if (isEn) "Length" else "संख्या")
-            Spacer(Modifier.height(8.dp))
-            NayaFilterStrip(
-                options = listOf("10" to "10", "20" to "20", "30" to "30", "50" to "50"),
-                selectedKey = cfg.count.toString(),
-                onSelect = { viewModel.updateCustomQuizCfg(cfg.copy(count = it.toIntOrNull() ?: 20)) },
-            )
-        }
-        item {
-            NayaPrimaryButton(
-                text = if (isEn) "Start Custom Test →" else "टेस्ट शुरू करें →",
-                onClick = viewModel::launchCustomFilteredQuiz,
-                enabled = matching > 0,
-            )
-        }
-    }
+    com.example.ui.safar.SafarCustomQuizBuilderScreen(
+        state = state,
+        viewModel = viewModel,
+    )
 }

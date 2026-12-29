@@ -411,11 +411,16 @@ fun SafarHostScreen(
                     filter: String,
                     limit: Int?,
                     level: SafarLevel? = null,
+                    shuffle: Boolean = true,
                 ) {
                     val base = safarFilterQuestions(baseQuestions, filter, state.progress)
                         .ifEmpty { baseQuestions }
                     val finalLimit = (limit ?: base.size).coerceIn(1, base.size.coerceAtLeast(1))
-                    val pool = if (finalLimit < base.size) base.shuffled().take(finalLimit) else base
+                    val pool = when {
+                        shuffle && finalLimit < base.size -> base.shuffled().take(finalLimit)
+                        shuffle -> base.shuffled()
+                        else -> base.take(finalLimit)
+                    }
                     activeLevel = level
                     lastQuizReplay = title to pool
                     lastLevelSavedId = null
@@ -424,6 +429,7 @@ fun SafarHostScreen(
                         title = title,
                         questions = pool,
                         limit = pool.size,
+                        shuffle = shuffle,
                     )
                     pushRoute(SafarRoute.QUIZ)
                 }
@@ -536,6 +542,25 @@ fun SafarHostScreen(
                                     onOpenPyqHub = { pushRoute(SafarRoute.PYQ_HUB) },
                                     onOpenSync = onOpenSettings,
                                     onOpenBackup = onOpenSettings,
+                                    bank = bank,
+                                    onOpenCustomQuiz = {
+                                        viewModel.navigateTo(SscSubScreen.CUSTOM_QUIZ)
+                                        pushRoute(SafarRoute.CUSTOM_QUIZ)
+                                    },
+                                    onOpenChapterRead = { pushRoute(SafarRoute.CHAPTER_READ) },
+                                    onOpenMindMap = {
+                                        mindMapInitialWorldId = null
+                                        pushRoute(SafarRoute.MIND_MAP)
+                                    },
+                                    onOpenSearch = {
+                                        viewModel.navigateTo(SscSubScreen.SEARCH)
+                                        pushRoute(SafarRoute.SEARCH)
+                                    },
+                                    onOpenAudit = { pushRoute(SafarRoute.AUDIT) },
+                                    onOpenAiTutor = {
+                                        viewModel.navigateTo(SscSubScreen.AI_TUTOR)
+                                        pushRoute(SafarRoute.AI_TUTOR)
+                                    },
                                 )
                             }
 
@@ -1129,10 +1154,17 @@ fun SafarHostScreen(
 
                 // Universal pre-quiz filter selector shown BEFORE EVERY quiz starts
                 pendingQuiz?.let { req ->
-                    val allC = req.questions.size
-                    val freshC = req.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.FRESH }
-                    val wrongC = req.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
-                    val knownC = req.questions.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
+                    var selectedDiff by remember(req) { mutableStateOf("all") }
+                    val easyC = remember(req.questions) { req.questions.count { it.level == "easy" } }
+                    val modC = remember(req.questions) { req.questions.count { it.level == "mod" } }
+                    val hardC = remember(req.questions) { req.questions.count { it.level == "hard" } }
+                    val diffPool = remember(req.questions, selectedDiff) {
+                        if (selectedDiff == "all") req.questions else req.questions.filter { it.level == selectedDiff }
+                    }
+                    val allC = diffPool.size
+                    val freshC = diffPool.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.FRESH }
+                    val wrongC = diffPool.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.WRONG }
+                    val knownC = diffPool.count { safarQuestionStatus(it.id, state.progress) == SafarQuestionStatus.KNOWN }
                     val fullChCount = req.fullChapterQuestions.size
                     Box(modifier = Modifier.fillMaxSize().zIndex(30f)) {
                         SafarQuizFilterOverlay(
@@ -1143,19 +1175,37 @@ fun SafarHostScreen(
                             knownCount = knownC,
                             fullChapterCount = fullChCount,
                             initialPickCount = pickCountStr,
+                            selectedDifficulty = selectedDiff,
+                            easyCount = easyC,
+                            modCount = modC,
+                            hardCount = hardC,
+                            onSelectDifficulty = { selectedDiff = it },
+                            onPickCustom = { mode, limit, shuffle ->
+                                val savedStr = if (limit >= allC && mode == "all") "सभी" else limit.toString()
+                                pickCountStr = savedStr
+                                uiPrefs.edit().putString("ms_n", savedStr).apply()
+                                launchFilteredQuiz(
+                                    title = req.title,
+                                    baseQuestions = diffPool,
+                                    filter = mode,
+                                    limit = limit,
+                                    level = req.level,
+                                    shuffle = shuffle,
+                                )
+                            },
                             onPick = { mode, limit ->
                                 val savedStr = if (limit >= allC && mode == "all") "सभी" else limit.toString()
                                 pickCountStr = savedStr
                                 uiPrefs.edit().putString("ms_n", savedStr).apply()
                                 launchFilteredQuiz(
                                     title = req.title,
-                                    baseQuestions = req.questions,
+                                    baseQuestions = diffPool,
                                     filter = mode,
                                     limit = limit,
                                     level = req.level,
                                 )
                             },
-                            onPlayFullChapter = if (fullChCount > allC) {
+                            onPlayFullChapter = if (fullChCount > req.questions.size) {
                                 {
                                     openQuizPicker(
                                         title = "📚 पूरा अध्याय (${req.level?.chapterTitle ?: req.title})",
