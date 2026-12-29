@@ -1,0 +1,343 @@
+package com.example.ui.safar
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.ssc.SscEnglishEntry
+import com.example.data.ssc.SscQuestion
+
+private enum class RevisionTab(val labelHi: String, val tag: String) {
+    MISTAKES("गलतियाँ", "rev_tab_mistakes"),
+    SAVED("Saved", "rev_tab_saved"),
+    DUE("आज के Due", "rev_tab_due"),
+}
+
+/**
+ * Unified clean Revision screen:
+ *   - गलतियाँ (wrong / weak)
+ *   - Saved (bookmarked)
+ *   - आज के Due सवाल (SRS due)
+ * Bilingual question cards with instant Practice and Flashcards actions.
+ */
+@Composable
+fun SafarRevisionScreen(
+    mistakeQuestions: List<SscQuestion>,
+    savedQuestions: List<SscQuestion>,
+    dueQuestions: List<SscQuestion>,
+    englishLookup: (String) -> SscEnglishEntry?,
+    bookmarkedIds: Set<String>,
+    lang: String,
+    initialTab: Int = 0,
+    onPracticeList: (title: String, questions: List<SscQuestion>) -> Unit,
+    onOpenFlashcards: () -> Unit,
+    onToggleBookmark: (String) -> Unit,
+) {
+    val zoom = LocalSafarZoom.current
+    var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var visibleCount by remember(activeTab) { mutableIntStateOf(20) }
+
+    val activeList = when (activeTab) {
+        0 -> mistakeQuestions
+        1 -> savedQuestions
+        else -> dueQuestions
+    }
+    val activeTitle = when (activeTab) {
+        0 -> "गलतियाँ दोहराएँ"
+        1 -> "Saved सवाल अभ्यास"
+        else -> "आज के Due सवाल"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SafarColors.Bg),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "रिवीज़न · Revision",
+                    color = SafarColors.Ink,
+                    fontSize = (22f * zoom).sp,
+                    fontWeight = FontWeight.Black,
+                )
+                SafarToolPill(
+                    label = "Flashcards",
+                    onClick = onOpenFlashcards,
+                    tag = "rev_flashcards_btn",
+                )
+            }
+
+            // 3 Clear Tabs: गलतियाँ | Saved | आज के Due
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SafarColors.Card,
+                border = BorderStroke(1.dp, SafarColors.Border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val counts = listOf(mistakeQuestions.size, savedQuestions.size, dueQuestions.size)
+                    RevisionTab.entries.forEachIndexed { idx, tab ->
+                        val selected = activeTab == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) SafarColors.Accent else SafarColors.Card)
+                                .clickable { activeTab = idx }
+                                .padding(horizontal = 6.dp, vertical = 10.dp)
+                                .testTag(tab.tag),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${tab.labelHi} (${counts[idx]})",
+                                color = if (selected) SafarColors.AccentInk else SafarColors.Ink,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeList.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SafarColors.Accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPracticeList(activeTitle, activeList) }
+                        .testTag("rev_practice_btn"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Practice",
+                            tint = SafarColors.AccentInk,
+                        )
+                        Text(
+                            text = "अभ्यास शुरू करें (${activeList.size.coerceAtMost(25)} Qs)",
+                            color = SafarColors.AccentInk,
+                            fontSize = (16f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (activeList.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Style,
+                                contentDescription = null,
+                                tint = SafarColors.Accent,
+                                modifier = Modifier.size(34.dp),
+                            )
+                            Text(
+                                text = when (activeTab) {
+                                    0 -> "अभी कोई गलती नहीं है!"
+                                    1 -> "अभी कोई सवाल Save नहीं है"
+                                    else -> "आज के सभी Due सवाल पूरे हो गए"
+                                },
+                                color = SafarColors.Ink,
+                                fontSize = (17f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                text = when (activeTab) {
+                                    0 -> "गलत होने वाले सवाल अपने आप यहाँ जुड़ जाएँगे।"
+                                    1 -> "किसी भी सवाल में ☆ दबाकर यहाँ सेव करें।"
+                                    else -> "नया अभ्यास करने के लिए 'सीखें' खोलें।"
+                                },
+                                color = SafarColors.Muted,
+                                fontSize = (13.5f * zoom).sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            } else {
+                val slice = activeList.take(visibleCount)
+                itemsIndexed(slice, key = { idx, q -> "rev_${activeTab}_${idx}_${q.id}" }) { idx, q ->
+                    val en = englishLookup(q.id)
+                    val isSaved = q.id in bookmarkedIds
+                    val pText = if (lang == "en" && !en?.prompt.isNullOrBlank()) en!!.prompt else q.prompt
+                    val secP = if (lang == "bi" && !en?.prompt.isNullOrBlank() && en!!.prompt != pText) en.prompt else null
+                    val aText = if (lang == "en" && !en?.answer.isNullOrBlank()) en!!.answer else q.correctAnswer
+                    val secA = if (lang == "bi" && !en?.answer.isNullOrBlank() && en!!.answer != aText) en.answer else null
+                    val expRaw = q.explanation.ifBlank { q.detail }
+                    val eText = if (lang == "en" && !en?.explanation.isNullOrBlank()) en!!.explanation else expRaw
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = safarCleanName(q.sectionLabel),
+                                    color = SafarColors.Accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onToggleBookmark(q.id) }
+                                        .padding(6.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                        contentDescription = if (isSaved) "Remove bookmark" else "Save question",
+                                        tint = if (isSaved) SafarColors.Accent else SafarColors.Muted,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${idx + 1}. $pText",
+                                color = SafarColors.Ink,
+                                fontSize = (17f * zoom).sp,
+                                lineHeight = (24f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (!secP.isNullOrBlank()) {
+                                Text(
+                                    text = secP,
+                                    color = SafarColors.Muted,
+                                    fontSize = (13.5f * zoom).sp,
+                                    lineHeight = (19f * zoom).sp,
+                                )
+                            }
+                            Text(
+                                text = "सही उत्तर: $aText" + (if (!secA.isNullOrBlank()) " · $secA" else ""),
+                                color = SafarColors.Mint,
+                                fontSize = (15f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (eText.isNotBlank()) {
+                                Text(
+                                    text = eText,
+                                    color = SafarColors.Muted,
+                                    fontSize = (14f * zoom).sp,
+                                    lineHeight = (20.5f * zoom).sp,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (visibleCount < activeList.size) {
+                    item {
+                        SafarColorPillButton(
+                            text = "और देखें (${activeList.size - visibleCount} बाकी)",
+                            bgColor = SafarColors.Card,
+                            onClick = { visibleCount += 20 },
+                        )
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}

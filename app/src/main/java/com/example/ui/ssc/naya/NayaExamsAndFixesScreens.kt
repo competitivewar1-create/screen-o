@@ -184,6 +184,12 @@ fun NayaDiag100ExamScreen(
     val exam = state.activeDiagExam ?: return
     val idx = exam.currentIndex.coerceIn(0, exam.items.lastIndex)
     val item = exam.items[idx]
+    val rawQ = state.bank?.byId?.get(item.id)
+    val displayQ = rawQ?.let { viewModel.getDisplayQuestion(it) }
+    val primaryPrompt = displayQ?.prompt?.takeIf(String::isNotBlank) ?: item.prompt
+    val primaryOptions = if (displayQ != null && displayQ.options.size == item.options.size) displayQ.options else item.options
+    val secondaryPrompt = viewModel.getSecondaryPrompt(item.id, primaryPrompt)
+    val secondaryOptions = viewModel.getSecondaryOptions(item.id, primaryOptions)
     val selected = exam.answers[idx]
     val isMarked = idx in exam.markedReview
     var showPalette by remember { mutableStateOf(false) }
@@ -308,21 +314,36 @@ fun NayaDiag100ExamScreen(
                     }
                 }
                 item {
-                    Text(
-                        text = item.prompt,
-                        color = NayaTokens.Ink,
-                        fontSize = 21.sp,
-                        lineHeight = 30.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = primaryPrompt,
+                            color = NayaTokens.Ink,
+                            fontSize = 21.sp,
+                            lineHeight = 30.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (!secondaryPrompt.isNullOrBlank()) {
+                            Text(
+                                text = secondaryPrompt,
+                                color = NayaTokens.InkMuted,
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item.shuffledOrder.forEachIndexed { pos, origIdx ->
+                            val primOpt = primaryOptions.getOrNull(origIdx).orEmpty()
+                            val secOpt = secondaryOptions?.getOrNull(origIdx)?.takeIf {
+                                state.lang == "bi" && it.isNotBlank() && !it.equals(primOpt, ignoreCase = true)
+                            }
                             NayaOptionRow(
                                 letter = letters.getOrElse(pos) { "${pos + 1}" },
-                                text = item.options.getOrNull(origIdx).orEmpty(),
+                                text = primOpt,
+                                secondaryText = secOpt,
                                 optionState = if (selected == origIdx) NayaOptionState.SELECTED else NayaOptionState.IDLE,
                                 enabled = true,
                                 onClick = { viewModel.selectDiagAnswer(idx, origIdx) },
@@ -419,6 +440,7 @@ fun NayaDiag100ExamScreen(
 fun NayaDiag100ReportScreen(
     state: SscTutorUiState,
     viewModel: SscTutorViewModel,
+    onReadWeakChapter: ((subjectIndex: Int, chapterIndex: Int) -> Unit)? = null,
 ) {
     val isEn = state.lang == "en"
     val report = state.progress.diagReports.firstOrNull { it.id == state.viewedReportId }
@@ -473,6 +495,38 @@ fun NayaDiag100ReportScreen(
             NayaRule()
         }
         item {
+            val topWeak = report.weakChaps.firstOrNull()
+            if (topWeak != null && onReadWeakChapter != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NayaTokens.Surface)
+                        .border(1.dp, NayaTokens.Hairline, RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    NayaSectionLabel(if (isEn) "Weakest Chapter" else "सबसे कमज़ोर अध्याय")
+                    Text(
+                        text = "${topWeak.subject} › ${topWeak.chapter}",
+                        color = NayaTokens.Ink,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (isEn) "${topWeak.wrong} wrong · ${topWeak.skipped} skipped"
+                        else "${topWeak.wrong} गलत · ${topWeak.skipped} छोड़े",
+                        color = NayaTokens.InkMuted,
+                        fontSize = 13.sp,
+                    )
+                    NayaPrimaryButton(
+                        text = if (isEn) "Read This Now →" else "अब यह पढ़ें →",
+                        onClick = { onReadWeakChapter(topWeak.si, topWeak.gi) },
+                        tag = "diag_report_read_weak_btn",
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             NayaPrimaryButton(
                 text = if (isEn) "Fix Wrong Questions →" else "गलत प्रश्न सुधारें →",
                 onClick = { viewModel.navigateTo(SscSubScreen.FIXES) },

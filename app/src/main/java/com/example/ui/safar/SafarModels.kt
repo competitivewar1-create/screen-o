@@ -1,5 +1,6 @@
 package com.example.ui.safar
 
+import com.example.data.ssc.SscChapter
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank

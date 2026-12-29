@@ -1,5 +1,6 @@
 package com.example.ui.safar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.ssc.SscChapter
+import com.example.data.ssc.SscEnglishEntry
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
@@ -47,264 +47,323 @@ import com.example.data.ssc.SscSubject
 import kotlin.math.roundToInt
 
 private enum class PyqExamFilter(val label: String, val tagToken: String?) {
-    ALL("सभी परीक्षाएँ", null),
+    ALL("सभी", null),
     NTPC_GL("NTPC CBT-1 GL", "NTPC CBT-1 GL"),
     NTPC_UG("NTPC CBT-1 UG", "NTPC CBT-1 UG"),
     GROUP_D_GK("Group-D GK", "Group-D GK"),
     GROUP_D_SCI("Group-D Science", "Group-D Science"),
 }
 
-private enum class PyqCategoryTab(val label: String) {
-    ALL("सभी विषय"),
-    GK("सामान्य ज्ञान"),
-    SCIENCE("विज्ञान"),
-    CA_COMP("CA · कंप्यूटर"),
-}
-
-private enum class PyqBrowseMode(val label: String) {
-    SUBJECTS("📚 विषय-वार"),
-    CHAPTERS("📑 अध्याय-वार"),
-}
-
-private data class PyqChapterEntry(
-    val world: SafarWorld,
-    val subj: SscSubject,
-    val chapter: SscChapter,
-    val chapterOrder: Int,
+private data class PyqSubjectCardData(
+    val subject: SscSubject,
     val questions: List<SscQuestion>,
-    val examSources: List<String>,
+    val solvedCount: Int,
 )
 
-private fun classifyPyqCategory(subjectEn: String, isComp: Boolean): PyqCategoryTab = when {
-    isComp || subjectEn.contains("Current Affairs", ignoreCase = true) -> PyqCategoryTab.CA_COMP
-    subjectEn.contains("Physics", ignoreCase = true) ||
-        subjectEn.contains("Chemistry", ignoreCase = true) ||
-        subjectEn.contains("Biology", ignoreCase = true) -> PyqCategoryTab.SCIENCE
-    else -> PyqCategoryTab.GK
-}
-
-private fun extractExamSources(qs: List<SscQuestion>): List<String> = buildList {
-    if (qs.any { it.topicTag.contains("NTPC CBT-1 GL", ignoreCase = true) }) add("NTPC GL")
-    if (qs.any { it.topicTag.contains("NTPC CBT-1 UG", ignoreCase = true) }) add("NTPC UG")
-    if (qs.any { it.topicTag.contains("Group-D GK", ignoreCase = true) }) add("Group-D GK")
-    if (qs.any { it.topicTag.contains("Group-D Science", ignoreCase = true) }) add("Group-D Sci")
-}
-
+/**
+ * Clean PYQ flow matching Mera Safar spec:
+ *   Exam → साल (Year) → Subject → Direct पढ़ें (inline bilingual read) / Practice (1-tap quiz)
+ * Single calm accent color, large Hindi font, zero popup dialogs.
+ */
 @Composable
 fun SafarPyqHubScreen(
-    pyqWorlds: List<SafarWorld>,
     bank: SscQuestionBank,
-    starsMap: Map<String, Int>,
+    pyqWorlds: List<SafarWorld>,
     progress: SscProgressSnapshot,
-    streakDays: Int,
-    onBack: () -> Unit,
-    onOpenWorld: (SafarWorld) -> Unit,
-    onStartFilteredQuiz: (title: String, questions: List<SscQuestion>) -> Unit,
+    lang: String,
+    englishLookup: (String) -> SscEnglishEntry?,
+    showBackButton: Boolean = false,
+    onBack: () -> Unit = {},
+    onToggleBookmark: (String) -> Unit,
+    onPracticeQuestions: (title: String, questions: List<SscQuestion>) -> Unit,
+    onTranslateBatch: (List<String>) -> Unit = {},
+    isBatchTranslating: Boolean = false,
 ) {
     val zoom = LocalSafarZoom.current
-    var browseMode by remember { mutableStateOf(PyqBrowseMode.SUBJECTS) }
     var selectedExam by remember { mutableStateOf(PyqExamFilter.ALL) }
-    var selectedCategory by remember { mutableStateOf(PyqCategoryTab.ALL) }
-    var selectedChapterSubjIndex by remember { mutableIntStateOf(-1) }
+    var selectedYear by remember { mutableStateOf("ALL") }
+    var readingSubject by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
+    var visibleReadCount by remember(readingSubject) { mutableIntStateOf(15) }
 
-    val totalPyqQuestions = remember(pyqWorlds) { pyqWorlds.sumOf { it.totalQuestions } }
-    val totalPyqChapters = remember(pyqWorlds, bank) {
-        pyqWorlds.sumOf { w -> bank.subjects.getOrNull(w.subjectIndex)?.chapters?.size ?: 0 }
-    }
-    val solvedPyqCount = remember(pyqWorlds, bank, progress.attempts) {
-        pyqWorlds.sumOf { w ->
-            bank.bySubject.getOrNull(w.subjectIndex).orEmpty().count { it.id in progress.attempts }
-        }
-    }
-
-    val filteredCards = remember(pyqWorlds, bank, selectedExam, selectedCategory) {
-        pyqWorlds.mapNotNull { w ->
-            val subj = bank.subjects.getOrNull(w.subjectIndex) ?: return@mapNotNull null
-            if (selectedCategory != PyqCategoryTab.ALL && classifyPyqCategory(subj.nameEn, subj.isComp) != selectedCategory) {
-                return@mapNotNull null
-            }
-            val subjQs = bank.bySubject.getOrNull(w.subjectIndex).orEmpty()
-            val examToken = selectedExam.tagToken
-            val examQs = if (examToken == null) {
-                subjQs
-            } else {
-                subjQs.filter { it.topicTag.contains(examToken, ignoreCase = true) }
-            }
-            if (examQs.isEmpty()) return@mapNotNull null
-            Triple(w, subj, examQs to extractExamSources(subjQs))
-        }
-    }
-
-    val chapterEntries = remember(filteredCards, bank, selectedExam, selectedChapterSubjIndex) {
-        val examToken = selectedExam.tagToken
-        val out = ArrayList<PyqChapterEntry>(80)
-        filteredCards.forEach { (w, subj, _) ->
-            if (selectedChapterSubjIndex >= 0 && subj.index != selectedChapterSubjIndex) return@forEach
-            val chapLists = bank.byChapter.getOrNull(subj.index).orEmpty()
-            subj.chapters.forEachIndexed { gi, chap ->
-                val raw = chapLists.getOrNull(gi).orEmpty()
-                val chQs = if (examToken == null) raw else raw.filter { it.topicTag.contains(examToken, ignoreCase = true) }
-                if (chQs.isNotEmpty()) {
-                    out.add(
-                        PyqChapterEntry(
-                            world = w,
-                            subj = subj,
-                            chapter = chap,
-                            chapterOrder = gi + 1,
-                            questions = chQs,
-                            examSources = extractExamSources(chQs),
-                        )
-                    )
-                }
-            }
-        }
-        out
-    }
-
-    val visiblePool = remember(browseMode, filteredCards, chapterEntries) {
-        if (browseMode == PyqBrowseMode.CHAPTERS && selectedChapterSubjIndex >= 0) {
-            chapterEntries.flatMap { it.questions }.distinctBy { it.id }
+    BackHandler(enabled = readingSubject != null || showBackButton) {
+        if (readingSubject != null) {
+            readingSubject = null
         } else {
-            filteredCards.flatMap { it.third.first }.distinctBy { it.id }
+            onBack()
         }
     }
+
+    val pyqSubjects = remember(pyqWorlds, bank) {
+        pyqWorlds.mapNotNull { w -> bank.subjects.getOrNull(w.subjectIndex) }
+            .distinctBy { it.index }
+    }
+
+    // Collect available years dynamically from current exam pool (e.g. 2026, 2025)
+    val availableYears = remember(pyqSubjects, bank, selectedExam) {
+        val token = selectedExam.tagToken
+        val yearCounts = LinkedHashMap<String, Int>()
+        pyqSubjects.forEach { subj ->
+            val subjQs = bank.bySubject.getOrNull(subj.index).orEmpty()
+            subjQs.forEach { q ->
+                if (token != null && !q.topicTag.contains(token, ignoreCase = true)) return@forEach
+                val yr = extractQuestionYear(q, subj.name)
+                if (yr.isNotBlank()) yearCounts[yr] = (yearCounts[yr] ?: 0) + 1
+            }
+        }
+        yearCounts.entries.sortedByDescending { it.key }.map { it.key }
+    }
+
+    val effectiveYear = if (selectedYear != "ALL" && selectedYear !in availableYears) "ALL" else selectedYear
+
+    val subjectCards = remember(pyqSubjects, bank, progress.attempts, selectedExam, effectiveYear) {
+        val token = selectedExam.tagToken
+        pyqSubjects.mapNotNull { subj ->
+            val subjQs = bank.bySubject.getOrNull(subj.index).orEmpty()
+            val filtered = subjQs.filter { q ->
+                val examOk = token == null || q.topicTag.contains(token, ignoreCase = true)
+                val yearOk = effectiveYear == "ALL" || extractQuestionYear(q, subj.name) == effectiveYear
+                examOk && yearOk
+            }
+            if (filtered.isEmpty()) return@mapNotNull null
+            val solved = filtered.count { it.id in progress.attempts }
+            PyqSubjectCardData(subj, filtered, solved)
+        }
+    }
+
+    val totalFilteredQs = remember(subjectCards) { subjectCards.sumOf { it.questions.size } }
+    val totalFilteredSolved = remember(subjectCards) { subjectCards.sumOf { it.solvedCount } }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding(),
+            .then(if (showBackButton) Modifier.statusBarsPadding() else Modifier),
     ) {
-        SafarStickyHeader(
-            title = "RRB PYQ Bank",
-            streakDays = streakDays,
-            onBack = onBack,
-        )
+        if (readingSubject != null) {
+            val (readTitle, readQs) = readingSubject!!
+            val slice = readQs.take(visibleReadCount)
+            val remaining = (readQs.size - slice.size).coerceAtLeast(0)
+            val missingEnglishIds = remember(slice, lang, progress.aiTranslations) {
+                if (lang == "hi") emptyList()
+                else slice.map { it.id }.filter { id -> englishLookup(id)?.prompt.isNullOrBlank() }
+            }
 
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .widthIn(max = 640.dp)
-                .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Hero Summary Card
-            item {
-                val solvedPct = if (totalPyqQuestions > 0) ((solvedPyqCount * 100f) / totalPyqQuestions).roundToInt() else 0
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = SafarColors.Card,
-                    border = BorderStroke(1.dp, SafarColors.Accent.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pyq_hub_summary_card"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+            SafarStickyHeader(
+                title = readTitle,
+                onBack = { readingSubject = null },
+                trailing = {
+                    SafarToolPill(
+                        label = "Practice",
+                        highlight = true,
+                        tag = "pyq_read_practice_header",
+                        onClick = {
+                            onPracticeQuestions(readTitle, readQs.take(25))
+                        },
+                    )
+                },
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (lang != "hi" && missingEnglishIds.isNotEmpty()) {
+                    item(key = "pyq_translate_batch") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "🚂 RRB PYQ Bank",
-                                color = SafarColors.Ink,
-                                fontSize = (18f * zoom).sp,
-                                fontWeight = FontWeight.Black,
+                                text = "${readQs.size} PYQ सवाल",
+                                color = SafarColors.Muted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = SafarColors.Mint.copy(alpha = 0.16f),
-                            ) {
-                                Text(
-                                    text = "${pyqWorlds.size} विषय · $totalPyqChapters अध्याय",
-                                    color = SafarColors.Mint,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
+                            SafarToolPill(
+                                label = if (isBatchTranslating) "English ला रहे हैं…" else "English लाएँ",
+                                highlight = false,
+                                tag = "pyq_read_translate_btn",
+                                onClick = {
+                                    if (!isBatchTranslating) onTranslateBatch(missingEnglishIds.take(5))
+                                },
+                            )
                         }
-                        Text(
-                            text = "$totalPyqQuestions पिछले वर्षों के प्रश्न विषय-वार व अध्याय-वार (NTPC GL & UG 2025 + Group-D GK & Science)।",
-                            color = SafarColors.Muted,
-                            fontSize = (13f * zoom).sp,
-                            lineHeight = (19f * zoom).sp,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    }
+                }
+
+                itemsIndexed(slice, key = { _, q -> "pyq_r_${q.id}" }) { idx, q ->
+                    val isSaved = q.id in progress.bookmarks
+                    val enEntry = englishLookup(q.id)
+                    val pText = if (lang == "en" && !enEntry?.prompt.isNullOrBlank()) enEntry!!.prompt else q.prompt
+                    val secP = if (lang == "bi" && !enEntry?.prompt.isNullOrBlank() && !enEntry!!.prompt.equals(pText, ignoreCase = true)) enEntry.prompt else null
+                    val aText = if (lang == "en" && !enEntry?.answer.isNullOrBlank()) enEntry!!.answer else q.correctAnswer
+                    val secA = if (lang == "bi" && !enEntry?.answer.isNullOrBlank() && !enEntry!!.answer.equals(aText, ignoreCase = true)) enEntry.answer else null
+                    val expRaw = q.explanation.ifBlank { q.detail }
+                    val eText = if (lang == "en" && !enEntry?.explanation.isNullOrBlank()) enEntry!!.explanation else expRaw
+                    val secE = if (lang == "bi" && !enEntry?.explanation.isNullOrBlank() && !enEntry!!.explanation.equals(eText, ignoreCase = true)) enEntry.explanation else null
+                    val yr = extractQuestionYear(q)
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(SafarColors.Border),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
                             ) {
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (yr.isNotBlank() || q.topicTag.isNotBlank()) {
+                                        Text(
+                                            text = listOfNotNull(
+                                                yr.takeIf(String::isNotBlank),
+                                                q.topicTag.takeIf(String::isNotBlank),
+                                            ).joinToString(" · "),
+                                            color = SafarColors.Accent,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = "${idx + 1}. $pText",
+                                        color = SafarColors.Ink,
+                                        fontSize = (17.5f * zoom).sp,
+                                        lineHeight = (25f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (!secP.isNullOrBlank()) {
+                                        Text(
+                                            text = secP,
+                                            color = SafarColors.Muted,
+                                            fontSize = (14f * zoom).sp,
+                                            lineHeight = (20f * zoom).sp,
+                                        )
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth((solvedPct / 100f).coerceIn(0f, 1f))
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(SafarColors.Mint),
-                                )
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onToggleBookmark(q.id) }
+                                        .padding(6.dp)
+                                        .testTag("pyq_save_${q.id}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (isSaved) "★" else "☆",
+                                        color = if (isSaved) SafarColors.Accent else SafarColors.Muted,
+                                        fontSize = 21.sp,
+                                    )
+                                }
                             }
                             Text(
-                                text = "$solvedPyqCount / $totalPyqQuestions ($solvedPct%)",
-                                color = SafarColors.Ink,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = "सही उत्तर: $aText" + (if (!secA.isNullOrBlank()) " / $secA" else ""),
+                                color = SafarColors.OkOutline,
+                                fontSize = (15.5f * zoom).sp,
+                                lineHeight = (22f * zoom).sp,
+                                fontWeight = FontWeight.ExtraBold,
                             )
-                        }
-                    }
-                }
-            }
-
-            // View Mode Switch: Subject-wise vs Chapter-wise
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PyqBrowseMode.entries.forEach { mode ->
-                        val active = browseMode == mode
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (active) SafarColors.Accent else SafarColors.Card,
-                            border = BorderStroke(1.dp, if (active) SafarColors.Accent else SafarColors.Border),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { browseMode = mode }
-                                .testTag("pyq_mode_${mode.name.lowercase()}"),
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                            if (eText.isNotBlank()) {
                                 Text(
-                                    text = mode.label,
-                                    color = if (active) SafarColors.AccentInk else SafarColors.Ink,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
+                                    text = eText,
+                                    color = SafarColors.Ink.copy(alpha = 0.88f),
+                                    fontSize = (14.5f * zoom).sp,
+                                    lineHeight = (21.5f * zoom).sp,
+                                )
+                            }
+                            if (!secE.isNullOrBlank()) {
+                                Text(
+                                    text = secE,
+                                    color = SafarColors.Muted,
+                                    fontSize = (13.2f * zoom).sp,
+                                    lineHeight = (19f * zoom).sp,
                                 )
                             }
                         }
                     }
                 }
+
+                if (remaining > 0) {
+                    item(key = "pyq_read_more") {
+                        SafarColorPillButton(
+                            text = "और पढ़ें (+${remaining.coerceAtMost(15)} / $remaining बाकी)",
+                            bgColor = SafarColors.Card,
+                            tag = "pyq_read_more_btn",
+                            onClick = { visibleReadCount += 15 },
+                        )
+                    }
+                }
+
+                item(key = "pyq_read_practice_footer") {
+                    SafarWhitePillButton(
+                        text = "Practice शुरू करें (${readQs.size.coerceAtMost(25)} सवाल)",
+                        tag = "pyq_read_practice_footer",
+                        onClick = { onPracticeQuestions(readTitle, readQs.take(25)) },
+                    )
+                }
+            }
+            return@Column
+        }
+
+        if (showBackButton) {
+            SafarStickyHeader(
+                title = "PYQ बैंक",
+                onBack = onBack,
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .widthIn(max = 720.dp)
+                .align(Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Header Summary
+            item(key = "pyq_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "पिछले वर्षों के प्रश्न (PYQ)",
+                        color = SafarColors.Ink,
+                        fontSize = (22f * zoom).sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = "Exam → साल → Subject चुनें और सीधे पढ़ें या Practice करें।",
+                        color = SafarColors.Muted,
+                        fontSize = (14f * zoom).sp,
+                    )
+                }
             }
 
-            // Exam Filter Row & Category Row
-            item {
+            // Step 1: Exam
+            item(key = "pyq_step_exam") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "1. Exam चुनें",
+                        color = SafarColors.Ink,
+                        fontSize = (14.5f * zoom).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -320,44 +379,87 @@ fun SafarPyqHubScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Step 2: साल (Year)
+            item(key = "pyq_step_year") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "2. साल चुनें",
+                        color = SafarColors.Ink,
+                        fontSize = (14.5f * zoom).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PyqCategoryTab.entries.forEach { cat ->
+                        SafarToolPill(
+                            label = "सभी साल",
+                            highlight = effectiveYear == "ALL",
+                            tag = "pyq_year_all",
+                            onClick = { selectedYear = "ALL" },
+                        )
+                        availableYears.forEach { yr ->
                             SafarToolPill(
-                                label = cat.label,
-                                highlight = selectedCategory == cat,
-                                tag = "pyq_cat_${cat.name.lowercase()}",
-                                onClick = {
-                                    selectedCategory = cat
-                                    selectedChapterSubjIndex = -1
-                                },
+                                label = yr,
+                                highlight = effectiveYear == yr,
+                                tag = "pyq_year_$yr",
+                                onClick = { selectedYear = yr },
                             )
                         }
                     }
-                    if (browseMode == PyqBrowseMode.CHAPTERS && filteredCards.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                }
+            }
+
+            // Compact filter summary + direct practice CTA
+            if (totalFilteredQs > 0) {
+                item(key = "pyq_summary_bar") {
+                    val pct = ((totalFilteredSolved * 100f) / totalFilteredQs).roundToInt()
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            SafarToolPill(
-                                label = "सभी (${filteredCards.size})",
-                                highlight = selectedChapterSubjIndex < 0,
-                                tag = "pyq_ch_subj_all",
-                                onClick = { selectedChapterSubjIndex = -1 },
-                            )
-                            filteredCards.forEach { (_, subj, pair) ->
-                                val shortName = subj.name.replace(" PYQ", "")
-                                SafarToolPill(
-                                    label = "$shortName (${subj.chapters.size})",
-                                    highlight = selectedChapterSubjIndex == subj.index,
-                                    tag = "pyq_ch_subj_${subj.index}",
-                                    onClick = { selectedChapterSubjIndex = subj.index },
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "$totalFilteredQs सवाल · ${subjectCards.size} विषय",
+                                    color = SafarColors.Ink,
+                                    fontSize = (15f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = "$totalFilteredSolved हल ($pct%)",
+                                    color = SafarColors.Accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SafarColors.SegTrack),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SafarColors.Accent),
                                 )
                             }
                         }
@@ -365,31 +467,18 @@ fun SafarPyqHubScreen(
                 }
             }
 
-            // Quick Practice Button for current filter
-            if (visiblePool.isNotEmpty()) {
-                item {
-                    val quickTitle = buildString {
-                        append("⚡ PYQ क्विज़")
-                        if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
-                        if (browseMode == PyqBrowseMode.CHAPTERS && selectedChapterSubjIndex >= 0) {
-                            bank.subjects.getOrNull(selectedChapterSubjIndex)?.let { append(" · ${it.name}") }
-                        } else if (selectedCategory != PyqCategoryTab.ALL) {
-                            append(" · ${selectedCategory.label}")
-                        }
-                    }
-                    SafarWhitePillButton(
-                        text = "▶ $quickTitle (${visiblePool.size}Q)",
-                        onClick = { onStartFilteredQuiz(quickTitle, visiblePool) },
-                        tag = "pyq_hub_quick_quiz_btn",
-                    )
-                }
+            // Step 3: Subject
+            item(key = "pyq_step_subject_heading") {
+                Text(
+                    text = "3. Subject चुनें",
+                    color = SafarColors.Ink,
+                    fontSize = (14.5f * zoom).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
             }
 
-            // Empty state if exam+category has no overlap
-            if ((browseMode == PyqBrowseMode.SUBJECTS && filteredCards.isEmpty()) ||
-                (browseMode == PyqBrowseMode.CHAPTERS && chapterEntries.isEmpty())
-            ) {
-                item {
+            if (subjectCards.isEmpty()) {
+                item(key = "pyq_empty") {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = SafarColors.Card,
@@ -402,212 +491,39 @@ fun SafarPyqHubScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "इस फ़िल्टर में कोई प्रश्न उपलब्ध नहीं है",
+                                text = "इस फ़िल्टर में कोई PYQ नहीं मिला",
                                 color = SafarColors.Ink,
-                                fontSize = (15f * zoom).sp,
+                                fontSize = (15.5f * zoom).sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "कृपया 'सभी परीक्षाएँ' या कोई अन्य श्रेणी चुनें।",
+                                text = "'सभी' या दूसरा साल चुनकर देखें।",
                                 color = SafarColors.Muted,
-                                fontSize = (13f * zoom).sp,
+                                fontSize = 13.5.sp,
                             )
-                        }
-                    }
-                }
-            }
-
-            if (browseMode == PyqBrowseMode.SUBJECTS) {
-                // Subject-wise PYQ World Cards
-                itemsIndexed(
-                    items = filteredCards,
-                    key = { _, triple -> "pyq_world_${triple.first.id}" },
-                ) { idx, (world, subj, pair) ->
-                    val (examQs, examSources) = pair
-                    val solvedInFilter = remember(examQs, progress.attempts) {
-                        examQs.count { it.id in progress.attempts }
-                    }
-                    val starsEarned = remember(world, starsMap) {
-                        world.levels.sumOf { starsMap[it.id] ?: 0 }
-                    }
-                    val accentBar = when (idx % 4) {
-                        0 -> SafarColors.Accent
-                        1 -> SafarColors.Mint
-                        2 -> SafarColors.Gold
-                        else -> SafarColors.Purple
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = SafarColors.Card,
-                        border = BorderStroke(1.dp, SafarColors.Border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                if (selectedExam == PyqExamFilter.ALL) {
-                                    onOpenWorld(world)
-                                } else {
-                                    onStartFilteredQuiz("${world.title} · ${selectedExam.label}", examQs)
-                                }
-                            }
-                            .testTag("pyq_subject_card_${world.id}"),
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .width(5.dp)
-                                    .height(114.dp)
-                                    .background(accentBar),
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = subj.name,
-                                            color = SafarColors.Ink,
-                                            fontSize = (17f * zoom).sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (subj.nameEn.isNotBlank()) {
-                                            Text(
-                                                text = subj.nameEn,
-                                                color = SafarColors.Muted,
-                                                fontSize = (12f * zoom).sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "›",
-                                        color = SafarColors.Muted,
-                                        fontSize = 24.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${examQs.size} PYQs · ${subj.chapters.size} अध्याय · ${world.levels.size} सेट",
-                                        color = SafarColors.Accent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "$solvedInFilter हल · ⭐ $starsEarned",
-                                        color = SafarColors.Muted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    examSources.take(2).forEach { src ->
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = SafarColors.Pill,
-                                            border = BorderStroke(1.dp, SafarColors.Border),
-                                        ) {
-                                            Text(
-                                                text = src,
-                                                color = SafarColors.Ink,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = SafarColors.Gold.copy(alpha = 0.14f),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable {
-                                                selectedChapterSubjIndex = subj.index
-                                                browseMode = PyqBrowseMode.CHAPTERS
-                                            }
-                                            .testTag("pyq_chapters_btn_${world.id}"),
-                                    ) {
-                                        Text(
-                                            text = "📑 अध्याय (${subj.chapters.size})",
-                                            color = SafarColors.Gold,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = SafarColors.Accent.copy(alpha = 0.14f),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable {
-                                                onStartFilteredQuiz(
-                                                    "${world.title}${if (selectedExam != PyqExamFilter.ALL) " · ${selectedExam.label}" else ""}",
-                                                    examQs,
-                                                )
-                                            }
-                                            .testTag("pyq_quick_start_${world.id}"),
-                                    ) {
-                                        Text(
-                                            text = "▶ क्विज़",
-                                            color = SafarColors.Accent,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
             } else {
-                // Chapter-wise PYQ Cards
                 itemsIndexed(
-                    items = chapterEntries,
-                    key = { _, item -> "pyq_chap_${item.subj.index}_${item.chapter.index}" },
-                ) { idx, entry ->
-                    val solvedInCh = remember(entry.questions, progress.attempts) {
-                        entry.questions.count { it.id in progress.attempts }
+                    items = subjectCards,
+                    key = { _, item -> "pyq_subj_${item.subject.index}" },
+                ) { _, data ->
+                    val subj = data.subject
+                    val displayName = when {
+                        lang == "en" && subj.nameEn.isNotBlank() -> subj.nameEn
+                        else -> subj.name
                     }
-                    val accentBar = when (idx % 4) {
-                        0 -> SafarColors.Mint
-                        1 -> SafarColors.Accent
-                        2 -> SafarColors.Gold
-                        else -> SafarColors.Purple
+                    val subName = when {
+                        lang == "bi" && subj.nameEn.isNotBlank() && !subj.nameEn.equals(subj.name, ignoreCase = true) -> subj.nameEn
+                        else -> null
                     }
-                    val quizTitle = "${entry.subj.name} › ${entry.chapter.name}${if (selectedExam != PyqExamFilter.ALL) " · ${selectedExam.label}" else ""}"
+                    val pct = if (data.questions.isNotEmpty()) ((data.solvedCount * 100f) / data.questions.size).roundToInt() else 0
+                    val filterLabel = buildString {
+                        append(displayName)
+                        if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                        if (effectiveYear != "ALL") append(" · $effectiveYear")
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -615,93 +531,125 @@ fun SafarPyqHubScreen(
                         border = BorderStroke(1.dp, SafarColors.Border),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onStartFilteredQuiz(quizTitle, entry.questions) }
-                            .testTag("pyq_chap_card_${entry.subj.index}_${entry.chapter.index}"),
+                            .testTag("pyq_subject_card_${subj.index}"),
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .width(5.dp)
-                                    .height(104.dp)
-                                    .background(accentBar),
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = SafarColors.Pill,
-                                        border = BorderStroke(1.dp, SafarColors.Border),
-                                    ) {
+                                    Text(
+                                        text = displayName,
+                                        color = SafarColors.Ink,
+                                        fontSize = (17.5f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!subName.isNullOrBlank()) {
                                         Text(
-                                            text = entry.subj.name,
-                                            color = SafarColors.Gold,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            text = subName,
+                                            color = SafarColors.Muted,
+                                            fontSize = (13f * zoom).sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Text(
-                                        text = "${entry.questions.size} PYQs · $solvedInCh हल",
-                                        color = SafarColors.Mint,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
+                                }
+                                Text(
+                                    text = "${data.questions.size} Q",
+                                    color = SafarColors.Accent,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SafarColors.SegTrack),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((pct / 100f).coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.Accent),
                                     )
                                 }
                                 Text(
-                                    text = "${entry.chapterOrder}. ${entry.chapter.name}",
-                                    color = SafarColors.Ink,
-                                    fontSize = (16f * zoom).sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = "${data.solvedCount} हल",
+                                    color = SafarColors.Muted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    entry.examSources.forEach { src ->
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = SafarColors.Pill,
-                                            border = BorderStroke(1.dp, SafarColors.Border),
-                                        ) {
-                                            Text(
-                                                text = src,
-                                                color = SafarColors.Muted,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                            )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Pill,
+                                    border = BorderStroke(1.dp, SafarColors.Border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            readingSubject = filterLabel to data.questions
                                         }
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = SafarColors.Accent.copy(alpha = 0.14f),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable { onStartFilteredQuiz(quizTitle, entry.questions) }
-                                            .testTag("pyq_chap_quiz_${entry.subj.index}_${entry.chapter.index}"),
+                                        .testTag("pyq_read_btn_${subj.index}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = "▶ क्विज़",
-                                            color = SafarColors.Accent,
-                                            fontSize = 11.5.sp,
+                                            text = "पढ़ें",
+                                            color = SafarColors.Ink,
+                                            fontSize = (14.5f * zoom).sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Accent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onPracticeQuestions(filterLabel, data.questions.shuffled().take(25))
+                                        }
+                                        .testTag("pyq_practice_btn_${subj.index}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Practice",
+                                            color = SafarColors.AccentInk,
+                                            fontSize = (14.5f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
                                         )
                                     }
                                 }
