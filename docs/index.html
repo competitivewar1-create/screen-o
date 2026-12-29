@@ -5607,25 +5607,52 @@ home();
     });
   }
 
-  function setBtnVisual(state, label) {
-    if (!btn) return;
-    btn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
-    if (state === "syncing") {
-      btn.classList.add("cloud-syncing");
-      btn.textContent = "⏳ Sync...";
-    } else if (state === "ok") {
-      btn.classList.add("cloud-on");
-      btn.textContent = "☁️ Synced";
-    } else if (state === "err") {
-      btn.classList.add("cloud-err");
-      btn.textContent = "☁️ Retry";
-    } else if (currentUser) {
-      btn.classList.add("cloud-on");
-      btn.textContent = "☁️ Cloud";
-    } else {
-      btn.textContent = "☁️ Sync";
+  function emitCleanCloudState(state, label) {
+    var info = {
+      state: state || syncStatus || "idle",
+      label: label || syncMsg || "",
+      msg: syncMsg || "",
+      signedIn: !!currentUser,
+      email: currentUser ? (currentUser.email || currentUser.displayName || "") : "",
+      name: currentUser ? (currentUser.displayName || "") : "",
+      lastSyncAt: lastSyncAt || 0,
+      isHttp: !!IS_HTTP,
+      authErr: authErr || ""
+    };
+    window.__msCloudInfo = info;
+    if (typeof window.__msCloudState === "function") {
+      try { window.__msCloudState(info); } catch (e) {}
     }
-    if (label) btn.title = label;
+  }
+
+  function showCloudToast(msg) {
+    if (typeof window.__msShowToast === "function") {
+      try { window.__msShowToast(msg); return; } catch (e) {}
+    }
+    if (typeof toast === "function") toast(msg);
+  }
+
+  function setBtnVisual(state, label) {
+    if (btn) {
+      btn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
+      if (state === "syncing") {
+        btn.classList.add("cloud-syncing");
+        btn.textContent = "⏳ Sync...";
+      } else if (state === "ok") {
+        btn.classList.add("cloud-on");
+        btn.textContent = "☁️ Synced";
+      } else if (state === "err") {
+        btn.classList.add("cloud-err");
+        btn.textContent = "☁️ Retry";
+      } else if (currentUser) {
+        btn.classList.add("cloud-on");
+        btn.textContent = "☁️ Cloud";
+      } else {
+        btn.textContent = "☁️ Sync";
+      }
+      if (label) btn.title = label;
+    }
+    emitCleanCloudState(state, label);
   }
 
   function setStage(msg) {
@@ -6011,7 +6038,7 @@ home();
             clearAllLocalQuizData(false);
             setOwnerUid(currentUser.uid);
             setBtnVisual("syncing", "Loading your account progress...");
-            if (typeof toast === "function") toast("🔒 Switched account — loading your own progress");
+            showCloudToast("🔒 Switched account — loading your own progress");
             syncNow(true, true, true);
           } else {
             setOwnerUid(currentUser.uid);
@@ -6095,6 +6122,9 @@ home();
         mergedChanged = applyLocalStorageJson(mergedRaw);
         if (mergedChanged) {
           try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
+          if (typeof window.__msCleanRender === "function") {
+            try { window.__msCleanRender(); } catch (e) {}
+          }
         }
         if (!preferCloudOnly && (mergedRaw !== cloudRaw || localUpdated > cloudUpdated)) {
           setStage("Uploading merged progress...");
@@ -6122,7 +6152,7 @@ home();
         setBtnVisual("ok", syncMsg);
         if ((mergedChanged || forceReloadAfterSwitch) && allowReload && !reloadScheduled) {
           reloadScheduled = true;
-          if (typeof toast === "function") toast("☁️ Synced! Refreshing...");
+          showCloudToast("☁️ Synced! पुराना डेटा लोड हो रहा है…");
           setTimeout(function() { location.reload(); }, 650);
         }
       } else if (!preferCloudOnly) {
@@ -6674,6 +6704,13 @@ home();
     }
   };
 
+  window.__atelierCloudSyncNow = function(preferCloudOnly) {
+    if (!currentUser || !IS_HTTP) {
+      if (typeof window.openCloudModal === "function") window.openCloudModal();
+      return;
+    }
+    syncNow(!!preferCloudOnly, true, false);
+  };
   window.openCloudModal = function() {
     var m = document.getElementById("cloudModal");
     if (!m) return;
@@ -6682,6 +6719,7 @@ home();
     if (IS_HTTP && !initPromise) {
       ensureSdk().catch(function(e) {
         authErr = friendlyAuthErr(e);
+        emitCleanCloudState("err", authErr);
         renderModal();
       });
     }
@@ -6703,8 +6741,12 @@ home();
     if (e.key === "Escape") window.closeCloudModal();
   });
 
+  emitCleanCloudState("idle", syncMsg);
   if (IS_HTTP) {
-    ensureSdk().catch(function() {});
+    ensureSdk().catch(function(e) {
+      authErr = friendlyAuthErr(e);
+      emitCleanCloudState("err", authErr);
+    });
   }
 })();
 </script>
@@ -7513,6 +7555,138 @@ html, body {
   padding: 32px 18px;
   color: var(--ms-muted);
 }
+
+/* Cloud Sync modal & buttons matched to Mera Safar themes */
+.ms-home-tile { gap: 12px; }
+.ms-pill-btn.sync-ok {
+  background: var(--ms-ok-bg);
+  color: var(--ms-ok);
+  border-color: var(--ms-ok);
+}
+.ms-pill-btn.sync-syncing {
+  background: var(--ms-sel);
+  color: var(--ms-accent);
+  border-color: var(--ms-accent);
+}
+.ms-pill-btn.sync-err {
+  background: var(--ms-bad-bg);
+  color: var(--ms-bad);
+  border-color: var(--ms-bad);
+}
+.ms-backup-lbl { display: inline; }
+@media (max-width: 520px) {
+  .ms-topbar { padding: 10px 12px; gap: 6px; }
+  .ms-pill-btn { padding: 0 10px; font-size: 12.5px; }
+  .ms-backup-lbl { display: none; }
+}
+.ms-sync-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+#cloudModal {
+  z-index: 260 !important;
+  background: rgba(15, 20, 25, 0.56) !important;
+}
+#cloudModal .cloud-card {
+  background: var(--ms-card) !important;
+  color: var(--ms-ink) !important;
+  border: 1px solid var(--ms-border) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28) !important;
+  font-family: var(--ms-font) !important;
+}
+#cloudModal .cloud-hd h2 { color: var(--ms-ink) !important; }
+#cloudModal .cloud-x {
+  background: var(--ms-pill) !important;
+  color: var(--ms-ink) !important;
+  border: 1px solid var(--ms-border) !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  border-radius: 12px !important;
+}
+#cloudModal .cloud-desc { color: var(--ms-muted) !important; }
+#cloudModal .cloud-box {
+  background: var(--ms-card-alt) !important;
+  border: 1px solid var(--ms-border) !important;
+  color: var(--ms-ink) !important;
+}
+#cloudModal .cloud-box.ok {
+  background: var(--ms-ok-bg) !important;
+  border-color: var(--ms-ok) !important;
+  color: var(--ms-ok) !important;
+}
+#cloudModal .cloud-box.err {
+  background: var(--ms-bad-bg) !important;
+  border-color: var(--ms-bad) !important;
+  color: var(--ms-bad) !important;
+}
+#cloudModal .cloud-user {
+  background: var(--ms-card-alt) !important;
+  border: 1px solid var(--ms-border) !important;
+}
+#cloudModal .cloud-av {
+  background: var(--ms-accent) !important;
+  color: var(--ms-accent-ink) !important;
+}
+#cloudModal .cloud-uname { color: var(--ms-ink) !important; }
+#cloudModal .cloud-uemail { color: var(--ms-muted) !important; }
+#cloudModal .cloud-btn-main {
+  background: var(--ms-accent) !important;
+  color: var(--ms-accent-ink) !important;
+  min-height: 48px !important;
+  border-radius: 14px !important;
+}
+#cloudModal .cloud-btn-sec {
+  background: var(--ms-pill) !important;
+  color: var(--ms-ink) !important;
+  border: 1px solid var(--ms-border) !important;
+  min-height: 44px !important;
+  border-radius: 12px !important;
+}
+#cloudModal .cloud-foot { color: var(--ms-muted) !important; }
+#cloudModal .cloud-link {
+  color: var(--ms-bad) !important;
+  min-height: 44px !important;
+}
+#cloudModal .cloud-ai-details {
+  margin-top: 12px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card-alt);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--ms-muted);
+}
+#cloudModal .cloud-ai-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ms-ink);
+}
+#cloudModal .cloud-ai-details input {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-card);
+  color: var(--ms-ink);
+  font: inherit;
+}
+#cloudModal .cloud-ai-save {
+  margin-top: 8px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: none;
+  background: var(--ms-accent);
+  color: var(--ms-accent-ink);
+  font-weight: 700;
+  padding: 0 14px;
+  cursor: pointer;
+}
 </style>
 
 <div id="msCleanApp"></div>
@@ -7530,7 +7704,38 @@ html, body {
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+  window.__msShowToast = showToast;
+
+  let cloudInfo = window.__msCloudInfo || {
+    state: 'idle',
+    label: 'Google Sign-In & Firebase Cloud Sync',
+    msg: 'Auto-sync ready',
+    signedIn: false,
+    email: '',
+    name: '',
+    lastSyncAt: 0,
+    isHttp: location.protocol === 'http:' || location.protocol === 'https:',
+    authErr: ''
+  };
+  function cloudPillMeta() {
+    if (!cloudInfo.isHttp) return { cls: '', txt: '☁️ Sync', sub: 'Offline · file:// (Cloud Sync के लिए hosted URL खोलें)' };
+    if (cloudInfo.state === 'syncing') return { cls: 'sync-syncing', txt: '⏳ Sync…', sub: 'Sync हो रहा है…' };
+    if (cloudInfo.state === 'err') return { cls: 'sync-err', txt: '☁️ Retry', sub: 'Sync समस्या · Retry करें' };
+    if (cloudInfo.signedIn) {
+      const em = cloudInfo.email ? (' · ' + cloudInfo.email) : '';
+      return {
+        cls: 'sync-ok',
+        txt: cloudInfo.state === 'ok' ? '☁️ Synced' : '☁️ Cloud',
+        sub: (cloudInfo.state === 'ok' ? 'Synced' : 'Cloud तैयार') + em
+      };
+    }
+    return { cls: '', txt: '☁️ Sync', sub: 'Offline तैयार · Cloud Sync उपलब्ध' };
+  }
+  function syncFmtTime(ms) {
+    if (!ms) return '';
+    try { return new Date(ms).toLocaleString(); } catch (e) { return ''; }
   }
 
   function h(s) {
@@ -8083,15 +8288,17 @@ html, body {
 
   // Renderers
   function renderTopBar(title) {
+    const cm = cloudPillMeta();
     return `<header class="ms-topbar">
       <div class="ms-topbar-title">
         <h2>${h(title)}</h2>
-        <p>Offline तैयार · Progress Saved</p>
+        <p>${h(cm.sub)}</p>
       </div>
       <div class="ms-top-actions">
         <button class="ms-pill-btn ${lang === 'bi' ? 'soft' : ''}" data-act="lang">${langLabel()}</button>
         <button class="ms-pill-btn" data-act="theme" title="थीम बदलें">${themeIcon()}</button>
-        <button class="ms-pill-btn" data-act="backup">${ICONS.backup}<span>बैकअप</span></button>
+        <button class="ms-pill-btn ${cm.cls}" data-act="cloud" title="${h(cloudInfo.label || 'Google Cloud Sync')}">${cm.txt}</button>
+        <button class="ms-pill-btn" data-act="backup" title="ऑफ़लाइन बैकअप व रीस्टोर">${ICONS.backup}<span class="ms-backup-lbl">बैकअप</span></button>
       </div>
     </header>`;
   }
@@ -8168,12 +8375,21 @@ html, body {
         </button>
       </div>
 
-      <div class="ms-card ms-row-between">
-        <div>
-          <b style="font-size:15px">ऑफ़लाइन बैकअप व रीस्टोर</b>
-          <p class="ms-sub">अपनी पूरी प्रगति सुरक्षित फ़ाइल में सेव करें।</p>
+      <div class="ms-card">
+        <div class="ms-row-between" style="flex-wrap:wrap;gap:10px">
+          <div style="min-width:180px;flex:1">
+            <b style="font-size:15px">Cloud Sync व ऑफ़लाइन बैकअप</b>
+            <p class="ms-sub">${cloudInfo.signedIn
+              ? h('Signed in: ' + (cloudInfo.email || 'Google') + (cloudInfo.lastSyncAt ? ' · ' + syncFmtTime(cloudInfo.lastSyncAt) : ''))
+              : (!cloudInfo.isHttp
+                ? 'file:// पर Google Sign-In नहीं चलता — hosted URL या JSON बैकअप इस्तेमाल करें।'
+                : 'पुराना Android/Web डेटा लाने के लिए Google से Sign In करें।')}</p>
+          </div>
+          <div class="ms-row" style="gap:8px">
+            <button class="ms-pill-btn ${cloudPillMeta().cls || 'active'}" data-act="cloud">${cloudInfo.signedIn ? (cloudInfo.state === 'syncing' ? '⏳ Sync…' : '☁️ Sync') : '☁️ Sign In'}</button>
+            <button class="ms-pill-btn" data-act="backup">${ICONS.backup}<span>बैकअप</span></button>
+          </div>
         </div>
-        <button class="ms-btn" data-act="backup">बैकअप</button>
       </div>
     `;
   }
@@ -8782,6 +8998,25 @@ html, body {
       </header>
       <main class="ms-focus-body">
         <div class="ms-card">
+          <div class="ms-row-between">
+            <b style="font-size:16.5px">☁️ Firebase Cloud Sync (Google)</b>
+            <span class="ms-badge">${cloudInfo.state === 'syncing' ? 'Syncing…' : cloudInfo.signedIn ? (cloudInfo.state === 'ok' ? 'Synced ✓' : cloudInfo.state === 'err' ? 'Retry' : 'Connected') : 'Signed Out'}</span>
+          </div>
+          <p class="ms-sub" style="margin-top:6px">${!cloudInfo.isHttp
+            ? 'Google Sign-In browser में file:// पर काम नहीं करता। पुराना डेटा Sync करने के लिए इस page को GitHub Pages / Netlify / localhost URL पर खोलें।'
+            : cloudInfo.signedIn
+              ? h((cloudInfo.email || 'Google Account') + ' · ' + (cloudInfo.msg || 'Auto-sync ready') + (cloudInfo.lastSyncAt ? ' (' + syncFmtTime(cloudInfo.lastSyncAt) + ')' : ''))
+              : 'Android app या पुराने Web version का पूरा डेटा वापस लाने के लिए उसी Google अकाउंट से Sign In करें।'}</p>
+          ${cloudInfo.authErr ? `<p class="ms-sub" style="color:var(--ms-bad);margin-top:6px">${h(cloudInfo.authErr)}</p>` : ''}
+          <div class="ms-btn-row" style="margin-top:12px">
+            ${cloudInfo.signedIn
+              ? `<button class="ms-btn primary" data-act="cloud-now" ${cloudInfo.state === 'syncing' ? 'disabled' : ''}>🔄 Sync Now</button>
+                 <button class="ms-btn card" data-act="cloud-restore" ${cloudInfo.state === 'syncing' ? 'disabled' : ''}>⬇️ Restore Cloud</button>
+                 <button class="ms-btn card" data-act="cloud">Account</button>`
+              : `<button class="ms-btn primary full" data-act="cloud">🔐 Google Sign-In / Sync</button>`}
+          </div>
+        </div>
+        <div class="ms-card">
           <b style="font-size:16.5px">आपकी सहेजी गई प्रगति</b>
           <p class="ms-sub" style="margin-top:6px">${attCount} हल किए सवाल · ${bmCount} Saved · ${repCount} टेस्ट रिपोर्ट</p>
           <p class="ms-sub" style="margin-top:4px">सब कुछ आपके ब्राउज़र में ऑफ़लाइन सेव रहता है।</p>
@@ -8834,6 +9069,7 @@ html, body {
           </div>
           ${TABS.map(t => `<button class="ms-rail-btn ${state.tab === t.id ? 'active' : ''}" data-act="tab" data-tab="${t.id}">${t.ico}<span>${t.label}</span></button>`).join('')}
           <div class="ms-rail-spacer"></div>
+          <button class="ms-rail-backup" data-act="cloud" style="margin-bottom:6px"><span>${cloudPillMeta().txt}</span></button>
           <button class="ms-rail-backup" data-act="backup">${ICONS.backup}<span>बैकअप व डेटा</span></button>
         </aside>
         <div class="ms-main">
@@ -8881,6 +9117,13 @@ html, body {
       document.documentElement.setAttribute('data-ms-theme', theme);
       sSet('ms_theme', theme);
       render();
+    } else if (act === 'cloud') {
+      if (typeof window.openCloudModal === 'function') window.openCloudModal();
+      else showToast('Cloud Sync लोड हो रहा है…');
+    } else if (act === 'cloud-now') {
+      if (typeof window.__atelierCloudSyncNow === 'function') window.__atelierCloudSyncNow(false);
+    } else if (act === 'cloud-restore') {
+      if (typeof window.__atelierCloudSyncNow === 'function') window.__atelierCloudSyncNow(true);
     } else if (act === 'backup') {
       state.prevView = state.view;
       state.view = 'backup';
@@ -9107,6 +9350,20 @@ html, body {
       }
     }
   });
+
+  window.__msCleanRender = function() {
+    const ae = document.activeElement;
+    if (ae && (ae.id === 'msSkSearch' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    render();
+  };
+  window.__msCloudState = function(info) {
+    cloudInfo = info || cloudInfo;
+    if (state.view === 'quiz' || state.view === 'mock') return;
+    const ae = document.activeElement;
+    if (ae && (ae.id === 'msSkSearch' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+    render();
+  };
+  if (window.__msCloudInfo) cloudInfo = window.__msCloudInfo;
 
   render();
 })();

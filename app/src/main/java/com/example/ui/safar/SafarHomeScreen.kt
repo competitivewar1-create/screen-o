@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -290,7 +292,9 @@ fun SafarHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     HomeMainCard(
@@ -300,7 +304,9 @@ fun SafarHomeScreen(
                         meta = "${bank.subjects.count { !it.isPyqVault }} विषय · Chapter-wise",
                         tag = "home_card_seekhein",
                         onClick = onOpenSeekhein,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                     HomeMainCard(
                         icon = Icons.Rounded.HistoryEdu,
@@ -309,11 +315,15 @@ fun SafarHomeScreen(
                         meta = "Exam → साल → विषय ($pyqCount)",
                         tag = "home_card_pyq",
                         onClick = onOpenPyq,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     HomeMainCard(
@@ -323,7 +333,9 @@ fun SafarHomeScreen(
                         meta = if (revisionTotal > 0) "$mistakeCount गलती · $dueRevisionCount due" else "Saved · गलतियाँ · Due",
                         tag = "home_card_revision",
                         onClick = onOpenRevision,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                     HomeMainCard(
                         icon = Icons.Rounded.FactCheck,
@@ -332,7 +344,9 @@ fun SafarHomeScreen(
                         meta = "विषय जाँच · Mock (-1/3)",
                         tag = "home_card_test",
                         onClick = onOpenTest,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                 }
             }
@@ -384,7 +398,7 @@ private fun HomeMainCard(
         color = SafarColors.Card,
         border = BorderStroke(1.dp, SafarColors.Border),
         modifier = modifier
-            .height(152.dp)
+            .heightIn(min = 160.dp)
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
@@ -393,7 +407,7 @@ private fun HomeMainCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
@@ -410,11 +424,13 @@ private fun HomeMainCard(
                     modifier = Modifier.size(24.dp),
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = titleHi,
                     color = SafarColors.Ink,
-                    fontSize = (21f * zoom).sp,
+                    fontSize = (20f * zoom).sp,
+                    lineHeight = (26f * zoom).sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -423,6 +439,7 @@ private fun HomeMainCard(
                     text = titleEn,
                     color = SafarColors.Accent,
                     fontSize = (12.5f * zoom).sp,
+                    lineHeight = (16f * zoom).sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
@@ -430,7 +447,8 @@ private fun HomeMainCard(
                     text = meta,
                     color = SafarColors.Muted,
                     fontSize = (12f * zoom).sp,
-                    maxLines = 1,
+                    lineHeight = (16f * zoom).sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
