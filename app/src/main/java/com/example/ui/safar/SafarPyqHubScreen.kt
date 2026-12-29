@@ -46,6 +46,7 @@ import kotlin.math.roundToInt
 private enum class PyqExamFilter(val label: String, val tagToken: String?) {
     ALL("सभी परीक्षाएँ", null),
     NTPC_GL("NTPC CBT-1 GL", "NTPC CBT-1 GL"),
+    NTPC_UG("NTPC CBT-1 UG", "NTPC CBT-1 UG"),
     GROUP_D_GK("Group-D GK", "Group-D GK"),
     GROUP_D_SCI("Group-D Science", "Group-D Science"),
 }
@@ -102,7 +103,8 @@ fun SafarPyqHubScreen(
             }
             if (examQs.isEmpty()) return@mapNotNull null
             val examSources = buildList {
-                if (subjQs.any { it.topicTag.contains("NTPC", ignoreCase = true) }) add("NTPC GL")
+                if (subjQs.any { it.topicTag.contains("NTPC CBT-1 GL", ignoreCase = true) }) add("NTPC GL")
+                if (subjQs.any { it.topicTag.contains("NTPC CBT-1 UG", ignoreCase = true) }) add("NTPC UG")
                 if (subjQs.any { it.topicTag.contains("Group-D GK", ignoreCase = true) }) add("Group-D GK")
                 if (subjQs.any { it.topicTag.contains("Group-D Science", ignoreCase = true) }) add("Group-D Sci")
             }
@@ -175,7 +177,7 @@ fun SafarPyqHubScreen(
                             }
                         }
                         Text(
-                            text = "$totalPyqQuestions पिछले वर्षों के प्रश्न (NTPC CBT-1 Graduate Level 2025 + Group-D GK & Science) सटीक व्याख्या व शिफ्ट आँकड़ों के साथ।",
+                            text = "$totalPyqQuestions पिछले वर्षों के प्रश्न (NTPC CBT-1 GL & UG 2025 + Group-D GK & Science) सटीक व्याख्या व शिफ्ट आँकड़ों के साथ।",
                             color = SafarColors.Muted,
                             fontSize = (13f * zoom).sp,
                             lineHeight = (19f * zoom).sp,

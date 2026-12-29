@@ -9,17 +9,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.util.zip.GZIPInputStream
 
 /**
  * Loads the merged 20-subject, 11,181-question SSC + CA + Computer Awareness bank
- * directly from assets/ssc_master_workspace.html plus optional Subject-wise RRB PYQ Vault
- * from assets/rrb_pyq_bank.json.gz so base qids and progress stay 100% preserved.
+ * directly from assets/ssc_master_workspace.html plus Subject-wise RRB PYQ Vault
+ * from assets/rrb_pyq_bank.json so base qids and progress stay 100% preserved.
  */
 object SscQuestionBankRepository {
 
     const val ASSET_FILE_NAME = "ssc_master_workspace.html"
-    const val PYQ_ASSET_FILE_NAME = "rrb_pyq_bank.json.gz"
+    const val PYQ_ASSET_FILE_NAME = "rrb_pyq_bank.json"
     const val BUNDLED_SOURCE_URI = "asset://ssc_master_workspace.html"
 
     private val loadMutex = Mutex()
@@ -71,9 +70,7 @@ object SscQuestionBankRepository {
                     }
 
                     val pyqJson = runCatching {
-                        appCtx.assets.open(PYQ_ASSET_FILE_NAME).use { raw ->
-                            GZIPInputStream(raw).bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        }
+                        appCtx.assets.open(PYQ_ASSET_FILE_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
                     }.getOrNull()
 
                     val rawSubj = subjJson ?: error("SUBJ data block not found in $ASSET_FILE_NAME")

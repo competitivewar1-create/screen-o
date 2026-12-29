@@ -514,7 +514,7 @@ fun SafarHomeScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "NTPC CBT-1 GL (2025) · Group-D GK & Science",
+                                        text = "NTPC GL & UG (2025) · Group-D GK & Science",
                                         color = SafarColors.Muted,
                                         fontSize = (11.5f * zoom).sp,
                                         maxLines = 1,
