@@ -28,8 +28,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.HistoryEdu
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -90,14 +96,16 @@ enum class SafarThemeMode(
     MINT_LIGHT("mint_light", "🍃", "मिंट लाइट"),
     LAVENDER_LIGHT("lavender_light", "🪻", "लैवेंडर");
 
-    fun next(): SafarThemeMode {
-        val list = entries
-        return list[(list.indexOf(this) + 1) % list.size]
+    fun next(): SafarThemeMode = when (this) {
+        LIGHT -> DARK
+        DARK -> SEPIA
+        SEPIA -> LIGHT
+        else -> LIGHT
     }
 
     companion object {
         fun fromKey(raw: String?): SafarThemeMode =
-            entries.firstOrNull { it.key == raw } ?: DARK
+            entries.firstOrNull { it.key == raw } ?: LIGHT
     }
 }
 
@@ -156,31 +164,31 @@ data class SafarPalette(
 object SafarPalettes {
     val Dark = SafarPalette(
         mode = SafarThemeMode.DARK,
-        bg = Color(0xFF0D101C),
-        cardAlt = Color(0xFF14192B),
-        card = Color(0xFF171C30),
-        pill = Color(0xFF1F253D),
-        border = Color(0xFF2B3354),
-        nodeLocked = Color(0xFF1F253D),
-        segTrack = Color(0xFF1F253D),
-        ink = Color(0xFFF2F4FF),
-        muted = Color(0xFFA0A8C8),
-        accent = Color(0xFF7C6BFF),
-        accent2 = Color(0xFFFF7AB6),
-        accentInk = Color(0xFFFFFFFF),
-        gold = Color(0xFFFFB347),
-        goldInk = Color(0xFF331D00),
-        mint = Color(0xFF1FC77B),
-        mintInk = Color(0xFF052417),
-        okDark = Color(0xFF122C25),
-        okOutline = Color(0xFF1FC77B),
-        badDark = Color(0xFF341822),
-        badOutline = Color(0xFFFF5C6C),
-        selBg = Color(0xFF23294A),
+        bg = Color(0xFF0E1118),
+        cardAlt = Color(0xFF141823),
+        card = Color(0xFF181C28),
+        pill = Color(0xFF212636),
+        border = Color(0xFF2B3245),
+        nodeLocked = Color(0xFF212636),
+        segTrack = Color(0xFF212636),
+        ink = Color(0xFFF3F4F8),
+        muted = Color(0xFFA2AAC0),
+        accent = Color(0xFF818CF8),
+        accent2 = Color(0xFF818CF8),
+        accentInk = Color(0xFF0B0F1A),
+        gold = Color(0xFFE5A93B),
+        goldInk = Color(0xFF2C1B00),
+        mint = Color(0xFF22C55E),
+        mintInk = Color(0xFF052212),
+        okDark = Color(0xFF112A20),
+        okOutline = Color(0xFF34D399),
+        badDark = Color(0xFF33181D),
+        badOutline = Color(0xFFF87171),
+        selBg = Color(0xFF222842),
         heatEmpty = Color(0x22FFFFFF),
         heatLow = Color(0xFF1F4F42),
         heatMid = Color(0xFF278E67),
-        heatHigh = Color(0xFF1FC77B),
+        heatHigh = Color(0xFF22C55E),
         isDark = true,
     )
 
@@ -188,85 +196,85 @@ object SafarPalettes {
         mode = SafarThemeMode.AMOLED,
         bg = Color(0xFF000000),
         cardAlt = Color(0xFF0A0A0F),
-        card = Color(0xFF101018),
-        pill = Color(0xFF191926),
-        border = Color(0xFF252638),
-        nodeLocked = Color(0xFF191926),
-        segTrack = Color(0xFF191926),
+        card = Color(0xFF11121A),
+        pill = Color(0xFF1B1D29),
+        border = Color(0xFF27293B),
+        nodeLocked = Color(0xFF1B1D29),
+        segTrack = Color(0xFF1B1D29),
         ink = Color(0xFFF5F6FF),
         muted = Color(0xFF989EB8),
-        accent = Color(0xFF7C6BFF),
-        accent2 = Color(0xFFFF7AB6),
-        accentInk = Color(0xFFFFFFFF),
-        gold = Color(0xFFFFB347),
-        goldInk = Color(0xFF331D00),
-        mint = Color(0xFF1FC77B),
-        mintInk = Color(0xFF052417),
+        accent = Color(0xFF818CF8),
+        accent2 = Color(0xFF818CF8),
+        accentInk = Color(0xFF0B0F1A),
+        gold = Color(0xFFE5A93B),
+        goldInk = Color(0xFF2C1B00),
+        mint = Color(0xFF22C55E),
+        mintInk = Color(0xFF052212),
         okDark = Color(0xFF0F261F),
-        okOutline = Color(0xFF1FC77B),
+        okOutline = Color(0xFF34D399),
         badDark = Color(0xFF2E121B),
-        badOutline = Color(0xFFFF5C6C),
-        selBg = Color(0xFF1E1D33),
+        badOutline = Color(0xFFF87171),
+        selBg = Color(0xFF1E2238),
         heatEmpty = Color(0x22FFFFFF),
         heatLow = Color(0xFF1A473B),
         heatMid = Color(0xFF23865F),
-        heatHigh = Color(0xFF1FC77B),
+        heatHigh = Color(0xFF22C55E),
         isDark = true,
     )
 
     val Light = SafarPalette(
         mode = SafarThemeMode.LIGHT,
-        bg = Color(0xFFF4F5FB),
+        bg = Color(0xFFF6F7FB),
         cardAlt = Color(0xFFFFFFFF),
         card = Color(0xFFFFFFFF),
-        pill = Color(0xFFEFF2FA),
-        border = Color(0xFFD8DEEF),
-        nodeLocked = Color(0xFFE2E7F4),
-        segTrack = Color(0xFFE2E7F4),
-        ink = Color(0xFF15192C),
-        muted = Color(0xFF58607D),
-        accent = Color(0xFF4F46E5),
-        accent2 = Color(0xFFDB2777),
+        pill = Color(0xFFEDF0F7),
+        border = Color(0xFFDDE2EE),
+        nodeLocked = Color(0xFFE4E8F2),
+        segTrack = Color(0xFFE4E8F2),
+        ink = Color(0xFF141824),
+        muted = Color(0xFF565E73),
+        accent = Color(0xFF4338CA),
+        accent2 = Color(0xFF4338CA),
         accentInk = Color(0xFFFFFFFF),
-        gold = Color(0xFFC26D00),
+        gold = Color(0xFFB45309),
         goldInk = Color(0xFFFFFFFF),
-        mint = Color(0xFF159A5D),
+        mint = Color(0xFF15803D),
         mintInk = Color(0xFFFFFFFF),
-        okDark = Color(0xFFE3F6EC),
-        okOutline = Color(0xFF159A5D),
-        badDark = Color(0xFFFDE8EA),
+        okDark = Color(0xFFE8F7EE),
+        okOutline = Color(0xFF15803D),
+        badDark = Color(0xFFFEECEC),
         badOutline = Color(0xFFDC2626),
-        selBg = Color(0xFFEEECFF),
+        selBg = Color(0xFFEEEDFC),
         heatEmpty = Color(0xFFE6EAF5),
         heatLow = Color(0xFFC9EBDD),
         heatMid = Color(0xFF4FBA89),
-        heatHigh = Color(0xFF159A5D),
+        heatHigh = Color(0xFF15803D),
         isDark = false,
     )
 
     val Sepia = SafarPalette(
         mode = SafarThemeMode.SEPIA,
-        bg = Color(0xFFF4ECD8),
-        cardAlt = Color(0xFFFBF6E9),
-        card = Color(0xFFFDF9EF),
-        pill = Color(0xFFECE2C8),
-        border = Color(0xFFD8CCB0),
+        bg = Color(0xFFF5EFE1),
+        cardAlt = Color(0xFFFBF6EA),
+        card = Color(0xFFFCF8EE),
+        pill = Color(0xFFECE3CE),
+        border = Color(0xFFDAD0B6),
         nodeLocked = Color(0xFFE1D5B9),
         segTrack = Color(0xFFE1D5B9),
-        ink = Color(0xFF2B2114),
-        muted = Color(0xFF6C5B43),
-        accent = Color(0xFFB45309),
-        accent2 = Color(0xFFBE185D),
+        ink = Color(0xFF281E12),
+        muted = Color(0xFF6A5A44),
+        accent = Color(0xFF9A4E10),
+        accent2 = Color(0xFF9A4E10),
         accentInk = Color(0xFFFFFFFF),
-        gold = Color(0xFF9A3412),
+        gold = Color(0xFF9A4E10),
         goldInk = Color(0xFFFFFFFF),
         mint = Color(0xFF15803D),
         mintInk = Color(0xFFFFFFFF),
-        okDark = Color(0xFFDCFCE7),
+        okDark = Color(0xFFE6F6EA),
         okOutline = Color(0xFF15803D),
-        badDark = Color(0xFFFEE2E2),
+        badDark = Color(0xFFFBE9E7),
         badOutline = Color(0xFFB91C1C),
-        selBg = Color(0xFFF1E3C2),
+        selBg = Color(0xFFF2E6CD),
         heatEmpty = Color(0xFFE4D8BC),
         heatLow = Color(0xFFDCE6CB),
         heatMid = Color(0xFF6EB284),
@@ -607,16 +615,16 @@ object SafarColors {
     val Purple = Color(0xFF7B5CD6)
 
     val AccentBrush: Brush
-        get() = Brush.linearGradient(listOf(currentPalette.accent, currentPalette.accent2))
+        get() = Brush.linearGradient(listOf(currentPalette.accent, currentPalette.accent))
 
     val HeroBrush: Brush
         get() = Brush.verticalGradient(listOf(currentPalette.card, currentPalette.cardAlt))
 
     val ProgressBrush: Brush
-        get() = Brush.horizontalGradient(listOf(currentPalette.accent, currentPalette.mint))
+        get() = Brush.horizontalGradient(listOf(currentPalette.accent, currentPalette.accent))
 
     val WorldColors: List<Color>
-        get() = listOf(currentPalette.accent, currentPalette.accent2, currentPalette.mint, currentPalette.gold)
+        get() = listOf(currentPalette.accent, currentPalette.accent, currentPalette.accent, currentPalette.accent)
     val FeatureColors: List<Color>
         get() = listOf(currentPalette.card, currentPalette.card, currentPalette.card, currentPalette.card)
     val OptionColors: List<Color>
@@ -2239,4 +2247,273 @@ fun SafarCustomizerDialog(
         }
     }
 }
+
+private fun iconForTab(tab: SafarMainTab): ImageVector = when (tab) {
+    SafarMainTab.HOME -> Icons.Rounded.Home
+    SafarMainTab.SEEKHEIN -> Icons.Rounded.MenuBook
+    SafarMainTab.PYQ -> Icons.Rounded.HistoryEdu
+    SafarMainTab.REVISION -> Icons.Rounded.Bookmarks
+    SafarMainTab.TEST -> Icons.Rounded.FactCheck
+}
+
+/**
+ * Calm, clutter-free top bar with single-accent brand, offline status, bilingual switch, theme toggle, and backup trigger.
+ */
+@Composable
+fun SafarCleanTopBar(
+    title: String = "मेरा सफ़र",
+    lang: String,
+    themeMode: SafarThemeMode,
+    isSyncing: Boolean = false,
+    onToggleLang: () -> Unit,
+    onCycleTheme: () -> Unit,
+    onOpenBackup: () -> Unit,
+) {
+    Surface(
+        color = SafarColors.Bg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = SafarColors.Ink,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("safar_brand_title"),
+                    )
+                    Text(
+                        text = if (isSyncing) "Sync हो रहा है…" else "Offline तैयार · Progress Saved",
+                        color = SafarColors.Muted,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
+                }
+                SafarToolPill(
+                    label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
+                    highlight = lang == "bi",
+                    onClick = onToggleLang,
+                    tag = "topbar_lang_btn",
+                )
+                SafarToolPill(
+                    label = when (themeMode) {
+                        SafarThemeMode.LIGHT -> "☀️"
+                        SafarThemeMode.DARK -> "🌙"
+                        SafarThemeMode.SEPIA -> "📜"
+                        else -> "🎨"
+                    },
+                    onClick = onCycleTheme,
+                    tag = "topbar_theme_btn",
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenBackup)
+                        .testTag("topbar_backup_btn"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SaveAlt,
+                            contentDescription = "Backup and Sync",
+                            tint = SafarColors.Accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "बैकअप",
+                            color = SafarColors.Ink,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(SafarColors.Border),
+            )
+        }
+    }
+}
+
+/**
+ * Clean bottom menu for Phone screens (< 900.dp).
+ */
+@Composable
+fun SafarBottomNavBar(
+    activeTab: SafarMainTab,
+    onSelectTab: (SafarMainTab) -> Unit,
+) {
+    Surface(
+        color = SafarColors.Card,
+        border = BorderStroke(1.dp, SafarColors.Border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SafarMainTab.entries.forEach { tab ->
+                val active = activeTab == tab
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (active) SafarColors.SelBg else Color.Transparent)
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 7.dp, horizontal = 2.dp)
+                        .testTag(tab.tag),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = iconForTab(tab),
+                        contentDescription = tab.labelHi,
+                        tint = if (active) SafarColors.Accent else SafarColors.Muted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = tab.labelHi,
+                        color = if (active) SafarColors.Accent else SafarColors.Muted,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean left side menu for Laptop / Tablet screens (>= 900.dp).
+ */
+@Composable
+fun SafarSideNavRail(
+    activeTab: SafarMainTab,
+    onSelectTab: (SafarMainTab) -> Unit,
+    onOpenBackup: () -> Unit,
+) {
+    Surface(
+        color = SafarColors.Card,
+        border = BorderStroke(1.dp, SafarColors.Border),
+        modifier = Modifier
+            .width(216.dp)
+            .fillMaxHeight(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "मेरा सफ़र",
+                color = SafarColors.Ink,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Text(
+                text = "SSC · RRB NTPC",
+                color = SafarColors.Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+
+            SafarMainTab.entries.forEach { tab ->
+                val active = activeTab == tab
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (active) SafarColors.SelBg else Color.Transparent)
+                        .clickable { onSelectTab(tab) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("rail_${tab.tag}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = iconForTab(tab),
+                        contentDescription = tab.labelHi,
+                        tint = if (active) SafarColors.Accent else SafarColors.Muted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = tab.labelHi,
+                        color = if (active) SafarColors.Accent else SafarColors.Ink,
+                        fontSize = 15.5.sp,
+                        fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SafarColors.Pill,
+                border = BorderStroke(1.dp, SafarColors.Border),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenBackup)
+                    .testTag("rail_backup_btn"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SaveAlt,
+                        contentDescription = "Backup and Sync",
+                        tint = SafarColors.Accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "बैकअप व Sync",
+                        color = SafarColors.Ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
 

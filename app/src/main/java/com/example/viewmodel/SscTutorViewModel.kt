@@ -70,7 +70,7 @@ data class SscTutorUiState(
     val screenStack: List<SscSubScreen> = emptyList(),
     val selectedSubjectIndex: Int = 0,
     val selectedChapterIndex: Int = 0,
-    val lang: String = "hi", // "hi" | "en" | "bi" (HI+EN)
+    val lang: String = "bi", // "hi" | "en" | "bi" (HI+EN)
     val activeQuiz: ActiveQuizSession? = null,
     val diagSetup: Diag100SetupConfig = Diag100SetupConfig(),
     val activeDiagExam: ActiveDiag100Exam? = null,
@@ -145,7 +145,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private val auditPrefs = application.getSharedPreferences("ssc_audited_questions", android.content.Context.MODE_PRIVATE)
 
     init {
-        val savedLang = uiPrefs.getString("ui_lang", "hi")?.takeIf { it in setOf("hi", "en", "bi") } ?: "hi"
+        val savedLang = uiPrefs.getString("ui_lang", "bi")?.takeIf { it in setOf("hi", "en", "bi") } ?: "bi"
         val cachedMaps = loadCachedAiMindMaps()
         val cachedAudits = loadCachedAuditedQuestions()
         _uiState.update { it.copy(lang = savedLang, aiMindMaps = cachedMaps, auditedQuestions = cachedAudits) }
@@ -492,6 +492,13 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch { updateSnapshot(progressStore.saveLastRead(subjectIndex, chapterIndex)) }
         navigateTo(SscSubScreen.READ_CHAPTER)
+    }
+
+    fun saveLastReadChapter(subjectIndex: Int, chapterIndex: Int) {
+        if (subjectIndex < 0 || chapterIndex < 0) return
+        viewModelScope.launch {
+            updateSnapshot(progressStore.saveLastRead(subjectIndex, chapterIndex))
+        }
     }
 
     fun selectChapterForLab(subjectIndex: Int, chapterIndex: Int) {
@@ -999,8 +1006,14 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val st = _uiState.value
         if (st.lang != "bi" && !st.readerPrefs.showBilingual) return null
         val paired = getPairedEntry(qId) ?: return null
-        if (paired.options.size != primaryOptions.size || paired.options.any(String::isBlank)) return null
-        return paired.options
+        if (paired.options.size == primaryOptions.size && paired.options.all(String::isNotBlank)) {
+            return paired.options
+        }
+        val pairedAns = paired.answer.trim()
+        if (pairedAns.isNotBlank() && primaryOptions.isNotEmpty()) {
+            return List(primaryOptions.size) { idx -> if (idx == 0) pairedAns else "" }
+        }
+        return null
     }
 
     private fun normExpText(s: String): String =
@@ -1869,6 +1882,37 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
         startDiagTimer()
         navigateTo(SscSubScreen.DIAG_EXAM)
+    }
+
+    fun startSubjectJaanchTest(subjectIndices: List<Int>, count: Int = 25, hasNeg: Boolean = true): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val snap = _uiState.value.progress
+        val pool = subjectIndices.flatMap { si -> bank.bySubject.getOrNull(si).orEmpty() }.distinctBy { it.id }
+        if (pool.isEmpty()) return false
+        val picked = pickNtpc2026Pool(pool, snap, count.coerceIn(1, pool.size))
+        val perQ = 1.0
+        val negPen = if (hasNeg) perQ / 3.0 else 0.0
+        val totalSec = (picked.size * 54).coerceAtLeast(300)
+        stopDiagTimer()
+        _uiState.update {
+            it.copy(
+                activeDiagExam = ActiveDiag100Exam(
+                    count = picked.size,
+                    scope = if (pool.all { q -> q.isComp }) "comp" else "gk",
+                    perQ = perQ,
+                    negPen = negPen,
+                    hasNeg = hasNeg,
+                    hasTimer = true,
+                    totalSeconds = totalSec,
+                    remainingSeconds = totalSec,
+                    items = picked.map(::toQuizItem),
+                    examStyle = "ntpc_2026",
+                )
+            )
+        }
+        startDiagTimer()
+        navigateTo(SscSubScreen.DIAG_EXAM)
+        return true
     }
 
     private fun startDiagTimer() {

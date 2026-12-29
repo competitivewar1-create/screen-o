@@ -63,6 +63,96 @@ enum class SafarRoute {
     PYQ_HUB,
 }
 
+enum class SafarMainTab(
+    val labelHi: String,
+    val subtitle: String,
+    val tag: String,
+) {
+    HOME("आज", "Home", "nav_tab_home"),
+    SEEKHEIN("सीखें", "Learn", "nav_tab_seekhein"),
+    PYQ("PYQ", "PYQ", "nav_tab_pyq"),
+    REVISION("रिवीज़न", "Revision", "nav_tab_revision"),
+    TEST("टेस्ट", "Test", "nav_tab_test"),
+}
+
+data class SafarWeakChapterRef(
+    val subjectIndex: Int,
+    val chapterIndex: Int,
+    val subjectName: String,
+    val chapterName: String,
+    val wrongCount: Int,
+)
+
+private val YEAR_REGEX = Regex("\\b(202[0-9]|201[5-9])\\b")
+
+fun extractQuestionYear(q: SscQuestion, subjectName: String = ""): String {
+    val sources = listOf(q.currentLink, q.detail, q.topicTag, q.sectionLabel, subjectName)
+    for (src in sources) {
+        val m = YEAR_REGEX.find(src)
+        if (m != null) return m.groupValues[1]
+    }
+    return ""
+}
+
+/**
+ * Matches PYQ questions relevant to a subject/chapter cleanly without external duplication.
+ */
+fun findRelatedPyqsForChapter(
+    bank: SscQuestionBank,
+    subjectIndex: Int,
+    chapter: SscChapter,
+    chapterQuestions: List<SscQuestion>,
+): List<SscQuestion> {
+    val directPyqs = chapterQuestions.filter { it.isPyq }
+    if (directPyqs.size >= 5) return directPyqs
+
+    val subj = bank.subjects.getOrNull(subjectIndex)
+    val subjName = subj?.name.orEmpty().lowercase()
+    val subjEn = subj?.nameEn.orEmpty().lowercase()
+    val chName = chapter.name.lowercase()
+    val chEn = chapter.nameEn.lowercase()
+
+    val pyqSubjects = bank.subjects.filter { it.isPyqVault || it.isPyq }
+    val matchingSubjIndices = pyqSubjects.filter { ps ->
+        val pName = (ps.name + " " + ps.nameEn).lowercase()
+        when {
+            subj?.isComp == true -> ps.isComp || pName.contains("computer") || pName.contains("कंप्यूटर")
+            subjName.contains("राजव्यवस्था") || subjEn.contains("polity") -> pName.contains("राजव्यवस्था") || pName.contains("polity")
+            subjName.contains("इतिहास") || subjEn.contains("history") -> pName.contains("इतिहास") || pName.contains("history")
+            subjName.contains("भूगोल") || subjEn.contains("geography") -> pName.contains("भूगोल") || pName.contains("geography")
+            subjName.contains("अर्थ") || subjEn.contains("econom") -> pName.contains("अर्थ") || pName.contains("econom")
+            subjName.contains("पर्यावरण") || subjEn.contains("environ") -> pName.contains("पर्यावरण") || pName.contains("ecology")
+            subjName.contains("करेंट") || subjEn.contains("current") -> pName.contains("करेंट") || pName.contains("current")
+            subjName.contains("स्टैटिक") || subjEn.contains("static") -> pName.contains("स्टैटिक") || pName.contains("static")
+            subjName.contains("जीव") || chName.contains("जीव") || chEn.contains("bio") -> pName.contains("जीव") || pName.contains("biology")
+            subjName.contains("भौतिक") || chName.contains("भौतिक") || chEn.contains("phys") -> pName.contains("भौतिक") || pName.contains("physics")
+            subjName.contains("रसायन") || chName.contains("रसायन") || chEn.contains("chem") -> pName.contains("रसायन") || pName.contains("chemistry")
+            subjName.contains("विज्ञान") || subjEn.contains("science") ->
+                pName.contains("जीव") || pName.contains("भौतिक") || pName.contains("रसायन") ||
+                    pName.contains("biology") || pName.contains("physics") || pName.contains("chemistry")
+            else -> false
+        }
+    }.map { it.index }.toSet()
+
+    val poolFromMatchingSubjs = matchingSubjIndices.flatMap { si -> bank.bySubject.getOrNull(si).orEmpty() }
+    val keywords = (chapter.name + " " + chapter.nameEn)
+        .lowercase()
+        .split(Regex("[\\s,&/·\\-()]+"))
+        .map { it.trim() }
+        .filter { it.length >= 3 && it !in setOf("and", "the", "for", "with", "और", "एवं", "तथा") }
+
+    val chapterSpecific = if (keywords.isNotEmpty()) {
+        poolFromMatchingSubjs.filter { q ->
+            val hay = (q.topicName + " " + q.sectionLabel + " " + q.prompt).lowercase()
+            keywords.any { kw -> hay.contains(kw) }
+        }
+    } else emptyList()
+
+    val combined = (directPyqs + chapterSpecific).distinctBy { it.id }
+    if (combined.size >= 5) return combined
+    return (combined + poolFromMatchingSubjs).distinctBy { it.id }
+}
+
 private val POLITY_PARTS: List<Pair<String, List<Int>>> = listOf(
     "प्रस्तावना व परिचय" to listOf(0, 1, 2, 17),
     "भाग 1–2: संघ व नागरिकता" to listOf(3),
