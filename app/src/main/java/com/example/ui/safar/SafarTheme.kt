@@ -2261,7 +2261,7 @@ private fun iconForTab(tab: SafarMainTab): ImageVector = when (tab) {
  */
 @Composable
 fun SafarCleanTopBar(
-    title: String = "मेरा सफ़र",
+    title: String = "Mera Safar",
     lang: String,
     themeMode: SafarThemeMode,
     isSyncing: Boolean = false,
@@ -2293,7 +2293,7 @@ fun SafarCleanTopBar(
                         modifier = Modifier.testTag("safar_brand_title"),
                     )
                     Text(
-                        text = if (isSyncing) "Sync हो रहा है…" else "Offline तैयार · Progress Saved",
+                        text = if (isSyncing) "Syncing…" else "Offline Ready · Progress Saved",
                         color = SafarColors.Muted,
                         fontSize = 11.5.sp,
                         maxLines = 1,
@@ -2337,7 +2337,7 @@ fun SafarCleanTopBar(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "बैकअप",
+                            text = "Backup",
                             color = SafarColors.Ink,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -2435,7 +2435,7 @@ fun SafarSideNavRail(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "मेरा सफ़र",
+                text = "Mera Safar",
                 color = SafarColors.Ink,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Black,
@@ -2505,7 +2505,7 @@ fun SafarSideNavRail(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "बैकअप व Sync",
+                        text = "Backup & Sync",
                         color = SafarColors.Ink,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,

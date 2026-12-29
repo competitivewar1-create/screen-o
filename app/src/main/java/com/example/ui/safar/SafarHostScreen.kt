@@ -107,7 +107,13 @@ fun SafarHostScreen(
         SafarColors.applyTheme(cleanInitial, SafarAccentPreset.DEFAULT)
         mutableStateOf(cleanInitial)
     }
-    var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.0f).coerceIn(0.85f, 1.4f)) }
+    var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.08f).coerceIn(0.85f, 1.55f)) }
+
+    fun updateZoom(next: Float) {
+        val clamped = next.coerceIn(0.85f, 1.55f)
+        zoom = clamped
+        uiPrefs.edit().putFloat("zoom", clamped).apply()
+    }
 
     var activeTab by remember { mutableStateOf(SafarMainTab.HOME) }
     var route by remember(initialRoute) { mutableStateOf(initialRoute) }
@@ -316,11 +322,11 @@ fun SafarHostScreen(
                 }
 
                 val topBarTitle = when (activeTab) {
-                    SafarMainTab.HOME -> "मेरा सफ़र"
-                    SafarMainTab.SEEKHEIN -> "सीखें"
+                    SafarMainTab.HOME -> "Mera Safar"
+                    SafarMainTab.SEEKHEIN -> "Learn"
                     SafarMainTab.PYQ -> "PYQ"
-                    SafarMainTab.REVISION -> "रिवीज़न"
-                    SafarMainTab.TEST -> "टेस्ट"
+                    SafarMainTab.REVISION -> "Revision"
+                    SafarMainTab.TEST -> "Test"
                 }
 
                 val activeTabContent: @Composable (Modifier) -> Unit = { mod ->
@@ -342,7 +348,7 @@ fun SafarHostScreen(
                                     hasUnfinishedQuiz = hasUnfinished,
                                     unfinishedQuizTitle = aq?.title.orEmpty(),
                                     unfinishedQuizProgress = if (hasUnfinished && aq != null) {
-                                        "${aq.currentIndex + 1} / ${aq.items.size} सवाल"
+                                        "${aq.currentIndex + 1} / ${aq.items.size} Qs"
                                     } else "",
                                     onResumeQuiz = { pushRoute(SafarRoute.QUIZ) },
                                     onContinueLastChapter = { si, gi -> openChapterRead(si, gi) },
@@ -528,9 +534,12 @@ fun SafarHostScreen(
                                 secondaryOptions = secOptions,
                                 secondaryExplanation = secExplanation,
                                 hasPairedTranslation = hasPaired,
+                                isTranslating = item != null && item.id in state.translatingIds,
+                                translationError = item?.let { state.translationErrors[it.id] },
                                 onBackToMap = { popRoute() },
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onToggleLang = viewModel::toggleLanguage,
+                                onTranslateAi = { qid -> viewModel.translateQuestionById(qid, silent = false) },
                                 onSelectOption = { origIdx ->
                                     if (!aq.answered) viewModel.answerQuizOption(origIdx)
                                 },
@@ -538,6 +547,7 @@ fun SafarHostScreen(
                                 onSkipOrNext = {
                                     if (aq.answered) viewModel.nextQuizQuestion() else viewModel.skipQuizQuestion()
                                 },
+                                onChangeZoom = { updateZoom(it) },
                                 onNext = viewModel::nextQuizQuestion,
                             )
                         }
@@ -680,7 +690,7 @@ fun SafarHostScreen(
                     }
 
                     SafarRoute.MOCK_REPORT -> {
-                        SafarSubWrapper("परिणाम रिपोर्ट", { popRoute() }) {
+                        SafarSubWrapper("Result Report", { popRoute() }) {
                             NayaDiag100ReportScreen(
                                 state = state,
                                 viewModel = viewModel,
@@ -694,7 +704,7 @@ fun SafarHostScreen(
                     }
 
                     SafarRoute.FIXES -> {
-                        SafarSubWrapper("गलतियाँ सुधारें", { popRoute() }) {
+                        SafarSubWrapper("Fix Mistakes", { popRoute() }) {
                             NayaFixesScreen(state = state, viewModel = viewModel)
                         }
                     }

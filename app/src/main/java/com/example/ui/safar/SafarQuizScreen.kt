@@ -1,5 +1,12 @@
 package com.example.ui.safar
 
+import android.app.Activity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -99,13 +106,30 @@ fun SafarQuizScreen(
     onAuditQuestion: (QuizSessionItem) -> Unit = {},
     onPrev: () -> Unit = {},
     onSkipOrNext: (() -> Unit)? = null,
+    onChangeZoom: (Float) -> Unit = {},
     onNext: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
     val effectiveSkipOrNext = onSkipOrNext ?: onNext
     val density = LocalDensity.current
-    val swipeThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
+    val view = LocalView.current
+    val swipeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
     var dragOffsetPx by remember(session.currentIndex) { mutableFloatStateOf(0f) }
+    var isFullScreen by remember { mutableStateOf(false) }
+
+    // Real immersive full-screen system bar toggle while active inside Quiz
+    DisposableEffect(isFullScreen, view) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (isFullScreen && controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     val item = session.items.getOrNull(session.currentIndex) ?: return
 
     val activePrompt = displayPrompt?.takeIf(String::isNotBlank) ?: item.prompt
@@ -119,21 +143,20 @@ fun SafarQuizScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .then(if (isFullScreen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
     ) {
-        // Minimal focus header: Close | Title + Progress count | Lang | Save
+        // Minimal focus header: Close | Progress count | Lang | Full-Screen | Save
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 680.dp)
+                .widthIn(max = if (isFullScreen) 820.dp else 680.dp)
                 .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 14.dp, vertical = if (isFullScreen) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FocusToolButton("✕", "Close quiz", onBackToMap, "safar_quiz_close_btn")
@@ -147,19 +170,28 @@ fun SafarQuizScreen(
                         fontSize = (15f * zoom).sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
-                    Text(
-                        text = session.title,
-                        color = SafarColors.Muted,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (!isFullScreen) {
+                        Text(
+                            text = session.title,
+                            color = SafarColors.Muted,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 SafarToolPill(
                     label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
                     highlight = lang == "bi",
                     onClick = onToggleLang,
                     tag = "safar_quiz_lang_btn",
+                )
+                FocusToolButton(
+                    text = if (isFullScreen) "⤡" else "⤢",
+                    desc = if (isFullScreen) "Exit full screen" else "Full screen",
+                    onClick = { isFullScreen = !isFullScreen },
+                    tag = "safar_quiz_fullscreen_btn",
+                    highlight = isFullScreen,
                 )
                 FocusToolButton(
                     text = if (isBookmarked) "★" else "☆",
@@ -186,6 +218,69 @@ fun SafarQuizScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .background(SafarColors.Accent),
                 )
+            }
+
+            // Compact font size + swipe + live AI bilingual status row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SafarToolPill(
+                        label = "A-",
+                        onClick = { onChangeZoom((zoom - 0.1f).coerceIn(0.85f, 1.55f)) },
+                        tag = "safar_quiz_font_dec",
+                    )
+                    Text(
+                        text = "${(zoom * 100).roundToInt()}%",
+                        color = SafarColors.Muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    SafarToolPill(
+                        label = "A+",
+                        onClick = { onChangeZoom((zoom + 0.1f).coerceIn(0.85f, 1.55f)) },
+                        tag = "safar_quiz_font_inc",
+                    )
+                }
+
+                when {
+                    lang != "hi" && isTranslating -> {
+                        Text(
+                            text = "AI bilingual…",
+                            color = SafarColors.Accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    lang != "hi" && !hasPairedTranslation && translationError != null -> {
+                        SafarToolPill(
+                            label = "Retry AI",
+                            onClick = { onTranslateAi(item.id) },
+                            tag = "safar_quiz_ai_retry_btn",
+                        )
+                    }
+                    lang != "hi" && !hasPairedTranslation -> {
+                        SafarToolPill(
+                            label = "Make Bilingual",
+                            highlight = true,
+                            onClick = { onTranslateAi(item.id) },
+                            tag = "safar_quiz_ai_translate_btn",
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "Swipe ← / →",
+                            color = SafarColors.Muted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
 
@@ -224,7 +319,7 @@ fun SafarQuizScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Question prompt (large Hindi font + paired English)
+            // Question prompt (large bilingual font)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -232,8 +327,8 @@ fun SafarQuizScreen(
                 Text(
                     text = activePrompt,
                     color = SafarColors.Ink,
-                    fontSize = (21.5f * zoom).sp,
-                    lineHeight = (30f * zoom).sp,
+                    fontSize = (22.5f * zoom).sp,
+                    lineHeight = (31.5f * zoom).sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -241,8 +336,8 @@ fun SafarQuizScreen(
                     Text(
                         text = secondaryPrompt,
                         color = SafarColors.Muted,
-                        fontSize = (15f * zoom).sp,
-                        lineHeight = (22f * zoom).sp,
+                        fontSize = (15.5f * zoom).sp,
+                        lineHeight = (22.5f * zoom).sp,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -289,7 +384,7 @@ fun SafarQuizScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (isOk) "सही जवाब!" else "सही उत्तर: ${activeOptions.firstOrNull().orEmpty()}",
+                            text = if (isOk) "Correct!" else "Correct Answer: ${activeOptions.firstOrNull().orEmpty()}",
                             color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Black,
@@ -314,7 +409,7 @@ fun SafarQuizScreen(
                 }
 
                 SafarWhitePillButton(
-                    text = if (session.currentIndex + 1 >= session.items.size) "परिणाम देखें" else "अगला सवाल →",
+                    text = if (session.currentIndex + 1 >= session.items.size) "See Result" else "Next Question →",
                     onClick = onNext,
                     tag = "safar_quiz_next_btn",
                 )
@@ -326,7 +421,7 @@ fun SafarQuizScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     SafarColorPillButton(
-                        text = "‹ पिछला",
+                        text = "‹ Prev",
                         bgColor = SafarColors.Card,
                         enabled = session.currentIndex > 0,
                         heightDp = 48,
@@ -335,7 +430,7 @@ fun SafarQuizScreen(
                         modifier = Modifier.weight(1f),
                     )
                     SafarColorPillButton(
-                        text = "आगे बढ़ें ›",
+                        text = "Next ›",
                         bgColor = SafarColors.Card,
                         enabled = session.currentIndex + 1 < session.items.size,
                         heightDp = 48,
@@ -533,7 +628,7 @@ fun SafarLevelEndScreen(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "$correct / $total सही",
+                text = "$correct / $total Correct",
                 color = SafarColors.Ink,
                 fontSize = (36f * zoom).sp,
                 fontWeight = FontWeight.Black,
@@ -544,7 +639,7 @@ fun SafarLevelEndScreen(
                 color = SafarColors.SelBg,
             ) {
                 Text(
-                    text = "$pct% सटीकता",
+                    text = "$pct% Accuracy",
                     color = SafarColors.Accent,
                     fontSize = (15f * zoom).sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -552,7 +647,7 @@ fun SafarLevelEndScreen(
                 )
             }
 
-            // Weak chapter card + "अब यह पढ़ें" primary CTA
+            // Weak chapter card + "Read This Chapter" primary CTA
             if (topWeak != null || weakChapters.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -565,7 +660,7 @@ fun SafarLevelEndScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "कमज़ोर अध्याय",
+                            text = "Weak Chapters",
                             color = SafarColors.Muted,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -595,7 +690,7 @@ fun SafarLevelEndScreen(
                                         )
                                     }
                                     Text(
-                                        text = "${ref.wrongCount} गलत",
+                                        text = "${ref.wrongCount} wrong",
                                         color = SafarColors.BadOutline,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold,
@@ -605,7 +700,7 @@ fun SafarLevelEndScreen(
                             if (topWeak != null && onReadWeakChapter != null) {
                                 Spacer(Modifier.height(2.dp))
                                 SafarWhitePillButton(
-                                    text = "अब यह पढ़ें →",
+                                    text = "Read This Chapter →",
                                     onClick = { onReadWeakChapter(topWeak) },
                                     tag = "safar_end_read_weak_btn",
                                 )
@@ -624,7 +719,7 @@ fun SafarLevelEndScreen(
                                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                                     )
                                     Text(
-                                        text = "$cnt गलत",
+                                        text = "$cnt wrong",
                                         color = SafarColors.BadOutline,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
@@ -638,7 +733,7 @@ fun SafarLevelEndScreen(
 
             if (wrongCount > 0 && onRetryWrong != null) {
                 SafarColorPillButton(
-                    text = "गलत सवाल दोहराएँ ($wrongCount)",
+                    text = "Retry Wrong ($wrongCount)",
                     bgColor = SafarColors.Card,
                     onClick = onRetryWrong,
                     heightDp = 52,
@@ -646,14 +741,14 @@ fun SafarLevelEndScreen(
                 )
             }
             SafarColorPillButton(
-                text = "फिर से अभ्यास करें",
+                text = "Practice Again",
                 bgColor = SafarColors.Card,
                 onClick = onPlayAgain,
                 heightDp = 52,
                 tag = "safar_end_replay_btn",
             )
             SafarColorPillButton(
-                text = "होम पर जाएँ",
+                text = "Go Home",
                 bgColor = SafarColors.Pill,
                 onClick = onBackToMap,
                 heightDp = 50,

@@ -118,13 +118,13 @@ fun SafarSeekheinScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "सीखें · विषय चुनें",
+                            text = "Learn · Subjects",
                             color = SafarColors.Ink,
                             fontSize = (22f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
                         Text(
-                            text = "Subject → Chapter → पढ़ें / Practice / PYQ",
+                            text = "Subject → Chapter → Read / Practice / PYQ",
                             color = SafarColors.Muted,
                             fontSize = (13.5f * zoom).sp,
                         )
@@ -136,7 +136,7 @@ fun SafarSeekheinScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = {
-                            Text("विषय खोजें (जैसे Polity, Science, History)", color = SafarColors.Muted, fontSize = 14.sp)
+                            Text("Search subjects (e.g. Polity, Science, History)", color = SafarColors.Muted, fontSize = 14.sp)
                         },
                         leadingIcon = {
                             Icon(Icons.Rounded.Search, contentDescription = "Search", tint = SafarColors.Muted)

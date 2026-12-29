@@ -6683,6 +6683,45 @@ home();
         }
       })();
     },
+    requestQuestionTranslate: function(item) {
+      return (async function() {
+        var q = item || {};
+        var opts = Array.isArray(q.o) ? q.o : [];
+        var srcHi = /[\u0900-\u097F]/.test(String(q.p || ""));
+        var targetName = srcHi ? "clear simple English" : "clear simple Hindi (Devanagari script)";
+        var prompt = [
+          "Translate this competitive exam MCQ accurately into " + targetName + ".",
+          "Preserve numbers, years, acronyms, articles, proper nouns, and option order EXACTLY.",
+          "Return ONLY valid JSON with keys: p (translated prompt), o (array of " + opts.length + " translated options in SAME order), a (translated correct answer = o[0]), e (translated concise explanation), d (translated detail or empty string).",
+          "Input JSON:",
+          JSON.stringify({
+            p: String(q.p || ""),
+            o: opts.map(function(x) { return String(x || ""); }),
+            a: String(opts[0] || ""),
+            e: String(q.e || ""),
+            d: String(q.d || "")
+          })
+        ].join("\n");
+        var raw = await callGeminiWithFallback(
+          prompt,
+          "You are a precise Hindi <-> English SSC/RRB NTPC exam translator. Output raw JSON only.",
+          { responseMimeType: "application/json", maxOutputTokens: 2048 }
+        );
+        var clean = String(raw || "").trim();
+        var sIdx = clean.indexOf("{");
+        var eIdx = clean.lastIndexOf("}");
+        if (sIdx >= 0 && eIdx > sIdx) clean = clean.slice(sIdx, eIdx + 1);
+        var parsed = JSON.parse(clean);
+        if (!parsed || !parsed.p) throw new Error("Empty translation returned");
+        return {
+          p: String(parsed.p || "").trim(),
+          o: Array.isArray(parsed.o) ? parsed.o.map(function(x) { return String(x || "").trim(); }) : [],
+          a: String(parsed.a || (Array.isArray(parsed.o) && parsed.o[0]) || "").trim(),
+          e: String(parsed.e || "").trim(),
+          d: String(parsed.d || "").trim()
+        };
+      })();
+    },
     requestDiag100Prescription: function(payloadJson) {
       (async function() {
         try {
@@ -7350,15 +7389,15 @@ html, body {
 
 /* Quiz Question & Options (Large Hindi Font) */
 .ms-q-prompt {
-  font-size: 21.5px;
-  line-height: 1.48;
+  font-size: calc(22.5px * var(--ms-zoom, 1.08));
+  line-height: 1.45;
   font-weight: 800;
   color: var(--ms-ink);
   margin: 0;
 }
 .ms-q-sub {
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: calc(15.5px * var(--ms-zoom, 1.08));
+  line-height: 1.48;
   color: var(--ms-muted);
   margin: 6px 0 0;
 }
@@ -7398,15 +7437,15 @@ html, body {
 .ms-opt .txt { flex: 1; min-width: 0; }
 .ms-opt .txt b {
   display: block;
-  font-size: 17px;
-  line-height: 1.4;
+  font-size: calc(17px * var(--ms-zoom, 1.08));
+  line-height: 1.38;
   font-weight: 600;
   color: var(--ms-ink);
 }
 .ms-opt .txt small {
   display: block;
-  font-size: 13.5px;
-  line-height: 1.4;
+  font-size: calc(13.5px * var(--ms-zoom, 1.08));
+  line-height: 1.38;
   color: var(--ms-muted);
   margin-top: 2px;
 }
@@ -7467,13 +7506,13 @@ html, body {
 
 /* Read Cards */
 .ms-read-q {
-  font-size: 17.5px;
-  line-height: 1.5;
+  font-size: calc(17.5px * var(--ms-zoom, 1.08));
+  line-height: 1.48;
   font-weight: 700;
   color: var(--ms-ink);
 }
 .ms-read-sub {
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--ms-zoom, 1.08));
   line-height: 1.45;
   color: var(--ms-muted);
   margin-top: 3px;
@@ -7687,6 +7726,50 @@ html, body {
   padding: 0 14px;
   cursor: pointer;
 }
+
+/* Full-screen swipe quiz & font control row */
+.ms-quiz-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ms-font-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ms-font-ctl .ms-pill-btn {
+  min-height: 36px;
+  min-width: 40px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.ms-font-pct {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ms-muted);
+  min-width: 38px;
+  text-align: center;
+}
+.ms-swipe-hint {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ms-muted);
+}
+.ms-ai-status {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ms-accent);
+}
+.ms-fullscreen .ms-focus-inner { max-width: 820px; }
+.ms-fullscreen .ms-focus-body { max-width: 820px; padding-top: 12px; }
+.ms-fullscreen .ms-focus-head { padding: 6px 14px; }
+.ms-swipe-surface {
+  transition: transform 0.14s ease-out;
+  touch-action: pan-y;
+}
 </style>
 
 <div id="msCleanApp"></div>
@@ -7776,6 +7859,76 @@ html, body {
 
   let lang = sGet('ms_lang', 'bi');
   if (!['bi', 'hi', 'en'].includes(lang)) lang = 'bi';
+
+  let zoom = Number(sGet('ms_zoom', 1.08));
+  if (!isFinite(zoom) || zoom < 0.85 || zoom > 1.55) zoom = 1.08;
+  document.documentElement.style.setProperty('--ms-zoom', String(zoom));
+  function setZoom(next) {
+    zoom = Math.max(0.85, Math.min(1.55, Math.round(next * 100) / 100));
+    document.documentElement.style.setProperty('--ms-zoom', String(zoom));
+    sSet('ms_zoom', zoom);
+    render();
+  }
+
+  let isFullScreen = false;
+  function toggleFullScreen() {
+    isFullScreen = !isFullScreen;
+    try {
+      if (isFullScreen && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!isFullScreen && document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (e) {}
+    render();
+  }
+
+  // AI auto-bilingual translation queue (persisted in p1_ai_trans, synced to Cloud)
+  const aiTransBusy = new Set();
+  const aiTransErr = {};
+  function hasPairedEntry(id) {
+    const p = getPaired(id);
+    return !!(p && p.p && String(p.p).trim());
+  }
+  async function translateRecWithAi(rec, manual) {
+    if (!rec || !rec.id || hasPairedEntry(rec.id) || aiTransBusy.has(rec.id)) return;
+    if (!window.AtelierWebAi || typeof window.AtelierWebAi.requestQuestionTranslate !== 'function') {
+      if (manual) showToast('Configure Gemini Web AI inside ☁️ Sync first');
+      return;
+    }
+    aiTransBusy.add(rec.id);
+    delete aiTransErr[rec.id];
+    if (manual) render();
+    try {
+      const res = await window.AtelierWebAi.requestQuestionTranslate(rec.q || {});
+      const cache = Object.assign({}, sGet('p1_ai_trans', {}) || {});
+      cache[rec.id] = res;
+      sSet('p1_ai_trans', cache);
+      aiTransBusy.delete(rec.id);
+      if (manual) showToast('Bilingual translation saved ✓');
+      const ae = document.activeElement;
+      if (!(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'))) render();
+    } catch (err) {
+      aiTransBusy.delete(rec.id);
+      const msg = String((err && err.message) || 'AI translate failed');
+      aiTransErr[rec.id] = msg;
+      if (manual) showToast(msg.slice(0, 90));
+      const ae = document.activeElement;
+      if (!(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'))) render();
+    }
+  }
+  function prefetchQuizBilingual() {
+    if (lang === 'hi' || !state.quiz || !Array.isArray(state.quiz.items)) return;
+    if (!window.AtelierWebAi || typeof window.AtelierWebAi.requestQuestionTranslate !== 'function') return;
+    const savedAppId = (() => { try { return (localStorage.getItem('atelier_web_ai_appid') || '').trim(); } catch (e) { return ''; } })();
+    if (!savedAppId) return;
+    for (let i = state.quiz.idx; i <= state.quiz.idx + 2; i++) {
+      const it = state.quiz.items[i];
+      if (it && it.rec && !hasPairedEntry(it.rec.id) && !aiTransBusy.has(it.rec.id) && !aiTransErr[it.rec.id]) {
+        translateRecWithAi(it.rec, false);
+      }
+    }
+  }
 
   function cycleTheme() {
     theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
@@ -8279,11 +8432,11 @@ html, body {
 
   // Tab metadata
   const TABS = [
-    { id: 'home', label: 'आज', ico: ICONS.home },
-    { id: 'seekhein', label: 'सीखें', ico: ICONS.seekhein },
+    { id: 'home', label: 'Home', ico: ICONS.home },
+    { id: 'seekhein', label: 'Learn', ico: ICONS.seekhein },
     { id: 'pyq', label: 'PYQ', ico: ICONS.pyq },
-    { id: 'revision', label: 'रिवीज़न', ico: ICONS.revision },
-    { id: 'test', label: 'टेस्ट', ico: ICONS.test },
+    { id: 'revision', label: 'Revision', ico: ICONS.revision },
+    { id: 'test', label: 'Test', ico: ICONS.test },
   ];
 
   // Renderers
@@ -8298,7 +8451,7 @@ html, body {
         <button class="ms-pill-btn ${lang === 'bi' ? 'soft' : ''}" data-act="lang">${langLabel()}</button>
         <button class="ms-pill-btn" data-act="theme" title="थीम बदलें">${themeIcon()}</button>
         <button class="ms-pill-btn ${cm.cls}" data-act="cloud" title="${h(cloudInfo.label || 'Google Cloud Sync')}">${cm.txt}</button>
-        <button class="ms-pill-btn" data-act="backup" title="ऑफ़लाइन बैकअप व रीस्टोर">${ICONS.backup}<span class="ms-backup-lbl">बैकअप</span></button>
+        <button class="ms-pill-btn" data-act="backup" title="Offline Backup & Restore">${ICONS.backup}<span class="ms-backup-lbl">Backup</span></button>
       </div>
     </header>`;
   }
@@ -8334,60 +8487,60 @@ html, body {
       <div class="ms-card">
         <div class="ms-row-between">
           <div>
-            <p class="ms-label">आज का लक्ष्य</p>
+            <p class="ms-label">Today's Goal</p>
             <div class="ms-big-num">${todayDone} / ${dailyTarget}</div>
           </div>
           <div style="text-align:right">
-            <span class="ms-badge">${pct}% पूरा</span>
-            <p class="ms-sub" style="margin-top:6px">🔥 ${streak} दिन · ${acc}% सटीक</p>
+            <span class="ms-badge">${pct}% done</span>
+            <p class="ms-sub" style="margin-top:6px">🔥 ${streak}d · ${acc}% accuracy</p>
           </div>
         </div>
         <div class="ms-progress" style="margin-top:12px"><i style="width:${pct}%"></i></div>
       </div>
 
       <div class="ms-card ms-card-click" data-act="${contAct}">
-        <p class="ms-label">जहाँ छोड़ा था</p>
+        <p class="ms-label">Continue</p>
         <div class="ms-row-between" style="margin-top:6px">
           <div style="min-width:0;flex:1">
             <div class="ms-h2" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(contTitle)}</div>
             <p class="ms-sub">${h(contSub)}</p>
           </div>
-          <span class="ms-pill-btn active" style="min-width:86px">जारी रखें →</span>
+          <span class="ms-pill-btn active" style="min-width:92px">Continue →</span>
         </div>
       </div>
 
       <div class="ms-home-grid">
         <button class="ms-home-tile" data-act="tab" data-tab="seekhein">
           <div class="ms-tile-ico">${ICONS.seekhein}</div>
-          <div><b>सीखें</b><span>${coreCount} विषय · अध्याय-वार</span></div>
+          <div><b>Learn</b><span>${coreCount} Subjects · Chapter-wise</span></div>
         </button>
         <button class="ms-home-tile" data-act="tab" data-tab="pyq">
           <div class="ms-tile-ico">${ICONS.pyq}</div>
-          <div><b>PYQ</b><span>${pyqCount} पिछले सवाल</span></div>
+          <div><b>PYQ</b><span>${pyqCount} Previous Year Qs</span></div>
         </button>
         <button class="ms-home-tile" data-act="tab" data-tab="revision">
           <div class="ms-tile-ico">${ICONS.revision}</div>
-          <div><b>रिवीज़न</b><span>${dueCount} Due · ${mistakeCount} गलत · ${savedCount} Saved</span></div>
+          <div><b>Revision</b><span>${dueCount} Due · ${mistakeCount} Wrong · ${savedCount} Saved</span></div>
         </button>
         <button class="ms-home-tile" data-act="tab" data-tab="test">
           <div class="ms-tile-ico">${ICONS.test}</div>
-          <div><b>टेस्ट</b><span>विषय जाँच · मॉक टेस्ट</span></div>
+          <div><b>Test</b><span>Subject Check · Mock Test</span></div>
         </button>
       </div>
 
       <div class="ms-card">
         <div class="ms-row-between" style="flex-wrap:wrap;gap:10px">
           <div style="min-width:180px;flex:1">
-            <b style="font-size:15px">Cloud Sync व ऑफ़लाइन बैकअप</b>
+            <b style="font-size:15px">Cloud Sync & Offline Backup</b>
             <p class="ms-sub">${cloudInfo.signedIn
               ? h('Signed in: ' + (cloudInfo.email || 'Google') + (cloudInfo.lastSyncAt ? ' · ' + syncFmtTime(cloudInfo.lastSyncAt) : ''))
               : (!cloudInfo.isHttp
-                ? 'file:// पर Google Sign-In नहीं चलता — hosted URL या JSON बैकअप इस्तेमाल करें।'
-                : 'पुराना Android/Web डेटा लाने के लिए Google से Sign In करें।')}</p>
+                ? 'Google Sign-In requires a hosted URL — use JSON backup offline.'
+                : 'Sign in with Google to sync Android & Web progress.')}</p>
           </div>
           <div class="ms-row" style="gap:8px">
             <button class="ms-pill-btn ${cloudPillMeta().cls || 'active'}" data-act="cloud">${cloudInfo.signedIn ? (cloudInfo.state === 'syncing' ? '⏳ Sync…' : '☁️ Sync') : '☁️ Sign In'}</button>
-            <button class="ms-pill-btn" data-act="backup">${ICONS.backup}<span>बैकअप</span></button>
+            <button class="ms-pill-btn" data-act="backup">${ICONS.backup}<span>Backup</span></button>
           </div>
         </div>
       </div>
@@ -8602,9 +8755,9 @@ html, body {
         <p class="ms-sub">गलतियाँ, Saved और आज के Due सवाल एक ही जगह।</p>
       </div>
       <div class="ms-tabs">
-        <button class="ms-tab ${state.revTab === 0 ? 'active' : ''}" data-act="rev-tab" data-val="0">गलतियाँ (${mistakes.length})</button>
+        <button class="ms-tab ${state.revTab === 0 ? 'active' : ''}" data-act="rev-tab" data-val="0">Mistakes (${mistakes.length})</button>
         <button class="ms-tab ${state.revTab === 1 ? 'active' : ''}" data-act="rev-tab" data-val="1">Saved (${saved.length})</button>
-        <button class="ms-tab ${state.revTab === 2 ? 'active' : ''}" data-act="rev-tab" data-val="2">Due (${due.length})</button>
+        <button class="ms-tab ${state.revTab === 2 ? 'active' : ''}" data-act="rev-tab" data-val="2">Due Today (${due.length})</button>
       </div>
       <div class="ms-btn-row" style="margin-top:0">
         <button class="ms-btn primary" data-act="rev-prac" ${list.length ? '' : 'disabled'}>Practice शुरू करें</button>
@@ -8634,8 +8787,8 @@ html, body {
     const reports = getReports();
     return `
       <div>
-        <h2 class="ms-h1">टेस्ट</h2>
-        <p class="ms-sub">विषय की जाँच करें या नेगेटिव मार्किंग के साथ पूरा मॉक टेस्ट दें।</p>
+        <h2 class="ms-h1">Test</h2>
+        <p class="ms-sub">Take a Subject Check or a full timed Mock Test with negative marking.</p>
       </div>
       <div class="ms-tabs">
         <button class="ms-tab ${state.testTab === 0 ? 'active' : ''}" data-act="test-tab" data-val="0">विषय जाँच</button>
@@ -8711,22 +8864,43 @@ html, body {
     const letters = ['A', 'B', 'C', 'D'];
     const isOk = qz.sel === 0;
 
+    const hasPair = hasPairedEntry(it.rec.id);
+    const isTr = aiTransBusy.has(it.rec.id);
+    const trErr = aiTransErr[it.rec.id];
+    const rightMeta = (lang !== 'hi' && isTr)
+      ? '<span class="ms-ai-status">AI bilingual…</span>'
+      : (lang !== 'hi' && !hasPair && trErr)
+        ? `<button class="ms-pill-btn" data-act="q-ai-tr" style="min-height:34px;font-size:12px">Retry AI</button>`
+        : (lang !== 'hi' && !hasPair)
+          ? `<button class="ms-pill-btn soft" data-act="q-ai-tr" style="min-height:34px;font-size:12px">Make Bilingual</button>`
+          : '<span class="ms-swipe-hint">Swipe ← / →</span>';
+
     return `
+      <div class="${isFullScreen ? 'ms-fullscreen' : ''}">
       <header class="ms-focus-head">
         <div class="ms-focus-inner">
-          <div class="ms-row">
-            <button class="ms-pill-btn" data-act="q-close" aria-label="बंद करें">✕</button>
+          <div class="ms-row" style="gap:6px">
+            <button class="ms-pill-btn" data-act="q-close" aria-label="Close">✕</button>
             <div style="flex:1;min-width:0;text-align:center">
               <b style="font-size:15px">${qz.idx + 1} / ${qz.items.length}</b>
-              <div class="ms-sub" style="margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h(qz.title)}</div>
+              ${isFullScreen ? '' : `<div class="ms-sub" style="margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h(qz.title)}</div>`}
             </div>
             <button class="ms-pill-btn ${lang === 'bi' ? 'soft' : ''}" data-act="lang">${langLabel()}</button>
+            <button class="ms-pill-btn ${isFullScreen ? 'soft' : ''}" data-act="q-fs" title="${isFullScreen ? 'Exit full screen' : 'Full screen'}">${isFullScreen ? '⤡' : '⤢'}</button>
             <button class="ms-pill-btn ${bm ? 'soft' : ''}" data-act="bm" data-id="${h(it.rec.id)}">${bm ? '★' : '☆'}</button>
           </div>
           <div class="ms-progress sm"><i style="width:${pct}%"></i></div>
+          <div class="ms-quiz-meta-row">
+            <div class="ms-font-ctl">
+              <button class="ms-pill-btn" data-act="font-dec" aria-label="Smaller font">A-</button>
+              <span class="ms-font-pct">${Math.round(zoom * 100)}%</span>
+              <button class="ms-pill-btn" data-act="font-inc" aria-label="Larger font">A+</button>
+            </div>
+            ${rightMeta}
+          </div>
         </div>
       </header>
-      <main class="ms-focus-body">
+      <main class="ms-focus-body ms-swipe-surface" id="msQuizSwipe">
         <div>
           <p class="ms-q-prompt">${h(v.prompt)}</p>
           ${v.secPrompt ? `<p class="ms-q-sub">${h(v.secPrompt)}</p>` : ''}
@@ -8745,18 +8919,19 @@ html, body {
         </div>
         ${qz.answered ? `
           <div class="ms-exp ${isOk ? 'ok' : 'bad'}">
-            <div class="ms-exp-ans ${isOk ? '' : 'bad'}">${isOk ? 'सही जवाब!' : 'सही उत्तर: ' + h(v.options[0] || '')}</div>
+            <div class="ms-exp-ans ${isOk ? '' : 'bad'}">${isOk ? 'Correct!' : 'Correct Answer: ' + h(v.options[0] || '')}</div>
             ${v.exp ? `<div class="ms-exp-body">${h(v.exp)}</div>` : ''}
             ${v.secExp ? `<div class="ms-exp-en">${h(v.secExp)}</div>` : ''}
           </div>
-          <button class="ms-btn primary full" data-act="q-next">${qz.idx + 1 >= qz.items.length ? 'परिणाम देखें' : 'अगला सवाल →'}</button>
+          <button class="ms-btn primary full" data-act="q-next">${qz.idx + 1 >= qz.items.length ? 'See Result' : 'Next Question →'}</button>
         ` : `
           <div class="ms-btn-row" style="margin-top:4px">
-            <button class="ms-btn card" data-act="q-prev" ${qz.idx > 0 ? '' : 'disabled'}>‹ पिछला</button>
-            <button class="ms-btn card" data-act="q-skip" ${qz.idx + 1 < qz.items.length ? '' : 'disabled'}>आगे बढ़ें ›</button>
+            <button class="ms-btn card" data-act="q-prev" ${qz.idx > 0 ? '' : 'disabled'}>‹ Prev</button>
+            <button class="ms-btn card" data-act="q-skip" ${qz.idx + 1 < qz.items.length ? '' : 'disabled'}>Next ›</button>
           </div>
         `}
       </main>
+      </div>
     `;
   }
 
@@ -8767,26 +8942,26 @@ html, body {
     return `
       <div class="ms-result-wrap" style="padding-top:40px">
         <p class="ms-sub">${h(r.title)}</p>
-        <h1 class="ms-result-score">${r.correct} / ${r.total} सही</h1>
-        <span class="ms-badge">${pct}% सटीकता</span>
+        <h1 class="ms-result-score">${r.correct} / ${r.total} Correct</h1>
+        <span class="ms-badge">${pct}% Accuracy</span>
         ${r.weakRefs.length ? `
           <div class="ms-card" style="width:100%;text-align:left">
-            <p class="ms-label" style="margin-bottom:8px">कमज़ोर अध्याय</p>
+            <p class="ms-label" style="margin-bottom:8px">Weak Chapters</p>
             ${r.weakRefs.map(w => `
               <div class="ms-row-between" style="padding:6px 0;border-bottom:1px solid var(--ms-border)">
                 <div style="min-width:0;flex:1">
                   <b style="font-size:15px;display:block">${h(w.chName)}</b>
                   <span class="ms-sub">${h(w.subjName)}</span>
                 </div>
-                <span style="color:var(--ms-bad);font-weight:800;font-size:13px">${w.wrong} गलत</span>
+                <span style="color:var(--ms-bad);font-weight:800;font-size:13px">${w.wrong} wrong</span>
               </div>
             `).join('')}
-            ${topWeak ? `<button class="ms-btn primary full" style="margin-top:12px" data-act="res-read-weak" data-si="${topWeak.si}" data-gi="${topWeak.gi}">अब यह पढ़ें →</button>` : ''}
+            ${topWeak ? `<button class="ms-btn primary full" style="margin-top:12px" data-act="res-read-weak" data-si="${topWeak.si}" data-gi="${topWeak.gi}">Read This Chapter →</button>` : ''}
           </div>
         ` : ''}
-        ${r.wrongIds.length ? `<button class="ms-btn card full" data-act="res-retry-wrong">गलत सवाल दोहराएँ (${r.wrongIds.length})</button>` : ''}
-        <button class="ms-btn card full" data-act="res-replay">फिर से अभ्यास करें</button>
-        <button class="ms-btn full" data-act="go-home">होम पर जाएँ</button>
+        ${r.wrongIds.length ? `<button class="ms-btn card full" data-act="res-retry-wrong">Retry Wrong (${r.wrongIds.length})</button>` : ''}
+        <button class="ms-btn card full" data-act="res-replay">Practice Again</button>
+        <button class="ms-btn full" data-act="go-home">Go Home</button>
       </div>
     `;
   }
@@ -9039,7 +9214,40 @@ html, body {
   }
 
   function render() {
-    if (state.view === 'quiz') { root.innerHTML = renderQuiz(); return; }
+    if (state.view === 'quiz') {
+      root.innerHTML = renderQuiz();
+      prefetchQuizBilingual();
+      const sw = document.getElementById('msQuizSwipe');
+      if (sw) {
+        let sx = 0, sy = 0, dx = 0;
+        sw.addEventListener('touchstart', ev => {
+          if (!ev.touches || !ev.touches[0]) return;
+          sx = ev.touches[0].clientX;
+          sy = ev.touches[0].clientY;
+          dx = 0;
+        }, { passive: true });
+        sw.addEventListener('touchmove', ev => {
+          if (!ev.touches || !ev.touches[0]) return;
+          dx = ev.touches[0].clientX - sx;
+          const dy = ev.touches[0].clientY - sy;
+          if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+            sw.style.transform = `translateX(${Math.max(-52, Math.min(52, dx * 0.3))}px)`;
+          }
+        }, { passive: true });
+        sw.addEventListener('touchend', () => {
+          sw.style.transform = '';
+          if (dx < -64) {
+            const nb = root.querySelector('[data-act="q-next"], [data-act="q-skip"]');
+            if (nb && !nb.disabled) nb.click();
+          } else if (dx > 64) {
+            const pb = root.querySelector('[data-act="q-prev"]');
+            if (pb && !pb.disabled) pb.click();
+          }
+          dx = 0;
+        }, { passive: true });
+      }
+      return;
+    }
     if (state.view === 'result') { root.innerHTML = renderResult(); return; }
     if (state.view === 'read') { root.innerHTML = renderRead(); return; }
     if (state.view === 'flashcards') { root.innerHTML = renderFlashcards(); return; }
@@ -9048,11 +9256,11 @@ html, body {
     if (state.view === 'backup') { root.innerHTML = renderBackup(); return; }
 
     const titleMap = {
-      home: 'मेरा सफ़र',
-      seekhein: 'सीखें',
+      home: 'Mera Safar',
+      seekhein: 'Learn',
       pyq: 'PYQ',
-      revision: 'रिवीज़न',
-      test: 'टेस्ट',
+      revision: 'Revision',
+      test: 'Test',
     };
     const body = state.tab === 'home' ? renderHome()
       : state.tab === 'seekhein' ? renderSeekhein()
@@ -9064,13 +9272,13 @@ html, body {
       <div class="ms-shell">
         <aside class="ms-rail">
           <div class="ms-rail-brand">
-            <h1>मेरा सफ़र</h1>
+            <h1>Mera Safar</h1>
             <small>SSC · RRB NTPC</small>
           </div>
           ${TABS.map(t => `<button class="ms-rail-btn ${state.tab === t.id ? 'active' : ''}" data-act="tab" data-tab="${t.id}">${t.ico}<span>${t.label}</span></button>`).join('')}
           <div class="ms-rail-spacer"></div>
           <button class="ms-rail-backup" data-act="cloud" style="margin-bottom:6px"><span>${cloudPillMeta().txt}</span></button>
-          <button class="ms-rail-backup" data-act="backup">${ICONS.backup}<span>बैकअप व डेटा</span></button>
+          <button class="ms-rail-backup" data-act="backup">${ICONS.backup}<span>Backup & Data</span></button>
         </aside>
         <div class="ms-main">
           ${renderTopBar(titleMap[state.tab] || 'मेरा सफ़र')}
@@ -9102,6 +9310,7 @@ html, body {
     if (!btn) return;
     const act = btn.dataset.act;
 
+    if (act === 'q-close' && isFullScreen) { isFullScreen = false; try { if (document.fullscreenElement) document.exitFullscreen().catch(()=>{}); } catch(e){} }
     if (act === 'tab') {
       state.tab = btn.dataset.tab;
       state.view = 'main';
@@ -9110,6 +9319,15 @@ html, body {
       render();
     } else if (act === 'lang') {
       toggleLang();
+    } else if (act === 'font-dec') {
+      setZoom(zoom - 0.1);
+    } else if (act === 'font-inc') {
+      setZoom(zoom + 0.1);
+    } else if (act === 'q-fs') {
+      toggleFullScreen();
+    } else if (act === 'q-ai-tr' && state.quiz) {
+      const it = state.quiz.items[state.quiz.idx];
+      if (it && it.rec) translateRecWithAi(it.rec, true);
     } else if (act === 'theme') {
       cycleTheme();
     } else if (act === 'set-theme') {

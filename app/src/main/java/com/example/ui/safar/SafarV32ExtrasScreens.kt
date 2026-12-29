@@ -672,6 +672,13 @@ fun SafarChapterReadScreen(
                     else slice.map { it.id }.filter { id -> englishLookup(id)?.prompt.isNullOrBlank() }
                 }
 
+                // Automatically make visible chapter questions bilingual with Gemini AI
+                LaunchedEffect(ch.second, visibleCount, lang) {
+                    if (lang != "hi" && missingEnglishIds.isNotEmpty() && !isBatchTranslating) {
+                        onTranslateBatch(missingEnglishIds.take(5))
+                    }
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -689,13 +696,13 @@ fun SafarChapterReadScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${ch.third.size} सवाल",
+                                    text = "${ch.third.size} Qs",
                                     color = SafarColors.Muted,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 SafarToolPill(
-                                    label = if (isBatchTranslating) "English ला रहे हैं…" else "English लाएँ",
+                                    label = if (isBatchTranslating) "AI Bilingual…" else "Translate (AI)",
                                     highlight = false,
                                     tag = "chapter_read_translate_btn",
                                     onClick = {

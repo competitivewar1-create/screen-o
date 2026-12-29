@@ -45,9 +45,9 @@ import com.example.data.ssc.SscEnglishEntry
 import com.example.data.ssc.SscQuestion
 
 private enum class RevisionTab(val labelHi: String, val tag: String) {
-    MISTAKES("गलतियाँ", "rev_tab_mistakes"),
+    MISTAKES("Mistakes", "rev_tab_mistakes"),
     SAVED("Saved", "rev_tab_saved"),
-    DUE("आज के Due", "rev_tab_due"),
+    DUE("Due Today", "rev_tab_due"),
 }
 
 /**
@@ -80,9 +80,9 @@ fun SafarRevisionScreen(
         else -> dueQuestions
     }
     val activeTitle = when (activeTab) {
-        0 -> "गलतियाँ दोहराएँ"
-        1 -> "Saved सवाल अभ्यास"
-        else -> "आज के Due सवाल"
+        0 -> "Review Mistakes"
+        1 -> "Saved Questions"
+        else -> "Due Today"
     }
 
     Column(
@@ -104,7 +104,7 @@ fun SafarRevisionScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "रिवीज़न · Revision",
+                    text = "Revision",
                     color = SafarColors.Ink,
                     fontSize = (22f * zoom).sp,
                     fontWeight = FontWeight.Black,

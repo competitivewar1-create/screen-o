@@ -1121,7 +1121,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun prefetchTranslationForActiveAndNext(items: List<QuizSessionItem>, index: Int) {
         if (_uiState.value.lang == "hi") return
-        val targets = listOfNotNull(items.getOrNull(index), items.getOrNull(index + 1))
+        val targets = (index..index + 3).mapNotNull { items.getOrNull(it) }
         targets.forEach { item ->
             val rawQ = _uiState.value.bank?.byId?.get(item.id)
             if (rawQ != null && !hasPairedLanguage(item.id) && item.id !in _uiState.value.translatingIds) {

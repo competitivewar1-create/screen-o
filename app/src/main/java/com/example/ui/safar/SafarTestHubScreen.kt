@@ -90,7 +90,7 @@ fun SafarTestHubScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "टेस्ट · Test",
+                    text = "Test",
                     color = SafarColors.Ink,
                     fontSize = (22f * zoom).sp,
                     fontWeight = FontWeight.Black,
@@ -105,7 +105,7 @@ fun SafarTestHubScreen(
                         modifier = Modifier.fillMaxWidth().padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        listOf("विषय जाँच" to "test_tab_subject", "मॉक टेस्ट (Mock)" to "test_tab_mock").forEachIndexed { idx, (label, tag) ->
+                        listOf("Subject Check" to "test_tab_subject", "Mock Test" to "test_tab_mock").forEachIndexed { idx, (label, tag) ->
                             val selected = activeTab == idx
                             Box(
                                 modifier = Modifier
@@ -145,7 +145,7 @@ fun SafarTestHubScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "विषय चुनकर तुरंत अपनी तैयारी जाँचें",
+                            text = "Pick a subject for a quick check",
                             color = SafarColors.Ink,
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Bold,
@@ -163,7 +163,7 @@ fun SafarTestHubScreen(
                                 )
                             }
                             SafarToolPill(
-                                label = if (jaanchNeg) "-1/3 चालू" else "-1/3 बंद",
+                                label = if (jaanchNeg) "-1/3 ON" else "-1/3 OFF",
                                 highlight = jaanchNeg,
                                 onClick = { jaanchNeg = !jaanchNeg },
                                 tag = "jaanch_neg_toggle",
@@ -202,13 +202,13 @@ fun SafarTestHubScreen(
                             Icon(Icons.Rounded.Assignment, contentDescription = null, tint = SafarColors.Accent)
                             Column {
                                 Text(
-                                    text = "पूरा मॉक टेस्ट · Full Mock",
+                                    text = "Full Mock Test",
                                     color = SafarColors.Ink,
                                     fontSize = (19f * zoom).sp,
                                     fontWeight = FontWeight.Black,
                                 )
                                 Text(
-                                    text = "Negative marking, timer और कमज़ोर chapter रिपोर्ट",
+                                    text = "Negative marking, timer & weak chapter report",
                                     color = SafarColors.Muted,
                                     fontSize = 13.sp,
                                 )
@@ -216,7 +216,7 @@ fun SafarTestHubScreen(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("सवालों की संख्या", color = SafarColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Questions", color = SafarColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SafarToolPill("50 Qs (45 min)", highlight = diagSetup.count == 50, onClick = { onUpdateDiagSetup(diagSetup.copy(count = 50)) })
                                 SafarToolPill("100 Qs (90 min)", highlight = diagSetup.count == 100, onClick = { onUpdateDiagSetup(diagSetup.copy(count = 100)) })
@@ -224,10 +224,10 @@ fun SafarTestHubScreen(
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("विषय क्षेत्र", color = SafarColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Subjects", color = SafarColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SafarToolPill("GK + Comp", highlight = diagSetup.scope == "mix", onClick = { onUpdateDiagSetup(diagSetup.copy(scope = "mix")) })
-                                SafarToolPill("केवल GK", highlight = diagSetup.scope == "gk", onClick = { onUpdateDiagSetup(diagSetup.copy(scope = "gk")) })
+                                SafarToolPill("GK Only", highlight = diagSetup.scope == "gk", onClick = { onUpdateDiagSetup(diagSetup.copy(scope = "gk")) })
                                 SafarToolPill("Computer", highlight = diagSetup.scope == "comp", onClick = { onUpdateDiagSetup(diagSetup.copy(scope = "comp")) })
                             }
                         }
@@ -237,12 +237,12 @@ fun SafarTestHubScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SafarToolPill("NTPC (-1/3)", highlight = diagSetup.examStyle == "ntpc_2026" && diagSetup.hasNeg, onClick = { onUpdateDiagSetup(diagSetup.copy(examStyle = "ntpc_2026", hasNeg = true)) })
                                 SafarToolPill("SSC (-1/4)", highlight = diagSetup.examStyle == "standard" && diagSetup.hasNeg, onClick = { onUpdateDiagSetup(diagSetup.copy(examStyle = "standard", hasNeg = true)) })
-                                SafarToolPill("बंद", highlight = !diagSetup.hasNeg, onClick = { onUpdateDiagSetup(diagSetup.copy(hasNeg = false)) })
+                                SafarToolPill("Off", highlight = !diagSetup.hasNeg, onClick = { onUpdateDiagSetup(diagSetup.copy(hasNeg = false)) })
                             }
                         }
 
                         SafarWhitePillButton(
-                            text = "मॉक टेस्ट शुरू करें",
+                            text = "Start Mock Test",
                             onClick = onStartMockTest,
                             tag = "test_start_mock_btn",
                         )
@@ -254,7 +254,7 @@ fun SafarTestHubScreen(
         if (pastReports.isNotEmpty()) {
             item {
                 Text(
-                    text = "पिछले टेस्ट परिणाम · Past Results",
+                    text = "Past Results",
                     color = SafarColors.Accent,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold,

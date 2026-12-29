@@ -124,13 +124,13 @@ fun SafarHomeScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "आज का लक्ष्य · Today's Goal",
+                                text = "Today's Goal",
                                 color = SafarColors.Muted,
                                 fontSize = (13.5f * zoom).sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "$todayDone / $dailyTarget सवाल",
+                                text = "$todayDone / $dailyTarget Qs",
                                 color = SafarColors.Ink,
                                 fontSize = (28f * zoom).sp,
                                 fontWeight = FontWeight.Black,
@@ -141,9 +141,9 @@ fun SafarHomeScreen(
                             color = SafarColors.SelBg,
                         ) {
                             Text(
-                                text = if (streakDays > 0) "$streakDays दिन" else "$goalPct%",
+                                text = if (streakDays > 0) "${streakDays}d streak" else "$goalPct%",
                                 color = SafarColors.Accent,
-                                fontSize = (15f * zoom).sp,
+                                fontSize = (14.5f * zoom).sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             )
@@ -171,13 +171,13 @@ fun SafarHomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = if (todayDone >= dailyTarget) "आज का लक्ष्य पूरा!" else "${(dailyTarget - todayDone).coerceAtLeast(0)} सवाल बाकी",
+                            text = if (todayDone >= dailyTarget) "Goal reached!" else "${(dailyTarget - todayDone).coerceAtLeast(0)} Qs left",
                             color = if (todayDone >= dailyTarget) SafarColors.Mint else SafarColors.Muted,
                             fontSize = (13.5f * zoom).sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "सटीकता: $accuracyPct%",
+                            text = "Accuracy: $accuracyPct%",
                             color = SafarColors.Muted,
                             fontSize = (13.5f * zoom).sp,
                             fontWeight = FontWeight.SemiBold,
@@ -191,21 +191,21 @@ fun SafarHomeScreen(
         item {
             val isQuizResume = hasUnfinishedQuiz
             val titleText = when {
-                isQuizResume -> unfinishedQuizTitle.ifBlank { "अधूरा अभ्यास जारी रखें" }
+                isQuizResume -> unfinishedQuizTitle.ifBlank { "Resume unfinished quiz" }
                 lastReadInfo != null -> {
                     val (subj, chap) = lastReadInfo.third
                     safarCleanName(chap.name).ifBlank { safarCleanName(subj.name) }
                 }
-                else -> "पढ़ाई शुरू करें"
+                else -> "Start Learning"
             }
             val subText = when {
-                isQuizResume -> "अधूरा क्विज़ · ${unfinishedQuizProgress.ifBlank { "जारी रखें" }}"
+                isQuizResume -> "Unfinished Quiz · ${unfinishedQuizProgress.ifBlank { "Continue" }}"
                 lastReadInfo != null -> {
                     val (subj, chap) = lastReadInfo.third
                     val en = chap.nameEn.ifBlank { subj.nameEn }
                     if (en.isNotBlank()) "${safarCleanName(subj.name)} · $en" else safarCleanName(subj.name)
                 }
-                else -> "पहला विषय खोलें और आज का लक्ष्य पूरा करें"
+                else -> "Open your first subject to start today's goal"
             }
 
             Surface(
@@ -242,7 +242,7 @@ fun SafarHomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "जारी रखें",
+                            contentDescription = "Continue",
                             tint = SafarColors.AccentInk,
                             modifier = Modifier.size(28.dp),
                         )
@@ -252,7 +252,7 @@ fun SafarHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
-                            text = "जहाँ छोड़ा था",
+                            text = "Continue",
                             color = SafarColors.Accent,
                             fontSize = (12.5f * zoom).sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -299,9 +299,9 @@ fun SafarHomeScreen(
                 ) {
                     HomeMainCard(
                         icon = Icons.Rounded.MenuBook,
-                        titleHi = "सीखें",
-                        titleEn = "Seekhein",
-                        meta = "${bank.subjects.count { !it.isPyqVault }} विषय · Chapter-wise",
+                        titleHi = "Learn",
+                        titleEn = "Chapter-wise",
+                        meta = "${bank.subjects.count { !it.isPyqVault }} Subjects · Read & Practice",
                         tag = "home_card_seekhein",
                         onClick = onOpenSeekhein,
                         modifier = Modifier
@@ -312,7 +312,7 @@ fun SafarHomeScreen(
                         icon = Icons.Rounded.HistoryEdu,
                         titleHi = "PYQ",
                         titleEn = "Previous Year",
-                        meta = "Exam → साल → विषय ($pyqCount)",
+                        meta = "Exam → Year → Subject ($pyqCount)",
                         tag = "home_card_pyq",
                         onClick = onOpenPyq,
                         modifier = Modifier
@@ -328,9 +328,9 @@ fun SafarHomeScreen(
                 ) {
                     HomeMainCard(
                         icon = Icons.Rounded.Bookmarks,
-                        titleHi = "रिवीज़न",
-                        titleEn = "Revision",
-                        meta = if (revisionTotal > 0) "$mistakeCount गलती · $dueRevisionCount due" else "Saved · गलतियाँ · Due",
+                        titleHi = "Revision",
+                        titleEn = "Smart Review",
+                        meta = if (revisionTotal > 0) "$mistakeCount wrong · $dueRevisionCount due" else "Mistakes · Saved · Due",
                         tag = "home_card_revision",
                         onClick = onOpenRevision,
                         modifier = Modifier
@@ -339,9 +339,9 @@ fun SafarHomeScreen(
                     )
                     HomeMainCard(
                         icon = Icons.Rounded.FactCheck,
-                        titleHi = "टेस्ट",
-                        titleEn = "Test",
-                        meta = "विषय जाँच · Mock (-1/3)",
+                        titleHi = "Test",
+                        titleEn = "Subject & Mock",
+                        meta = "Timed Mock (-1/3)",
                         tag = "home_card_test",
                         onClick = onOpenTest,
                         modifier = Modifier
@@ -363,14 +363,14 @@ fun SafarHomeScreen(
             ) {
                 QuietUtilityChip(
                     icon = Icons.Rounded.SaveAlt,
-                    label = "Backup व Sync",
+                    label = "Backup & Sync",
                     tag = "home_backup_chip",
                     onClick = onOpenBackup,
                     modifier = Modifier.weight(1f),
                 )
                 QuietUtilityChip(
                     icon = Icons.Rounded.PictureAsPdf,
-                    label = "PDF नोट्स",
+                    label = "PDF Notes",
                     tag = "home_pdf_chip",
                     onClick = onOpenPdfLibrary,
                     modifier = Modifier.weight(1f),

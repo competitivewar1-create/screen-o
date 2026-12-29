@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +149,13 @@ fun SafarPyqHubScreen(
                 else slice.map { it.id }.filter { id -> englishLookup(id)?.prompt.isNullOrBlank() }
             }
 
+            // Automatically make visible PYQ questions bilingual with Gemini AI
+            LaunchedEffect(readTitle, visibleReadCount, lang) {
+                if (lang != "hi" && missingEnglishIds.isNotEmpty() && !isBatchTranslating) {
+                    onTranslateBatch(missingEnglishIds.take(5))
+                }
+            }
+
             SafarStickyHeader(
                 title = readTitle,
                 onBack = { readingSubject = null },
@@ -180,13 +188,13 @@ fun SafarPyqHubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${readQs.size} PYQ सवाल",
+                                text = "${readQs.size} PYQs",
                                 color = SafarColors.Muted,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             SafarToolPill(
-                                label = if (isBatchTranslating) "English ला रहे हैं…" else "English लाएँ",
+                                label = if (isBatchTranslating) "AI Bilingual…" else "Translate (AI)",
                                 highlight = false,
                                 tag = "pyq_read_translate_btn",
                                 onClick = {

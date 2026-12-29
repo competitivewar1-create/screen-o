@@ -69,11 +69,11 @@ enum class SafarMainTab(
     val subtitle: String,
     val tag: String,
 ) {
-    HOME("आज", "Home", "nav_tab_home"),
-    SEEKHEIN("सीखें", "Learn", "nav_tab_seekhein"),
-    PYQ("PYQ", "PYQ", "nav_tab_pyq"),
-    REVISION("रिवीज़न", "Revision", "nav_tab_revision"),
-    TEST("टेस्ट", "Test", "nav_tab_test"),
+    HOME("Home", "Home", "nav_tab_home"),
+    SEEKHEIN("Learn", "Chapters", "nav_tab_seekhein"),
+    PYQ("PYQ", "Previous Year", "nav_tab_pyq"),
+    REVISION("Revision", "Review", "nav_tab_revision"),
+    TEST("Test", "Mock", "nav_tab_test"),
 }
 
 data class SafarWeakChapterRef(
