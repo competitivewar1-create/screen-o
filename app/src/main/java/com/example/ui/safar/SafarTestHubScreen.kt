@@ -65,9 +65,10 @@ fun SafarTestHubScreen(
     onStartMockTest: () -> Unit,
     onStartSubjectJaanch: (subjectIndex: Int, count: Int, hasNeg: Boolean) -> Unit,
     onOpenReport: (String) -> Unit,
+    onOpenChapterRead: (subjectIndex: Int, chapterIndex: Int) -> Unit = { _, _ -> },
 ) {
     val zoom = LocalSafarZoom.current
-    var activeTab by remember { mutableIntStateOf(0) } // 0=विषय जाँच, 1=मॉक टेस्ट
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Subject, 1=Mock, 2=Analyze
     var jaanchCount by remember { mutableIntStateOf(25) }
     var jaanchNeg by remember { mutableStateOf(true) }
     val df = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
@@ -105,7 +106,11 @@ fun SafarTestHubScreen(
                         modifier = Modifier.fillMaxWidth().padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        listOf("Subject Check" to "test_tab_subject", "Mock Test" to "test_tab_mock").forEachIndexed { idx, (label, tag) ->
+                        listOf(
+                            "Subject" to "test_tab_subject",
+                            "Mock Test" to "test_tab_mock",
+                            "Analyze" to "test_tab_analyze",
+                        ).forEachIndexed { idx, (label, tag) ->
                             val selected = activeTab == idx
                             Box(
                                 modifier = Modifier
@@ -121,8 +126,10 @@ fun SafarTestHubScreen(
                                 Text(
                                     text = label,
                                     color = if (selected) SafarColors.AccentInk else SafarColors.Ink,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -182,8 +189,8 @@ fun SafarTestHubScreen(
                     onStart = { onStartSubjectJaanch(subj.index, jaanchCount.coerceAtMost(subj.questionCount), jaanchNeg) },
                 )
             }
-        } else {
-            // मॉक टेस्ट (Mock Test with negative marking)
+        } else if (activeTab == 1) {
+            // Mock Test with negative marking
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -248,6 +255,14 @@ fun SafarTestHubScreen(
                         )
                     }
                 }
+            }
+        } else {
+            item(key = "ext_mock_analyzer") {
+                SafarExternalMockAnalyzerCard(
+                    bank = bank,
+                    lang = lang,
+                    onOpenChapter = onOpenChapterRead,
+                )
             }
         }
 

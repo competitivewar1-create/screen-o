@@ -6453,7 +6453,8 @@ home();
     var lastErr = null;
     for (var i = 0; i < AI_MODELS.length; i++) {
       var modelName = AI_MODELS[i];
-      var timeoutMs = i === 0 ? 22000 : 28000;
+      var isMulti = Array.isArray(promptText);
+      var timeoutMs = isMulti ? (i === 0 ? 40000 : 48000) : (i === 0 ? 22000 : 28000);
       try {
         var opts = {
           model: modelName,
@@ -6681,6 +6682,87 @@ home();
         } catch (e) {
           if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
         }
+      })();
+    },
+    requestExternalMockAnalysis: function(imageParts, pastedText, subjectCatalog, langMode) {
+      return (async function() {
+        var imgs = Array.isArray(imageParts) ? imageParts : [];
+        var rawText = String(pastedText || "").trim();
+        if (!imgs.length && !rawText) {
+          throw new Error("Please upload at least 1 mock screenshot or paste your score / wrong questions.");
+        }
+        var catalogText = Array.isArray(subjectCatalog) && subjectCatalog.length
+          ? subjectCatalog.map(function(s) {
+              return s.si + "=" + s.name + (s.chapters ? " [chapters: " + s.chapters + "]" : "");
+            }).join("\n")
+          : "No catalog provided";
+        var langRule = langMode === "en"
+          ? "Write headline, reasons, and studyPlan in clear English."
+          : langMode === "hi"
+            ? "Write headline, reasons, and studyPlan in clear simple Hindi (Devanagari script)."
+            : "Write headline, reasons, and studyPlan in clear Hindi + English (bilingual-friendly Hinglish/Hindi where helpful).";
+        var prompt = [
+          "You are an expert SSC / RRB NTPC competitive exam mentor analyzing a student's external mock test (for example from Testbook or any other test series).",
+          "Carefully inspect ALL attached screenshots and/or pasted summary/wrong questions.",
+          "Extract visible score/accuracy/percentile, section-wise weak spots, negative marking mistakes, skipped/incorrect topics, and map each weak topic to the CLOSEST matching subjectIndex and 0-based chapterIndex from this app catalog:",
+          catalogText,
+          "If pasted text is given:",
+          rawText || "(none — rely on attached screenshots)",
+          langRule,
+          "Return ONLY valid JSON (no markdown fences) with these exact keys:",
+          "{",
+          '  "headline": "Crisp 1-line diagnosis of this mock attempt",',
+          '  "detectedScore": "Score / accuracy / percentile spotted, or empty string if absent",',
+          '  "weakTopics": [',
+          '    {',
+          '      "topic": "Specific weak subject or chapter name",',
+          '      "subjectIndex": 0,',
+          '      "chapterIndex": 0,',
+          '      "reason": "Short actionable reason why this needs revision",',
+          '      "priority": "High"',
+          '    }',
+          '  ],',
+          '  "studyPlan": ["Concrete step 1", "Concrete step 2", "Concrete step 3"]',
+          "}",
+          "Keep weakTopics to 3-6 ranked items (priority must be High, Medium, or Low) and subjectIndex = -1 if no catalog match exists. Give 3-5 concrete studyPlan steps."
+        ].join("\n");
+        var parts = [{ text: prompt }];
+        for (var i = 0; i < imgs.length && i < 4; i++) {
+          var im = imgs[i];
+          if (im && im.data && im.mime) {
+            parts.push({ inlineData: { mimeType: String(im.mime), data: String(im.data) } });
+          }
+        }
+        var raw = await callGeminiWithFallback(
+          parts,
+          "You are an expert SSC/RRB NTPC mock test analyzer. Output raw JSON only matching the requested schema.",
+          { responseMimeType: "application/json", maxOutputTokens: 4096 }
+        );
+        var clean = String(raw || "").trim();
+        var sIdx = clean.indexOf("{");
+        var eIdx = clean.lastIndexOf("}");
+        if (sIdx >= 0 && eIdx > sIdx) clean = clean.slice(sIdx, eIdx + 1);
+        var parsed = JSON.parse(clean);
+        var weak = Array.isArray(parsed.weakTopics) ? parsed.weakTopics.map(function(w) {
+          var pr = String((w && w.priority) || "Medium");
+          if (pr !== "High" && pr !== "Medium" && pr !== "Low") pr = "Medium";
+          return {
+            topic: String((w && w.topic) || "").trim(),
+            subjectIndex: Number.isFinite(+w.subjectIndex) ? Math.trunc(+w.subjectIndex) : -1,
+            chapterIndex: Number.isFinite(+w.chapterIndex) && +w.chapterIndex >= 0 ? Math.trunc(+w.chapterIndex) : 0,
+            reason: String((w && w.reason) || "").trim(),
+            priority: pr
+          };
+        }).filter(function(w) { return !!w.topic; }) : [];
+        var plan = Array.isArray(parsed.studyPlan)
+          ? parsed.studyPlan.map(function(x) { return String(x || "").trim(); }).filter(Boolean)
+          : [];
+        return {
+          headline: String(parsed.headline || "Mock analysis ready").trim(),
+          detectedScore: String(parsed.detectedScore || "").trim(),
+          weakTopics: weak,
+          studyPlan: plan
+        };
       })();
     },
     requestQuestionTranslate: function(item) {
@@ -7770,6 +7852,67 @@ html, body {
   transition: transform 0.14s ease-out;
   touch-action: pan-y;
 }
+.ms-ext-upload {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 48px; border-radius: 12px; cursor: pointer;
+  border: 1.5px dashed var(--ms-accent); background: var(--ms-sel);
+  color: var(--ms-accent); font-weight: 800; font-size: 14.5px;
+  padding: 10px 14px; box-sizing: border-box;
+}
+.ms-ext-thumbs {
+  display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 2px;
+}
+.ms-ext-thumb {
+  position: relative; flex: 0 0 auto; width: 84px; height: 84px;
+  border-radius: 12px; overflow: hidden; border: 1px solid var(--ms-border);
+  background: var(--ms-card-alt);
+}
+.ms-ext-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ms-ext-rm {
+  position: absolute; top: 3px; right: 3px; width: 26px; height: 26px;
+  border-radius: 999px; border: 0; background: rgba(17,24,39,0.78);
+  color: #FFFFFF; font-size: 13px; font-weight: 800; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.ms-ext-textarea {
+  width: 100%; min-height: 98px; border-radius: 12px; box-sizing: border-box;
+  border: 1px solid var(--ms-border); background: var(--ms-card-alt);
+  color: var(--ms-ink); font-family: inherit; font-size: 14.5px;
+  padding: 10px 12px; resize: vertical; line-height: 1.45;
+}
+.ms-ext-textarea:focus { outline: 2px solid var(--ms-accent); border-color: var(--ms-accent); }
+.ms-ext-topic {
+  border: 1px solid var(--ms-border); border-radius: 13px; padding: 12px;
+  background: var(--ms-card-alt); display: flex; flex-direction: column; gap: 8px;
+}
+.ms-ext-prio {
+  font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  text-transform: uppercase; letter-spacing: 0.03em; flex: 0 0 auto;
+}
+.ms-ext-prio.high { background: var(--ms-bad-bg); color: var(--ms-bad); }
+.ms-ext-prio.medium { background: var(--ms-sel); color: var(--ms-accent); }
+.ms-ext-prio.low { background: var(--ms-ok-bg); color: var(--ms-ok); }
+.ms-ext-err {
+  border: 1px solid var(--ms-bad); background: var(--ms-bad-bg);
+  color: var(--ms-bad); border-radius: 12px; padding: 10px 12px;
+  font-size: 13.5px; font-weight: 700; line-height: 1.4;
+}
+.ms-ext-score {
+  display: inline-flex; align-items: center; padding: 4px 10px;
+  border-radius: 999px; background: var(--ms-ok-bg); color: var(--ms-ok);
+  font-size: 12.5px; font-weight: 800; width: fit-content;
+}
+.ms-ext-step {
+  display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; line-height: 1.45;
+}
+.ms-ext-num {
+  width: 22px; height: 22px; border-radius: 999px; background: var(--ms-sel);
+  color: var(--ms-accent); font-size: 12px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-top: 1px;
+}
+.ms-ext-note {
+  font-size: 12.5px; color: var(--ms-muted); line-height: 1.4;
+}
 </style>
 
 <div id="msCleanApp"></div>
@@ -8165,7 +8308,8 @@ html, body {
     revTab: 0, // 0=mistakes, 1=saved, 2=due
     revLimit: 20,
     // Test state
-    testTab: 0, // 0=subject jaanch, 1=mock
+    testTab: 0, // 0=subject, 1=mock, 2=analyze
+    extMock: { imgs: [], text: '', loading: false, error: '', result: null },
     jaanchCount: 25,
     jaanchNeg: true,
     mockCount: 50,
@@ -8782,19 +8926,191 @@ html, body {
     `;
   }
 
+  function buildExtMockCatalog() {
+    return getCoreSubjects().slice(0, 18).map(({ s, si }) => {
+      const chs = Array.isArray(s.G)
+        ? s.G.slice(0, 8).map((g, gi) => gi + ':' + String((g && g.n) || ('Ch ' + (gi + 1))).slice(0, 28)).join(', ')
+        : '';
+      return { si, name: (s.en && s.en !== s.n) ? (s.en + ' / ' + s.n) : (s.en || s.n || ('Subject ' + si)), chapters: chs };
+    });
+  }
+  function compressMockImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read image file'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file'));
+        img.onload = () => {
+          const maxSide = 1280;
+          let w = img.width || 800;
+          let hgt = img.height || 800;
+          if (w > maxSide || hgt > maxSide) {
+            const scale = maxSide / Math.max(w, hgt);
+            w = Math.max(1, Math.round(w * scale));
+            hgt = Math.max(1, Math.round(hgt * scale));
+          }
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = hgt;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, hgt);
+          const dataUrl = cv.toDataURL('image/jpeg', 0.82);
+          const comma = dataUrl.indexOf(',');
+          resolve({
+            mime: 'image/jpeg',
+            data: comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl,
+            previewUrl: dataUrl,
+            name: file.name || 'screenshot.jpg'
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  async function handleExtMockFiles(fileList) {
+    const em = state.extMock;
+    const files = Array.from(fileList || []).filter(f => /^image\//i.test(f.type || ''));
+    if (!files.length) return;
+    const room = Math.max(0, 4 - em.imgs.length);
+    if (!room) { showToast('Maximum 4 screenshots allowed'); return; }
+    em.error = '';
+    for (const f of files.slice(0, room)) {
+      try {
+        const item = await compressMockImageFile(f);
+        em.imgs.push(item);
+      } catch (err) {
+        em.error = (err && err.message) ? err.message : 'Failed to load screenshot';
+      }
+    }
+    render();
+  }
+  async function runExternalMockAnalysis() {
+    const em = state.extMock;
+    if (em.loading) return;
+    const pasted = String(em.text || '').trim();
+    if (!em.imgs.length && !pasted) {
+      em.error = 'Upload at least 1 screenshot or paste your score / wrong questions.';
+      render();
+      return;
+    }
+    if (!window.AtelierWebAi || typeof window.AtelierWebAi.requestExternalMockAnalysis !== 'function') {
+      em.error = 'AI analyzer is still loading. Please try again in a moment.';
+      render();
+      return;
+    }
+    em.loading = true;
+    em.error = '';
+    render();
+    try {
+      const res = await window.AtelierWebAi.requestExternalMockAnalysis(
+        em.imgs.map(im => ({ mime: im.mime, data: im.data })),
+        pasted,
+        buildExtMockCatalog(),
+        lang
+      );
+      em.result = res;
+    } catch (err) {
+      const rawMsg = String((err && err.message) || err || 'AI analysis failed');
+      em.error = rawMsg;
+    } finally {
+      em.loading = false;
+      render();
+    }
+  }
+  function renderExternalMockAnalyzer() {
+    const em = state.extMock;
+    const hasInput = em.imgs.length > 0 || !!String(em.text || '').trim();
+    const res = em.result;
+    return `
+      <div class="ms-card" style="display:flex;flex-direction:column;gap:12px">
+        <div>
+          <b style="font-size:17px;display:block">Analyze Any Mock Test</b>
+          <p class="ms-sub" style="margin-top:4px">Upload up to 4 score / wrong-question screenshots (Testbook or any platform) or paste summary text. Never share passwords.</p>
+        </div>
+        <label class="ms-ext-upload" for="msExtMockFiles">
+          <span>+ Upload Screenshots (${em.imgs.length}/4)</span>
+          <input id="msExtMockFiles" type="file" accept="image/*" multiple style="display:none">
+        </label>
+        ${em.imgs.length ? `
+          <div class="ms-ext-thumbs">
+            ${em.imgs.map((im, i) => `
+              <div class="ms-ext-thumb">
+                <img src="${im.previewUrl}" alt="Mock screenshot ${i + 1}">
+                <button type="button" class="ms-ext-rm" data-act="ext-mock-rm" data-idx="${i}" aria-label="Remove screenshot ${i + 1}">✕</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+        <div>
+          <p class="ms-label" style="margin-bottom:6px">Or paste score summary / wrong questions</p>
+          <textarea id="msExtMockText" class="ms-ext-textarea" placeholder="e.g. Testbook RRB NTPC Mock 4: Score 62/100, Accuracy 74%. Wrong in: Modern History (1857 revolt), Polity (Articles 32, 51A), SI Units, MS Excel shortcuts...">${h(em.text)}</textarea>
+        </div>
+        ${em.error ? `<div class="ms-ext-err">${h(em.error)}</div>` : ''}
+        <div class="ms-wrap-row" style="gap:8px">
+          <button type="button" id="msExtMockRunBtn" class="ms-btn primary" style="flex:1;min-height:48px" data-act="ext-mock-run" ${em.loading || !hasInput ? 'disabled' : ''}>
+            ${em.loading ? 'Analyzing with AI…' : 'Analyze with AI'}
+          </button>
+          ${(hasInput || res) && !em.loading ? `<button type="button" class="ms-btn card" style="min-height:48px" data-act="ext-mock-clear">Clear</button>` : ''}
+        </div>
+        <p class="ms-ext-note">Safe &amp; private: no login or password needed. Analysis runs directly via Gemini AI and opens matching chapters right inside Mera Safar.</p>
+      </div>
+      ${res ? `
+        <div class="ms-card" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <p class="ms-label">AI Diagnosis</p>
+            <b style="font-size:17.5px;line-height:1.35">${h(res.headline)}</b>
+            ${res.detectedScore ? `<span class="ms-ext-score">${h(res.detectedScore)}</span>` : ''}
+          </div>
+          ${Array.isArray(res.weakTopics) && res.weakTopics.length ? `
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <p class="ms-label">Weak Topics to Fix First</p>
+              ${res.weakTopics.map((wt) => {
+                const subj = (wt.subjectIndex >= 0 && SUBJ_LIST[wt.subjectIndex]) ? SUBJ_LIST[wt.subjectIndex] : null;
+                const subjLabel = subj ? ((lang === 'en' && subj.en) ? subj.en : (subj.en || subj.n)) : '';
+                const pCls = wt.priority === 'High' ? 'high' : (wt.priority === 'Low' ? 'low' : 'medium');
+                return `
+                  <div class="ms-ext-topic">
+                    <div class="ms-row-between" style="align-items:flex-start;gap:8px">
+                      <b style="font-size:15.5px;line-height:1.3">${h(wt.topic)}</b>
+                      <span class="ms-ext-prio ${pCls}">${h(wt.priority)}</span>
+                    </div>
+                    ${wt.reason ? `<p class="ms-sub" style="line-height:1.4">${h(wt.reason)}</p>` : ''}
+                    ${subj ? `<button type="button" class="ms-btn soft" style="align-self:flex-start;min-height:42px;font-size:13.5px" data-act="ext-mock-open" data-si="${wt.subjectIndex}" data-gi="${wt.chapterIndex || 0}">Study ${h(subjLabel)} →</button>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+          ${Array.isArray(res.studyPlan) && res.studyPlan.length ? `
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <p class="ms-label">Next Study Plan</p>
+              ${res.studyPlan.map((step, i) => `
+                <div class="ms-ext-step">
+                  <span class="ms-ext-num">${i + 1}</span>
+                  <span>${h(step)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      ` : ''}
+    `;
+  }
   function renderTest() {
     const core = getCoreSubjects();
     const reports = getReports();
     return `
       <div>
         <h2 class="ms-h1">Test</h2>
-        <p class="ms-sub">Take a Subject Check or a full timed Mock Test with negative marking.</p>
+        <p class="ms-sub">Take a Subject Check, timed Mock Test, or analyze any external mock with AI.</p>
       </div>
       <div class="ms-tabs">
-        <button class="ms-tab ${state.testTab === 0 ? 'active' : ''}" data-act="test-tab" data-val="0">विषय जाँच</button>
-        <button class="ms-tab ${state.testTab === 1 ? 'active' : ''}" data-act="test-tab" data-val="1">मॉक टेस्ट</button>
+        <button class="ms-tab ${state.testTab === 0 ? 'active' : ''}" data-act="test-tab" data-val="0">Subject</button>
+        <button class="ms-tab ${state.testTab === 1 ? 'active' : ''}" data-act="test-tab" data-val="1">Mock Test</button>
+        <button class="ms-tab ${state.testTab === 2 ? 'active' : ''}" data-act="test-tab" data-val="2">Analyze</button>
       </div>
-      ${state.testTab === 0 ? `
+      ${state.testTab === 2 ? renderExternalMockAnalyzer() : state.testTab === 0 ? `
         <div class="ms-card">
           <p class="ms-label" style="margin-bottom:8px">सवालों की संख्या व नियम</p>
           <div class="ms-wrap-row">
@@ -9303,6 +9619,18 @@ html, body {
     if (imp) {
       imp.addEventListener('change', e => importBackupFile(e.target.files && e.target.files[0]));
     }
+    const emf = document.getElementById('msExtMockFiles');
+    if (emf) {
+      emf.addEventListener('change', e => { handleExtMockFiles(e.target.files); e.target.value = ''; });
+    }
+    const emt = document.getElementById('msExtMockText');
+    if (emt) {
+      emt.addEventListener('input', e => {
+        state.extMock.text = e.target.value;
+        const rb = document.getElementById('msExtMockRunBtn');
+        if (rb && !state.extMock.loading) rb.disabled = !(state.extMock.imgs.length > 0 || e.target.value.trim().length > 0);
+      });
+    }
   }
 
   root.addEventListener('click', e => {
@@ -9452,6 +9780,23 @@ html, body {
       openFlashcards();
     } else if (act === 'test-tab') {
       state.testTab = +btn.dataset.val; render();
+    } else if (act === 'ext-mock-rm') {
+      const idx = +btn.dataset.idx;
+      if (idx >= 0 && idx < state.extMock.imgs.length) state.extMock.imgs.splice(idx, 1);
+      render();
+    } else if (act === 'ext-mock-clear') {
+      state.extMock = { imgs: [], text: '', loading: false, error: '', result: null };
+      render();
+    } else if (act === 'ext-mock-run') {
+      runExternalMockAnalysis();
+    } else if (act === 'ext-mock-open') {
+      const si = +btn.dataset.si, gi = +btn.dataset.gi;
+      if (BYG_LIST[si] && BYG_LIST[si][gi] && BYG_LIST[si][gi].length) {
+        openChapterRead(si, gi);
+      } else if (SUBJ_LIST[si]) {
+        state.skSubj = si; state.skSearch = ''; state.tab = 1; state.view = 'main';
+        window.scrollTo(0, 0); render();
+      }
     } else if (act === 'j-cnt') {
       state.jaanchCount = +btn.dataset.val; render();
     } else if (act === 'j-neg') {

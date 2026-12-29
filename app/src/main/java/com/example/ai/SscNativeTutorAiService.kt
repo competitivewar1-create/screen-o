@@ -1,6 +1,7 @@
 package com.example.ai
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.ssc.AiChatMessage
 import com.example.data.ssc.AiChapterPack
@@ -23,6 +24,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
@@ -297,6 +299,29 @@ class SscNativeTutorAiService(
     private val aiMindMapModels by lazy { makeModels(aiMindMapSchema, 6144) }
     private val ntpcUpgradeModels by lazy { makeModels(singleNtpcMcqSchema, 2048) }
     private val auditModels by lazy { makeModels(questionAuditSchema, 4096) }
+    private val externalMockSchema = Schema.obj(
+        properties = mapOf(
+            "headline" to Schema.string(description = "Crisp 1-line diagnosis of this mock attempt"),
+            "detectedScore" to Schema.string(description = "Score / accuracy / percentile spotted in the screenshots or text, or empty string if absent"),
+            "weakTopics" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "topic" to Schema.string(description = "Specific weak subject or chapter name"),
+                        "subjectIndex" to Schema.integer(description = "Matching subjectIndex from provided catalog, or -1 if none"),
+                        "chapterIndex" to Schema.integer(description = "Matching 0-based chapterIndex if known, else 0"),
+                        "reason" to Schema.string(description = "Short actionable reason why this needs revision"),
+                        "priority" to Schema.enumeration(listOf("High", "Medium", "Low")),
+                    )
+                ),
+                description = "3 to 6 weak topics ranked by impact on score"
+            ),
+            "studyPlan" to Schema.array(
+                items = Schema.string(),
+                description = "3 to 5 crisp concrete action steps to study next"
+            ),
+        )
+    )
+    private val externalMockModels by lazy { makeModels(externalMockSchema, 4096) }
     private val fastTranslateModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
@@ -852,4 +877,123 @@ class SscNativeTutorAiService(
             auditedAt = System.currentTimeMillis(),
         )
     }
+
+    private suspend fun streamContentJson(pair: Pair<GenerativeModel, GenerativeModel>, payload: Content): JSONObject {
+        ensureFirebaseReady()
+        suspend fun run(model: GenerativeModel): String {
+            val sb = StringBuilder()
+            model.generateContentStream(payload).collect { chunk ->
+                sb.append(chunk.text.orEmpty())
+            }
+            return sb.toString()
+        }
+        val raw = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) { run(pair.first) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "External mock analysis timed out on primary; falling back to $FALLBACK_MODEL")
+            try {
+                withTimeout(FALLBACK_TIMEOUT_MS) { run(pair.second) }
+            } catch (fe: CancellationException) {
+                throw fe
+            } catch (fe: Exception) {
+                throw enrichError(fe)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransient(e)) throw enrichError(e)
+            Log.w(TAG, "External mock analysis transient failure; falling back to $FALLBACK_MODEL", e)
+            try {
+                withTimeout(FALLBACK_TIMEOUT_MS) { run(pair.second) }
+            } catch (fe: CancellationException) {
+                throw fe
+            } catch (fe: Exception) {
+                throw enrichError(fe)
+            }
+        }
+        if (raw.isBlank()) throw IllegalStateException("Gemini returned an empty analysis.")
+        return JSONObject(raw)
+    }
+
+    /**
+     * Multimodal external mock test analyzer (e.g., Testbook/Oliveboard screenshots + pasted score/wrong questions).
+     * Never requires third-party login credentials.
+     */
+    suspend fun analyzeExternalMock(
+        images: List<Bitmap>,
+        pastedText: String,
+        subjectCatalog: List<Triple<Int, String, String>>,
+        lang: String,
+    ): ExternalMockAnalysis {
+        val langGuide = when (lang) {
+            "en" -> "Write in clear simple English."
+            "bi" -> "Write in crisp bilingual-friendly simple Hinglish/Hindi with key English subject terms."
+            else -> "Write in clear simple Hindi/Hinglish."
+        }
+        val catalogText = subjectCatalog.joinToString("\n") { (idx, hi, en) ->
+            "$idx: $hi ($en)"
+        }
+        val instructions = buildString {
+            appendLine("Analyze this student's external mock test (e.g., Testbook / RRB NTPC / SSC) from the attached screenshots and/or pasted text.")
+            appendLine("1. Identify score, accuracy, negative marks, time spent, or wrong sections/questions visible.")
+            appendLine("2. Rank 3 to 6 specific weak topics (High/Medium/Low priority) that will boost marks fastest.")
+            appendLine("3. For each weak topic, pick the closest matching subjectIndex from the app's subject catalog below (or -1 if not present, like Quant/Reasoning).")
+            appendLine("4. Give 3 to 5 crisp, concrete study steps for the next 2-3 days.")
+            appendLine(langGuide)
+            appendLine()
+            appendLine("App Subject Catalog (subjectIndex: Name):")
+            appendLine(catalogText)
+            if (pastedText.isNotBlank()) {
+                appendLine()
+                appendLine("Pasted mock summary / wrong questions:")
+                appendLine(pastedText.take(6000))
+            }
+        }
+        val payload = content {
+            images.take(4).forEach { bmp -> image(bmp) }
+            text(instructions)
+        }
+        val obj = streamContentJson(externalMockModels, payload)
+        val weakArr = obj.optJSONArray("weakTopics") ?: JSONArray()
+        val validIndices = subjectCatalog.map { it.first }.toSet()
+        val weakTopics = (0 until weakArr.length()).mapNotNull { i ->
+            val w = weakArr.optJSONObject(i) ?: return@mapNotNull null
+            val topic = w.optString("topic").trim()
+            if (topic.isBlank()) return@mapNotNull null
+            val rawSi = w.optInt("subjectIndex", -1)
+            val safeSi = if (rawSi in validIndices) rawSi else -1
+            ExternalMockWeakTopic(
+                topic = topic,
+                subjectIndex = safeSi,
+                chapterIndex = w.optInt("chapterIndex", 0).coerceAtLeast(0),
+                reason = w.optString("reason").trim(),
+                priority = w.optString("priority", "Medium").trim().ifBlank { "Medium" },
+            )
+        }
+        val planArr = obj.optJSONArray("studyPlan") ?: JSONArray()
+        val studyPlan = (0 until planArr.length())
+            .mapNotNull { planArr.optString(it).trim().takeIf(String::isNotEmpty) }
+        return ExternalMockAnalysis(
+            headline = obj.optString("headline").trim().ifBlank { "Mock analysis complete" },
+            detectedScore = obj.optString("detectedScore").trim(),
+            weakTopics = weakTopics,
+            studyPlan = studyPlan,
+        )
+    }
 }
+
+data class ExternalMockWeakTopic(
+    val topic: String,
+    val subjectIndex: Int,
+    val chapterIndex: Int,
+    val reason: String,
+    val priority: String,
+)
+
+data class ExternalMockAnalysis(
+    val headline: String,
+    val detectedScore: String,
+    val weakTopics: List<ExternalMockWeakTopic>,
+    val studyPlan: List<String>,
+)

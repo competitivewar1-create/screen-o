@@ -429,6 +429,7 @@ fun SafarHostScreen(
                                         viewModel.startSubjectJaanchTest(listOf(si), count = count, hasNeg = hasNeg)
                                     },
                                     onOpenReport = { reportId -> viewModel.openDiagReport(reportId) },
+                                    onOpenChapterRead = { si, gi -> openChapterRead(si, gi) },
                                 )
                             }
                         }
