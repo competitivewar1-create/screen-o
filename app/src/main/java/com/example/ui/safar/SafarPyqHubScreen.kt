@@ -96,6 +96,7 @@ fun SafarPyqHubScreen(
     val zoom = LocalSafarZoom.current
     var selectedExam by remember { mutableStateOf(PyqExamFilter.ALL) }
     var selectedYear by remember { mutableStateOf("ALL") }
+    var statusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
     var selectedSubjectIdx by remember { mutableStateOf<Int?>(null) }
     var readingSubject by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
     var visibleReadCount by remember(readingSubject) { mutableIntStateOf(15) }
@@ -130,14 +131,17 @@ fun SafarPyqHubScreen(
 
     val effectiveYear = if (selectedYear != "ALL" && selectedYear !in availableYears) "ALL" else selectedYear
 
-    val subjectCards = remember(pyqSubjects, bank, progress.attempts, selectedExam, effectiveYear) {
+    val subjectCards = remember(
+        pyqSubjects, bank, progress.attempts, progress.bookmarks, progress.known,
+        selectedExam, effectiveYear, statusFilter,
+    ) {
         val token = selectedExam.tagToken
         pyqSubjects.mapNotNull { subj ->
             val subjQs = bank.bySubject.getOrNull(subj.index).orEmpty()
             val filtered = subjQs.filter { q ->
                 val examOk = token == null || q.topicTag.contains(token, ignoreCase = true)
                 val yearOk = effectiveYear == "ALL" || extractQuestionYear(q, subj.name) == effectiveYear
-                examOk && yearOk
+                examOk && yearOk && matchesStatusFilter(q, statusFilter, progress)
             }
             if (filtered.isEmpty()) return@mapNotNull null
             val byChap = filtered.groupBy { it.chapterIndex }
@@ -495,6 +499,12 @@ fun SafarPyqHubScreen(
                                 }
                             }
                         }
+                        SafarStatusFilterBar(
+                            selected = statusFilter,
+                            onSelect = { statusFilter = it },
+                            label = "Status",
+                            tagPrefix = "pyq_ch_status",
+                        )
                         SafarQuizCountBar(
                             selectedCount = quizCount,
                             onSelectCount = onUpdateQuizCount,
@@ -862,6 +872,15 @@ fun SafarPyqHubScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "pyq_status_filter_bar") {
+                SafarStatusFilterBar(
+                    selected = statusFilter,
+                    onSelect = { statusFilter = it },
+                    label = "3. Status Filter",
+                    tagPrefix = "pyq_status",
+                )
             }
 
             item(key = "pyq_quiz_count_bar") {

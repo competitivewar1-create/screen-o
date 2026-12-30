@@ -439,10 +439,11 @@ fun SafarHostScreen(
                                     diagSetup = state.diagSetup,
                                     pastReports = state.progress.diagReports,
                                     lang = state.lang,
+                                    progress = state.progress,
                                     onUpdateDiagSetup = viewModel::updateDiagSetup,
                                     onStartMockTest = viewModel::startDiag100Test,
-                                    onStartSubjectJaanch = { si, count, hasNeg ->
-                                        viewModel.startSubjectJaanchTest(listOf(si), count = count, hasNeg = hasNeg)
+                                    onStartSubjectJaanch = { si, count, hasNeg, statusFilter ->
+                                        viewModel.startSubjectJaanchTest(listOf(si), count = count, hasNeg = hasNeg, statusFilter = statusFilter)
                                     },
                                     onOpenReport = { reportId -> viewModel.openDiagReport(reportId) },
                                     onOpenChapterRead = { si, gi -> openChapterRead(si, gi) },
@@ -565,6 +566,8 @@ fun SafarHostScreen(
                                         "${item.id}:deep" in state.aiExplainLoadingIds
                                     ),
                                 aiError = item?.let { state.aiExplainErrors[it.id] },
+                                themeIcon = themeMode.icon,
+                                onCycleTheme = ::cycleTheme,
                                 onBackToMap = { popRoute() },
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onToggleLang = viewModel::toggleLanguage,

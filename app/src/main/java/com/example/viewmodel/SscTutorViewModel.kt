@@ -1890,10 +1890,28 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         navigateTo(SscSubScreen.DIAG_EXAM)
     }
 
-    fun startSubjectJaanchTest(subjectIndices: List<Int>, count: Int = 25, hasNeg: Boolean = true): Boolean {
+    fun startSubjectJaanchTest(
+        subjectIndices: List<Int>,
+        count: Int = 25,
+        hasNeg: Boolean = true,
+        statusFilter: String = "all",
+    ): Boolean {
         val bank = _uiState.value.bank ?: return false
         val snap = _uiState.value.progress
-        val pool = subjectIndices.flatMap { si -> bank.bySubject.getOrNull(si).orEmpty() }.distinctBy { it.id }
+        val rawPool = subjectIndices.flatMap { si -> bank.bySubject.getOrNull(si).orEmpty() }.distinctBy { it.id }
+        val pool = when (statusFilter) {
+            "unattempted" -> rawPool.filter { it.id !in snap.attempts }
+            "wrong" -> rawPool.filter { q ->
+                val st = snap.attempts[q.id]
+                st != null && st.wrong > 0 && st.lastOk == 0
+            }
+            "saved" -> rawPool.filter { it.id in snap.bookmarks }
+            "mastered" -> rawPool.filter { q ->
+                val st = snap.attempts[q.id]
+                q.id in snap.known || (st != null && st.correct > 0 && st.lastOk == 1)
+            }
+            else -> rawPool
+        }
         if (pool.isEmpty()) return false
         val picked = pickNtpc2026Pool(pool, snap, count.coerceIn(1, pool.size))
         val perQ = 1.0

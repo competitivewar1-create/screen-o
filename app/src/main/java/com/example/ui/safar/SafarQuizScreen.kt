@@ -36,8 +36,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -92,6 +94,7 @@ fun SafarQuizScreen(
     isAuditing: Boolean = false,
     auditError: String? = null,
     wrongReason: String = "",
+    themeIcon: String = "☀️",
     onSetWrongReason: (String, String) -> Unit = { _, _ -> },
     onCycleTheme: () -> Unit = {},
     onSaveAndExit: () -> Unit = {},
@@ -146,6 +149,36 @@ fun SafarQuizScreen(
 
     val progressFrac = ((session.currentIndex + if (session.answered) 1 else 0).toFloat() / session.items.size.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
+
+    // Live elapsed timer for Estimated Completion Time (ETA)
+    var elapsedSec by remember(session.title, session.items.size) { mutableIntStateOf(0) }
+    LaunchedEffect(session.title, session.items.size, session.isFinished) {
+        if (session.isFinished) return@LaunchedEffect
+        while (true) {
+            delay(1000L)
+            elapsedSec += 1
+        }
+    }
+    val completedRaw = (session.correctCount + session.wrongCount + session.skippedCount)
+    val completedCount = maxOf(completedRaw, session.currentIndex + if (session.answered) 1 else 0)
+        .coerceAtMost(session.items.size)
+    val remainingQs = (session.items.size - completedCount).coerceAtLeast(0)
+    val avgSecPerQ = if (completedCount > 0 && elapsedSec > 0) {
+        (elapsedSec.toFloat() / completedCount.toFloat()).coerceIn(5f, 180f)
+    } else 30f
+    val etaSec = (remainingQs * avgSecPerQ).roundToInt()
+    val etaLabel = when {
+        remainingQs == 0 -> "Done!"
+        etaSec < 60 -> "~${etaSec}s left"
+        etaSec < 3600 -> {
+            val m = etaSec / 60
+            val sec = etaSec % 60
+            if (m >= 5 || sec == 0) "~${m}m left" else "~${m}m ${sec}s left"
+        }
+        else -> "~${etaSec / 3600}h ${(etaSec % 3600) / 60}m left"
+    }
+    val elapsedLabel = "%d:%02d".format(elapsedSec / 60, elapsedSec % 60)
+    val paceLabel = if (completedCount > 0) " · ~${avgSecPerQ.roundToInt()}s/Q" else " · est. 30s/Q"
 
     Column(
         modifier = Modifier
@@ -210,7 +243,7 @@ fun SafarQuizScreen(
                 )
             }
 
-            // Smooth single-accent progress bar
+            // Smooth single-accent progress bar + Estimated Completion Timer
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -228,7 +261,30 @@ fun SafarQuizScreen(
                 )
             }
 
-            // Compact font size + swipe + live AI bilingual status row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("safar_quiz_eta_row"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "⏱ $etaLabel · $elapsedLabel$paceLabel",
+                    color = SafarColors.Accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Swipe ← / →",
+                    color = SafarColors.Muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            // Compact font size + theme + live AI bilingual status row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -256,38 +312,40 @@ fun SafarQuizScreen(
                     )
                 }
 
-                when {
-                    lang != "hi" && isTranslating -> {
-                        Text(
-                            text = "AI bilingual…",
-                            color = SafarColors.Accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when {
+                        lang != "hi" && isTranslating -> {
+                            Text(
+                                text = "AI bilingual…",
+                                color = SafarColors.Accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        lang != "hi" && !hasPairedTranslation && translationError != null -> {
+                            SafarToolPill(
+                                label = "Retry AI",
+                                onClick = { onTranslateAi(item.id) },
+                                tag = "safar_quiz_ai_retry_btn",
+                            )
+                        }
+                        lang != "hi" && !hasPairedTranslation -> {
+                            SafarToolPill(
+                                label = "Make Bilingual",
+                                highlight = true,
+                                onClick = { onTranslateAi(item.id) },
+                                tag = "safar_quiz_ai_translate_btn",
+                            )
+                        }
                     }
-                    lang != "hi" && !hasPairedTranslation && translationError != null -> {
-                        SafarToolPill(
-                            label = "Retry AI",
-                            onClick = { onTranslateAi(item.id) },
-                            tag = "safar_quiz_ai_retry_btn",
-                        )
-                    }
-                    lang != "hi" && !hasPairedTranslation -> {
-                        SafarToolPill(
-                            label = "Make Bilingual",
-                            highlight = true,
-                            onClick = { onTranslateAi(item.id) },
-                            tag = "safar_quiz_ai_translate_btn",
-                        )
-                    }
-                    else -> {
-                        Text(
-                            text = "Swipe ← / →",
-                            color = SafarColors.Muted,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    SafarToolPill(
+                        label = themeIcon,
+                        onClick = onCycleTheme,
+                        tag = "safar_quiz_theme_btn",
+                    )
                 }
             }
         }

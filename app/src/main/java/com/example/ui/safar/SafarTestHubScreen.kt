@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ssc.Diag100Report
 import com.example.data.ssc.Diag100SetupConfig
+import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestionBank
 import com.example.data.ssc.SscSubject
 import java.text.SimpleDateFormat
@@ -61,9 +62,10 @@ fun SafarTestHubScreen(
     diagSetup: Diag100SetupConfig,
     pastReports: List<Diag100Report>,
     lang: String,
+    progress: SscProgressSnapshot = SscProgressSnapshot(),
     onUpdateDiagSetup: (Diag100SetupConfig) -> Unit,
     onStartMockTest: () -> Unit,
-    onStartSubjectJaanch: (subjectIndex: Int, count: Int, hasNeg: Boolean) -> Unit,
+    onStartSubjectJaanch: (subjectIndex: Int, count: Int, hasNeg: Boolean, statusFilter: String) -> Unit,
     onOpenReport: (String) -> Unit,
     onOpenChapterRead: (subjectIndex: Int, chapterIndex: Int) -> Unit = { _, _ -> },
 ) {
@@ -71,10 +73,19 @@ fun SafarTestHubScreen(
     var activeTab by remember { mutableIntStateOf(0) } // 0=Subject, 1=Mock, 2=Analyze
     var jaanchCount by remember { mutableIntStateOf(25) }
     var jaanchNeg by remember { mutableStateOf(true) }
+    var jaanchStatus by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
     val df = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
 
     val coreSubjects = remember(bank) {
         bank.subjects.filter { !it.isPyqVault && it.questionCount >= 10 }
+    }
+    val filteredSubjects = remember(coreSubjects, bank, jaanchStatus, progress.attempts, progress.bookmarks, progress.known) {
+        coreSubjects.mapNotNull { subj ->
+            val avail = bank.bySubject.getOrNull(subj.index).orEmpty()
+                .count { matchesStatusFilter(it, jaanchStatus, progress) }
+            if (avail == 0) return@mapNotNull null
+            subj to avail
+        }
     }
 
     LazyColumn(
@@ -169,6 +180,12 @@ fun SafarTestHubScreen(
                                 tag = "jaanch_neg_toggle",
                             )
                         }
+                        SafarStatusFilterBar(
+                            selected = jaanchStatus,
+                            onSelect = { jaanchStatus = it },
+                            label = "Question Status",
+                            tagPrefix = "jaanch_status",
+                        )
                         SafarQuizCountBar(
                             selectedCount = jaanchCount,
                             onSelectCount = { jaanchCount = it },
@@ -181,15 +198,33 @@ fun SafarTestHubScreen(
                 }
             }
 
-            itemsIndexed(coreSubjects, key = { _, s -> "sj_${s.index}" }) { _, subj ->
-                val targetCnt = if (jaanchCount <= 0) subj.questionCount else jaanchCount.coerceAtMost(subj.questionCount)
-                SubjectTestCard(
-                    subj = subj,
-                    lang = lang,
-                    questionCount = targetCnt,
-                    hasNeg = jaanchNeg,
-                    onStart = { onStartSubjectJaanch(subj.index, targetCnt, jaanchNeg) },
-                )
+            if (filteredSubjects.isEmpty()) {
+                item(key = "jaanch_empty_status") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp),
+                    ) {
+                        Text(
+                            text = "No questions match '${jaanchStatus.label}' filter yet.",
+                            color = SafarColors.Muted,
+                            fontSize = (14.5f * zoom).sp,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(filteredSubjects, key = { _, pair -> "sj_${pair.first.index}" }) { _, (subj, avail) ->
+                    val targetCnt = if (jaanchCount <= 0) avail else jaanchCount.coerceAtMost(avail)
+                    SubjectTestCard(
+                        subj = subj,
+                        lang = lang,
+                        questionCount = targetCnt,
+                        hasNeg = jaanchNeg,
+                        onStart = { onStartSubjectJaanch(subj.index, targetCnt, jaanchNeg, jaanchStatus.key) },
+                    )
+                }
             }
         } else if (activeTab == 1) {
             // Mock Test with negative marking
