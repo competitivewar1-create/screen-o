@@ -2241,6 +2241,58 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         requestAiExplain(toQuizItem(rawQ), depth, forceRefresh)
     }
 
+    private var explainBatchJob: Job? = null
+
+    fun explainVisibleBatch(qids: List<String>, maxCount: Int = 3) {
+        val bank = _uiState.value.bank ?: return
+        val targets = qids.distinct()
+            .filter { id ->
+                _uiState.value.progress.aiExplainCache[id]?.containsKey("simple") != true &&
+                    "${id}:simple" !in _uiState.value.aiExplainLoadingIds
+            }
+            .take(maxCount)
+        if (targets.isEmpty() || explainBatchJob?.isActive == true) return
+        explainBatchJob = viewModelScope.launch {
+            for (qid in targets) {
+                val rawQ = bank.byId[qid] ?: continue
+                if (_uiState.value.progress.aiExplainCache[qid]?.containsKey("simple") == true) continue
+                val loadingKey = "$qid:simple"
+                _uiState.update {
+                    it.copy(
+                        aiExplainLoadingIds = it.aiExplainLoadingIds + loadingKey,
+                        aiExplainErrors = it.aiExplainErrors - qid,
+                    )
+                }
+                try {
+                    val card = aiService.explainQuestion(
+                        promptText = rawQ.prompt,
+                        options = rawQ.options,
+                        correctAnswer = rawQ.correctAnswer,
+                        existingNote = listOf(rawQ.explanation, rawQ.detail).filter(String::isNotBlank).joinToString(" "),
+                        sectionLabel = rawQ.sectionLabel,
+                        depth = "simple",
+                        lang = if (_uiState.value.lang == "en") "en" else "hi",
+                    )
+                    val snap = progressStore.saveAiExplainCard(qid, card)
+                    updateSnapshot(snap)
+                    _uiState.update { it.copy(aiExplainLoadingIds = it.aiExplainLoadingIds - loadingKey) }
+                } catch (e: CancellationException) {
+                    _uiState.update { it.copy(aiExplainLoadingIds = it.aiExplainLoadingIds - loadingKey) }
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            aiExplainLoadingIds = it.aiExplainLoadingIds - loadingKey,
+                            aiExplainErrors = it.aiExplainErrors + (qid to (e.localizedMessage ?: "AI Explain error")),
+                        )
+                    }
+                    // Stop batch early if network/auth/rate-limit error hits
+                    break
+                }
+            }
+        }
+    }
+
     // ---- Complete AI GK Tutor ----
 
     private fun buildTelemetrySummary(): String {

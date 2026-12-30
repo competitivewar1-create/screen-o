@@ -2,6 +2,7 @@ package com.example.ui.safar
 
 import android.app.Activity
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -135,6 +136,13 @@ fun SafarQuizScreen(
     val activePrompt = displayPrompt?.takeIf(String::isNotBlank) ?: item.prompt
     val activeOptions = if (displayOptions != null && displayOptions.size == item.options.size) displayOptions else item.options
     val activeExplanation = displayExplanation?.takeIf(String::isNotBlank) ?: item.explanation
+
+    // Automatically generate Hindi "why" + related facts for stub explanations once answered
+    LaunchedEffect(item.id, session.answered) {
+        if (session.answered && aiCard == null && !isAiLoading && aiError == null && isStubExplanation(item.explanation)) {
+            onAskAi(item, "simple", false)
+        }
+    }
 
     val progressFrac = ((session.currentIndex + if (session.answered) 1 else 0).toFloat() / session.items.size.coerceAtLeast(1).toFloat())
         .coerceIn(0f, 1f)
@@ -389,7 +397,7 @@ fun SafarQuizScreen(
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
-                        if (activeExplanation.isNotBlank()) {
+                        if (activeExplanation.isNotBlank() && !isStubExplanation(activeExplanation)) {
                             Text(
                                 text = activeExplanation,
                                 color = SafarColors.Ink,
@@ -397,7 +405,7 @@ fun SafarQuizScreen(
                                 lineHeight = (22.5f * zoom).sp,
                             )
                         }
-                        if (!secondaryExplanation.isNullOrBlank()) {
+                        if (!secondaryExplanation.isNullOrBlank() && !isStubExplanation(secondaryExplanation)) {
                             Text(
                                 text = secondaryExplanation,
                                 color = SafarColors.Muted,
@@ -405,6 +413,14 @@ fun SafarQuizScreen(
                                 lineHeight = (20f * zoom).sp,
                             )
                         }
+                        SafarAiExplainCardView(
+                            aiCard = aiCard,
+                            isLoading = isAiLoading,
+                            error = aiError,
+                            onRequestExplain = { onAskAi(item, "simple", true) },
+                            onRequestDeep = { onAskAi(item, "deep", false) },
+                            tagPrefix = "quiz_ai_exp",
+                        )
                     }
                 }
 

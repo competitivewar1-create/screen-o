@@ -407,6 +407,10 @@ fun SafarHostScreen(
                                     },
                                     onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
                                     isBatchTranslating = state.isBatchTranslating,
+                                    onExplainBatch = { qids -> viewModel.explainVisibleBatch(qids, maxCount = 3) },
+                                    onExplainOne = { rawQ -> viewModel.requestAiExplainForBankQuestion(rawQ, depth = "simple", forceRefresh = true) },
+                                    explainingIds = state.aiExplainLoadingIds,
+                                    explainErrors = state.aiExplainErrors,
                                 )
                             }
 
@@ -549,10 +553,23 @@ fun SafarHostScreen(
                                 hasPairedTranslation = hasPaired,
                                 isTranslating = item != null && item.id in state.translatingIds,
                                 translationError = item?.let { state.translationErrors[it.id] },
+                                activeDepth = item?.let { state.aiExplainActiveDepth[it.id] } ?: "simple",
+                                aiCard = item?.let { qItem ->
+                                    val d = state.aiExplainActiveDepth[qItem.id] ?: "simple"
+                                    state.progress.aiExplainCache[qItem.id]?.get(d)
+                                        ?: state.progress.aiExplainCache[qItem.id]?.get("deep")
+                                        ?: state.progress.aiExplainCache[qItem.id]?.get("simple")
+                                },
+                                isAiLoading = item != null && (
+                                    "${item.id}:simple" in state.aiExplainLoadingIds ||
+                                        "${item.id}:deep" in state.aiExplainLoadingIds
+                                    ),
+                                aiError = item?.let { state.aiExplainErrors[it.id] },
                                 onBackToMap = { popRoute() },
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onToggleLang = viewModel::toggleLanguage,
                                 onTranslateAi = { qid -> viewModel.translateQuestionById(qid, silent = false) },
+                                onAskAi = { qItem, depth, force -> viewModel.requestAiExplain(qItem, depth, force) },
                                 onSelectOption = { origIdx ->
                                     if (!aq.answered) viewModel.answerQuizOption(origIdx)
                                 },
@@ -690,6 +707,10 @@ fun SafarHostScreen(
                             },
                             onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
                             isBatchTranslating = state.isBatchTranslating,
+                            onExplainBatch = { qids -> viewModel.explainVisibleBatch(qids, maxCount = 3) },
+                            onExplainOne = { rawQ -> viewModel.requestAiExplainForBankQuestion(rawQ, depth = "simple", forceRefresh = true) },
+                            explainingIds = state.aiExplainLoadingIds,
+                            explainErrors = state.aiExplainErrors,
                         )
                     }
 

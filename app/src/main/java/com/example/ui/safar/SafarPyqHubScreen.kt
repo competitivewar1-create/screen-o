@@ -88,6 +88,10 @@ fun SafarPyqHubScreen(
     onPracticeQuestions: (title: String, questions: List<SscQuestion>) -> Unit,
     onTranslateBatch: (List<String>) -> Unit = {},
     isBatchTranslating: Boolean = false,
+    onExplainBatch: (List<String>) -> Unit = {},
+    onExplainOne: (SscQuestion) -> Unit = {},
+    explainingIds: Set<String> = emptySet(),
+    explainErrors: Map<String, String> = emptyMap(),
 ) {
     val zoom = LocalSafarZoom.current
     var selectedExam by remember { mutableStateOf(PyqExamFilter.ALL) }
@@ -187,10 +191,24 @@ fun SafarPyqHubScreen(
                 else slice.map { it.id }.filter { id -> englishLookup(id)?.prompt.isNullOrBlank() }
             }
 
+            val missingExplainIds = remember(slice, progress.aiExplainCache) {
+                slice.filter { q ->
+                    progress.aiExplainCache[q.id]?.get("simple") == null && isStubExplanation(q.explanation)
+                }.map { it.id }
+            }
+            val explainedCount = slice.size - missingExplainIds.size
+
             // Automatically make visible PYQ questions bilingual with Gemini AI
             LaunchedEffect(readTitle, visibleReadCount, lang) {
                 if (lang != "hi" && missingEnglishIds.isNotEmpty() && !isBatchTranslating) {
                     onTranslateBatch(missingEnglishIds.take(5))
+                }
+            }
+
+            // Automatically generate Hindi "why" + related facts for first visible stub PYQs
+            LaunchedEffect(readTitle, visibleReadCount) {
+                if (missingExplainIds.isNotEmpty()) {
+                    onExplainBatch(missingExplainIds.take(3))
                 }
             }
 
@@ -218,27 +236,40 @@ fun SafarPyqHubScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (lang != "hi" && missingEnglishIds.isNotEmpty()) {
-                    item(key = "pyq_translate_batch") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${readQs.size} PYQs",
-                                color = SafarColors.Muted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            SafarToolPill(
-                                label = if (isBatchTranslating) "AI Bilingual…" else "Translate (AI)",
-                                highlight = false,
-                                tag = "pyq_read_translate_btn",
-                                onClick = {
-                                    if (!isBatchTranslating) onTranslateBatch(missingEnglishIds.take(5))
-                                },
-                            )
+                item(key = "pyq_ai_tools_bar") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "व्याख्या: $explainedCount/${slice.size} ready",
+                            color = SafarColors.Muted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (missingExplainIds.isNotEmpty()) {
+                                val anyBusy = explainingIds.any { it.endsWith(":simple") }
+                                SafarToolPill(
+                                    label = if (anyBusy) "AI व्याख्या…" else "हिंदी व्याख्या (+${missingExplainIds.size.coerceAtMost(5)})",
+                                    highlight = true,
+                                    tag = "pyq_read_explain_batch_btn",
+                                    onClick = {
+                                        if (!anyBusy) onExplainBatch(missingExplainIds.take(5))
+                                    },
+                                )
+                            }
+                            if (lang != "hi" && missingEnglishIds.isNotEmpty()) {
+                                SafarToolPill(
+                                    label = if (isBatchTranslating) "AI EN…" else "EN (AI)",
+                                    highlight = false,
+                                    tag = "pyq_read_translate_btn",
+                                    onClick = {
+                                        if (!isBatchTranslating) onTranslateBatch(missingEnglishIds.take(5))
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -326,7 +357,7 @@ fun SafarPyqHubScreen(
                                 lineHeight = (22f * zoom).sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            if (eText.isNotBlank()) {
+                            if (eText.isNotBlank() && !isStubExplanation(eText)) {
                                 Text(
                                     text = eText,
                                     color = SafarColors.Ink.copy(alpha = 0.88f),
@@ -334,12 +365,29 @@ fun SafarPyqHubScreen(
                                     lineHeight = (21.5f * zoom).sp,
                                 )
                             }
-                            if (!secE.isNullOrBlank()) {
+                            if (!secE.isNullOrBlank() && !isStubExplanation(secE)) {
                                 Text(
                                     text = secE,
                                     color = SafarColors.Muted,
                                     fontSize = (13.2f * zoom).sp,
                                     lineHeight = (19f * zoom).sp,
+                                )
+                            }
+                            val aiCard = progress.aiExplainCache[q.id]?.get("deep")
+                                ?: progress.aiExplainCache[q.id]?.get("simple")
+                            val isExpLoading = "${q.id}:simple" in explainingIds || "${q.id}:deep" in explainingIds
+                            SafarAiExplainCardView(
+                                aiCard = aiCard,
+                                isLoading = isExpLoading,
+                                error = explainErrors[q.id],
+                                onRequestExplain = { onExplainOne(q) },
+                                tagPrefix = "pyq_exp_${q.id}",
+                            )
+                            if (q.detail.isNotBlank()) {
+                                Text(
+                                    text = q.detail,
+                                    color = SafarColors.Muted,
+                                    fontSize = 11.8.sp,
                                 )
                             }
                         }

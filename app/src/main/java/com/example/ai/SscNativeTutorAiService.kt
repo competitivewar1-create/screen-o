@@ -413,14 +413,13 @@ class SscNativeTutorAiService(
         lang: String, // "hi" | "en"
     ): AiExplainCard {
         val depthNote = if (depth == "deep") {
-            "Give a DEEP, high-yield RRB NTPC 2026 CBT-1/CBT-2 breakdown: compare every option, reveal how NTPC frames Statement I/II or Assertion–Reason traps on this fact, give a sharp Hindi/Hinglish memory trick, and list 4 related exam facts."
+            "Give a DEEP, high-yield SSC/RRB NTPC breakdown: clearly explain WHY the correct answer is right, compare every option, reveal how exams frame traps on this fact, give a sharp Hindi memory trick, and list 4-5 crisp related exam facts in bonusFacts."
         } else {
-            "Give a crisp, fast-to-read SIMPLE explanation ideal for quick revision between quiz questions."
+            "Give a crisp, exam-ready explanation with: (1) correctReason clearly explaining WHY this answer is right in 2-3 simple sentences, (2) 3-4 high-yield related exam facts in bonusFacts, and (3) a short memoryTrick if useful."
         }
         val langNote = when (lang) {
             "en" -> "Write primarily in clear simple English."
-            "bi" -> "Write in crisp bilingual Hindi + English (clear Hindi explanation with important technical/exam terms in English)."
-            else -> "Write in clear simple Hindi/Hinglish."
+            else -> "Write ALL fields (oneLiner, correctReason, bonusFacts, memoryTrick, examTrap, optionsBreakdown.why) in clear, simple HINDI (Devanagari script), keeping important English technical terms/acronyms/years in brackets where helpful."
         }
         val req = buildString {
             appendLine(depthNote)
