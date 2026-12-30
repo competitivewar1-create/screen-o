@@ -66,6 +66,8 @@ fun SafarRevisionScreen(
     bookmarkedIds: Set<String>,
     lang: String,
     initialTab: Int = 0,
+    quizCount: Int = 25,
+    onUpdateQuizCount: (Int) -> Unit = {},
     onPracticeList: (title: String, questions: List<SscQuestion>) -> Unit,
     onOpenFlashcards: () -> Unit,
     onToggleBookmark: (String) -> Unit,
@@ -157,6 +159,13 @@ fun SafarRevisionScreen(
             }
 
             if (activeList.isNotEmpty()) {
+                val targetCnt = formatQuizCountLabel(activeList.size, quizCount)
+                SafarQuizCountBar(
+                    selectedCount = quizCount,
+                    onSelectCount = onUpdateQuizCount,
+                    label = "Practice Questions",
+                    tagPrefix = "rev_qcnt",
+                )
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = SafarColors.Accent,
@@ -168,19 +177,16 @@ fun SafarRevisionScreen(
                         .testTag("rev_practice_btn"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Practice",
-                            tint = SafarColors.AccentInk,
-                        )
                         Text(
-                            text = "अभ्यास शुरू करें (${activeList.size.coerceAtMost(25)} Qs)",
+                            text = "Practice $targetCnt of ${activeList.size} Qs →",
                             color = SafarColors.AccentInk,
-                            fontSize = (16f * zoom).sp,
+                            fontSize = (15f * zoom).sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }

@@ -151,24 +151,17 @@ fun SafarTestHubScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "Pick a subject for a quick check",
-                            color = SafarColors.Ink,
-                            fontSize = (16f * zoom).sp,
-                            fontWeight = FontWeight.Bold,
-                        )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            listOf(20, 25, 40).forEach { cnt ->
-                                SafarToolPill(
-                                    label = "$cnt Qs",
-                                    highlight = jaanchCount == cnt,
-                                    onClick = { jaanchCount = cnt },
-                                    tag = "jaanch_cnt_$cnt",
-                                )
-                            }
+                            Text(
+                                text = "Pick a subject for a quick check",
+                                color = SafarColors.Ink,
+                                fontSize = (16f * zoom).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                             SafarToolPill(
                                 label = if (jaanchNeg) "-1/3 ON" else "-1/3 OFF",
                                 highlight = jaanchNeg,
@@ -176,17 +169,26 @@ fun SafarTestHubScreen(
                                 tag = "jaanch_neg_toggle",
                             )
                         }
+                        SafarQuizCountBar(
+                            selectedCount = jaanchCount,
+                            onSelectCount = { jaanchCount = it },
+                            presets = listOf(15, 25, 50, 100),
+                            allowAll = true,
+                            label = "Questions per Subject Check",
+                            tagPrefix = "jaanch_cnt",
+                        )
                     }
                 }
             }
 
             itemsIndexed(coreSubjects, key = { _, s -> "sj_${s.index}" }) { _, subj ->
+                val targetCnt = if (jaanchCount <= 0) subj.questionCount else jaanchCount.coerceAtMost(subj.questionCount)
                 SubjectTestCard(
                     subj = subj,
                     lang = lang,
-                    questionCount = jaanchCount.coerceAtMost(subj.questionCount),
+                    questionCount = targetCnt,
                     hasNeg = jaanchNeg,
-                    onStart = { onStartSubjectJaanch(subj.index, jaanchCount.coerceAtMost(subj.questionCount), jaanchNeg) },
+                    onStart = { onStartSubjectJaanch(subj.index, targetCnt, jaanchNeg) },
                 )
             }
         } else if (activeTab == 1) {
@@ -222,13 +224,14 @@ fun SafarTestHubScreen(
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Questions", color = SafarColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SafarToolPill("50 Qs (45 min)", highlight = diagSetup.count == 50, onClick = { onUpdateDiagSetup(diagSetup.copy(count = 50)) })
-                                SafarToolPill("100 Qs (90 min)", highlight = diagSetup.count == 100, onClick = { onUpdateDiagSetup(diagSetup.copy(count = 100)) })
-                            }
-                        }
+                        SafarQuizCountBar(
+                            selectedCount = diagSetup.count,
+                            onSelectCount = { onUpdateDiagSetup(diagSetup.copy(count = it.coerceAtLeast(10))) },
+                            presets = listOf(25, 50, 100, 150),
+                            allowAll = false,
+                            label = "Mock Questions",
+                            tagPrefix = "mock_cnt",
+                        )
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Subjects", color = SafarColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)

@@ -108,11 +108,18 @@ fun SafarHostScreen(
         mutableStateOf(cleanInitial)
     }
     var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.08f).coerceIn(0.85f, 1.55f)) }
+    var quizCount by remember { mutableIntStateOf(uiPrefs.getInt("quiz_count", 25).coerceIn(0, 2000)) }
 
     fun updateZoom(next: Float) {
         val clamped = next.coerceIn(0.85f, 1.55f)
         zoom = clamped
         uiPrefs.edit().putFloat("zoom", clamped).apply()
+    }
+
+    fun updateQuizCount(next: Int) {
+        val clamped = if (next <= 0) 0 else next.coerceIn(1, 2000)
+        quizCount = clamped
+        uiPrefs.edit().putInt("quiz_count", clamped).apply()
     }
 
     var activeTab by remember { mutableStateOf(SafarMainTab.HOME) }
@@ -181,15 +188,16 @@ fun SafarHostScreen(
     fun launchQuizDirectly(
         title: String,
         questions: List<SscQuestion>,
-        maxCount: Int = 25,
+        maxCount: Int = quizCount,
         shuffle: Boolean = true,
     ) {
         val unique = questions.distinctBy { it.id }
         if (unique.isEmpty()) return
-        val pool = if (unique.size > maxCount) {
-            if (shuffle) unique.shuffled().take(maxCount) else unique.take(maxCount)
+        val ordered = if (shuffle) unique.shuffled() else unique
+        val pool = if (maxCount > 0 && ordered.size > maxCount) {
+            ordered.take(maxCount)
         } else {
-            if (shuffle) unique.shuffled() else unique
+            ordered
         }
         lastQuizReplay = title to pool
         viewModel.startFilteredQuiz(
@@ -375,10 +383,10 @@ fun SafarHostScreen(
                                     lang = state.lang,
                                     onReadChapter = { si, gi -> openChapterRead(si, gi) },
                                     onPracticeChapter = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = qs.size.coerceAtMost(30))
+                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                                     },
                                     onPracticePyqForChapter = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = qs.size.coerceAtMost(25))
+                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                                     },
                                 )
                             }
@@ -391,9 +399,11 @@ fun SafarHostScreen(
                                     lang = state.lang,
                                     englishLookup = viewModel::getPairedEntry,
                                     showBackButton = false,
+                                    quizCount = quizCount,
+                                    onUpdateQuizCount = ::updateQuizCount,
                                     onToggleBookmark = viewModel::toggleBookmark,
                                     onPracticeQuestions = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = 25)
+                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                                     },
                                     onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
                                     isBatchTranslating = state.isBatchTranslating,
@@ -409,8 +419,10 @@ fun SafarHostScreen(
                                     bookmarkedIds = state.progress.bookmarks,
                                     lang = state.lang,
                                     initialTab = revisionInitialTab,
+                                    quizCount = quizCount,
+                                    onUpdateQuizCount = ::updateQuizCount,
                                     onPracticeList = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = 25)
+                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                                     },
                                     onOpenFlashcards = { pushRoute(SafarRoute.FLASHCARDS) },
                                     onToggleBookmark = viewModel::toggleBookmark,
@@ -638,7 +650,7 @@ fun SafarHostScreen(
                             onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
                             isBatchTranslating = state.isBatchTranslating,
                             onPracticeChapter = { title, qs ->
-                                launchQuizDirectly(title = title, questions = qs, maxCount = qs.size.coerceAtMost(30))
+                                launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                             },
                             onToggleBookmark = viewModel::toggleBookmark,
                             onBack = {
@@ -669,10 +681,12 @@ fun SafarHostScreen(
                             lang = state.lang,
                             englishLookup = viewModel::getPairedEntry,
                             showBackButton = true,
+                            quizCount = quizCount,
+                            onUpdateQuizCount = ::updateQuizCount,
                             onBack = { popRoute() },
                             onToggleBookmark = viewModel::toggleBookmark,
                             onPracticeQuestions = { title, qs ->
-                                launchQuizDirectly(title = title, questions = qs, maxCount = 25)
+                                launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                             },
                             onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
                             isBatchTranslating = state.isBatchTranslating,

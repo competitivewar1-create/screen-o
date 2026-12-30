@@ -1845,24 +1845,30 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             "gk" -> if (isNtpc) pickNtpc2026Pool(gkAll, snap, cfg.count) else gkAll.shuffled().take(cfg.count)
             "comp" -> if (isNtpc) pickNtpc2026Pool(compAll, snap, cfg.count) else compAll.shuffled().take(cfg.count)
             else -> {
-                val compCount = if (cfg.count == 50) 10 else 20
-                val caCount = if (isNtpc) (if (cfg.count == 50) 10 else 18) else 0
+                val safeCount = cfg.count.coerceAtLeast(10)
+                val compCount = (safeCount * 0.20f).toInt().coerceIn(1, compAll.size.coerceAtLeast(1))
                 val caPool = bank.bySubject.getOrNull(18).orEmpty()
+                val caCount = if (isNtpc && caPool.isNotEmpty()) (safeCount * 0.18f).toInt().coerceIn(0, caPool.size) else 0
                 val coreGk = gkAll.filter { it.subjectIndex != 18 }
-                val gkCount = (cfg.count - compCount - caCount).coerceAtLeast(0)
+                val gkCount = (safeCount - compCount - caCount).coerceAtLeast(0)
                 if (isNtpc) {
                     (pickNtpc2026Pool(coreGk, snap, gkCount) +
                         pickNtpc2026Pool(caPool, snap, caCount) +
                         pickNtpc2026Pool(compAll, snap, compCount)).shuffled()
                 } else {
-                    (gkAll.shuffled().take(cfg.count - compCount) + compAll.shuffled().take(compCount)).shuffled()
+                    (gkAll.shuffled().take((safeCount - compCount).coerceAtLeast(0)) + compAll.shuffled().take(compCount)).shuffled()
                 }
             }
         }
         if (chosenRaw.isEmpty()) return
         val perQ = if (cfg.count == 50) 2.0 else 1.0
         val negPen = if (!cfg.hasNeg) 0.0 else if (isNtpc) perQ / 3.0 else perQ * 0.25
-        val totalSec = if (cfg.count == 50) 45 * 60 else if (isNtpc) 90 * 60 else 60 * 60
+        val totalSec = when {
+            cfg.count == 50 -> 45 * 60
+            cfg.count == 100 && isNtpc -> 90 * 60
+            cfg.count == 100 -> 60 * 60
+            else -> (chosenRaw.size * (if (isNtpc) 54 else 36)).coerceAtLeast(600)
+        }
 
         _uiState.update {
             it.copy(

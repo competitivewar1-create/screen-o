@@ -7913,6 +7913,25 @@ html, body {
 .ms-ext-note {
   font-size: 12.5px; color: var(--ms-muted); line-height: 1.4;
 }
+.ms-qcnt-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; border-radius: 14px;
+  background: var(--ms-card); border: 1px solid var(--ms-border);
+}
+.ms-qcnt-row {
+  display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; align-items: center;
+}
+.ms-qcnt-custom {
+  display: flex; gap: 8px; align-items: center;
+}
+.ms-qcnt-input {
+  flex: 1; min-width: 0; min-height: 44px; border-radius: 10px; box-sizing: border-box;
+  border: 1px solid var(--ms-border); background: var(--ms-card-alt);
+  color: var(--ms-ink); font-family: inherit; font-size: 14.5px; font-weight: 700;
+  padding: 8px 12px;
+}
+.ms-qcnt-input:focus { outline: 2px solid var(--ms-accent); border-color: var(--ms-accent); }
+.ms-pyq-ch-card { cursor: pointer; }
 </style>
 
 <div id="msCleanApp"></div>
@@ -8303,7 +8322,11 @@ html, body {
     // PYQ state
     pyqExam: 'ALL',
     pyqYear: 'ALL',
+    pyqSubj: -1,
     pyqRead: null, // { title, list, limit }
+    // Customizable quiz count (0 = All)
+    quizCount: (function() { try { const v = parseInt(localStorage.getItem('ms_quiz_count') || '25', 10); return Number.isFinite(v) && v >= 0 ? Math.min(v, 2000) : 25; } catch(e) { return 25; } })(),
+    customCntOpen: {},
     // Revision state
     revTab: 0, // 0=mistakes, 1=saved, 2=due
     revLimit: 20,
@@ -8337,7 +8360,9 @@ html, body {
     const seen = new Set();
     const uniq = rawList.filter(r => r && !seen.has(r.id) && (seen.add(r.id), true));
     if (!uniq.length) { showToast('कोई सवाल उपलब्ध नहीं है'); return; }
-    const pool = shuffleArr(uniq).slice(0, Math.min(maxCount || 25, uniq.length));
+    const lim = (maxCount === undefined || maxCount === null) ? state.quizCount : maxCount;
+    const takeN = (lim <= 0) ? uniq.length : Math.min(lim, uniq.length);
+    const pool = shuffleArr(uniq).slice(0, takeN);
     state.quiz = {
       title,
       items: pool.map(rec => ({ rec, order: shuffleArr((rec.q.o || []).map((_, i) => i)) })),
@@ -8768,17 +8793,73 @@ html, body {
     `;
   }
 
+  function setQuizCount(n) {
+    const val = (!Number.isFinite(n) || n <= 0) ? 0 : Math.min(Math.trunc(n), 2000);
+    state.quizCount = val;
+    try { localStorage.setItem('ms_quiz_count', String(val)); } catch (e) {}
+  }
+  function targetQuizCount(totalAvail, chosen) {
+    const c = (chosen === undefined || chosen === null) ? state.quizCount : chosen;
+    if (totalAvail <= 0) return 0;
+    return c <= 0 ? totalAvail : Math.min(c, totalAvail);
+  }
+  function renderQuizCountBar(scopeKey, currentVal, presets, allowAll, label) {
+    const pr = presets || [10, 25, 50, 100];
+    const isCustomVal = currentVal > 0 && !pr.includes(currentVal);
+    const isOpen = !!state.customCntOpen[scopeKey];
+    return `
+      <div class="ms-qcnt-card">
+        <div class="ms-row-between">
+          <b style="font-size:13.5px">${h(label || 'Questions per Practice')}</b>
+          <span class="ms-label" style="color:var(--ms-accent)">${currentVal <= 0 ? 'All Qs' : currentVal + ' Qs'}</span>
+        </div>
+        <div class="ms-qcnt-row">
+          ${pr.map(n => `<button type="button" class="ms-pill-btn ${currentVal === n ? 'active' : ''}" data-act="qc-set" data-scope="${h(scopeKey)}" data-val="${n}">${n}</button>`).join('')}
+          ${allowAll ? `<button type="button" class="ms-pill-btn ${currentVal <= 0 ? 'active' : ''}" data-act="qc-set" data-scope="${h(scopeKey)}" data-val="0">All</button>` : ''}
+          <button type="button" class="ms-pill-btn ${isOpen || isCustomVal ? 'active' : ''}" data-act="qc-toggle" data-scope="${h(scopeKey)}">${isCustomVal ? 'Custom (' + currentVal + ')' : 'Custom'}</button>
+        </div>
+        ${isOpen ? `
+          <div class="ms-qcnt-custom">
+            <input type="number" min="1" max="2000" inputmode="numeric" class="ms-qcnt-input" id="msQcIn_${h(scopeKey)}" value="${currentVal > 0 ? currentVal : ''}" placeholder="Enter e.g. 40, 75, 150">
+            <button type="button" class="ms-btn primary" style="min-height:44px;padding:0 16px" data-act="qc-apply" data-scope="${h(scopeKey)}">Apply</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+  function getPyqChaptersForSubject(si) {
+    const s = SUBJ_LIST[si];
+    if (!s) return [];
+    const examOkFn = r => state.pyqExam === 'ALL' || String(r.sec || '').toLowerCase().includes(state.pyqExam.toLowerCase());
+    const yrOkFn = r => state.pyqYear === 'ALL' || extractYear(r) === state.pyqYear;
+    const gs = Array.isArray(s.G) ? s.G : [];
+    const out = [];
+    const seenIds = new Set();
+    gs.forEach((g, gi) => {
+      const qs = (BYG_LIST[si] && BYG_LIST[si][gi] ? BYG_LIST[si][gi] : []).filter(r => examOkFn(r) && yrOkFn(r));
+      qs.forEach(r => seenIds.add(r.id));
+      if (qs.length) {
+        out.push({ gi, name: g.n || ('Chapter ' + (gi + 1)), nameEn: g.en || '', qs });
+      }
+    });
+    const extra = (BYS_LIST[si] || []).filter(r => !seenIds.has(r.id) && examOkFn(r) && yrOkFn(r));
+    if (extra.length) {
+      out.push({ gi: -1, name: 'अन्य PYQ', nameEn: 'Other PYQs', qs: extra });
+    }
+    return out;
+  }
   function renderPyq() {
     if (state.pyqRead) {
       const pr = state.pyqRead;
       const slice = pr.list.slice(0, pr.limit);
       const rem = Math.max(0, pr.list.length - slice.length);
       const bm = getBm();
+      const tCnt = targetQuizCount(pr.list.length, state.quizCount);
       return `
         <div class="ms-row-between">
-          <button class="ms-pill-btn" data-act="pyq-read-back">← वापस</button>
+          <button class="ms-pill-btn" data-act="pyq-read-back">← Back</button>
           <b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15.5px">${h(pr.title)}</b>
-          <button class="ms-pill-btn active" data-act="pyq-read-prac">Practice</button>
+          <button class="ms-pill-btn active" data-act="pyq-read-prac">Practice (${tCnt})</button>
         </div>
         ${slice.map((rec, i) => {
           const v = getQView(rec);
@@ -8793,18 +8874,17 @@ html, body {
               </div>
               <button class="ms-star-btn ${on ? 'on' : ''}" data-act="bm" data-id="${h(rec.id)}">${on ? '★' : '☆'}</button>
             </div>
-            <div style="margin-top:8px;color:var(--ms-ok);font-weight:800;font-size:15.5px">सही उत्तर: ${h(v.ans)}${v.secAns ? ' / ' + h(v.secAns) : ''}</div>
+            <div style="margin-top:8px;color:var(--ms-ok);font-weight:800;font-size:15.5px">Answer: ${h(v.ans)}${v.secAns ? ' / ' + h(v.secAns) : ''}</div>
             ${v.exp ? `<div class="ms-exp-body" style="margin-top:6px;font-size:14.5px">${h(v.exp)}</div>` : ''}
             ${v.secExp ? `<div class="ms-exp-en" style="margin-top:4px">${h(v.secExp)}</div>` : ''}
           </div>`;
         }).join('')}
-        ${rem > 0 ? `<button class="ms-btn card full" data-act="pyq-read-more">और पढ़ें (+${Math.min(15, rem)} / ${rem} बाकी)</button>` : ''}
-        <button class="ms-btn primary full" data-act="pyq-read-prac">Practice शुरू करें (${Math.min(25, pr.list.length)} सवाल)</button>
+        ${rem > 0 ? `<button class="ms-btn card full" data-act="pyq-read-more">Load more (+${Math.min(15, rem)} / ${rem} left)</button>` : ''}
+        <button class="ms-btn primary full" data-act="pyq-read-prac">Start Practice (${tCnt} Qs)</button>
       `;
     }
-
     const EXAMS = [
-      ['ALL', 'सभी'],
+      ['ALL', 'All'],
       ['NTPC CBT-1 GL', 'NTPC CBT-1 GL'],
       ['NTPC CBT-1 UG', 'NTPC CBT-1 UG'],
       ['Group-D GK', 'Group-D GK'],
@@ -8821,68 +8901,126 @@ html, body {
     });
     const years = Array.from(yrSet).sort().reverse();
     if (state.pyqYear !== 'ALL' && !years.includes(state.pyqYear)) state.pyqYear = 'ALL';
-
     const att = getAtt();
+
+    // Chapter division view when a PYQ subject is selected
+    if (state.pyqSubj >= 0 && SUBJ_LIST[state.pyqSubj]) {
+      const si = state.pyqSubj;
+      const s = SUBJ_LIST[si];
+      const sName = (lang === 'en' && s.en) ? s.en : s.n;
+      const chaps = getPyqChaptersForSubject(si);
+      const allQs = chaps.flatMap(c => c.qs);
+      const allDone = allQs.filter(r => !!att[r.id]).length;
+      const spct = allQs.length ? Math.round((allDone * 100) / allQs.length) : 0;
+      const tAll = targetQuizCount(allQs.length, state.quizCount);
+      return `
+        <div class="ms-row-between">
+          <button class="ms-pill-btn" data-act="pyq-subj-back">← Back</button>
+          <b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16.5px">${h(sName)}</b>
+          <button class="ms-pill-btn active" data-act="pyq-prac" data-si="${si}">Practice (${tAll})</button>
+        </div>
+        <div class="ms-wrap-row">
+          ${EXAMS.map(([k, lbl]) => `<button class="ms-pill-btn ${state.pyqExam === k ? 'active' : ''}" data-act="pyq-exam" data-val="${h(k)}">${h(lbl)}</button>`).join('')}
+        </div>
+        ${years.length > 1 ? `<div class="ms-wrap-row">
+          <button class="ms-pill-btn ${state.pyqYear === 'ALL' ? 'active' : ''}" data-act="pyq-year" data-val="ALL">All Years</button>
+          ${years.map(y => `<button class="ms-pill-btn ${state.pyqYear === y ? 'active' : ''}" data-act="pyq-year" data-val="${h(y)}">${h(y)}</button>`).join('')}
+        </div>` : ''}
+        ${renderQuizCountBar('pyq', state.quizCount, [10, 25, 50, 100], true, 'Questions per Practice')}
+        <div class="ms-card">
+          <div class="ms-row-between"><b>${chaps.length} chapters · ${allQs.length} Qs</b><span class="ms-label" style="color:var(--ms-accent)">${allDone} solved (${spct}%)</span></div>
+          <div class="ms-progress sm" style="margin-top:8px"><i style="width:${spct}%"></i></div>
+          <div class="ms-btn-row">
+            <button class="ms-btn" data-act="pyq-read" data-si="${si}">Read All</button>
+            <button class="ms-btn primary" data-act="pyq-prac" data-si="${si}">Practice Mixed (${tAll})</button>
+          </div>
+        </div>
+        <p class="ms-label">Chapters</p>
+        ${chaps.length ? chaps.map((ch, idx) => {
+          const chName = (lang === 'en' && ch.nameEn) ? ch.nameEn : ch.name;
+          const chSub = (lang === 'bi' && ch.nameEn && ch.nameEn !== ch.name) ? ch.nameEn : '';
+          const cdone = ch.qs.filter(r => !!att[r.id]).length;
+          const cpct = ch.qs.length ? Math.round((cdone * 100) / ch.qs.length) : 0;
+          const tCh = targetQuizCount(ch.qs.length, state.quizCount);
+          return `<div class="ms-card">
+            <div class="ms-row-between">
+              <div style="min-width:0;flex:1">
+                <b style="font-size:16.5px;display:block">${idx + 1}. ${h(chName)}</b>
+                ${chSub ? `<p class="ms-sub">${h(chSub)}</p>` : ''}
+              </div>
+              <span class="ms-badge">${ch.qs.length} Q</span>
+            </div>
+            <div class="ms-row" style="margin-top:8px">
+              <div class="ms-progress sm" style="flex:1"><i style="width:${cpct}%"></i></div>
+              <span class="ms-label">${cdone} solved</span>
+            </div>
+            <div class="ms-btn-row">
+              <button class="ms-btn" data-act="pyq-ch-read" data-si="${si}" data-gi="${ch.gi}">Read</button>
+              <button class="ms-btn primary" data-act="pyq-ch-prac" data-si="${si}" data-gi="${ch.gi}">Practice (${tCh})</button>
+            </div>
+          </div>`;
+        }).join('') : `<div class="ms-empty">No chapters match this filter.</div>`}
+      `;
+    }
+
     const cards = pyqSubjs.map(({ s, si }) => {
-      const qs = (BYS_LIST[si] || []).filter(r => {
-        const examOk = state.pyqExam === 'ALL' || String(r.sec || '').toLowerCase().includes(state.pyqExam.toLowerCase());
-        const yrOk = state.pyqYear === 'ALL' || extractYear(r) === state.pyqYear;
-        return examOk && yrOk;
-      });
-      return { s, si, qs, done: qs.filter(r => !!att[r.id]).length };
+      const chaps = getPyqChaptersForSubject(si);
+      const qs = chaps.flatMap(c => c.qs);
+      return { s, si, qs, chapCount: chaps.length, done: qs.filter(r => !!att[r.id]).length };
     }).filter(x => x.qs.length > 0);
     const totalQ = cards.reduce((a, x) => a + x.qs.length, 0);
     const totalD = cards.reduce((a, x) => a + x.done, 0);
     const pct = totalQ ? Math.round((totalD * 100) / totalQ) : 0;
-
     return `
       <div>
-        <h2 class="ms-h1">पिछले वर्षों के प्रश्न (PYQ)</h2>
-        <p class="ms-sub">Exam → साल → Subject चुनें और सीधे पढ़ें या Practice करें।</p>
+        <h2 class="ms-h1">Previous Year Questions (PYQ)</h2>
+        <p class="ms-sub">Exam → Year → Subject → Chapter. Read bilingual explanations or practice.</p>
       </div>
       <div>
-        <p class="ms-label" style="margin-bottom:6px">1. Exam चुनें</p>
+        <p class="ms-label" style="margin-bottom:6px">1. Choose Exam</p>
         <div class="ms-wrap-row">
           ${EXAMS.map(([k, lbl]) => `<button class="ms-pill-btn ${state.pyqExam === k ? 'active' : ''}" data-act="pyq-exam" data-val="${h(k)}">${h(lbl)}</button>`).join('')}
         </div>
       </div>
       <div>
-        <p class="ms-label" style="margin-bottom:6px">2. साल चुनें</p>
+        <p class="ms-label" style="margin-bottom:6px">2. Choose Year</p>
         <div class="ms-wrap-row">
-          <button class="ms-pill-btn ${state.pyqYear === 'ALL' ? 'active' : ''}" data-act="pyq-year" data-val="ALL">सभी साल</button>
+          <button class="ms-pill-btn ${state.pyqYear === 'ALL' ? 'active' : ''}" data-act="pyq-year" data-val="ALL">All Years</button>
           ${years.map(y => `<button class="ms-pill-btn ${state.pyqYear === y ? 'active' : ''}" data-act="pyq-year" data-val="${h(y)}">${h(y)}</button>`).join('')}
         </div>
       </div>
+      ${renderQuizCountBar('pyq', state.quizCount, [10, 25, 50, 100], true, 'Questions per Practice')}
       ${totalQ > 0 ? `<div class="ms-card">
-        <div class="ms-row-between"><b>${totalQ} सवाल · ${cards.length} विषय</b><span class="ms-label" style="color:var(--ms-accent)">${totalD} हल (${pct}%)</span></div>
+        <div class="ms-row-between"><b>${totalQ} Qs · ${cards.length} subjects</b><span class="ms-label" style="color:var(--ms-accent)">${totalD} solved (${pct}%)</span></div>
         <div class="ms-progress sm" style="margin-top:8px"><i style="width:${pct}%"></i></div>
       </div>` : ''}
-      <p class="ms-label">3. Subject चुनें</p>
-      ${cards.length ? cards.map(({ s, si, qs, done }) => {
+      <p class="ms-label">3. Choose Subject</p>
+      ${cards.length ? cards.map(({ s, si, qs, chapCount, done }) => {
         const nm = (lang === 'en' && s.en) ? s.en : s.n;
         const sub = (lang === 'bi' && s.en && s.en !== s.n) ? s.en : '';
         const cpct = qs.length ? Math.round((done * 100) / qs.length) : 0;
-        return `<div class="ms-card">
+        const hasMulti = chapCount > 1;
+        return `<div class="ms-card ${hasMulti ? 'ms-pyq-ch-card' : ''}" ${hasMulti ? `data-act="pyq-subj" data-si="${si}"` : ''}>
           <div class="ms-row-between">
             <div style="min-width:0;flex:1">
               <b style="font-size:17px;display:block">${h(nm)}</b>
-              ${sub ? `<p class="ms-sub">${h(sub)}</p>` : ''}
+              <p class="ms-sub">${sub ? h(sub) + ' · ' : ''}${chapCount === 1 ? '1 chapter' : chapCount + ' chapters'}</p>
             </div>
             <span class="ms-badge">${qs.length} Q</span>
           </div>
           <div class="ms-row" style="margin-top:8px">
             <div class="ms-progress sm" style="flex:1"><i style="width:${cpct}%"></i></div>
-            <span class="ms-label">${done} हल</span>
+            <span class="ms-label">${done} solved</span>
           </div>
-          <div class="ms-btn-row">
-            <button class="ms-btn" data-act="pyq-read" data-si="${si}">पढ़ें</button>
-            <button class="ms-btn primary" data-act="pyq-prac" data-si="${si}">Practice</button>
+          <div class="ms-btn-row" style="gap:8px">
+            ${hasMulti ? `<button class="ms-btn primary" data-act="pyq-subj" data-si="${si}">Chapters (${chapCount})</button>` : ''}
+            <button class="ms-btn" data-act="pyq-read" data-si="${si}">Read</button>
+            <button class="ms-btn ${hasMulti ? '' : 'primary'}" data-act="pyq-prac" data-si="${si}">Practice</button>
           </div>
         </div>`;
-      }).join('') : `<div class="ms-empty">इस फ़िल्टर में कोई PYQ नहीं मिला। दूसरा साल या 'सभी' चुनें।</div>`}
+      }).join('') : `<div class="ms-empty">No PYQs found for this filter. Try 'All' or another year.</div>`}
     `;
   }
-
   function renderRevision() {
     const mistakes = getMistakeList();
     const saved = getSavedList();
@@ -8903,8 +9041,9 @@ html, body {
         <button class="ms-tab ${state.revTab === 1 ? 'active' : ''}" data-act="rev-tab" data-val="1">Saved (${saved.length})</button>
         <button class="ms-tab ${state.revTab === 2 ? 'active' : ''}" data-act="rev-tab" data-val="2">Due Today (${due.length})</button>
       </div>
+      ${list.length ? renderQuizCountBar('rev', state.quizCount, [10, 25, 50, 100], true, 'Practice Questions') : ''}
       <div class="ms-btn-row" style="margin-top:0">
-        <button class="ms-btn primary" data-act="rev-prac" ${list.length ? '' : 'disabled'}>Practice शुरू करें</button>
+        <button class="ms-btn primary" data-act="rev-prac" ${list.length ? '' : 'disabled'}>Practice (${targetQuizCount(list.length, state.quizCount)})</button>
         <button class="ms-btn card" data-act="open-fc">Flashcards</button>
       </div>
       ${slice.length ? slice.map((rec, i) => {
@@ -9111,12 +9250,12 @@ html, body {
         <button class="ms-tab ${state.testTab === 2 ? 'active' : ''}" data-act="test-tab" data-val="2">Analyze</button>
       </div>
       ${state.testTab === 2 ? renderExternalMockAnalyzer() : state.testTab === 0 ? `
-        <div class="ms-card">
-          <p class="ms-label" style="margin-bottom:8px">सवालों की संख्या व नियम</p>
-          <div class="ms-wrap-row">
-            ${[20,25,40].map(n => `<button class="ms-pill-btn ${state.jaanchCount === n ? 'active' : ''}" data-act="j-cnt" data-val="${n}">${n} सवाल</button>`).join('')}
-            <button class="ms-pill-btn ${state.jaanchNeg ? 'soft' : ''}" data-act="j-neg">-1/3 नेगेटिव: ${state.jaanchNeg ? 'चालू' : 'बंद'}</button>
+        <div class="ms-card" style="display:flex;flex-direction:column;gap:10px">
+          <div class="ms-row-between">
+            <b style="font-size:15.5px">Subject Check Settings</b>
+            <button class="ms-pill-btn ${state.jaanchNeg ? 'soft' : ''}" data-act="j-neg">-1/3 Neg: ${state.jaanchNeg ? 'ON' : 'OFF'}</button>
           </div>
+          ${renderQuizCountBar('jaanch', state.jaanchCount, [15, 25, 50, 100], true, 'Questions per Subject Check')}
         </div>
         ${core.map(({ s, si, count }) => {
           const nm = (lang === 'en' && s.en) ? s.en : s.n;
@@ -9131,12 +9270,7 @@ html, body {
         }).join('')}
       ` : `
         <div class="ms-card" style="display:flex;flex-direction:column;gap:14px">
-          <div>
-            <p class="ms-label" style="margin-bottom:8px">सवालों की संख्या</p>
-            <div class="ms-wrap-row">
-              ${[50,100].map(n => `<button class="ms-pill-btn ${state.mockCount === n ? 'active' : ''}" data-act="m-cnt" data-val="${n}">${n} सवाल</button>`).join('')}
-            </div>
-          </div>
+          ${renderQuizCountBar('mock', state.mockCount, [25, 50, 100, 150], false, 'Mock Questions')}
           <div>
             <p class="ms-label" style="margin-bottom:8px">विषय क्षेत्र</p>
             <div class="ms-wrap-row">
@@ -9623,6 +9757,15 @@ html, body {
     if (emf) {
       emf.addEventListener('change', e => { handleExtMockFiles(e.target.files); e.target.value = ''; });
     }
+    document.querySelectorAll('.ms-qcnt-input').forEach(inp => {
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          const sc = inp.id.replace('msQcIn_', '');
+          const ab = document.querySelector('[data-act="qc-apply"][data-scope="' + sc + '"]');
+          if (ab) ab.click();
+        }
+      });
+    });
     const emt = document.getElementById('msExtMockText');
     if (emt) {
       emt.addEventListener('input', e => {
@@ -9713,13 +9856,65 @@ html, body {
       const si = +btn.dataset.si, gi = +btn.dataset.gi;
       const qs = (BYG_LIST[si] && BYG_LIST[si][gi]) ? BYG_LIST[si][gi] : [];
       const nm = (SUBJ_LIST[si]?.G?.[gi]?.n) || 'Practice';
-      startQuiz(nm, qs, Math.min(30, qs.length));
+      startQuiz(nm, qs, state.quizCount);
     } else if (act === 'pyq-ch') {
       const si = +btn.dataset.si, gi = +btn.dataset.gi;
       const qs = findRelatedPyqs(si, gi);
       const nm = 'PYQ · ' + ((SUBJ_LIST[si]?.G?.[gi]?.n) || '');
-      if (qs.length) startQuiz(nm, qs, 25);
+      if (qs.length) startQuiz(nm, qs, state.quizCount);
       else showToast('इस अध्याय के PYQ अभी नहीं मिले');
+    } else if (act === 'qc-set') {
+      const sc = btn.dataset.scope;
+      const v = +btn.dataset.val;
+      if (sc === 'jaanch') state.jaanchCount = v;
+      else if (sc === 'mock') state.mockCount = Math.max(10, v);
+      else setQuizCount(v);
+      state.customCntOpen[sc] = false;
+      render();
+    } else if (act === 'qc-toggle') {
+      const sc = btn.dataset.scope;
+      state.customCntOpen[sc] = !state.customCntOpen[sc];
+      render();
+      if (state.customCntOpen[sc]) {
+        const el = document.getElementById('msQcIn_' + sc);
+        if (el) el.focus();
+      }
+    } else if (act === 'qc-apply') {
+      const sc = btn.dataset.scope;
+      const el = document.getElementById('msQcIn_' + sc);
+      const parsed = el ? parseInt(el.value, 10) : NaN;
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        const clamped = Math.min(parsed, 2000);
+        if (sc === 'jaanch') state.jaanchCount = clamped;
+        else if (sc === 'mock') state.mockCount = Math.max(10, clamped);
+        else setQuizCount(clamped);
+        state.customCntOpen[sc] = false;
+        render();
+      } else {
+        showToast('Enter a valid number (1 - 2000)');
+      }
+    } else if (act === 'pyq-subj') {
+      state.pyqSubj = +btn.dataset.si;
+      window.scrollTo(0, 0);
+      render();
+    } else if (act === 'pyq-subj-back') {
+      state.pyqSubj = -1;
+      window.scrollTo(0, 0);
+      render();
+    } else if (act === 'pyq-ch-read' || act === 'pyq-ch-prac') {
+      const si = +btn.dataset.si, gi = +btn.dataset.gi;
+      const chaps = getPyqChaptersForSubject(si);
+      const ch = chaps.find(c => c.gi === gi);
+      if (!ch || !ch.qs.length) { showToast('No PYQs found in this chapter'); return; }
+      const chNm = (lang === 'en' && ch.nameEn) ? ch.nameEn : ch.name;
+      const lbl = chNm + (state.pyqExam !== 'ALL' ? ' · ' + state.pyqExam : '') + (state.pyqYear !== 'ALL' ? ' · ' + state.pyqYear : '');
+      if (act === 'pyq-ch-read') {
+        state.pyqRead = { title: lbl, list: ch.qs, limit: 15 };
+        window.scrollTo(0, 0);
+        render();
+      } else {
+        startQuiz(lbl, ch.qs, state.quizCount);
+      }
     } else if (act === 'pyq-exam') {
       state.pyqExam = btn.dataset.val;
       render();
@@ -9740,7 +9935,7 @@ html, body {
         window.scrollTo(0, 0);
         render();
       } else {
-        startQuiz(lbl, qs, 25);
+        startQuiz(lbl, qs, state.quizCount);
       }
     } else if (act === 'pyq-read-back') {
       state.pyqRead = null;
@@ -9749,7 +9944,7 @@ html, body {
       state.pyqRead.limit += 15;
       render();
     } else if (act === 'pyq-read-prac' && state.pyqRead) {
-      startQuiz(state.pyqRead.title, state.pyqRead.list, 25);
+      startQuiz(state.pyqRead.title, state.pyqRead.list, state.quizCount);
     } else if (act === 'bm') {
       toggleBookmark(btn.dataset.id);
     } else if (act === 'rev-tab') {
@@ -9762,7 +9957,7 @@ html, body {
     } else if (act === 'rev-prac') {
       const list = state.revTab === 0 ? getMistakeList() : state.revTab === 1 ? getSavedList() : getDueList();
       const t = state.revTab === 0 ? 'गलतियाँ दोहराएँ' : state.revTab === 1 ? 'Saved अभ्यास' : 'Due सवाल';
-      startQuiz(t, list, 25);
+      startQuiz(t, list, state.quizCount);
     } else if (act === 'open-fc') {
       openFlashcards();
     } else if (act === 'fc-reveal' && state.fc) {
@@ -9807,7 +10002,7 @@ html, body {
       startMockExam({
         title: (SUBJ_LIST[si]?.n || 'विषय जाँच') + ' · जाँच',
         list,
-        count: state.jaanchCount,
+        count: state.jaanchCount <= 0 ? list.length : state.jaanchCount,
         hasNeg: state.jaanchNeg,
         negPen: 1 / 3,
         hasTimer: true
@@ -9874,7 +10069,7 @@ html, body {
     } else if (act === 'read-more' && state.read) {
       state.read.limit += 15; render();
     } else if (act === 'read-prac' && state.read) {
-      startQuiz(state.read.title, state.read.list, Math.min(30, state.read.list.length));
+      startQuiz(state.read.title, state.read.list, state.quizCount);
     } else if (act === 'm-grid' && state.mock) {
       state.mock.showGrid = !state.mock.showGrid; render();
     } else if (act === 'm-jump' && state.mock) {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ssc.SscChapter
 import com.example.data.ssc.SscEnglishEntry
 import com.example.data.ssc.SscProgressSnapshot
 import com.example.data.ssc.SscQuestion
@@ -48,23 +48,30 @@ import com.example.data.ssc.SscSubject
 import kotlin.math.roundToInt
 
 private enum class PyqExamFilter(val label: String, val tagToken: String?) {
-    ALL("सभी", null),
+    ALL("All", null),
     NTPC_GL("NTPC CBT-1 GL", "NTPC CBT-1 GL"),
     NTPC_UG("NTPC CBT-1 UG", "NTPC CBT-1 UG"),
     GROUP_D_GK("Group-D GK", "Group-D GK"),
     GROUP_D_SCI("Group-D Science", "Group-D Science"),
 }
 
-private data class PyqSubjectCardData(
-    val subject: SscSubject,
+private data class PyqChapterCardData(
+    val chapter: SscChapter,
     val questions: List<SscQuestion>,
     val solvedCount: Int,
 )
 
+private data class PyqSubjectCardData(
+    val subject: SscSubject,
+    val questions: List<SscQuestion>,
+    val solvedCount: Int,
+    val chapters: List<PyqChapterCardData>,
+)
+
 /**
- * Clean PYQ flow matching Mera Safar spec:
- *   Exam → साल (Year) → Subject → Direct पढ़ें (inline bilingual read) / Practice (1-tap quiz)
- * Single calm accent color, large Hindi font, zero popup dialogs.
+ * PYQ hub flow:
+ *   Exam → Year → Subject → Chapter → Read (inline bilingual) / Practice (1-tap quiz)
+ * Also preserves direct Read / Practice at Subject level for quick revision.
  */
 @Composable
 fun SafarPyqHubScreen(
@@ -74,6 +81,8 @@ fun SafarPyqHubScreen(
     lang: String,
     englishLookup: (String) -> SscEnglishEntry?,
     showBackButton: Boolean = false,
+    quizCount: Int = 25,
+    onUpdateQuizCount: (Int) -> Unit = {},
     onBack: () -> Unit = {},
     onToggleBookmark: (String) -> Unit,
     onPracticeQuestions: (title: String, questions: List<SscQuestion>) -> Unit,
@@ -83,14 +92,15 @@ fun SafarPyqHubScreen(
     val zoom = LocalSafarZoom.current
     var selectedExam by remember { mutableStateOf(PyqExamFilter.ALL) }
     var selectedYear by remember { mutableStateOf("ALL") }
+    var selectedSubjectIdx by remember { mutableStateOf<Int?>(null) }
     var readingSubject by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
     var visibleReadCount by remember(readingSubject) { mutableIntStateOf(15) }
 
-    BackHandler(enabled = readingSubject != null || showBackButton) {
-        if (readingSubject != null) {
-            readingSubject = null
-        } else {
-            onBack()
+    BackHandler(enabled = readingSubject != null || selectedSubjectIdx != null || showBackButton) {
+        when {
+            readingSubject != null -> readingSubject = null
+            selectedSubjectIdx != null -> selectedSubjectIdx = null
+            else -> onBack()
         }
     }
 
@@ -126,13 +136,40 @@ fun SafarPyqHubScreen(
                 examOk && yearOk
             }
             if (filtered.isEmpty()) return@mapNotNull null
+            val byChap = filtered.groupBy { it.chapterIndex }
+            val chapCards = subj.chapters.mapNotNull { ch ->
+                val chQs = byChap[ch.index].orEmpty()
+                if (chQs.isEmpty()) return@mapNotNull null
+                val solved = chQs.count { it.id in progress.attempts }
+                PyqChapterCardData(ch, chQs, solved)
+            }
+            val knownIdx = subj.chapters.mapTo(HashSet()) { it.index }
+            val extraQs = filtered.filter { it.chapterIndex !in knownIdx }
+            val allChapCards = if (extraQs.isNotEmpty()) {
+                val otherCh = SscChapter(
+                    index = -1,
+                    subjectIndex = subj.index,
+                    name = "अन्य PYQ",
+                    nameEn = "Other PYQs",
+                    ref = "",
+                    tag = "",
+                    questionCount = extraQs.size,
+                    isComp = subj.isComp,
+                )
+                chapCards + PyqChapterCardData(otherCh, extraQs, extraQs.count { it.id in progress.attempts })
+            } else {
+                chapCards
+            }
             val solved = filtered.count { it.id in progress.attempts }
-            PyqSubjectCardData(subj, filtered, solved)
+            PyqSubjectCardData(subj, filtered, solved, allChapCards)
         }
     }
 
     val totalFilteredQs = remember(subjectCards) { subjectCards.sumOf { it.questions.size } }
     val totalFilteredSolved = remember(subjectCards) { subjectCards.sumOf { it.solvedCount } }
+    val selectedCard = remember(subjectCards, selectedSubjectIdx) {
+        selectedSubjectIdx?.let { si -> subjectCards.firstOrNull { it.subject.index == si } }
+    }
 
     Column(
         modifier = Modifier
@@ -140,6 +177,7 @@ fun SafarPyqHubScreen(
             .background(SafarColors.Bg)
             .then(if (showBackButton) Modifier.statusBarsPadding() else Modifier),
     ) {
+        // 1) Reader View (Chapter or Subject PYQs)
         if (readingSubject != null) {
             val (readTitle, readQs) = readingSubject!!
             val slice = readQs.take(visibleReadCount)
@@ -165,7 +203,7 @@ fun SafarPyqHubScreen(
                         highlight = true,
                         tag = "pyq_read_practice_header",
                         onClick = {
-                            onPracticeQuestions(readTitle, readQs.take(25))
+                            onPracticeQuestions(readTitle, readQs)
                         },
                     )
                 },
@@ -282,7 +320,7 @@ fun SafarPyqHubScreen(
                                 }
                             }
                             Text(
-                                text = "सही उत्तर: $aText" + (if (!secA.isNullOrBlank()) " / $secA" else ""),
+                                text = "Answer: $aText" + (if (!secA.isNullOrBlank()) " / $secA" else ""),
                                 color = SafarColors.OkOutline,
                                 fontSize = (15.5f * zoom).sp,
                                 lineHeight = (22f * zoom).sp,
@@ -311,7 +349,7 @@ fun SafarPyqHubScreen(
                 if (remaining > 0) {
                     item(key = "pyq_read_more") {
                         SafarColorPillButton(
-                            text = "और पढ़ें (+${remaining.coerceAtMost(15)} / $remaining बाकी)",
+                            text = "Load more (+${remaining.coerceAtMost(15)} / $remaining left)",
                             bgColor = SafarColors.Card,
                             tag = "pyq_read_more_btn",
                             onClick = { visibleReadCount += 15 },
@@ -320,19 +358,377 @@ fun SafarPyqHubScreen(
                 }
 
                 item(key = "pyq_read_practice_footer") {
+                    val targetCnt = formatQuizCountLabel(readQs.size, quizCount)
                     SafarWhitePillButton(
-                        text = "Practice शुरू करें (${readQs.size.coerceAtMost(25)} सवाल)",
+                        text = "Start Practice ($targetCnt Qs)",
                         tag = "pyq_read_practice_footer",
-                        onClick = { onPracticeQuestions(readTitle, readQs.take(25)) },
+                        onClick = { onPracticeQuestions(readTitle, readQs) },
                     )
                 }
             }
             return@Column
         }
 
+        // 2) Chapter Division View for a Selected PYQ Subject
+        if (selectedSubjectIdx != null && selectedCard != null) {
+            val subj = selectedCard.subject
+            val subjDisplayName = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else subj.name
+            val subjFilterLabel = buildString {
+                append(subjDisplayName)
+                if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                if (effectiveYear != "ALL") append(" · $effectiveYear")
+            }
+            val subjPct = if (selectedCard.questions.isNotEmpty()) {
+                ((selectedCard.solvedCount * 100f) / selectedCard.questions.size).roundToInt()
+            } else 0
+
+            SafarStickyHeader(
+                title = subjDisplayName,
+                onBack = { selectedSubjectIdx = null },
+                trailing = {
+                    SafarToolPill(
+                        label = "Practice All",
+                        highlight = true,
+                        tag = "pyq_subj_practice_all_header",
+                        onClick = {
+                            onPracticeQuestions(subjFilterLabel, selectedCard.questions)
+                        },
+                    )
+                },
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Keep Exam & Year filters handy right inside chapter view
+                item(key = "pyq_ch_filters") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PyqExamFilter.entries.forEach { exam ->
+                                SafarToolPill(
+                                    label = exam.label,
+                                    highlight = selectedExam == exam,
+                                    tag = "pyq_ch_exam_${exam.name.lowercase()}",
+                                    onClick = { selectedExam = exam },
+                                )
+                            }
+                        }
+                        if (availableYears.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SafarToolPill(
+                                    label = "All Years",
+                                    highlight = effectiveYear == "ALL",
+                                    tag = "pyq_ch_year_all",
+                                    onClick = { selectedYear = "ALL" },
+                                )
+                                availableYears.forEach { yr ->
+                                    SafarToolPill(
+                                        label = yr,
+                                        highlight = effectiveYear == yr,
+                                        tag = "pyq_ch_year_$yr",
+                                        onClick = { selectedYear = yr },
+                                    )
+                                }
+                            }
+                        }
+                        SafarQuizCountBar(
+                            selectedCount = quizCount,
+                            onSelectCount = onUpdateQuizCount,
+                            label = "Questions per Practice",
+                            tagPrefix = "pyq_ch_qcnt",
+                        )
+                    }
+                }
+
+                // Summary + All Chapters quick bar
+                item(key = "pyq_ch_summary") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${selectedCard.chapters.size} chapters · ${selectedCard.questions.size} Q",
+                                    color = SafarColors.Ink,
+                                    fontSize = (15f * zoom).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = "${selectedCard.solvedCount} solved ($subjPct%)",
+                                    color = SafarColors.Accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SafarColors.SegTrack),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((subjPct / 100f).coerceIn(0f, 1f))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SafarColors.Accent),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Pill,
+                                    border = BorderStroke(1.dp, SafarColors.Border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            readingSubject = subjFilterLabel to selectedCard.questions
+                                        }
+                                        .testTag("pyq_ch_read_all_${subj.index}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Read All",
+                                            color = SafarColors.Ink,
+                                            fontSize = (14f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Accent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onPracticeQuestions(
+                                                subjFilterLabel,
+                                                selectedCard.questions,
+                                            )
+                                        }
+                                        .testTag("pyq_ch_practice_all_${subj.index}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Practice Mixed",
+                                            color = SafarColors.AccentInk,
+                                            fontSize = (14f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "pyq_ch_heading") {
+                    Text(
+                        text = "Chapters",
+                        color = SafarColors.Ink,
+                        fontSize = (14.5f * zoom).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+
+                itemsIndexed(
+                    items = selectedCard.chapters,
+                    key = { _, chData -> "pyq_ch_${subj.index}_${chData.chapter.index}" },
+                ) { idx, chData ->
+                    val ch = chData.chapter
+                    val chName = if (lang == "en" && ch.nameEn.isNotBlank()) ch.nameEn else ch.name
+                    val chSub = if (lang == "bi" && ch.nameEn.isNotBlank() && !ch.nameEn.equals(ch.name, ignoreCase = true)) {
+                        ch.nameEn
+                    } else null
+                    val chPct = if (chData.questions.isNotEmpty()) {
+                        ((chData.solvedCount * 100f) / chData.questions.size).roundToInt()
+                    } else 0
+                    val chLabel = buildString {
+                        append(chName)
+                        if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                        if (effectiveYear != "ALL") append(" · $effectiveYear")
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pyq_chapter_card_${subj.index}_${ch.index}"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. $chName",
+                                        color = SafarColors.Ink,
+                                        fontSize = (16.5f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!chSub.isNullOrBlank()) {
+                                        Text(
+                                            text = chSub,
+                                            color = SafarColors.Muted,
+                                            fontSize = (13f * zoom).sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${chData.questions.size} Q",
+                                    color = SafarColors.Accent,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SafarColors.SegTrack),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((chPct / 100f).coerceIn(0f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.Accent),
+                                    )
+                                }
+                                Text(
+                                    text = "${chData.solvedCount} solved",
+                                    color = SafarColors.Muted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Pill,
+                                    border = BorderStroke(1.dp, SafarColors.Border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            readingSubject = chLabel to chData.questions
+                                        }
+                                        .testTag("pyq_ch_read_${subj.index}_${ch.index}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Read",
+                                            color = SafarColors.Ink,
+                                            fontSize = (14f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Accent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onPracticeQuestions(chLabel, chData.questions)
+                                        }
+                                        .testTag("pyq_ch_practice_${subj.index}_${ch.index}"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Practice",
+                                            color = SafarColors.AccentInk,
+                                            fontSize = (14f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
+
+        // 3) Subject List View (Exam → Year → Subject → Chapters)
         if (showBackButton) {
             SafarStickyHeader(
-                title = "PYQ बैंक",
+                title = "PYQ Bank",
                 onBack = onBack,
             )
         }
@@ -346,28 +742,26 @@ fun SafarPyqHubScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Header Summary
             item(key = "pyq_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "पिछले वर्षों के प्रश्न (PYQ)",
+                        text = "Previous Year Questions (PYQ)",
                         color = SafarColors.Ink,
                         fontSize = (22f * zoom).sp,
                         fontWeight = FontWeight.Black,
                     )
                     Text(
-                        text = "Exam → साल → Subject चुनें और सीधे पढ़ें या Practice करें।",
+                        text = "Exam → Year → Subject → Chapter. Read bilingual explanations or practice.",
                         color = SafarColors.Muted,
                         fontSize = (14f * zoom).sp,
                     )
                 }
             }
 
-            // Step 1: Exam
             item(key = "pyq_step_exam") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "1. Exam चुनें",
+                        text = "1. Choose Exam",
                         color = SafarColors.Ink,
                         fontSize = (14.5f * zoom).sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -390,11 +784,10 @@ fun SafarPyqHubScreen(
                 }
             }
 
-            // Step 2: साल (Year)
             item(key = "pyq_step_year") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "2. साल चुनें",
+                        text = "2. Choose Year",
                         color = SafarColors.Ink,
                         fontSize = (14.5f * zoom).sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -406,7 +799,7 @@ fun SafarPyqHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SafarToolPill(
-                            label = "सभी साल",
+                            label = "All Years",
                             highlight = effectiveYear == "ALL",
                             tag = "pyq_year_all",
                             onClick = { selectedYear = "ALL" },
@@ -423,7 +816,15 @@ fun SafarPyqHubScreen(
                 }
             }
 
-            // Compact filter summary + direct practice CTA
+            item(key = "pyq_quiz_count_bar") {
+                SafarQuizCountBar(
+                    selectedCount = quizCount,
+                    onSelectCount = onUpdateQuizCount,
+                    label = "Questions per Practice",
+                    tagPrefix = "pyq_qcnt",
+                )
+            }
+
             if (totalFilteredQs > 0) {
                 item(key = "pyq_summary_bar") {
                     val pct = ((totalFilteredSolved * 100f) / totalFilteredQs).roundToInt()
@@ -443,13 +844,13 @@ fun SafarPyqHubScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "$totalFilteredQs सवाल · ${subjectCards.size} विषय",
+                                    text = "$totalFilteredQs Qs · ${subjectCards.size} subjects",
                                     color = SafarColors.Ink,
                                     fontSize = (15f * zoom).sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                                 Text(
-                                    text = "$totalFilteredSolved हल ($pct%)",
+                                    text = "$totalFilteredSolved solved ($pct%)",
                                     color = SafarColors.Accent,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -475,10 +876,9 @@ fun SafarPyqHubScreen(
                 }
             }
 
-            // Step 3: Subject
             item(key = "pyq_step_subject_heading") {
                 Text(
-                    text = "3. Subject चुनें",
+                    text = "3. Choose Subject",
                     color = SafarColors.Ink,
                     fontSize = (14.5f * zoom).sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -499,13 +899,13 @@ fun SafarPyqHubScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "इस फ़िल्टर में कोई PYQ नहीं मिला",
+                                text = "No PYQs found for this filter",
                                 color = SafarColors.Ink,
                                 fontSize = (15.5f * zoom).sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "'सभी' या दूसरा साल चुनकर देखें।",
+                                text = "Try 'All' or another year.",
                                 color = SafarColors.Muted,
                                 fontSize = 13.5.sp,
                             )
@@ -527,6 +927,7 @@ fun SafarPyqHubScreen(
                         else -> null
                     }
                     val pct = if (data.questions.isNotEmpty()) ((data.solvedCount * 100f) / data.questions.size).roundToInt() else 0
+                    val hasMultiChapters = data.chapters.size > 1
                     val filterLabel = buildString {
                         append(displayName)
                         if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
@@ -539,6 +940,10 @@ fun SafarPyqHubScreen(
                         border = BorderStroke(1.dp, SafarColors.Border),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = hasMultiChapters) {
+                                selectedSubjectIdx = subj.index
+                            }
                             .testTag("pyq_subject_card_${subj.index}"),
                     ) {
                         Column(
@@ -562,15 +967,23 @@ fun SafarPyqHubScreen(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (!subName.isNullOrBlank()) {
-                                        Text(
-                                            text = subName,
-                                            color = SafarColors.Muted,
-                                            fontSize = (13f * zoom).sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                    val metaLine = buildString {
+                                        if (!subName.isNullOrBlank()) {
+                                            append(subName)
+                                            append(" · ")
+                                        }
+                                        append(
+                                            if (data.chapters.size == 1) "1 chapter"
+                                            else "${data.chapters.size} chapters"
                                         )
                                     }
+                                    Text(
+                                        text = metaLine,
+                                        color = SafarColors.Muted,
+                                        fontSize = (13f * zoom).sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 Text(
                                     text = "${data.questions.size} Q",
@@ -601,7 +1014,7 @@ fun SafarPyqHubScreen(
                                     )
                                 }
                                 Text(
-                                    text = "${data.solvedCount} हल",
+                                    text = "${data.solvedCount} solved",
                                     color = SafarColors.Muted,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -610,8 +1023,34 @@ fun SafarPyqHubScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                if (hasMultiChapters) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = SafarColors.Accent,
+                                        modifier = Modifier
+                                            .weight(1.25f)
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                selectedSubjectIdx = subj.index
+                                            }
+                                            .testTag("pyq_chapters_btn_${subj.index}"),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 11.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "Chapters (${data.chapters.size})",
+                                                color = SafarColors.AccentInk,
+                                                fontSize = (14f * zoom).sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = SafarColors.Pill,
@@ -630,22 +1069,23 @@ fun SafarPyqHubScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = "पढ़ें",
+                                            text = "Read",
                                             color = SafarColors.Ink,
-                                            fontSize = (14.5f * zoom).sp,
+                                            fontSize = (14f * zoom).sp,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                     }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = SafarColors.Accent,
+                                    color = if (hasMultiChapters) SafarColors.Pill else SafarColors.Accent,
+                                    border = if (hasMultiChapters) BorderStroke(1.dp, SafarColors.Border) else null,
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            onPracticeQuestions(filterLabel, data.questions.shuffled().take(25))
+                                            onPracticeQuestions(filterLabel, data.questions)
                                         }
                                         .testTag("pyq_practice_btn_${subj.index}"),
                                 ) {
@@ -655,8 +1095,8 @@ fun SafarPyqHubScreen(
                                     ) {
                                         Text(
                                             text = "Practice",
-                                            color = SafarColors.AccentInk,
-                                            fontSize = (14.5f * zoom).sp,
+                                            color = if (hasMultiChapters) SafarColors.Ink else SafarColors.AccentInk,
+                                            fontSize = (14f * zoom).sp,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                     }
