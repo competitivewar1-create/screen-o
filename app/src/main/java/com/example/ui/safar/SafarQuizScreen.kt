@@ -455,7 +455,8 @@ fun SafarQuizScreen(
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
-                        if (activeExplanation.isNotBlank() && !isStubExplanation(activeExplanation)) {
+                        val hasPreloadedExp = activeExplanation.isNotBlank() && !isStubExplanation(activeExplanation)
+                        if (hasPreloadedExp) {
                             Text(
                                 text = activeExplanation,
                                 color = SafarColors.Ink,
@@ -478,6 +479,7 @@ fun SafarQuizScreen(
                             onRequestExplain = { onAskAi(item, "simple", true) },
                             onRequestDeep = { onAskAi(item, "deep", false) },
                             tagPrefix = "quiz_ai_exp",
+                            hasPreloadedExplanation = hasPreloadedExp,
                         )
                     }
                 }

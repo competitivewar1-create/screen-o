@@ -41,6 +41,7 @@ fun SafarAiExplainCardView(
     onRequestExplain: () -> Unit,
     onRequestDeep: (() -> Unit)? = null,
     tagPrefix: String = "ai_exp",
+    hasPreloadedExplanation: Boolean = false,
 ) {
     val zoom = LocalSafarZoom.current
 
@@ -198,8 +199,8 @@ fun SafarAiExplainCardView(
 
         else -> {
             SafarToolPill(
-                label = "हिंदी व्याख्या + Facts (AI)",
-                highlight = true,
+                label = if (hasPreloadedExplanation) "Deep + Facts (AI)" else "हिंदी व्याख्या + Facts (AI)",
+                highlight = !hasPreloadedExplanation,
                 onClick = onRequestExplain,
                 tag = "${tagPrefix}_load_btn",
             )

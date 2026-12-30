@@ -361,13 +361,32 @@ fun SafarPyqHubScreen(
                                 lineHeight = (22f * zoom).sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            if (eText.isNotBlank() && !isStubExplanation(eText)) {
-                                Text(
-                                    text = eText,
-                                    color = SafarColors.Ink.copy(alpha = 0.88f),
-                                    fontSize = (14.5f * zoom).sp,
-                                    lineHeight = (21.5f * zoom).sp,
-                                )
+                            val hasPreloaded = eText.isNotBlank() && !isStubExplanation(eText)
+                            if (hasPreloaded) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.SelBg,
+                                    border = BorderStroke(1.dp, SafarColors.Accent.copy(alpha = 0.28f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "✓ Preloaded (Offline)",
+                                            color = SafarColors.Accent,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        Text(
+                                            text = eText,
+                                            color = SafarColors.Ink,
+                                            fontSize = (14.5f * zoom).sp,
+                                            lineHeight = (21.5f * zoom).sp,
+                                        )
+                                    }
+                                }
                             }
                             if (!secE.isNullOrBlank() && !isStubExplanation(secE)) {
                                 Text(
@@ -386,6 +405,7 @@ fun SafarPyqHubScreen(
                                 error = explainErrors[q.id],
                                 onRequestExplain = { onExplainOne(q) },
                                 tagPrefix = "pyq_exp_${q.id}",
+                                hasPreloadedExplanation = hasPreloaded,
                             )
                             if (q.detail.isNotBlank()) {
                                 Text(
