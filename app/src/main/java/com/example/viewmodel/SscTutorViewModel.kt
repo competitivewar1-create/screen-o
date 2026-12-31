@@ -297,7 +297,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val dueList = ArrayList<SscQuestion>()
         bank.allQuestions.forEach { q ->
             val m = snap.memory[q.id]
-            if (m != null && m.wrong > 0 && m.box < 3) {
+            if (m != null && q.id !in snap.known && m.wrong > 0 && m.box < 3) {
                 mistakes.add(q)
             }
             if (q.id in snap.bookmarks) {

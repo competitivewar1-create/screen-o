@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -552,9 +554,9 @@ fun SafarQuizScreen(
                         modifier = Modifier.weight(1f),
                     )
                     SafarColorPillButton(
-                        text = "Next ›",
+                        text = if (session.currentIndex + 1 >= session.items.size) "Skip & Finish" else "Skip ›",
                         bgColor = SafarColors.Card,
-                        enabled = session.currentIndex + 1 < session.items.size,
+                        enabled = true,
                         heightDp = 48,
                         tag = "safar_quiz_next_arrow_btn",
                         onClick = effectiveSkipOrNext,
@@ -583,6 +585,7 @@ private fun FocusToolButton(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(width = 48.dp, height = 48.dp)
+            .semantics { contentDescription = desc }
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .testTag(tag),
@@ -703,6 +706,7 @@ data class SafarQuizReviewEntry(
     val explanation: String,
     val isCorrect: Boolean,
     val wasSkipped: Boolean,
+    val wrongReasonLabel: String = "",
 )
 
 /**
@@ -734,7 +738,7 @@ fun SafarLevelEndScreen(
     val zoom = LocalSafarZoom.current
     val pct = if (total > 0) ((correct * 100f) / total).roundToInt() else 0
     val topWeak = weakChapterRefs.firstOrNull()
-    var showReview by remember { mutableStateOf(false) }
+    var showReview by remember(title, total, correct, reviewItems.size) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -912,9 +916,14 @@ fun SafarLevelEndScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "Q${entry.number}",
+                                            text = if (entry.wrongReasonLabel.isNotBlank()) {
+                                                "Q${entry.number} · ${entry.wrongReasonLabel}"
+                                            } else {
+                                                "Q${entry.number}"
+                                            },
                                             color = SafarColors.Muted,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,

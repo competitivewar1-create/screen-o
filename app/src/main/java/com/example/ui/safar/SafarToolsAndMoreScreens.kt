@@ -160,10 +160,12 @@ fun SafarStudyPlanScreen(
 ) {
     val zoom = LocalSafarZoom.current
     var draftDate by remember(examDateIso) { mutableStateOf(examDateIso) }
+    var dateFeedback by remember(examDateIso) { mutableStateOf<String?>(null) }
+    val dateRegex = remember { Regex("^\\d{4}-\\d{2}-\\d{2}$") }
     val daysLeft = remember(examDateIso) {
-        if (examDateIso.isBlank()) null
+        if (!dateRegex.matches(examDateIso)) null
         else runCatching {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
             val dt = fmt.parse(examDateIso) ?: return@runCatching null
             val diff = dt.time - System.currentTimeMillis()
             ceil(diff.toDouble() / 86_400_000.0).toInt().coerceAtLeast(0)
@@ -174,7 +176,8 @@ fun SafarStudyPlanScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         SafarStickyHeader(title = "Study Plan", onBack = onBack)
         LazyColumn(
@@ -264,10 +267,29 @@ fun SafarStudyPlanScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         SafarWhitePillButton(
-                            text = "तारीख सेव करें",
-                            onClick = { onSaveExamDate(draftDate.trim()) },
+                            text = "Save Exam Date",
+                            onClick = {
+                                val candidate = draftDate.trim()
+                                val valid = candidate.isEmpty() || (dateRegex.matches(candidate) && runCatching {
+                                    SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(candidate)
+                                }.getOrNull() != null)
+                                if (valid) {
+                                    onSaveExamDate(candidate)
+                                    dateFeedback = if (candidate.isEmpty()) "Exam date cleared" else "Saved: $candidate"
+                                } else {
+                                    dateFeedback = "Enter date as YYYY-MM-DD (e.g. 2026-08-15)"
+                                }
+                            },
                             tag = "safar_plan_save_date",
                         )
+                        if (!dateFeedback.isNullOrBlank()) {
+                            Text(
+                                text = dateFeedback.orEmpty(),
+                                color = if (dateFeedback!!.startsWith("Enter")) SafarColors.BadOutline else SafarColors.OkOutline,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -413,14 +435,15 @@ fun SafarStudyPlanScreen(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
-                itemsIndexed(weakWorlds, key = { _, p -> "weak_w_${p.first.id}" }) { idx, (world, acc) ->
+                itemsIndexed(weakWorlds, key = { _, p -> "weak_w_${p.first.id}" }) { _, (world, acc) ->
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = SafarColors.WorldColors[idx % SafarColors.WorldColors.size],
+                        shape = RoundedCornerShape(20.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Accent.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable { onOpenWorld(world) },
                     ) {
                         Row(
@@ -428,8 +451,19 @@ fun SafarStudyPlanScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(world.title, color = SafarColors.Ink, fontWeight = FontWeight.Black, fontSize = (16.5f * zoom).sp)
-                            Text("$acc% सही ›", color = SafarColors.Ink, fontWeight = FontWeight.Bold, fontSize = (14f * zoom).sp)
+                            Text(
+                                text = world.title,
+                                color = SafarColors.Ink,
+                                fontWeight = FontWeight.Black,
+                                fontSize = (16.5f * zoom).sp,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            )
+                            Text(
+                                text = "$acc% Acc ›",
+                                color = SafarColors.Accent,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = (14f * zoom).sp,
+                            )
                         }
                     }
                 }

@@ -117,12 +117,12 @@ enum class SafarAccentPreset(
     val primary: Color?,
     val secondary: Color?,
 ) {
-    DEFAULT("default", "थीम डिफ़ॉल्ट", null, null),
-    VIOLET("violet", "वॉयलेट", Color(0xFF7C6BFF), Color(0xFFFF7AB6)),
-    EMERALD("emerald", "हरा", Color(0xFF10B981), Color(0xFF38BDF8)),
-    OCEAN("ocean", "नीला", Color(0xFF3B82F6), Color(0xFF818CF8)),
-    AMBER("amber", "अंबर", Color(0xFFF59E0B), Color(0xFFFB7185)),
-    ROSE("rose", "रोज़", Color(0xFFEC4899), Color(0xFFA855F7));
+    DEFAULT("default", "Default", null, null),
+    VIOLET("violet", "Violet", Color(0xFF7C6BFF), Color(0xFFFF7AB6)),
+    EMERALD("emerald", "Emerald", Color(0xFF10B981), Color(0xFF38BDF8)),
+    OCEAN("ocean", "Ocean", Color(0xFF3B82F6), Color(0xFF818CF8)),
+    AMBER("amber", "Amber", Color(0xFFF59E0B), Color(0xFFFB7185)),
+    ROSE("rose", "Rose", Color(0xFFEC4899), Color(0xFFA855F7));
 
     companion object {
         fun fromKey(raw: String?): SafarAccentPreset =
@@ -2122,7 +2122,7 @@ fun SafarCustomizerDialog(
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = preset.label,
-                                        tint = Color.White,
+                                        tint = if (preset == SafarAccentPreset.AMBER) Color(0xFF2B1600) else Color.White,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }

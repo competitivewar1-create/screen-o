@@ -169,7 +169,11 @@ fun SafarHostScreen(
     }
 
     fun popRoute(): Boolean {
-        if (route == SafarRoute.HOME && activeTab != SafarMainTab.HOME) {
+        val current = route
+        if (current == SafarRoute.MOCK_EXAM) {
+            viewModel.navigateBack()
+        }
+        if (current == SafarRoute.HOME && activeTab != SafarMainTab.HOME) {
             activeTab = SafarMainTab.HOME
             return true
         }
@@ -178,8 +182,11 @@ fun SafarHostScreen(
                 onExitToShell()
                 return true
             }
-            if (route != SafarRoute.HOME) {
+            if (current != SafarRoute.HOME) {
                 route = SafarRoute.HOME
+                if (current == SafarRoute.MOCK_REPORT || current == SafarRoute.FIXES || current == SafarRoute.MOCK_EXAM) {
+                    viewModel.navigateTo(SscSubScreen.DASHBOARD, clearStack = true)
+                }
                 return true
             }
             return false
@@ -187,6 +194,9 @@ fun SafarHostScreen(
         val prev = routeStack.last()
         routeStack = routeStack.dropLast(1)
         route = prev
+        if (prev == SafarRoute.HOME && (current == SafarRoute.MOCK_REPORT || current == SafarRoute.FIXES || current == SafarRoute.MOCK_EXAM)) {
+            viewModel.navigateTo(SscSubScreen.DASHBOARD, clearStack = true)
+        }
         return true
     }
 
@@ -223,34 +233,66 @@ fun SafarHostScreen(
         pushRoute(SafarRoute.QUIZ)
     }
 
-    // Keep route synced with ViewModel quiz / mock-exam transitions
-    LaunchedEffect(state.currentScreen, state.activeQuiz?.isFinished, state.activeDiagExam) {
+    // Track actual ViewModel screen/session transitions cleanly without breaking manual Back
+    var lastObservedSubScreen by remember { mutableStateOf(state.currentScreen) }
+    var lastObservedQuiz by remember { mutableStateOf(state.activeQuiz) }
+    var lastObservedDiag by remember { mutableStateOf(state.activeDiagExam) }
+
+    LaunchedEffect(state.currentScreen, state.activeQuiz, state.activeDiagExam) {
+        val subChanged = state.currentScreen != lastObservedSubScreen
+        val quizChanged = state.activeQuiz !== lastObservedQuiz
+        val diagChanged = state.activeDiagExam !== lastObservedDiag
+
         when (state.currentScreen) {
             SscSubScreen.QUIZ -> {
                 val aq = state.activeQuiz
                 if (aq != null && aq.isFinished) {
-                    if (route != SafarRoute.LEVEL_END) route = SafarRoute.LEVEL_END
-                } else if (aq != null && route != SafarRoute.QUIZ) {
-                    pushRoute(SafarRoute.QUIZ)
+                    if (route != SafarRoute.LEVEL_END) {
+                        route = SafarRoute.LEVEL_END
+                        routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                    }
+                } else if (aq != null && (quizChanged || subChanged)) {
+                    if (route == SafarRoute.LEVEL_END) {
+                        route = SafarRoute.QUIZ
+                        routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                    } else if (route != SafarRoute.QUIZ) {
+                        pushRoute(SafarRoute.QUIZ)
+                    }
                 }
             }
             SscSubScreen.DIAG_EXAM -> {
-                if (state.activeDiagExam != null && route != SafarRoute.MOCK_EXAM) {
+                if (state.activeDiagExam != null && (diagChanged || subChanged) && route != SafarRoute.MOCK_EXAM) {
                     pushRoute(SafarRoute.MOCK_EXAM)
                 }
             }
             SscSubScreen.DIAG_REPORT -> {
-                if (route != SafarRoute.MOCK_REPORT) {
-                    pushRoute(SafarRoute.MOCK_REPORT)
+                if (subChanged) {
+                    if (route == SafarRoute.MOCK_EXAM) {
+                        route = SafarRoute.MOCK_REPORT
+                        routeStack = routeStack.filterNot { it == SafarRoute.MOCK_EXAM }
+                    } else if (route != SafarRoute.MOCK_REPORT) {
+                        pushRoute(SafarRoute.MOCK_REPORT)
+                    }
                 }
             }
             SscSubScreen.FIXES -> {
-                if (route != SafarRoute.FIXES) {
+                if (subChanged && route != SafarRoute.FIXES) {
                     pushRoute(SafarRoute.FIXES)
+                }
+            }
+            SscSubScreen.DIAG_SETUP -> {
+                if (subChanged && lastObservedSubScreen == SscSubScreen.FIXES) {
+                    activeTab = SafarMainTab.TEST
+                    route = SafarRoute.HOME
+                    routeStack = emptyList()
                 }
             }
             else -> Unit
         }
+
+        lastObservedSubScreen = state.currentScreen
+        lastObservedQuiz = state.activeQuiz
+        lastObservedDiag = state.activeDiagExam
     }
 
     BackHandler(
@@ -452,7 +494,10 @@ fun SafarHostScreen(
                                             onStartSubjectJaanch = { si, count, hasNeg, statusFilter ->
                                                 viewModel.startSubjectJaanchTest(listOf(si), count = count, hasNeg = hasNeg, statusFilter = statusFilter)
                                             },
-                                            onOpenReport = { reportId -> viewModel.openDiagReport(reportId) },
+                                            onOpenReport = { reportId ->
+                                                viewModel.openDiagReport(reportId)
+                                                pushRoute(SafarRoute.MOCK_REPORT)
+                                            },
                                             onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
                                             onOpenWeakHub = { pushRoute(SafarRoute.WEAK_HUB) },
                                             onOpenChapterRead = { si, gi -> openChapterRead(si, gi) },
@@ -514,7 +559,9 @@ fun SafarHostScreen(
                     SafarRoute.QUIZ -> {
                         val aq = state.activeQuiz
                         if (aq == null || aq.items.isEmpty()) {
-                            LaunchedEffect(Unit) { popRoute() }
+                            if (activeRoute == route) {
+                                LaunchedEffect(Unit) { popRoute() }
+                            }
                         } else {
                             val item = aq.items.getOrNull(aq.currentIndex)
                             val rawQ = item?.let { bank.byId[it.id] }
@@ -630,17 +677,31 @@ fun SafarHostScreen(
                                     )
                                 }
                         }
-                        val reviewItems = remember(aq?.items, aq?.answersByIndex) {
+                        val reviewItems = remember(aq?.items, aq?.answersByIndex, state.lang, state.progress.wrongReasons, bank) {
                             aq?.items.orEmpty().mapIndexed { qIdx, qItem ->
                                 val chosenOrig = aq?.answersByIndex?.get(qIdx)
+                                val rawQ = bank.byId[qItem.id]
+                                val dispQ = rawQ?.let { viewModel.getDisplayQuestion(it) }
+                                val dPrompt = dispQ?.prompt?.takeIf(String::isNotBlank) ?: qItem.prompt
+                                val dOpts = if (dispQ != null && dispQ.options.size == qItem.options.size) dispQ.options else qItem.options
+                                val dExp = dispQ?.let { it.explanation.ifBlank { it.detail } }?.takeIf(String::isNotBlank)
+                                    ?: qItem.explanation
+                                val rLabel = when (state.progress.wrongReasons[qItem.id]) {
+                                    "concept" -> "Concept Gap"
+                                    "silly" -> "Silly Error"
+                                    "guess" -> "Guess"
+                                    "time" -> "Time"
+                                    else -> ""
+                                }
                                 SafarQuizReviewEntry(
                                     number = qIdx + 1,
-                                    prompt = qItem.prompt,
-                                    selectedAnswer = chosenOrig?.let { qItem.options.getOrNull(it) },
-                                    correctAnswer = qItem.options.firstOrNull().orEmpty(),
-                                    explanation = qItem.explanation,
+                                    prompt = dPrompt,
+                                    selectedAnswer = chosenOrig?.let { dOpts.getOrNull(it) },
+                                    correctAnswer = dOpts.firstOrNull().orEmpty(),
+                                    explanation = dExp,
                                     isCorrect = chosenOrig == 0,
                                     wasSkipped = chosenOrig == null,
+                                    wrongReasonLabel = rLabel,
                                 )
                             }
                         }
@@ -653,43 +714,62 @@ fun SafarHostScreen(
                             pct >= 50 -> 1
                             else -> 0
                         }
-                        SafarLevelEndScreen(
-                            title = aq?.title ?: "Practice Complete",
-                            correct = correct,
-                            total = total,
-                            stars = stars,
-                            wrongCount = aq?.wrongIds?.size ?: 0,
-                            weakChapterRefs = weakChapterRefs,
-                            reviewItems = reviewItems,
-                            onReadWeakChapter = { ref ->
-                                viewModel.exitQuiz()
-                                route = SafarRoute.HOME
-                                routeStack = emptyList()
-                                openChapterRead(ref.subjectIndex, ref.chapterIndex)
-                            },
-                            onPracticeWeakChapter = { ref ->
-                                viewModel.startWeakChapterQuiz(ref.subjectIndex, ref.chapterIndex)
-                            },
-                            onRetryWrong = if ((aq?.wrongIds?.size ?: 0) > 0) {
-                                {
-                                    viewModel.retryWrongFromQuiz()
-                                    pushRoute(SafarRoute.QUIZ)
-                                }
-                            } else null,
-                            onPlayAgain = {
-                                val replay = lastQuizReplay
-                                if (replay != null && replay.second.isNotEmpty()) {
-                                    launchQuizDirectly(replay.first, replay.second, maxCount = replay.second.size)
-                                } else {
-                                    popRoute()
-                                }
-                            },
-                            onBackToMap = {
-                                viewModel.exitQuiz()
-                                route = SafarRoute.HOME
-                                routeStack = emptyList()
-                            },
-                        )
+                        if (aq != null && aq.items.isNotEmpty()) {
+                            SafarLevelEndScreen(
+                                title = aq.title.ifBlank { "Practice Complete" },
+                                correct = correct,
+                                total = total,
+                                stars = stars,
+                                wrongCount = aq.wrongIds.size,
+                                weakChapterRefs = weakChapterRefs,
+                                reviewItems = reviewItems,
+                                onReadWeakChapter = { ref ->
+                                    viewModel.exitQuiz()
+                                    route = SafarRoute.HOME
+                                    routeStack = emptyList()
+                                    openChapterRead(ref.subjectIndex, ref.chapterIndex)
+                                },
+                                onPracticeWeakChapter = { ref ->
+                                    if (viewModel.startWeakChapterQuiz(ref.subjectIndex, ref.chapterIndex)) {
+                                        routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                                        route = SafarRoute.QUIZ
+                                    }
+                                },
+                                onRetryWrong = if (aq.wrongIds.isNotEmpty()) {
+                                    {
+                                        viewModel.retryWrongFromQuiz()
+                                        routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                                        route = SafarRoute.QUIZ
+                                    }
+                                } else null,
+                                onPlayAgain = {
+                                    val currentPool = aq.items.mapNotNull { bank.byId[it.id] }
+                                    val replay = if (currentPool.isNotEmpty()) {
+                                        aq.title to currentPool
+                                    } else {
+                                        lastQuizReplay
+                                    }
+                                    if (replay != null && replay.second.isNotEmpty()) {
+                                        routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                                        lastQuizReplay = replay
+                                        viewModel.startFilteredQuiz(
+                                            title = replay.first,
+                                            questions = replay.second.shuffled(),
+                                            limit = replay.second.size,
+                                            shuffle = true,
+                                        )
+                                        route = SafarRoute.QUIZ
+                                    } else {
+                                        popRoute()
+                                    }
+                                },
+                                onBackToMap = {
+                                    route = SafarRoute.HOME
+                                    routeStack = emptyList()
+                                    viewModel.exitQuiz()
+                                },
+                            )
+                        }
                     }
 
                     SafarRoute.CHAPTER_READ -> {
@@ -805,7 +885,9 @@ fun SafarHostScreen(
                                 openChapterRead(w.subjectIndex, w.levels.firstOrNull()?.chapterIndex ?: 0)
                             },
                             onPracticeWeakLevel = { w, lvl ->
-                                viewModel.startWeakChapterQuiz(w.subjectIndex, lvl.chapterIndex)
+                                if (viewModel.startWeakChapterQuiz(w.subjectIndex, lvl.chapterIndex)) {
+                                    pushRoute(SafarRoute.QUIZ)
+                                }
                             },
                             onOpenWeakHub = { pushRoute(SafarRoute.WEAK_HUB) },
                             onOpenAiPlan = { pushRoute(SafarRoute.STUDY_PLAN) },
@@ -861,9 +943,11 @@ fun SafarHostScreen(
 
                     else -> {
                         // Safety fallback to clean Home shell if any legacy route is requested
-                        LaunchedEffect(activeRoute) {
-                            route = SafarRoute.HOME
-                            routeStack = emptyList()
+                        if (activeRoute == route) {
+                            LaunchedEffect(activeRoute) {
+                                route = SafarRoute.HOME
+                                routeStack = emptyList()
+                            }
                         }
                     }
                     }
