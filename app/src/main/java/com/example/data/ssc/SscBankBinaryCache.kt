@@ -16,10 +16,10 @@ import java.io.File
  */
 internal object SscBankBinaryCache {
 
-    private const val CACHE_FILE_NAME = "safar_bank_v14.bin"
-    private const val TMP_FILE_NAME = "safar_bank_v14.bin.tmp"
+    private const val CACHE_FILE_NAME = "safar_bank_v21.bin"
+    private const val TMP_FILE_NAME = "safar_bank_v21.bin.tmp"
     private const val MAGIC = 0x53414652 // "SAFR"
-    private const val FORMAT_VERSION = 14
+    private const val FORMAT_VERSION = 21
 
     fun computeFingerprint(context: Context): String {
         return runCatching {
