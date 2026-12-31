@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -452,7 +453,9 @@ fun SafarProgressScreen(
     subjectStats: Map<Int, SubjectProgressStats>,
     starsMap: Map<String, Int>,
     progress: SscProgressSnapshot? = null,
+    wrongReasonCounts: Map<String, Int> = emptyMap(),
     onOpenWorld: (SafarWorld) -> Unit = {},
+    onPracticeWeakLevel: ((SafarWorld, SafarLevel) -> Unit)? = null,
     onOpenWeakHub: () -> Unit = {},
     onOpenAiPlan: () -> Unit = {},
     onBack: () -> Unit,
@@ -526,7 +529,8 @@ fun SafarProgressScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
         SafarStickyHeader(title = "Progress & Analysis", streakDays = streakDays, onBack = onBack)
         LazyColumn(
@@ -535,7 +539,7 @@ fun SafarProgressScreen(
                 .fillMaxWidth()
                 .widthIn(max = 640.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
@@ -545,12 +549,12 @@ fun SafarProgressScreen(
                 ) {
                     StatBubble(
                         value = "$uniqueSolved",
-                        label = if (totalQuestions > 0) "/ $totalQuestions हल" else "हल किए",
-                        color = SafarColors.Purple,
+                        label = if (totalQuestions > 0) "/ $totalQuestions Solved" else "Solved",
+                        color = SafarColors.Accent,
                         modifier = Modifier.weight(1f),
                     )
-                    StatBubble("$accuracyPct%", "सटीकता", SafarColors.Cyan, Modifier.weight(1f))
-                    StatBubble("$masteredCount", "पक्के", SafarColors.OkDark, Modifier.weight(1f))
+                    StatBubble("$accuracyPct%", "Accuracy", SafarColors.Cyan, Modifier.weight(1f))
+                    StatBubble("$masteredCount", "Mastered", SafarColors.Mint, Modifier.weight(1f))
                 }
             }
 
@@ -578,26 +582,88 @@ fun SafarProgressScreen(
                                     fontWeight = FontWeight.Black,
                                 )
                                 Text(
-                                    text = "कुल प्रयास: $totalAnswered · कमज़ोर सवाल: $weakCount",
+                                    text = "Attempts: $totalAnswered · Weak: $weakCount",
                                     color = SafarColors.Muted,
                                     fontSize = 12.5.sp,
                                 )
                             }
                             SafarToolPill(
-                                label = "✨ AI Plan",
+                                label = "✨ Study Plan",
                                 highlight = true,
                                 onClick = onOpenAiPlan,
                                 tag = "progress_open_ai_plan",
                             )
                         }
                         if (weakCount > 0) {
-                            SafarColorPillButton(
-                                text = "⚠ कमज़ोर सवाल सुधारें ($weakCount)",
-                                bgColor = SafarColors.Pink,
-                                heightDp = 48,
+                            SafarWhitePillButton(
+                                text = "Practice Weak Topics ($weakCount) →",
                                 tag = "progress_fix_weak_btn",
                                 onClick = onOpenWeakHub,
                             )
+                        }
+                    }
+                }
+            }
+
+            if (wrongReasonCounts.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Mistake Pattern Breakdown",
+                                color = SafarColors.Ink,
+                                fontSize = (15.5f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                            val labels = listOf(
+                                "concept" to "Concept Gap",
+                                "silly" to "Silly Error",
+                                "guess" to "Wild Guess",
+                                "time" to "Time Pressure",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                labels.forEach { (key, title) ->
+                                    val cnt = wrongReasonCounts[key] ?: 0
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = SafarColors.Pill,
+                                        border = BorderStroke(1.dp, if (cnt > 0) SafarColors.Accent.copy(alpha = 0.4f) else SafarColors.Border),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "$cnt",
+                                                color = if (cnt > 0) SafarColors.Accent else SafarColors.Muted,
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Black,
+                                            )
+                                            Text(
+                                                text = title,
+                                                color = SafarColors.Muted,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -675,7 +741,7 @@ fun SafarProgressScreen(
             if (weakLevels.isNotEmpty()) {
                 item {
                     Text(
-                        text = "सबसे कमज़ोर अध्याय-भाग (टैप करें)",
+                        text = "Weakest Chapters (Tap to Practice)",
                         color = SafarColors.Muted,
                         fontSize = (14f * zoom).sp,
                         fontWeight = FontWeight.Bold,
@@ -685,22 +751,25 @@ fun SafarProgressScreen(
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = SafarColors.Card,
-                        border = BorderStroke(1.dp, SafarColors.Pink.copy(alpha = 0.55f)),
+                        border = BorderStroke(1.dp, SafarColors.BadOutline.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenWorld(w) },
+                            .clickable {
+                                if (onPracticeWeakLevel != null) onPracticeWeakLevel(w, lvl) else onOpenWorld(w)
+                            },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(lvl.chapterTitle, color = SafarColors.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${w.title} · L${lvl.levelNumber} (${lvl.questions.size}Q)", color = SafarColors.Muted, fontSize = 11.5.sp)
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(lvl.chapterTitle, color = SafarColors.Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${w.title} · L${lvl.levelNumber} (${lvl.questions.size} Qs)", color = SafarColors.Muted, fontSize = 12.sp)
                             }
-                            Text("$bad गलत ›", color = SafarColors.BadOutline, fontSize = 12.5.sp, fontWeight = FontWeight.Black)
+                            Text("$bad weak · Quiz ›", color = SafarColors.BadOutline, fontSize = 12.5.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -775,16 +844,18 @@ fun SafarProgressScreen(
 @Composable
 private fun StatBubble(value: String, label: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = color,
+        shape = RoundedCornerShape(20.dp),
+        color = SafarColors.Card,
+        border = BorderStroke(1.2.dp, color.copy(alpha = 0.5f)),
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 15.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(value, color = SafarColors.Ink, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            Text(label, color = SafarColors.Ink.copy(alpha = 0.88f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = color, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Text(label, color = SafarColors.Muted, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

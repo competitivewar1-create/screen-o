@@ -1,6 +1,9 @@
 package com.example.ui.safar
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +100,7 @@ fun SafarQuizScreen(
     wrongReason: String = "",
     themeIcon: String = "☀️",
     onSetWrongReason: (String, String) -> Unit = { _, _ -> },
+    onToggleAutoAdvance: () -> Unit = {},
     onCycleTheme: () -> Unit = {},
     onSaveAndExit: () -> Unit = {},
     onBackToMap: () -> Unit,
@@ -244,6 +249,11 @@ fun SafarQuizScreen(
             }
 
             // Smooth single-accent progress bar + Estimated Completion Timer
+            val animatedProgress by animateFloatAsState(
+                targetValue = progressFrac,
+                animationSpec = tween(durationMillis = 180),
+                label = "quiz_progress",
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -254,7 +264,7 @@ fun SafarQuizScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progressFrac)
+                        .fillMaxWidth(animatedProgress)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(999.dp))
                         .background(SafarColors.Accent),
@@ -341,6 +351,12 @@ fun SafarQuizScreen(
                             )
                         }
                     }
+                    SafarToolPill(
+                        label = if (session.autoAdvance) "Auto ON" else "Auto OFF",
+                        highlight = session.autoAdvance,
+                        onClick = onToggleAutoAdvance,
+                        tag = "safar_quiz_autoadvance_btn",
+                    )
                     SafarToolPill(
                         label = themeIcon,
                         onClick = onCycleTheme,
@@ -472,6 +488,36 @@ fun SafarQuizScreen(
                                 lineHeight = (20f * zoom).sp,
                             )
                         }
+                        if (!isOk) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Tag Mistake Reason (Optional)",
+                                    color = SafarColors.Muted,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    listOf(
+                                        "concept" to "Concept Gap",
+                                        "silly" to "Silly Error",
+                                        "guess" to "Guess",
+                                        "time" to "Time",
+                                    ).forEach { (key, label) ->
+                                        SafarToolPill(
+                                            label = label,
+                                            highlight = wrongReason == key,
+                                            onClick = { onSetWrongReason(item.id, key) },
+                                            tag = "quiz_reason_$key",
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         SafarAiExplainCardView(
                             aiCard = aiCard,
                             isLoading = isAiLoading,
@@ -536,7 +582,7 @@ private fun FocusToolButton(
         border = BorderStroke(1.dp, if (highlight) SafarColors.Accent else SafarColors.Border),
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .size(width = 48.dp, height = 46.dp)
+            .size(width = 48.dp, height = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .testTag(tag),
@@ -649,11 +695,21 @@ private fun SafarV32OptionRow(
     }
 }
 
+data class SafarQuizReviewEntry(
+    val number: Int,
+    val prompt: String,
+    val selectedAnswer: String?,
+    val correctAnswer: String,
+    val explanation: String,
+    val isCorrect: Boolean,
+    val wasSkipped: Boolean,
+)
+
 /**
  * Clean Quiz Result screen:
  *   - Clear Score (correct / total + %)
- *   - Weak chapter breakdown
- *   - Primary "अब यह पढ़ें" button jumping straight into the weakest chapter's Read view
+ *   - Weak chapter breakdown + Read / Practice CTA
+ *   - Expandable Question-by-Question Answer Review
  *   - Retry wrong / Play again / Home actions
  */
 @Composable
@@ -667,7 +723,9 @@ fun SafarLevelEndScreen(
     wrongCount: Int = 0,
     weakChapters: List<Pair<String, Int>> = emptyList(),
     weakChapterRefs: List<SafarWeakChapterRef> = emptyList(),
+    reviewItems: List<SafarQuizReviewEntry> = emptyList(),
     onReadWeakChapter: ((SafarWeakChapterRef) -> Unit)? = null,
+    onPracticeWeakChapter: ((SafarWeakChapterRef) -> Unit)? = null,
     onNextLevel: () -> Unit = {},
     onRetryWrong: (() -> Unit)? = null,
     onPlayAgain: () -> Unit,
@@ -676,6 +734,7 @@ fun SafarLevelEndScreen(
     val zoom = LocalSafarZoom.current
     val pct = if (total > 0) ((correct * 100f) / total).roundToInt() else 0
     val topWeak = weakChapterRefs.firstOrNull()
+    var showReview by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -689,7 +748,7 @@ fun SafarLevelEndScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 480.dp)
+                .widthIn(max = 520.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -723,7 +782,7 @@ fun SafarLevelEndScreen(
                 )
             }
 
-            // Weak chapter card + "Read This Chapter" primary CTA
+            // Weak chapter card + "Read This Chapter" / "Practice Weakest" CTA
             if (topWeak != null || weakChapters.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -781,6 +840,15 @@ fun SafarLevelEndScreen(
                                     tag = "safar_end_read_weak_btn",
                                 )
                             }
+                            if (topWeak != null && onPracticeWeakChapter != null) {
+                                SafarColorPillButton(
+                                    text = "Practice Weakest Topic →",
+                                    bgColor = SafarColors.Pill,
+                                    heightDp = 48,
+                                    onClick = { onPracticeWeakChapter(topWeak) },
+                                    tag = "safar_end_practice_weak_btn",
+                                )
+                            }
                         } else {
                             weakChapters.take(3).forEach { (chap, cnt) ->
                                 Row(
@@ -800,6 +868,92 @@ fun SafarLevelEndScreen(
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (reviewItems.isNotEmpty()) {
+                SafarColorPillButton(
+                    text = if (showReview) "Hide Answer Review ▲" else "Review Answers (${reviewItems.size}) ▼",
+                    bgColor = SafarColors.Pill,
+                    heightDp = 48,
+                    onClick = { showReview = !showReview },
+                    tag = "safar_end_review_toggle_btn",
+                )
+                AnimatedVisibility(visible = showReview) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        reviewItems.forEach { entry ->
+                            val statusColor = when {
+                                entry.isCorrect -> SafarColors.OkOutline
+                                entry.wasSkipped -> SafarColors.Muted
+                                else -> SafarColors.BadOutline
+                            }
+                            val statusLabel = when {
+                                entry.isCorrect -> "✓ Correct"
+                                entry.wasSkipped -> "Skipped"
+                                else -> "✕ Wrong"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = SafarColors.Card,
+                                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "Q${entry.number}",
+                                            color = SafarColors.Muted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = statusLabel,
+                                            color = statusColor,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.prompt,
+                                        color = SafarColors.Ink,
+                                        fontSize = (14.5f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    if (!entry.isCorrect && !entry.selectedAnswer.isNullOrBlank()) {
+                                        Text(
+                                            text = "Your Answer: ${entry.selectedAnswer}",
+                                            color = SafarColors.BadOutline,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Text(
+                                        text = "Correct: ${entry.correctAnswer}",
+                                        color = SafarColors.OkOutline,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    if (entry.explanation.isNotBlank()) {
+                                        Text(
+                                            text = entry.explanation,
+                                            color = SafarColors.Muted,
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 18.sp,
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -63,10 +63,13 @@ fun SafarTestHubScreen(
     pastReports: List<Diag100Report>,
     lang: String,
     progress: SscProgressSnapshot = SscProgressSnapshot(),
+    weakCount: Int = 0,
     onUpdateDiagSetup: (Diag100SetupConfig) -> Unit,
     onStartMockTest: () -> Unit,
     onStartSubjectJaanch: (subjectIndex: Int, count: Int, hasNeg: Boolean, statusFilter: String) -> Unit,
     onOpenReport: (String) -> Unit,
+    onOpenProgress: () -> Unit = {},
+    onOpenWeakHub: () -> Unit = {},
     onOpenChapterRead: (subjectIndex: Int, chapterIndex: Int) -> Unit = { _, _ -> },
 ) {
     val zoom = LocalSafarZoom.current
@@ -295,6 +298,54 @@ fun SafarTestHubScreen(
                 }
             }
         } else {
+            item(key = "weak_analytics_summary") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Weak-Topic Analytics",
+                            color = SafarColors.Ink,
+                            fontSize = (17f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                        Text(
+                            text = if (weakCount > 0) "$weakCount weak questions tracked across your attempts."
+                            else "Track accuracy, 7-day trend & chapter mastery in one place.",
+                            color = SafarColors.Muted,
+                            fontSize = 13.sp,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SafarColorPillButton(
+                                text = "Full Analytics",
+                                bgColor = SafarColors.Pill,
+                                heightDp = 48,
+                                tag = "test_open_analytics_btn",
+                                onClick = onOpenProgress,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SafarColorPillButton(
+                                text = if (weakCount > 0) "Weak Hub ($weakCount)" else "Weak Hub",
+                                bgColor = SafarColors.Accent,
+                                contentColor = SafarColors.Accent,
+                                heightDp = 48,
+                                tag = "test_open_weak_hub_btn",
+                                onClick = onOpenWeakHub,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
             item(key = "ext_mock_analyzer") {
                 SafarExternalMockAnalyzerCard(
                     bank = bank,

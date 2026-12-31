@@ -233,53 +233,82 @@ fun NayaDiag100ExamScreen(
         NayaRule()
 
         if (showPalette) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 48.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(exam.items.size) { qIdx ->
-                    val ans = exam.answers.containsKey(qIdx)
-                    val mark = qIdx in exam.markedReview
-                    val cur = qIdx == idx
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                when {
-                                    cur -> NayaTokens.Saffron
-                                    mark -> NayaTokens.SaffronTint
-                                    ans -> NayaTokens.SageTint
-                                    else -> NayaTokens.Surface
-                                }
-                            )
-                            .border(
-                                1.dp,
-                                when {
-                                    cur -> NayaTokens.Saffron
-                                    mark -> NayaTokens.Saffron
-                                    ans -> NayaTokens.Sage
-                                    else -> NayaTokens.Hairline
+            var paletteFilter by remember { mutableStateOf("all") }
+            val answeredCnt = exam.answers.size
+            val markedCnt = exam.markedReview.size
+            val unansweredCnt = (exam.items.size - answeredCnt).coerceAtLeast(0)
+            val filteredIndices = remember(paletteFilter, exam.items.size, exam.answers, exam.markedReview) {
+                exam.items.indices.filter { qIdx ->
+                    when (paletteFilter) {
+                        "answered" -> exam.answers.containsKey(qIdx)
+                        "marked" -> qIdx in exam.markedReview
+                        "unanswered" -> !exam.answers.containsKey(qIdx)
+                        else -> true
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                NayaFilterStrip(
+                    options = listOf(
+                        "all" to (if (isEn) "All (${exam.items.size})" else "सभी (${exam.items.size})"),
+                        "answered" to (if (isEn) "Done ($answeredCnt)" else "हल ($answeredCnt)"),
+                        "marked" to (if (isEn) "Marked ($markedCnt)" else "चिह्नित ($markedCnt)"),
+                        "unanswered" to (if (isEn) "Left ($unansweredCnt)" else "बाकी ($unansweredCnt)"),
+                    ),
+                    selectedKey = paletteFilter,
+                    onSelect = { paletteFilter = it },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 48.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(filteredIndices.size, key = { pos -> "pal_${filteredIndices[pos]}" }) { pos ->
+                        val qIdx = filteredIndices[pos]
+                        val ans = exam.answers.containsKey(qIdx)
+                        val mark = qIdx in exam.markedReview
+                        val cur = qIdx == idx
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        cur -> NayaTokens.Saffron
+                                        mark -> NayaTokens.SaffronTint
+                                        ans -> NayaTokens.SageTint
+                                        else -> NayaTokens.Surface
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    when {
+                                        cur -> NayaTokens.Saffron
+                                        mark -> NayaTokens.Saffron
+                                        ans -> NayaTokens.Sage
+                                        else -> NayaTokens.Hairline
+                                    },
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .clickable {
+                                    viewModel.jumpToDiagQuestion(qIdx)
+                                    showPalette = false
                                 },
-                                RoundedCornerShape(6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${qIdx + 1}",
+                                color = if (cur) NayaTokens.SaffronInk else NayaTokens.Ink,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
                             )
-                            .clickable {
-                                viewModel.jumpToDiagQuestion(qIdx)
-                                showPalette = false
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "${qIdx + 1}",
-                            color = if (cur) NayaTokens.SaffronInk else NayaTokens.Ink,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        }
                     }
                 }
             }
@@ -358,6 +387,7 @@ fun NayaDiag100ExamScreen(
 
     if (showSubmitConfirm) {
         val answeredCount = exam.answers.size
+        val markedCount = exam.markedReview.size
         val skippedCount = (exam.items.size - answeredCount).coerceAtLeast(0)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSubmitConfirm = false },
@@ -372,8 +402,8 @@ fun NayaDiag100ExamScreen(
             },
             text = {
                 Text(
-                    if (isEn) "Answered: $answeredCount • Unanswered: $skippedCount. You can't edit after submitting."
-                    else "हल किए: $answeredCount • छोड़े: $skippedCount। जमा करने के बाद बदल नहीं सकेंगे।"
+                    if (isEn) "Answered: $answeredCount • Marked: $markedCount • Unanswered: $skippedCount.\nYou can't edit after submitting."
+                    else "हल किए: $answeredCount • चिह्नित: $markedCount • छोड़े: $skippedCount।\nजमा करने के बाद बदल नहीं सकेंगे।"
                 )
             },
             confirmButton = {
@@ -481,6 +511,10 @@ fun NayaDiag100ReportScreen(
             )
         }
         item {
+            val secPerQ = (report.timeSec.toFloat() / report.count.coerceAtLeast(1)).roundToInt()
+            val posMarks = ((report.rawMarks) * 100.0).roundToInt() / 100.0
+            val negMarks = ((report.negMarks) * 100.0).roundToInt() / 100.0
+            val netMarks = ((report.score) * 100.0).roundToInt() / 100.0
             NayaRule()
             Spacer(Modifier.height(14.dp))
             NayaStatLine(
@@ -488,6 +522,15 @@ fun NayaDiag100ReportScreen(
                     "${report.correct}" to (if (isEn) "Correct" else "सही"),
                     "${report.wrong}" to (if (isEn) "Wrong" else "गलत"),
                     "${report.skipped}" to (if (isEn) "Skipped" else "छोड़े"),
+                    "${secPerQ}s/Q" to (if (isEn) "Pace" else "गति"),
+                )
+            )
+            Spacer(Modifier.height(12.dp))
+            NayaStatLine(
+                items = listOf(
+                    "+$posMarks" to (if (isEn) "Positive" else "सही अंक"),
+                    "-$negMarks" to (if (isEn) "Negative" else "कटौती"),
+                    "$netMarks" to (if (isEn) "Net Score" else "कुल अंक"),
                     "${report.gk.accuracy}%" to "GK",
                 )
             )
@@ -527,9 +570,20 @@ fun NayaDiag100ReportScreen(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            NayaPrimaryButton(
+            if ((report.wrong + report.skipped) > 0) {
+                NayaPrimaryButton(
+                    text = if (isEn) "Practice Mock Mistakes (${report.wrong + report.skipped}) →"
+                    else "मॉक गलतियों का अभ्यास (${report.wrong + report.skipped}) →",
+                    onClick = { viewModel.startDiagReportMistakesQuiz(report) },
+                    tag = "diag_report_practice_mistakes_btn",
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            NayaGhostButton(
                 text = if (isEn) "Fix Wrong Questions →" else "गलत प्रश्न सुधारें →",
                 onClick = { viewModel.navigateTo(SscSubScreen.FIXES) },
+                modifier = Modifier.fillMaxWidth(),
+                accent = true,
             )
             Spacer(Modifier.height(10.dp))
             NayaGhostButton(
@@ -548,14 +602,14 @@ fun NayaDiag100ReportScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(NayaTokens.DangerSoft)
+                        .background(NayaTokens.DangerTint)
                         .border(1.dp, NayaTokens.Danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                         .testTag("diag_ai_error_banner"),
                 ) {
                     Text(
                         text = if (isEn) "AI analysis failed: $aiErr" else "AI विश्लेषण नहीं हो पाया: $aiErr",
-                        color = NayaTokens.Danger,
+                        color = NayaTokens.DangerSoft,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                     )
@@ -647,7 +701,7 @@ fun NayaDiag100ReportScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(NayaTokens.SageSoft)
+                            .background(NayaTokens.SageTint)
                             .border(1.dp, NayaTokens.Sage.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),

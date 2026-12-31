@@ -100,6 +100,10 @@ data class SscTutorUiState(
     val readerPrefs: ReaderPrefs = ReaderPrefs(),
     val lastKnownUndoId: String? = null,
     val quizAutoAdvance: Boolean = false,
+    val mistakeQuestions: List<SscQuestion> = emptyList(),
+    val savedQuestions: List<SscQuestion> = emptyList(),
+    val dueQuestions: List<SscQuestion> = emptyList(),
+    val wrongReasonCounts: Map<String, Int> = emptyMap(),
     // Universal Bilingual Translation & NTPC 2026 Level Upgrade
     val translatingIds: Set<String> = emptySet(),
     val translationErrors: Map<String, String> = emptyMap(),
@@ -146,9 +150,17 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     init {
         val savedLang = uiPrefs.getString("ui_lang", "bi")?.takeIf { it in setOf("hi", "en", "bi") } ?: "bi"
+        val savedAutoAdv = uiPrefs.getBoolean("quiz_auto_advance", false)
         val cachedMaps = loadCachedAiMindMaps()
         val cachedAudits = loadCachedAuditedQuestions()
-        _uiState.update { it.copy(lang = savedLang, aiMindMaps = cachedMaps, auditedQuestions = cachedAudits) }
+        _uiState.update {
+            it.copy(
+                lang = savedLang,
+                quizAutoAdvance = savedAutoAdv,
+                aiMindMaps = cachedMaps,
+                auditedQuestions = cachedAudits,
+            )
+        }
         loadInitialData()
     }
 
@@ -221,19 +233,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         statsJob?.cancel()
         statsJob = viewModelScope.launch {
             val computed = withContext(Dispatchers.Default) {
-                val subjStats = computeSubjectStats(bank, snap)
-                val overall = computeOverallStats(bank, snap)
-                val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
-                val due = computeDueRecallCount(bank, snap)
-                val brief = SscSmartCoachEngine.buildBrief(
-                    bank = bank,
-                    snap = snap,
-                    subjectStats = subjStats,
-                    overall = overall,
-                    dueRecallCount = due,
-                    lang = lang,
-                )
-                ComputedStatsBundle(subjStats, overall, days7, streak, due, brief)
+                computeStatsBundle(bank, snap, lang)
             }
             _uiState.update {
                 it.copy(
@@ -246,6 +246,10 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     studyStreakDays = computed.streak,
                     dueRecallCount = computed.due,
                     coachBrief = computed.brief,
+                    mistakeQuestions = computed.mistakes,
+                    savedQuestions = computed.saved,
+                    dueQuestions = computed.dueList,
+                    wrongReasonCounts = computed.reasonCounts,
                 )
             }
         }
@@ -260,19 +264,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         statsJob?.cancel()
         statsJob = viewModelScope.launch {
             val computed = withContext(Dispatchers.Default) {
-                val subjStats = computeSubjectStats(bank, snap)
-                val overall = computeOverallStats(bank, snap)
-                val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
-                val due = computeDueRecallCount(bank, snap)
-                val brief = SscSmartCoachEngine.buildBrief(
-                    bank = bank,
-                    snap = snap,
-                    subjectStats = subjStats,
-                    overall = overall,
-                    dueRecallCount = due,
-                    lang = lang,
-                )
-                ComputedStatsBundle(subjStats, overall, days7, streak, due, brief)
+                computeStatsBundle(bank, snap, lang)
             }
             _uiState.update {
                 it.copy(
@@ -282,9 +274,68 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     studyStreakDays = computed.streak,
                     dueRecallCount = computed.due,
                     coachBrief = computed.brief,
+                    mistakeQuestions = computed.mistakes,
+                    savedQuestions = computed.saved,
+                    dueQuestions = computed.dueList,
+                    wrongReasonCounts = computed.reasonCounts,
                 )
             }
         }
+    }
+
+    private fun computeStatsBundle(
+        bank: SscQuestionBank,
+        snap: SscProgressSnapshot,
+        lang: String,
+    ): ComputedStatsBundle {
+        val subjStats = computeSubjectStats(bank, snap)
+        val overall = computeOverallStats(bank, snap)
+        val (days7, streak) = computeActivityAndStreak(snap.dailyCounts)
+        val now = System.currentTimeMillis()
+        val mistakes = ArrayList<SscQuestion>()
+        val saved = ArrayList<SscQuestion>()
+        val dueList = ArrayList<SscQuestion>()
+        bank.allQuestions.forEach { q ->
+            val m = snap.memory[q.id]
+            if (m != null && m.wrong > 0 && m.box < 3) {
+                mistakes.add(q)
+            }
+            if (q.id in snap.bookmarks) {
+                saved.add(q)
+            }
+            val srs = snap.srsBoxes[q.id]
+            if (srs != null) {
+                if (srs.nextDueTs <= now) dueList.add(q)
+            } else if (m != null && (m.box == 0 || m.wrong > 0)) {
+                dueList.add(q)
+            }
+        }
+        val reasonCounts = HashMap<String, Int>()
+        snap.wrongReasons.forEach { (qid, reason) ->
+            if (bank.byId.containsKey(qid) && reason.isNotBlank()) {
+                reasonCounts[reason] = (reasonCounts[reason] ?: 0) + 1
+            }
+        }
+        val brief = SscSmartCoachEngine.buildBrief(
+            bank = bank,
+            snap = snap,
+            subjectStats = subjStats,
+            overall = overall,
+            dueRecallCount = dueList.size,
+            lang = lang,
+        )
+        return ComputedStatsBundle(
+            subjStats = subjStats,
+            overall = overall,
+            days7 = days7,
+            streak = streak,
+            due = dueList.size,
+            brief = brief,
+            mistakes = mistakes,
+            saved = saved,
+            dueList = dueList,
+            reasonCounts = reasonCounts,
+        )
     }
 
     private data class ComputedStatsBundle(
@@ -294,6 +345,10 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val streak: Int,
         val due: Int,
         val brief: DailyCoachBrief,
+        val mistakes: List<SscQuestion>,
+        val saved: List<SscQuestion>,
+        val dueList: List<SscQuestion>,
+        val reasonCounts: Map<String, Int>,
     )
 
     private fun computeActivityAndStreak(daily: Map<String, Int>): Pair<List<DayActivityPoint>, Int> {
@@ -1664,11 +1719,19 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleQuizAutoAdvance() {
         val next = !_uiState.value.quizAutoAdvance
+        uiPrefs.edit().putBoolean("quiz_auto_advance", next).apply()
         _uiState.update { st ->
             st.copy(
                 quizAutoAdvance = next,
                 activeQuiz = st.activeQuiz?.copy(autoAdvance = next),
             )
+        }
+    }
+
+    fun setWrongReason(qid: String, reason: String) {
+        viewModelScope.launch {
+            val snap = progressStore.setWrongReason(qid, reason)
+            updateSnapshot(snap)
         }
     }
 
@@ -2166,6 +2229,47 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     fun openDiagReport(reportId: String) {
         _uiState.update { it.copy(viewedReportId = reportId, diagAiError = null) }
         navigateTo(SscSubScreen.DIAG_REPORT)
+    }
+
+    fun startDiagReportMistakesQuiz(report: Diag100Report): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val mistakeIds = report.review
+            .filter { it.status == "bad" || it.status == "skip" }
+            .map { it.id }
+            .distinct()
+        val items = mistakeIds.mapNotNull { bank.byId[it] }.map(::toQuizItem)
+        if (items.isEmpty()) return false
+        launchQuizSession(
+            title = "Mock Mistakes (${items.size})",
+            items = items,
+            isFixQuiz = true,
+            returnScreen = SscSubScreen.DIAG_REPORT,
+        )
+        return true
+    }
+
+    fun startWeakChapterQuiz(subjectIndex: Int, chapterIndex: Int, limit: Int = 20): Boolean {
+        val bank = _uiState.value.bank ?: return false
+        val snap = _uiState.value.progress
+        val chapterQs = bank.byChapter.getOrNull(subjectIndex)?.getOrNull(chapterIndex).orEmpty()
+        if (chapterQs.isEmpty()) return false
+        val weakFirst = chapterQs.sortedByDescending { q ->
+            val m = snap.memory[q.id]
+            val a = snap.attempts[q.id]
+            when {
+                m != null && q.id !in snap.known && m.wrong > 0 -> 100 + m.wrong
+                a == null || a.attempts == 0 -> 50
+                else -> 0
+            }
+        }
+        val picked = weakFirst.take(limit.coerceIn(1, weakFirst.size)).shuffled()
+        val chapName = bank.subjects.getOrNull(subjectIndex)?.chapters?.getOrNull(chapterIndex)?.name ?: "Chapter Practice"
+        launchQuizSession(
+            title = chapName,
+            items = picked.map(::toQuizItem),
+            returnScreen = _uiState.value.currentScreen,
+        )
+        return true
     }
 
     fun generateDiag100AiRx(report: Diag100Report) {

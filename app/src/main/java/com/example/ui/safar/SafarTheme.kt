@@ -83,22 +83,24 @@ enum class SafarThemeMode(
     val icon: String,
     val label: String,
 ) {
-    DARK("dark", "🌑", "वेब डार्क"),
+    DARK("dark", "🌑", "Dark"),
     AMOLED("amoled", "🖤", "AMOLED"),
-    LIGHT("light", "☀️", "वेब लाइट"),
-    SEPIA("sepia", "📜", "सेपिया"),
-    PLUM("plum", "🍇", "रॉयल प्लम"),
-    EMERALD("emerald", "🌲", "एमरल्ड"),
-    OCEAN("ocean", "🌊", "ओशन ब्लू"),
-    SUNSET("sunset", "🌅", "सनसेट"),
-    SAKURA("sakura", "🌸", "सकुरा रोज़"),
-    NORD("nord", "🧊", "नॉर्ड"),
-    MINT_LIGHT("mint_light", "🍃", "मिंट लाइट"),
-    LAVENDER_LIGHT("lavender_light", "🪻", "लैवेंडर");
+    LIGHT("light", "☀️", "Light"),
+    SEPIA("sepia", "📜", "Sepia"),
+    PLUM("plum", "🍇", "Royal Plum"),
+    EMERALD("emerald", "🌲", "Emerald"),
+    OCEAN("ocean", "🌊", "Ocean Blue"),
+    SUNSET("sunset", "🌅", "Sunset"),
+    SAKURA("sakura", "🌸", "Sakura"),
+    NORD("nord", "🧊", "Nord"),
+    MINT_LIGHT("mint_light", "🍃", "Mint Light"),
+    LAVENDER_LIGHT("lavender_light", "🪻", "Lavender");
 
     fun next(): SafarThemeMode = when (this) {
         LIGHT -> DARK
-        DARK -> SEPIA
+        DARK -> AMOLED
+        AMOLED -> OCEAN
+        OCEAN -> SEPIA
         SEPIA -> LIGHT
         else -> LIGHT
     }
@@ -1930,7 +1932,7 @@ fun SafarCustomizerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "⚙️ थीम स्टूडियो & कस्टमाइज़",
+                        text = "🎨 Theme & Reading Studio",
                         color = SafarColors.Ink,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Black,
@@ -1941,12 +1943,14 @@ fun SafarCustomizerDialog(
                         border = BorderStroke(1.dp, SafarColors.Border),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(40.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onDismiss)
                             .testTag("customizer_close_btn"),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.padding(12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Close Customizer",
@@ -1959,7 +1963,7 @@ fun SafarCustomizerDialog(
 
                 // 1. Language
                 Text(
-                    text = "भाषा (LANGUAGE)",
+                    text = "LANGUAGE",
                     color = SafarColors.Muted,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1994,9 +1998,9 @@ fun SafarCustomizerDialog(
                     }
                 }
 
-                // 2. All 12 Themes with live Color Swatch Preview Cards
+                // 2. All 12 Curated Themes with live Color Swatch Preview Cards
                 Text(
-                    text = "थीम चुनें (${SafarThemeMode.entries.size} Themes)",
+                    text = "THEMES (${SafarThemeMode.entries.size} LIGHT & DARK)",
                     color = SafarColors.Muted,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2078,7 +2082,7 @@ fun SafarCustomizerDialog(
 
                 // 3. Gradient Accent Swatches (.swatch)
                 Text(
-                    text = "रंग हाइलाइट (ACCENT COLOR)",
+                    text = "ACCENT HIGHLIGHT",
                     color = SafarColors.Muted,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2141,7 +2145,7 @@ fun SafarCustomizerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "फ़ॉन्ट साइज़",
+                        text = "TEXT SIZE",
                         color = SafarColors.Muted,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -2235,7 +2239,7 @@ fun SafarCustomizerDialog(
                         modifier = Modifier.weight(1f),
                     )
                     SafarColorPillButton(
-                        text = "↺ डिफ़ॉल्ट",
+                        text = "↺ Reset",
                         bgColor = SafarColors.Pill,
                         heightDp = 48,
                         tag = "customizer_reset_btn",
@@ -2306,12 +2310,8 @@ fun SafarCleanTopBar(
                     tag = "topbar_lang_btn",
                 )
                 SafarToolPill(
-                    label = when (themeMode) {
-                        SafarThemeMode.LIGHT -> "☀️"
-                        SafarThemeMode.DARK -> "🌙"
-                        SafarThemeMode.SEPIA -> "📜"
-                        else -> "🎨"
-                    },
+                    label = "${themeMode.icon} Theme",
+                    highlight = themeMode != SafarThemeMode.LIGHT,
                     onClick = onCycleTheme,
                     tag = "topbar_theme_btn",
                 )

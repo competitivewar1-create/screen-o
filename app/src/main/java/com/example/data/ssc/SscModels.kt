@@ -427,6 +427,7 @@ data class SscProgressSnapshot(
     val aiTranslations: Map<String, SscEnglishEntry> = emptyMap(), // qid -> paired HI/EN translation
     val savedAiBank: List<SavedAiQuestion> = emptyList(), // p1_saved_ai_bank (permanently saved AI MCQs)
     val preferredLang: String = "", // p1_prefs.optStyle ("hi" | "en" | "bi")
+    val wrongReasons: Map<String, String> = emptyMap(), // p1_wrong_reasons (qid -> concept|silly|guess|time)
 )
 
 enum class SscSubScreen {

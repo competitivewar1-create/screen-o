@@ -75,6 +75,7 @@ fun SafarHomeScreen(
     onOpenPyq: () -> Unit,
     onOpenRevision: () -> Unit,
     onOpenTest: () -> Unit,
+    onOpenProgress: () -> Unit = {},
     onOpenPdfLibrary: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
@@ -111,6 +112,9 @@ fun SafarHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 760.dp)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable(onClick = onOpenProgress)
                     .testTag("home_today_goal_card"),
             ) {
                 Column(
@@ -177,10 +181,10 @@ fun SafarHomeScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Accuracy: $accuracyPct%",
-                            color = SafarColors.Muted,
+                            text = "Accuracy: $accuracyPct% · Analytics ›",
+                            color = SafarColors.Accent,
                             fontSize = (13.5f * zoom).sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -352,7 +356,7 @@ fun SafarHomeScreen(
             }
         }
 
-        // 4. Quiet Offline / PDF / Backup Row
+        // 4. Quiet Analytics / PDF / Backup Row
         item {
             Row(
                 modifier = Modifier
@@ -362,10 +366,10 @@ fun SafarHomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 QuietUtilityChip(
-                    icon = Icons.Rounded.SaveAlt,
-                    label = "Backup & Sync",
-                    tag = "home_backup_chip",
-                    onClick = onOpenBackup,
+                    icon = Icons.Rounded.FactCheck,
+                    label = "Analytics",
+                    tag = "home_analytics_chip",
+                    onClick = onOpenProgress,
                     modifier = Modifier.weight(1f),
                 )
                 QuietUtilityChip(
@@ -373,6 +377,13 @@ fun SafarHomeScreen(
                     label = "PDF Notes",
                     tag = "home_pdf_chip",
                     onClick = onOpenPdfLibrary,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietUtilityChip(
+                    icon = Icons.Rounded.SaveAlt,
+                    label = "Sync",
+                    tag = "home_backup_chip",
+                    onClick = onOpenBackup,
                     modifier = Modifier.weight(1f),
                 )
             }

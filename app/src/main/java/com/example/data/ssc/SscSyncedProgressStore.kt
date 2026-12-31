@@ -392,6 +392,17 @@ class SscSyncedProgressStore(context: Context) {
         root.put(KEY_PREFS, prefs.toString())
     }
 
+    suspend fun setWrongReason(qid: String, reason: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val obj = getInnerObj(root, KEY_WRONG_REASONS)
+        val normalized = reason.trim().lowercase(Locale.US)
+        if (normalized.isBlank() || obj.optString(qid) == normalized) {
+            obj.remove(qid)
+        } else {
+            obj.put(qid, normalized)
+        }
+        root.put(KEY_WRONG_REASONS, obj.toString())
+    }
+
     suspend fun loadSafarStars(): Map<String, Int> = withContext(Dispatchers.IO) {
         val entity = ensureEntity()
         val root = runCatching { JSONObject(entity.savedLocalStorageJson.ifBlank { "{}" }) }
@@ -1115,6 +1126,14 @@ class SscSyncedProgressStore(context: Context) {
             ?.takeIf { it in setOf("hi", "en", "bi") }
             .orEmpty()
 
+        val wrongReasons = HashMap<String, String>()
+        getInnerObjOrNull(root, KEY_WRONG_REASONS)?.let { obj ->
+            obj.keys().forEach { k ->
+                val v = obj.optString(k, "").trim()
+                if (v.isNotBlank()) wrongReasons[k] = v
+            }
+        }
+
         return SscProgressSnapshot(
             attempts = attempts,
             memory = memory,
@@ -1136,6 +1155,7 @@ class SscSyncedProgressStore(context: Context) {
             aiTranslations = aiTranslations,
             savedAiBank = savedAiBank,
             preferredLang = preferredLang,
+            wrongReasons = wrongReasons,
         )
     }
 
@@ -1601,6 +1621,7 @@ class SscSyncedProgressStore(context: Context) {
         const val KEY_PREFS = "p1_prefs"
         const val KEY_MS_STARS = "p1_ms_stars"
         const val KEY_MS_EXAM = "p1_ms_exam"
+        const val KEY_WRONG_REASONS = "p1_wrong_reasons"
         private val DATE_REGEX = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
 
         fun todayDateKey(): String {

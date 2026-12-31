@@ -2,6 +2,8 @@ package com.example.ui.safar
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +48,7 @@ import com.example.ui.ssc.naya.NayaDiag100ExamScreen
 import com.example.ui.ssc.naya.NayaDiag100ReportScreen
 import com.example.ui.ssc.naya.NayaFixesScreen
 import com.example.ui.ssc.naya.NayaPalette
+import com.example.ui.ssc.naya.NayaWeakHubScreen
 import com.example.viewmodel.SscTutorViewModel
 import kotlin.math.roundToInt
 
@@ -58,15 +62,15 @@ private fun buildSafarNayaPalette(p: SafarPalette) = NayaPalette(
     inkFaint = p.muted.copy(alpha = 0.72f),
     accent = p.accent,
     accentInk = p.accentInk,
-    accentTint = p.accent.copy(alpha = 0.14f),
-    accentSoft = p.accent.copy(alpha = 0.24f),
+    accentTint = p.selBg,
+    accentSoft = p.accent,
     sage = p.mint,
-    sageTint = p.mint.copy(alpha = 0.14f),
-    sageSoft = p.mint.copy(alpha = 0.24f),
+    sageTint = p.okDark,
+    sageSoft = p.okOutline,
     danger = p.badOutline,
-    dangerTint = p.badDark.copy(alpha = 0.36f),
-    dangerSoft = p.badOutline.copy(alpha = 0.28f),
-    gold = p.accent,
+    dangerTint = p.badDark,
+    dangerSoft = p.badOutline,
+    gold = p.gold,
     cardRadius = 16.dp,
     buttonRadius = 14.dp,
     optionRadius = 14.dp,
@@ -96,19 +100,23 @@ fun SafarHostScreen(
         context.applicationContext.getSharedPreferences("safar_ui_prefs", Context.MODE_PRIVATE)
     }
 
-    // Single calm default LIGHT theme; cycles LIGHT -> DARK -> SEPIA -> LIGHT
     var themeMode by remember {
         val saved = uiPrefs.getString("ms_theme", "light")
-        val initial = SafarThemeMode.fromKey(saved)
-        val cleanInitial = when (initial) {
-            SafarThemeMode.LIGHT, SafarThemeMode.DARK, SafarThemeMode.SEPIA -> initial
-            else -> SafarThemeMode.LIGHT
-        }
-        SafarColors.applyTheme(cleanInitial, SafarAccentPreset.DEFAULT)
-        mutableStateOf(cleanInitial)
+        mutableStateOf(SafarThemeMode.fromKey(saved))
     }
+    var accentPreset by remember {
+        val savedAcc = uiPrefs.getString("ms_accent", "default")
+        mutableStateOf(SafarAccentPreset.fromKey(savedAcc))
+    }
+    var showCustomizer by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.08f).coerceIn(0.85f, 1.55f)) }
     var quizCount by remember { mutableIntStateOf(uiPrefs.getInt("quiz_count", 25).coerceIn(0, 2000)) }
+    var examDateIso by remember { mutableStateOf(uiPrefs.getString("safar_exam_date_iso", "") ?: "") }
+
+    remember(themeMode, accentPreset) {
+        SafarColors.applyTheme(themeMode, accentPreset)
+        true
+    }
 
     fun updateZoom(next: Float) {
         val clamped = next.coerceIn(0.85f, 1.55f)
@@ -132,11 +140,17 @@ fun SafarHostScreen(
 
     fun setTheme(mode: SafarThemeMode) {
         themeMode = mode
-        SafarColors.applyTheme(mode, SafarAccentPreset.DEFAULT)
+        SafarColors.applyTheme(mode, accentPreset)
         uiPrefs.edit().putString("ms_theme", mode.key).apply()
     }
 
-    fun cycleTheme() = setTheme(themeMode.next())
+    fun setAccent(preset: SafarAccentPreset) {
+        accentPreset = preset
+        SafarColors.applyTheme(themeMode, preset)
+        uiPrefs.edit().putString("ms_accent", preset.key).apply()
+    }
+
+    fun openCustomizer() { showCustomizer = true }
 
     LaunchedEffect(Unit) {
         viewModel.autoSyncIfSignedIn(force = false)
@@ -245,10 +259,11 @@ fun SafarHostScreen(
         popRoute()
     }
 
-    val activePalette = SafarPalettes.forMode(themeMode, SafarAccentPreset.DEFAULT)
-    val effectivePalette = overridePalette ?: remember(themeMode) { buildSafarNayaPalette(activePalette) }
+    val activePalette = SafarPalettes.forMode(themeMode, accentPreset)
+    val effectivePalette = overridePalette ?: remember(themeMode, accentPreset) { buildSafarNayaPalette(activePalette) }
+    val tabSaveableHolder = rememberSaveableStateHolder()
 
-    SafarTheme(zoom = zoom, themeMode = themeMode, accentPreset = SafarAccentPreset.DEFAULT) {
+    SafarTheme(zoom = zoom, themeMode = themeMode, accentPreset = accentPreset) {
         CompositionLocalProvider(LocalNayaPalette provides effectivePalette) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -307,27 +322,9 @@ fun SafarHostScreen(
                 val coreWorlds = remember(allWorlds) { allWorlds.filter { !it.isPyqVault } }
                 val pyqWorlds = remember(allWorlds) { allWorlds.filter { it.isPyqVault } }
 
-                val mistakeQuestions = remember(bank, state.progress.memory) {
-                    bank.allQuestions.filter { q ->
-                        val m = state.progress.memory[q.id]
-                        m != null && m.wrong > 0 && m.box < 3
-                    }
-                }
-                val savedQuestions = remember(bank, state.progress.bookmarks) {
-                    bank.allQuestions.filter { q -> q.id in state.progress.bookmarks }
-                }
-                val dueQuestions = remember(bank, state.progress.srsBoxes, state.progress.memory) {
-                    val now = System.currentTimeMillis()
-                    bank.allQuestions.filter { q ->
-                        val srs = state.progress.srsBoxes[q.id]
-                        if (srs != null) {
-                            srs.nextDueTs <= now
-                        } else {
-                            val m = state.progress.memory[q.id]
-                            m != null && (m.box == 0 || m.wrong > 0)
-                        }
-                    }
-                }
+                val mistakeQuestions = state.mistakeQuestions
+                val savedQuestions = state.savedQuestions
+                val dueQuestions = state.dueQuestions
 
                 val topBarTitle = when (activeTab) {
                     SafarMainTab.HOME -> "Mera Safar"
@@ -339,123 +336,140 @@ fun SafarHostScreen(
 
                 val activeTabContent: @Composable (Modifier) -> Unit = { mod ->
                     Box(modifier = mod) {
-                        when (activeTab) {
-                            SafarMainTab.HOME -> {
-                                val aq = state.activeQuiz
-                                val hasUnfinished = aq != null && !aq.isFinished && aq.items.isNotEmpty()
-                                SafarHomeScreen(
-                                    bank = bank,
-                                    progress = state.progress,
-                                    todayDone = state.overallStats.todayCount,
-                                    dailyTarget = 50,
-                                    streakDays = state.studyStreakDays,
-                                    accuracyPct = state.overallStats.accuracy,
-                                    dueRevisionCount = dueQuestions.size,
-                                    savedCount = savedQuestions.size,
-                                    mistakeCount = mistakeQuestions.size,
-                                    hasUnfinishedQuiz = hasUnfinished,
-                                    unfinishedQuizTitle = aq?.title.orEmpty(),
-                                    unfinishedQuizProgress = if (hasUnfinished && aq != null) {
-                                        "${aq.currentIndex + 1} / ${aq.items.size} Qs"
-                                    } else "",
-                                    onResumeQuiz = { pushRoute(SafarRoute.QUIZ) },
-                                    onContinueLastChapter = { si, gi -> openChapterRead(si, gi) },
-                                    onOpenSeekhein = { activeTab = SafarMainTab.SEEKHEIN },
-                                    onOpenPyq = { activeTab = SafarMainTab.PYQ },
-                                    onOpenRevision = {
-                                        revisionInitialTab = when {
-                                            dueQuestions.isNotEmpty() -> 2
-                                            mistakeQuestions.isNotEmpty() -> 0
-                                            else -> 1
-                                        }
-                                        activeTab = SafarMainTab.REVISION
-                                    },
-                                    onOpenTest = { activeTab = SafarMainTab.TEST },
-                                    onOpenPdfLibrary = onOpenPdfLibrary,
-                                    onOpenBackup = onOpenSettings,
-                                )
-                            }
+                        Crossfade(
+                            targetState = activeTab,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "safar_tab_fade",
+                        ) { currentTab ->
+                            tabSaveableHolder.SaveableStateProvider(currentTab.name) {
+                                when (currentTab) {
+                                    SafarMainTab.HOME -> {
+                                        val aq = state.activeQuiz
+                                        val hasUnfinished = aq != null && !aq.isFinished && aq.items.isNotEmpty()
+                                        SafarHomeScreen(
+                                            bank = bank,
+                                            progress = state.progress,
+                                            todayDone = state.overallStats.todayCount,
+                                            dailyTarget = 50,
+                                            streakDays = state.studyStreakDays,
+                                            accuracyPct = state.overallStats.accuracy,
+                                            dueRevisionCount = dueQuestions.size,
+                                            savedCount = savedQuestions.size,
+                                            mistakeCount = mistakeQuestions.size,
+                                            hasUnfinishedQuiz = hasUnfinished,
+                                            unfinishedQuizTitle = aq?.title.orEmpty(),
+                                            unfinishedQuizProgress = if (hasUnfinished && aq != null) {
+                                                "${aq.currentIndex + 1} / ${aq.items.size} Qs"
+                                            } else "",
+                                            onResumeQuiz = { pushRoute(SafarRoute.QUIZ) },
+                                            onContinueLastChapter = { si, gi -> openChapterRead(si, gi) },
+                                            onOpenSeekhein = { activeTab = SafarMainTab.SEEKHEIN },
+                                            onOpenPyq = { activeTab = SafarMainTab.PYQ },
+                                            onOpenRevision = {
+                                                revisionInitialTab = when {
+                                                    dueQuestions.isNotEmpty() -> 2
+                                                    mistakeQuestions.isNotEmpty() -> 0
+                                                    else -> 1
+                                                }
+                                                activeTab = SafarMainTab.REVISION
+                                            },
+                                            onOpenTest = { activeTab = SafarMainTab.TEST },
+                                            onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
+                                            onOpenPdfLibrary = onOpenPdfLibrary,
+                                            onOpenBackup = onOpenSettings,
+                                        )
+                                    }
 
-                            SafarMainTab.SEEKHEIN -> {
-                                SafarSeekheinScreen(
-                                    bank = bank,
-                                    progress = state.progress,
-                                    lang = state.lang,
-                                    quizCount = quizCount,
-                                    onUpdateQuizCount = ::updateQuizCount,
-                                    onReadChapter = { si, gi -> openChapterRead(si, gi) },
-                                    onPracticeChapter = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
-                                    },
-                                    onPracticePyqForChapter = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
-                                    },
-                                )
-                            }
+                                    SafarMainTab.SEEKHEIN -> {
+                                        SafarSeekheinScreen(
+                                            bank = bank,
+                                            progress = state.progress,
+                                            lang = state.lang,
+                                            quizCount = quizCount,
+                                            onUpdateQuizCount = ::updateQuizCount,
+                                            onReadChapter = { si, gi -> openChapterRead(si, gi) },
+                                            onPracticeChapter = { title, qs ->
+                                                launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
+                                            },
+                                            onPracticePyqForChapter = { title, qs ->
+                                                launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
+                                            },
+                                        )
+                                    }
 
-                            SafarMainTab.PYQ -> {
-                                SafarPyqHubScreen(
-                                    bank = bank,
-                                    pyqWorlds = pyqWorlds,
-                                    progress = state.progress,
-                                    lang = state.lang,
-                                    englishLookup = viewModel::getPairedEntry,
-                                    showBackButton = false,
-                                    quizCount = quizCount,
-                                    onUpdateQuizCount = ::updateQuizCount,
-                                    onToggleBookmark = viewModel::toggleBookmark,
-                                    onPracticeQuestions = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
-                                    },
-                                    onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
-                                    isBatchTranslating = state.isBatchTranslating,
-                                    onExplainBatch = { qids -> viewModel.explainVisibleBatch(qids, maxCount = 3) },
-                                    onExplainOne = { rawQ -> viewModel.requestAiExplainForBankQuestion(rawQ, depth = "simple", forceRefresh = true) },
-                                    explainingIds = state.aiExplainLoadingIds,
-                                    explainErrors = state.aiExplainErrors,
-                                )
-                            }
+                                    SafarMainTab.PYQ -> {
+                                        SafarPyqHubScreen(
+                                            bank = bank,
+                                            pyqWorlds = pyqWorlds,
+                                            progress = state.progress,
+                                            lang = state.lang,
+                                            englishLookup = viewModel::getPairedEntry,
+                                            showBackButton = false,
+                                            quizCount = quizCount,
+                                            onUpdateQuizCount = ::updateQuizCount,
+                                            onToggleBookmark = viewModel::toggleBookmark,
+                                            onPracticeQuestions = { title, qs ->
+                                                launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
+                                            },
+                                            onTranslateBatch = { qids -> viewModel.translateVisibleBatch(qids, maxCount = 5) },
+                                            isBatchTranslating = state.isBatchTranslating,
+                                            onExplainBatch = { qids -> viewModel.explainVisibleBatch(qids, maxCount = 3) },
+                                            onExplainOne = { rawQ -> viewModel.requestAiExplainForBankQuestion(rawQ, depth = "simple", forceRefresh = true) },
+                                            explainingIds = state.aiExplainLoadingIds,
+                                            explainErrors = state.aiExplainErrors,
+                                        )
+                                    }
 
-                            SafarMainTab.REVISION -> {
-                                SafarRevisionScreen(
-                                    mistakeQuestions = mistakeQuestions,
-                                    savedQuestions = savedQuestions,
-                                    dueQuestions = dueQuestions,
-                                    englishLookup = viewModel::getPairedEntry,
-                                    bookmarkedIds = state.progress.bookmarks,
-                                    lang = state.lang,
-                                    initialTab = revisionInitialTab,
-                                    quizCount = quizCount,
-                                    onUpdateQuizCount = ::updateQuizCount,
-                                    onPracticeList = { title, qs ->
-                                        launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
-                                    },
-                                    onOpenFlashcards = { pushRoute(SafarRoute.FLASHCARDS) },
-                                    onToggleBookmark = viewModel::toggleBookmark,
-                                )
-                            }
+                                    SafarMainTab.REVISION -> {
+                                        SafarRevisionScreen(
+                                            mistakeQuestions = mistakeQuestions,
+                                            savedQuestions = savedQuestions,
+                                            dueQuestions = dueQuestions,
+                                            englishLookup = viewModel::getPairedEntry,
+                                            bookmarkedIds = state.progress.bookmarks,
+                                            lang = state.lang,
+                                            initialTab = revisionInitialTab,
+                                            quizCount = quizCount,
+                                            onUpdateQuizCount = ::updateQuizCount,
+                                            onPracticeList = { title, qs ->
+                                                launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
+                                            },
+                                            onOpenFlashcards = { pushRoute(SafarRoute.FLASHCARDS) },
+                                            onToggleBookmark = viewModel::toggleBookmark,
+                                        )
+                                    }
 
-                            SafarMainTab.TEST -> {
-                                SafarTestHubScreen(
-                                    bank = bank,
-                                    diagSetup = state.diagSetup,
-                                    pastReports = state.progress.diagReports,
-                                    lang = state.lang,
-                                    progress = state.progress,
-                                    onUpdateDiagSetup = viewModel::updateDiagSetup,
-                                    onStartMockTest = viewModel::startDiag100Test,
-                                    onStartSubjectJaanch = { si, count, hasNeg, statusFilter ->
-                                        viewModel.startSubjectJaanchTest(listOf(si), count = count, hasNeg = hasNeg, statusFilter = statusFilter)
-                                    },
-                                    onOpenReport = { reportId -> viewModel.openDiagReport(reportId) },
-                                    onOpenChapterRead = { si, gi -> openChapterRead(si, gi) },
-                                )
+                                    SafarMainTab.TEST -> {
+                                        SafarTestHubScreen(
+                                            bank = bank,
+                                            diagSetup = state.diagSetup,
+                                            pastReports = state.progress.diagReports,
+                                            lang = state.lang,
+                                            progress = state.progress,
+                                            weakCount = state.overallStats.weakCount,
+                                            onUpdateDiagSetup = viewModel::updateDiagSetup,
+                                            onStartMockTest = viewModel::startDiag100Test,
+                                            onStartSubjectJaanch = { si, count, hasNeg, statusFilter ->
+                                                viewModel.startSubjectJaanchTest(listOf(si), count = count, hasNeg = hasNeg, statusFilter = statusFilter)
+                                            },
+                                            onOpenReport = { reportId -> viewModel.openDiagReport(reportId) },
+                                            onOpenProgress = { pushRoute(SafarRoute.PROGRESS) },
+                                            onOpenWeakHub = { pushRoute(SafarRoute.WEAK_HUB) },
+                                            onOpenChapterRead = { si, gi -> openChapterRead(si, gi) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                when (route) {
+                Crossfade(
+                    targetState = route,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "safar_route_fade",
+                ) { activeRoute ->
+                    when (activeRoute) {
                     SafarRoute.HOME -> {
                         if (isWideRail) {
                             Row(modifier = Modifier.fillMaxSize().background(activePalette.bg)) {
@@ -471,7 +485,7 @@ fun SafarHostScreen(
                                         themeMode = themeMode,
                                         isSyncing = state.isSyncingNow,
                                         onToggleLang = viewModel::toggleLanguage,
-                                        onCycleTheme = { cycleTheme() },
+                                        onCycleTheme = ::openCustomizer,
                                         onOpenBackup = onOpenSettings,
                                     )
                                     activeTabContent(Modifier.weight(1f).fillMaxWidth())
@@ -485,7 +499,7 @@ fun SafarHostScreen(
                                     themeMode = themeMode,
                                     isSyncing = state.isSyncingNow,
                                     onToggleLang = viewModel::toggleLanguage,
-                                    onCycleTheme = { cycleTheme() },
+                                    onCycleTheme = ::openCustomizer,
                                     onOpenBackup = onOpenSettings,
                                 )
                                 activeTabContent(Modifier.weight(1f).fillMaxWidth())
@@ -568,8 +582,11 @@ fun SafarHostScreen(
                                         "${item.id}:deep" in state.aiExplainLoadingIds
                                     ),
                                 aiError = item?.let { state.aiExplainErrors[it.id] },
+                                wrongReason = item?.let { state.progress.wrongReasons[it.id].orEmpty() }.orEmpty(),
                                 themeIcon = themeMode.icon,
-                                onCycleTheme = ::cycleTheme,
+                                onSetWrongReason = viewModel::setWrongReason,
+                                onToggleAutoAdvance = viewModel::toggleQuizAutoAdvance,
+                                onCycleTheme = ::openCustomizer,
                                 onBackToMap = { popRoute() },
                                 onToggleBookmark = viewModel::toggleBookmark,
                                 onToggleLang = viewModel::toggleLanguage,
@@ -603,7 +620,7 @@ fun SafarHostScreen(
                                 .map { (key, cnt) ->
                                     val subj = bank.subjects.getOrNull(key.first)
                                     val chName = subj?.chapters?.getOrNull(key.second)?.name
-                                        ?: "अध्याय ${key.second + 1}"
+                                        ?: "Chapter ${key.second + 1}"
                                     SafarWeakChapterRef(
                                         subjectIndex = key.first,
                                         chapterIndex = key.second,
@@ -612,6 +629,20 @@ fun SafarHostScreen(
                                         wrongCount = cnt,
                                     )
                                 }
+                        }
+                        val reviewItems = remember(aq?.items, aq?.answersByIndex) {
+                            aq?.items.orEmpty().mapIndexed { qIdx, qItem ->
+                                val chosenOrig = aq?.answersByIndex?.get(qIdx)
+                                SafarQuizReviewEntry(
+                                    number = qIdx + 1,
+                                    prompt = qItem.prompt,
+                                    selectedAnswer = chosenOrig?.let { qItem.options.getOrNull(it) },
+                                    correctAnswer = qItem.options.firstOrNull().orEmpty(),
+                                    explanation = qItem.explanation,
+                                    isCorrect = chosenOrig == 0,
+                                    wasSkipped = chosenOrig == null,
+                                )
+                            }
                         }
                         val total = aq?.items?.size ?: 0
                         val correct = aq?.correctCount ?: 0
@@ -623,17 +654,21 @@ fun SafarHostScreen(
                             else -> 0
                         }
                         SafarLevelEndScreen(
-                            title = aq?.title ?: "अभ्यास पूरा",
+                            title = aq?.title ?: "Practice Complete",
                             correct = correct,
                             total = total,
                             stars = stars,
                             wrongCount = aq?.wrongIds?.size ?: 0,
                             weakChapterRefs = weakChapterRefs,
+                            reviewItems = reviewItems,
                             onReadWeakChapter = { ref ->
                                 viewModel.exitQuiz()
                                 route = SafarRoute.HOME
                                 routeStack = emptyList()
                                 openChapterRead(ref.subjectIndex, ref.chapterIndex)
+                            },
+                            onPracticeWeakChapter = { ref ->
+                                viewModel.startWeakChapterQuiz(ref.subjectIndex, ref.chapterIndex)
                             },
                             onRetryWrong = if ((aq?.wrongIds?.size ?: 0) > 0) {
                                 {
@@ -750,13 +785,109 @@ fun SafarHostScreen(
                         }
                     }
 
+                    SafarRoute.PROGRESS -> {
+                        SafarProgressScreen(
+                            totalAnswered = state.overallStats.totalAttempts,
+                            uniqueSolved = state.overallStats.attemptedQuestions,
+                            totalQuestions = state.overallStats.totalQuestions,
+                            accuracyPct = state.overallStats.accuracy,
+                            masteredCount = state.overallStats.masteredCount,
+                            weakCount = state.overallStats.weakCount,
+                            readinessPct = state.overallStats.readiness,
+                            streakDays = state.studyStreakDays,
+                            last7Days = state.last7Days,
+                            worlds = coreWorlds.ifEmpty { allWorlds },
+                            subjectStats = state.subjectStats,
+                            starsMap = emptyMap(),
+                            progress = state.progress,
+                            wrongReasonCounts = state.wrongReasonCounts,
+                            onOpenWorld = { w ->
+                                openChapterRead(w.subjectIndex, w.levels.firstOrNull()?.chapterIndex ?: 0)
+                            },
+                            onPracticeWeakLevel = { w, lvl ->
+                                viewModel.startWeakChapterQuiz(w.subjectIndex, lvl.chapterIndex)
+                            },
+                            onOpenWeakHub = { pushRoute(SafarRoute.WEAK_HUB) },
+                            onOpenAiPlan = { pushRoute(SafarRoute.STUDY_PLAN) },
+                            onBack = { popRoute() },
+                        )
+                    }
+
+                    SafarRoute.WEAK_HUB -> {
+                        SafarSubWrapper("Weak Topics", { popRoute() }) {
+                            NayaWeakHubScreen(state = state, viewModel = viewModel)
+                        }
+                    }
+
+                    SafarRoute.STUDY_PLAN -> {
+                        val weakWorlds = remember(coreWorlds, state.subjectStats) {
+                            coreWorlds
+                                .mapNotNull { w ->
+                                    val st = state.subjectStats[w.subjectIndex]
+                                    if (st != null && st.attempted > 0) w to st.accuracy else null
+                                }
+                                .sortedBy { it.second }
+                                .take(5)
+                        }
+                        SafarStudyPlanScreen(
+                            examDateIso = examDateIso,
+                            todayDone = state.overallStats.todayCount,
+                            dailyTarget = 50,
+                            dueRevisionCount = dueQuestions.size,
+                            weakWorlds = weakWorlds,
+                            aiPlan = state.progress.aiPlan,
+                            isGeneratingPlan = state.isGeneratingPlan,
+                            aiPlanError = state.aiGlobalError,
+                            onGenerateAiPlan = viewModel::generateDailyPlan,
+                            onOpenAiPlanBlock = { block ->
+                                openChapterRead(block.subjectIndex.coerceAtLeast(0), 0)
+                            },
+                            onSaveExamDate = { iso ->
+                                val trimmed = iso.trim()
+                                examDateIso = trimmed
+                                uiPrefs.edit().putString("safar_exam_date_iso", trimmed).apply()
+                            },
+                            onStartDueRevision = {
+                                if (dueQuestions.isNotEmpty()) {
+                                    launchQuizDirectly("Due Revision", dueQuestions, maxCount = quizCount)
+                                }
+                            },
+                            onOpenWorld = { w ->
+                                openChapterRead(w.subjectIndex, w.levels.firstOrNull()?.chapterIndex ?: 0)
+                            },
+                            onBack = { popRoute() },
+                        )
+                    }
+
                     else -> {
                         // Safety fallback to clean Home shell if any legacy route is requested
-                        LaunchedEffect(route) {
+                        LaunchedEffect(activeRoute) {
                             route = SafarRoute.HOME
                             routeStack = emptyList()
                         }
                     }
+                    }
+                }
+
+                if (showCustomizer) {
+                    SafarCustomizerDialog(
+                        themeMode = themeMode,
+                        accentPreset = accentPreset,
+                        zoom = zoom,
+                        lang = state.lang,
+                        onSelectTheme = ::setTheme,
+                        onSelectAccent = ::setAccent,
+                        onSetZoom = ::updateZoom,
+                        onSelectLang = viewModel::setLanguage,
+                        onResetDefault = {
+                            setTheme(SafarThemeMode.LIGHT)
+                            setAccent(SafarAccentPreset.DEFAULT)
+                            updateZoom(1.08f)
+                        },
+                        onOpenPdf = onOpenPdfLibrary,
+                        onOpenSync = onOpenSettings,
+                        onDismiss = { showCustomizer = false },
+                    )
                 }
             }
         }
