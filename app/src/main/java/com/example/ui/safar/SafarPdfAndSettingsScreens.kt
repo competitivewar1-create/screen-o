@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -29,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -440,6 +443,20 @@ fun SafarSettingsScreen(
                             },
                             tag = "safar_settings_save_weburl",
                         )
+                        var showInAppBrowser by remember { mutableStateOf(false) }
+                        SafarWhitePillButton(
+                            text = "Open In-App Web Viewer 🌐",
+                            onClick = {
+                                val target = webUrlDraft.trim()
+                                if (target.startsWith("http://") || target.startsWith("https://")) {
+                                    uiPrefs.edit().putString("web_app_url", target).apply()
+                                    showInAppBrowser = true
+                                } else {
+                                    webUrlMsg = "कृपया https:// से शुरू होने वाला सही लिंक डालें।"
+                                }
+                            },
+                            tag = "safar_settings_inapp_web_btn",
+                        )
                         SafarColorPillButton(
                             text = "Open in Chrome / Browser ↗",
                             bgColor = SafarColors.Cyan,
@@ -464,6 +481,13 @@ fun SafarSettingsScreen(
                         )
                         if (!webUrlMsg.isNullOrBlank()) {
                             Text(webUrlMsg!!, color = SafarColors.Mint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (showInAppBrowser) {
+                            SafarInAppBrowserDialog(
+                                url = webUrlDraft.trim(),
+                                onDismiss = { showInAppBrowser = false },
+                            )
                         }
                     }
                 }
@@ -551,3 +575,141 @@ fun SafarSettingsScreen(
         }
     }
 }
+
+@Composable
+fun SafarInAppBrowserDialog(
+    url: String,
+    onDismiss: () -> Unit,
+) {
+    var currentUrl by remember { mutableStateOf(url) }
+    var pageTitle by remember { mutableStateOf("Loading...") }
+    var webViewInstance by remember { mutableStateOf<android.webkit.WebView?>(null) }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = SafarColors.Card,
+            border = BorderStroke(1.dp, SafarColors.Border),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SafarColors.Pill)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = SafarColors.Card,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .clickable {
+                                if (webViewInstance?.canGoBack() == true) {
+                                    webViewInstance?.goBack()
+                                } else {
+                                    onDismiss()
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Text("←", color = SafarColors.Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = pageTitle,
+                            color = SafarColors.Ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = currentUrl,
+                            color = SafarColors.Muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = SafarColors.Card,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .clickable { webViewInstance?.reload() },
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Text("↺", color = SafarColors.Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = SafarColors.Card,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .clickable(onClick = onDismiss),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = SafarColors.Ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Color.White),
+                ) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
+                                webViewClient = object : android.webkit.WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: android.webkit.WebView?,
+                                        request: android.webkit.WebResourceRequest?,
+                                    ): Boolean {
+                                        request?.url?.toString()?.let { currentUrl = it }
+                                        return false
+                                    }
+                                }
+                                webChromeClient = object : android.webkit.WebChromeClient() {
+                                    override fun onReceivedTitle(view: android.webkit.WebView?, title: String?) {
+                                        title?.takeIf { it.isNotBlank() }?.let { pageTitle = it }
+                                    }
+                                }
+                                loadUrl(url)
+                                webViewInstance = this
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
