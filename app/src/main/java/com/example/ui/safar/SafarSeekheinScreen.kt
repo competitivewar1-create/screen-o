@@ -1,9 +1,15 @@
 package com.example.ui.safar
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.MenuBook
@@ -55,9 +65,10 @@ import com.example.data.ssc.SscSubject
 import kotlin.math.roundToInt
 
 /**
- * Clean Seekhein (सीखें) flow:
- *   Subject (bilingual) → Chapter (bilingual) → [पढ़ें | Practice | PYQ]
- * Zero popup overlays.
+ * Seekhein (Learn) flow with full quiz-start parity to PYQ Hub + Multi-Select:
+ *   - Status Filter (All / Unattempted / Wrong / Saved / Mastered)
+ *   - Questions per Practice (10 / 25 / 50 / 100 / All / Custom)
+ *   - Single-tap Practice & Multi-Select across both Subjects and Chapters
  */
 @Composable
 fun SafarSeekheinScreen(
@@ -65,6 +76,8 @@ fun SafarSeekheinScreen(
     progress: SscProgressSnapshot,
     lang: String,
     initialSubjectIndex: Int = -1,
+    quizCount: Int = 25,
+    onUpdateQuizCount: (Int) -> Unit = {},
     onReadChapter: (subjectIndex: Int, chapterIndex: Int) -> Unit,
     onPracticeChapter: (title: String, questions: List<SscQuestion>) -> Unit,
     onPracticePyqForChapter: (title: String, questions: List<SscQuestion>) -> Unit,
@@ -72,10 +85,32 @@ fun SafarSeekheinScreen(
     val zoom = LocalSafarZoom.current
     var selectedSubjectIndex by remember(initialSubjectIndex) { mutableIntStateOf(initialSubjectIndex) }
     var searchQuery by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
 
-    BackHandler(enabled = selectedSubjectIndex >= 0) {
-        selectedSubjectIndex = -1
-        searchQuery = ""
+    // Multi-select state for Subjects level and Chapters level
+    var multiSelectSubjectsMode by remember { mutableStateOf(false) }
+    var selectedSubjectIds by remember { mutableStateOf(emptySet<Int>()) }
+
+    var multiSelectChaptersMode by remember(selectedSubjectIndex) { mutableStateOf(false) }
+    var selectedChapterIds by remember(selectedSubjectIndex) { mutableStateOf(emptySet<Int>()) }
+
+    BackHandler(
+        enabled = selectedSubjectIndex >= 0 || multiSelectSubjectsMode || selectedSubjectIds.isNotEmpty(),
+    ) {
+        when {
+            selectedSubjectIndex >= 0 && (multiSelectChaptersMode || selectedChapterIds.isNotEmpty()) -> {
+                multiSelectChaptersMode = false
+                selectedChapterIds = emptySet()
+            }
+            selectedSubjectIndex >= 0 -> {
+                selectedSubjectIndex = -1
+                searchQuery = ""
+            }
+            else -> {
+                multiSelectSubjectsMode = false
+                selectedSubjectIds = emptySet()
+            }
+        }
     }
 
     val coreSubjects = remember(bank) {
@@ -89,49 +124,145 @@ fun SafarSeekheinScreen(
         bank.subjects.getOrNull(selectedSubjectIndex)
     } else null
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(SafarColors.Bg),
     ) {
         if (selectedSubject == null) {
-            // Level 1: Subject List (bilingual HI + EN)
+            // Level 1: Subject List with Status Filter, Question Count Bar & Multi-Select
             val q = searchQuery.trim().lowercase()
-            val gkList = remember(coreSubjects, q) {
-                coreSubjects.filter { !it.isComp && (q.isEmpty() || it.name.lowercase().contains(q) || it.nameEn.lowercase().contains(q)) }
+
+            val gkEntries = remember(coreSubjects, bank, q, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+                coreSubjects.mapNotNull { subj ->
+                    if (subj.isComp) return@mapNotNull null
+                    if (q.isNotEmpty() && !subj.name.lowercase().contains(q) && !subj.nameEn.lowercase().contains(q)) {
+                        return@mapNotNull null
+                    }
+                    val filteredQs = bank.bySubject.getOrNull(subj.index).orEmpty()
+                        .filter { matchesStatusFilter(it, statusFilter, progress) }
+                    if (filteredQs.isEmpty()) return@mapNotNull null
+                    subj to filteredQs
+                }
             }
-            val compList = remember(coreSubjects, q) {
-                coreSubjects.filter { it.isComp && (q.isEmpty() || it.name.lowercase().contains(q) || it.nameEn.lowercase().contains(q)) }
+            val compEntries = remember(coreSubjects, bank, q, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+                coreSubjects.mapNotNull { subj ->
+                    if (!subj.isComp) return@mapNotNull null
+                    if (q.isNotEmpty() && !subj.name.lowercase().contains(q) && !subj.nameEn.lowercase().contains(q)) {
+                        return@mapNotNull null
+                    }
+                    val filteredQs = bank.bySubject.getOrNull(subj.index).orEmpty()
+                        .filter { matchesStatusFilter(it, statusFilter, progress) }
+                    if (filteredQs.isEmpty()) return@mapNotNull null
+                    subj to filteredQs
+                }
             }
-            val pyqList = remember(pyqSubjects, q) {
-                pyqSubjects.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.nameEn.lowercase().contains(q) }
+            val pyqEntries = remember(pyqSubjects, bank, q, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+                pyqSubjects.mapNotNull { subj ->
+                    if (q.isNotEmpty() && !subj.name.lowercase().contains(q) && !subj.nameEn.lowercase().contains(q)) {
+                        return@mapNotNull null
+                    }
+                    val filteredQs = bank.bySubject.getOrNull(subj.index).orEmpty()
+                        .filter { matchesStatusFilter(it, statusFilter, progress) }
+                    if (filteredQs.isEmpty()) return@mapNotNull null
+                    subj to filteredQs
+                }
+            }
+
+            val allVisibleEntries = remember(gkEntries, compEntries, pyqEntries) {
+                gkEntries + compEntries + pyqEntries
+            }
+            val selectedSubjectEntries = remember(allVisibleEntries, selectedSubjectIds) {
+                allVisibleEntries.filter { it.first.index in selectedSubjectIds }
+            }
+            val selectedSubjectPooledQs = remember(selectedSubjectEntries) {
+                selectedSubjectEntries.flatMap { it.second }.distinctBy { it.id }
+            }
+
+            fun toggleSubjectSelection(subjIdx: Int) {
+                selectedSubjectIds = if (subjIdx in selectedSubjectIds) {
+                    val next = selectedSubjectIds - subjIdx
+                    if (next.isEmpty()) multiSelectSubjectsMode = false
+                    next
+                } else {
+                    multiSelectSubjectsMode = true
+                    selectedSubjectIds + subjIdx
+                }
             }
 
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 760.dp)
-                    .align(Alignment.CenterHorizontally),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    .align(Alignment.TopCenter),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 14.dp,
+                    bottom = if (selectedSubjectIds.isNotEmpty()) 104.dp else 28.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Learn · Subjects",
-                            color = SafarColors.Ink,
-                            fontSize = (22f * zoom).sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                        Text(
-                            text = "Subject → Chapter → Read / Practice / PYQ",
-                            color = SafarColors.Muted,
-                            fontSize = (13.5f * zoom).sp,
-                        )
+                item(key = "sk_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Learn · Subjects",
+                                color = SafarColors.Ink,
+                                fontSize = (22f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                            Text(
+                                text = "Filter, choose count or multi-select subjects to practice.",
+                                color = SafarColors.Muted,
+                                fontSize = (13.5f * zoom).sp,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (multiSelectSubjectsMode) SafarColors.Accent else SafarColors.Pill,
+                            border = if (multiSelectSubjectsMode) null else BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    multiSelectSubjectsMode = !multiSelectSubjectsMode
+                                    if (!multiSelectSubjectsMode) selectedSubjectIds = emptySet()
+                                }
+                                .testTag("seekhein_subj_multiselect_btn"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Checklist,
+                                    contentDescription = "Multi-select subjects",
+                                    tint = if (multiSelectSubjectsMode) SafarColors.AccentInk else SafarColors.Accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (selectedSubjectIds.isNotEmpty()) "Selected (${selectedSubjectIds.size})"
+                                    else if (multiSelectSubjectsMode) "Done"
+                                    else "Multi-Select",
+                                    color = if (multiSelectSubjectsMode) SafarColors.AccentInk else SafarColors.Ink,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
                 }
 
-                item {
+                item(key = "sk_search") {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -170,192 +301,755 @@ fun SafarSeekheinScreen(
                     )
                 }
 
-                if (gkList.isNotEmpty()) {
-                    item {
-                        SectionHeading(title = "सामान्य ज्ञान व करेंट अफेयर्स · Core GK & CA (${gkList.size})")
-                    }
-                    itemsIndexed(gkList, key = { _, s -> "sk_gk_${s.index}" }) { _, subj ->
-                        SeekheinSubjectCard(
-                            subj = subj,
-                            bank = bank,
-                            progress = progress,
-                            lang = lang,
-                            onClick = {
-                                selectedSubjectIndex = subj.index
-                                searchQuery = ""
-                            },
-                        )
+                item(key = "sk_status_bar") {
+                    SafarStatusFilterBar(
+                        selected = statusFilter,
+                        onSelect = { statusFilter = it },
+                        label = "Status Filter",
+                        tagPrefix = "seekhein_status",
+                    )
+                }
+
+                item(key = "sk_qcnt_bar") {
+                    SafarQuizCountBar(
+                        selectedCount = quizCount,
+                        onSelectCount = onUpdateQuizCount,
+                        label = "Questions per Practice",
+                        tagPrefix = "seekhein_qcnt",
+                    )
+                }
+
+                if (multiSelectSubjectsMode && allVisibleEntries.isNotEmpty()) {
+                    item(key = "sk_subj_multi_controls") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SafarToolPill(
+                                label = "Select All (${allVisibleEntries.size})",
+                                highlight = selectedSubjectIds.size == allVisibleEntries.size,
+                                tag = "seekhein_subj_select_all",
+                                onClick = {
+                                    selectedSubjectIds = allVisibleEntries.mapTo(HashSet()) { it.first.index }
+                                },
+                            )
+                            if (gkEntries.isNotEmpty()) {
+                                SafarToolPill(
+                                    label = "+ Core GK (${gkEntries.size})",
+                                    highlight = false,
+                                    tag = "seekhein_subj_select_gk",
+                                    onClick = {
+                                        selectedSubjectIds = selectedSubjectIds + gkEntries.map { it.first.index }
+                                    },
+                                )
+                            }
+                            if (compEntries.isNotEmpty()) {
+                                SafarToolPill(
+                                    label = "+ Computer (${compEntries.size})",
+                                    highlight = false,
+                                    tag = "seekhein_subj_select_comp",
+                                    onClick = {
+                                        selectedSubjectIds = selectedSubjectIds + compEntries.map { it.first.index }
+                                    },
+                                )
+                            }
+                            if (selectedSubjectIds.isNotEmpty()) {
+                                SafarToolPill(
+                                    label = "Clear",
+                                    highlight = false,
+                                    tag = "seekhein_subj_clear",
+                                    onClick = { selectedSubjectIds = emptySet() },
+                                )
+                            }
+                        }
                     }
                 }
 
-                if (compList.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        SectionHeading(title = "कंप्यूटर ज्ञान · Computer (${compList.size})")
+                if (allVisibleEntries.isEmpty()) {
+                    item(key = "sk_empty") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.dp, SafarColors.Border),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "No matching questions in '${statusFilter.label}' filter",
+                                    color = SafarColors.Ink,
+                                    fontSize = (15.5f * zoom).sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Try switching status to 'All' or clearing search.",
+                                    color = SafarColors.Muted,
+                                    fontSize = 13.5.sp,
+                                )
+                            }
+                        }
                     }
-                    itemsIndexed(compList, key = { _, s -> "sk_cp_${s.index}" }) { _, subj ->
-                        SeekheinSubjectCard(
-                            subj = subj,
-                            bank = bank,
-                            progress = progress,
-                            lang = lang,
-                            onClick = {
-                                selectedSubjectIndex = subj.index
-                                searchQuery = ""
-                            },
-                        )
+                } else {
+                    if (gkEntries.isNotEmpty()) {
+                        item(key = "sk_sec_gk") {
+                            SectionHeading(title = "सामान्य ज्ञान व करेंट अफेयर्स · Core GK & CA (${gkEntries.size})")
+                        }
+                        itemsIndexed(gkEntries, key = { _, p -> "sk_gk_${p.first.index}" }) { _, (subj, filteredQs) ->
+                            SeekheinSubjectCard(
+                                subj = subj,
+                                filteredQs = filteredQs,
+                                bank = bank,
+                                progress = progress,
+                                lang = lang,
+                                isSelected = subj.index in selectedSubjectIds,
+                                multiSelectActive = multiSelectSubjectsMode,
+                                onToggleSelect = { toggleSubjectSelection(subj.index) },
+                                onPracticeDirect = {
+                                    val lbl = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
+                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${statusFilter.label}"
+                                    onPracticeChapter(title, filteredQs)
+                                },
+                                onClick = {
+                                    if (multiSelectSubjectsMode) {
+                                        toggleSubjectSelection(subj.index)
+                                    } else {
+                                        selectedSubjectIndex = subj.index
+                                        searchQuery = ""
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    if (compEntries.isNotEmpty()) {
+                        item(key = "sk_sec_comp") {
+                            Spacer(Modifier.height(4.dp))
+                            SectionHeading(title = "कंप्यूटर ज्ञान · Computer (${compEntries.size})")
+                        }
+                        itemsIndexed(compEntries, key = { _, p -> "sk_cp_${p.first.index}" }) { _, (subj, filteredQs) ->
+                            SeekheinSubjectCard(
+                                subj = subj,
+                                filteredQs = filteredQs,
+                                bank = bank,
+                                progress = progress,
+                                lang = lang,
+                                isSelected = subj.index in selectedSubjectIds,
+                                multiSelectActive = multiSelectSubjectsMode,
+                                onToggleSelect = { toggleSubjectSelection(subj.index) },
+                                onPracticeDirect = {
+                                    val lbl = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
+                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${statusFilter.label}"
+                                    onPracticeChapter(title, filteredQs)
+                                },
+                                onClick = {
+                                    if (multiSelectSubjectsMode) {
+                                        toggleSubjectSelection(subj.index)
+                                    } else {
+                                        selectedSubjectIndex = subj.index
+                                        searchQuery = ""
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    if (pyqEntries.isNotEmpty()) {
+                        item(key = "sk_sec_pyq") {
+                            Spacer(Modifier.height(4.dp))
+                            SectionHeading(title = "पिछले प्रश्न बैंक · RRB PYQ Subjects (${pyqEntries.size})")
+                        }
+                        itemsIndexed(pyqEntries, key = { _, p -> "sk_pyq_${p.first.index}" }) { _, (subj, filteredQs) ->
+                            SeekheinSubjectCard(
+                                subj = subj,
+                                filteredQs = filteredQs,
+                                bank = bank,
+                                progress = progress,
+                                lang = lang,
+                                isSelected = subj.index in selectedSubjectIds,
+                                multiSelectActive = multiSelectSubjectsMode,
+                                onToggleSelect = { toggleSubjectSelection(subj.index) },
+                                onPracticeDirect = {
+                                    val lbl = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
+                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${statusFilter.label}"
+                                    onPracticeChapter(title, filteredQs)
+                                },
+                                onClick = {
+                                    if (multiSelectSubjectsMode) {
+                                        toggleSubjectSelection(subj.index)
+                                    } else {
+                                        selectedSubjectIndex = subj.index
+                                        searchQuery = ""
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
 
-                if (pyqList.isNotEmpty()) {
-                    item {
-                        Spacer(Modifier.height(4.dp))
-                        SectionHeading(title = "पिछले प्रश्न बैंक · RRB PYQ Subjects (${pyqList.size})")
-                    }
-                    itemsIndexed(pyqList, key = { _, s -> "sk_pyq_${s.index}" }) { _, subj ->
-                        SeekheinSubjectCard(
-                            subj = subj,
-                            bank = bank,
-                            progress = progress,
-                            lang = lang,
-                            onClick = {
-                                selectedSubjectIndex = subj.index
-                                searchQuery = ""
-                            },
-                        )
-                    }
-                }
+                item(key = "sk_bottom_sp") { Spacer(Modifier.height(20.dp)) }
+            }
 
-                item { Spacer(Modifier.height(20.dp)) }
+            // Floating Multi-Select Start Bar for Subjects
+            AnimatedVisibility(
+                visible = selectedSubjectIds.isNotEmpty(),
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 760.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                val targetCnt = formatQuizCountLabel(selectedSubjectPooledQs.size, quizCount)
+                val multiTitle = buildString {
+                    if (selectedSubjectEntries.size <= 2) {
+                        append(selectedSubjectEntries.joinToString(" + ") { safarCleanName(it.first.name) })
+                    } else {
+                        append("${selectedSubjectEntries.size} Subjects Mix")
+                    }
+                    if (statusFilter != SafarQuestionStatusFilter.ALL) append(" · ${statusFilter.label}")
+                }
+                SafarMultiSelectActionBar(
+                    headline = "${selectedSubjectEntries.size} Subjects · ${selectedSubjectPooledQs.size} Qs",
+                    primaryLabel = "Start Practice ($targetCnt Qs)",
+                    primaryTag = "seekhein_subj_start_multi",
+                    onPrimaryClick = {
+                        if (selectedSubjectPooledQs.isNotEmpty()) {
+                            onPracticeChapter(multiTitle, selectedSubjectPooledQs)
+                        }
+                    },
+                    onClear = {
+                        selectedSubjectIds = emptySet()
+                        multiSelectSubjectsMode = false
+                    },
+                )
             }
         } else {
-            // Level 2: Chapter List with inline पढ़ें / Practice / PYQ buttons
+            // Level 2: Chapter List with Status Filter, Quiz Count Bar, Subject Summary & Multi-Select
             val q = searchQuery.trim().lowercase()
-            val chaptersWithQs = remember(selectedSubject, bank, q) {
+            val chaptersWithQs = remember(
+                selectedSubject, bank, q, statusFilter,
+                progress.attempts, progress.bookmarks, progress.known,
+            ) {
                 selectedSubject.chapters.mapNotNull { ch ->
-                    val qs = bank.byChapter.getOrNull(selectedSubject.index)?.getOrNull(ch.index).orEmpty()
-                    if (qs.isEmpty()) return@mapNotNull null
+                    val allChQs = bank.byChapter.getOrNull(selectedSubject.index)?.getOrNull(ch.index).orEmpty()
+                    if (allChQs.isEmpty()) return@mapNotNull null
                     if (q.isNotEmpty() && !ch.name.lowercase().contains(q) && !ch.nameEn.lowercase().contains(q)) {
                         return@mapNotNull null
                     }
-                    ch to qs
+                    val filteredChQs = allChQs.filter { matchesStatusFilter(it, statusFilter, progress) }
+                    if (filteredChQs.isEmpty()) return@mapNotNull null
+                    Triple(ch, allChQs, filteredChQs)
                 }
             }
 
-            Row(
+            val subjectFilteredQs = remember(chaptersWithQs) {
+                chaptersWithQs.flatMap { it.third }.distinctBy { it.id }
+            }
+            val subjectTotalSolved = remember(chaptersWithQs, progress.attempts) {
+                chaptersWithQs.sumOf { (_, _, fqs) -> fqs.count { it.id in progress.attempts } }
+            }
+            val subjDisplayName = if (lang == "en" && selectedSubject.nameEn.isNotBlank()) {
+                selectedSubject.nameEn
+            } else safarCleanName(selectedSubject.name)
+            val subjQuizLabel = if (statusFilter == SafarQuestionStatusFilter.ALL) {
+                subjDisplayName
+            } else "$subjDisplayName · ${statusFilter.label}"
+
+            val selectedChapterTriples = remember(chaptersWithQs, selectedChapterIds) {
+                chaptersWithQs.filter { it.first.index in selectedChapterIds }
+            }
+            val selectedChapterPooledQs = remember(selectedChapterTriples) {
+                selectedChapterTriples.flatMap { it.third }.distinctBy { it.id }
+            }
+            val selectedChapterPooledPyqs = remember(selectedChapterTriples, bank, selectedSubject.index, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+                selectedChapterTriples
+                    .flatMap { (ch, allChQs, _) ->
+                        findRelatedPyqsForChapter(bank, selectedSubject.index, ch, allChQs)
+                    }
+                    .distinctBy { it.id }
+                    .let { rawPyqs ->
+                        val filtered = rawPyqs.filter { matchesStatusFilter(it, statusFilter, progress) }
+                        filtered.ifEmpty { rawPyqs }
+                    }
+            }
+
+            fun toggleChapterSelection(chIdx: Int) {
+                selectedChapterIds = if (chIdx in selectedChapterIds) {
+                    val next = selectedChapterIds - chIdx
+                    if (next.isEmpty()) multiSelectChaptersMode = false
+                    next
+                } else {
+                    multiSelectChaptersMode = true
+                    selectedChapterIds + chIdx
+                }
+            }
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SafarColors.Card,
+                        border = BorderStroke(1.dp, SafarColors.Border),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                selectedSubjectIndex = -1
+                                searchQuery = ""
+                            }
+                            .testTag("seekhein_back_btn"),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "Back to subjects",
+                                tint = SafarColors.Ink,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = safarCleanName(selectedSubject.name),
+                            color = SafarColors.Ink,
+                            fontSize = (18.5f * zoom).sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (selectedSubject.nameEn.isNotBlank()) {
+                            Text(
+                                text = selectedSubject.nameEn,
+                                color = SafarColors.Muted,
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (subjectFilteredQs.isNotEmpty()) {
+                        SafarToolPill(
+                            label = "Practice All",
+                            highlight = true,
+                            tag = "seekhein_ch_practice_all_header",
+                            onClick = { onPracticeChapter(subjQuizLabel, subjectFilteredQs) },
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp)
+                        .align(Alignment.CenterHorizontally),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = if (selectedChapterIds.isNotEmpty()) 112.dp else 28.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (selectedSubject.chapters.size > 6) {
+                        item(key = "sk_ch_search") {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("अध्याय खोजें…", color = SafarColors.Muted, fontSize = 14.sp) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = SafarColors.Muted)
+                                },
+                                trailingIcon = if (searchQuery.isNotEmpty()) {
+                                    {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "Clear",
+                                            tint = SafarColors.Muted,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clickable { searchQuery = "" },
+                                        )
+                                    }
+                                } else null,
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = SafarColors.Card,
+                                    unfocusedContainerColor = SafarColors.Card,
+                                    focusedBorderColor = SafarColors.Accent,
+                                    unfocusedBorderColor = SafarColors.Border,
+                                    focusedTextColor = SafarColors.Ink,
+                                    unfocusedTextColor = SafarColors.Ink,
+                                    cursorColor = SafarColors.Accent,
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("seekhein_ch_search_input"),
+                            )
+                        }
+                    }
+
+                    item(key = "sk_ch_filters") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SafarStatusFilterBar(
+                                selected = statusFilter,
+                                onSelect = { statusFilter = it },
+                                label = "Status",
+                                tagPrefix = "seekhein_ch_status",
+                            )
+                            SafarQuizCountBar(
+                                selectedCount = quizCount,
+                                onSelectCount = onUpdateQuizCount,
+                                label = "Questions per Practice",
+                                tagPrefix = "seekhein_ch_qcnt",
+                            )
+                        }
+                    }
+
+                    if (subjectFilteredQs.isNotEmpty()) {
+                        item(key = "sk_ch_summary") {
+                            val subjPct = ((subjectTotalSolved * 100f) / subjectFilteredQs.size).roundToInt()
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = SafarColors.Card,
+                                border = BorderStroke(1.dp, SafarColors.Border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "${chaptersWithQs.size} chapters · ${subjectFilteredQs.size} Q",
+                                            color = SafarColors.Ink,
+                                            fontSize = (15f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                        Text(
+                                            text = "$subjectTotalSolved solved ($subjPct%)",
+                                            color = SafarColors.Accent,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.SegTrack),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((subjPct / 100f).coerceIn(0f, 1f))
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(SafarColors.Accent),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = SafarColors.Pill,
+                                            border = BorderStroke(1.dp, SafarColors.Border),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    multiSelectChaptersMode = !multiSelectChaptersMode
+                                                    if (!multiSelectChaptersMode) selectedChapterIds = emptySet()
+                                                }
+                                                .testTag("seekhein_ch_multiselect_btn"),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 10.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = if (selectedChapterIds.isNotEmpty()) "Selected (${selectedChapterIds.size})"
+                                                    else if (multiSelectChaptersMode) "Done Selecting"
+                                                    else "Multi-Select",
+                                                    color = SafarColors.Ink,
+                                                    fontSize = (13.5f * zoom).sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = SafarColors.Accent,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    onPracticeChapter(subjQuizLabel, subjectFilteredQs)
+                                                }
+                                                .testTag("seekhein_ch_practice_mixed"),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 10.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = "Practice Mixed (${formatQuizCountLabel(subjectFilteredQs.size, quizCount)})",
+                                                    color = SafarColors.AccentInk,
+                                                    fontSize = (13.5f * zoom).sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (multiSelectChaptersMode) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            SafarToolPill(
+                                                label = "Select All (${chaptersWithQs.size})",
+                                                highlight = selectedChapterIds.size == chaptersWithQs.size,
+                                                tag = "seekhein_ch_select_all",
+                                                onClick = {
+                                                    selectedChapterIds = chaptersWithQs.mapTo(HashSet()) { it.first.index }
+                                                },
+                                            )
+                                            if (selectedChapterIds.isNotEmpty()) {
+                                                SafarToolPill(
+                                                    label = "Clear",
+                                                    highlight = false,
+                                                    tag = "seekhein_ch_clear",
+                                                    onClick = { selectedChapterIds = emptySet() },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (chaptersWithQs.isEmpty()) {
+                        item(key = "sk_ch_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = SafarColors.Card,
+                                border = BorderStroke(1.dp, SafarColors.Border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "No chapters match '${statusFilter.label}' filter yet.",
+                                    color = SafarColors.Muted,
+                                    fontSize = (14.5f * zoom).sp,
+                                    modifier = Modifier.padding(20.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            chaptersWithQs,
+                            key = { _, triple -> "ch_${selectedSubject.index}_${triple.first.index}" },
+                        ) { idx, (ch, allChQs, filteredChQs) ->
+                            val isSelected = ch.index in selectedChapterIds
+                            SeekheinChapterCard(
+                                orderNo = idx + 1,
+                                subject = selectedSubject,
+                                chapter = ch,
+                                allChapterQuestions = allChQs,
+                                filteredQuestions = filteredChQs,
+                                bank = bank,
+                                progress = progress,
+                                lang = lang,
+                                isSelected = isSelected,
+                                multiSelectActive = multiSelectChaptersMode,
+                                onToggleSelect = { toggleChapterSelection(ch.index) },
+                                onCardTap = {
+                                    if (multiSelectChaptersMode) toggleChapterSelection(ch.index)
+                                },
+                                onRead = { onReadChapter(selectedSubject.index, ch.index) },
+                                onPractice = {
+                                    val chTitle = safarCleanName(ch.name)
+                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) chTitle
+                                    else "$chTitle · ${statusFilter.label}"
+                                    onPracticeChapter(title, filteredChQs)
+                                },
+                                onPyq = {
+                                    val rawPyqs = findRelatedPyqsForChapter(bank, selectedSubject.index, ch, allChQs)
+                                    val pyqs = rawPyqs.filter { matchesStatusFilter(it, statusFilter, progress) }.ifEmpty { rawPyqs }
+                                    if (pyqs.isNotEmpty()) {
+                                        onPracticePyqForChapter("PYQ · ${safarCleanName(ch.name)}", pyqs)
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    item(key = "sk_ch_sp") { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+
+            // Floating Multi-Select Start Bar for Chapters
+            AnimatedVisibility(
+                visible = selectedChapterIds.isNotEmpty(),
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
                     .widthIn(max = 760.dp)
-                    .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
+                val targetCnt = formatQuizCountLabel(selectedChapterPooledQs.size, quizCount)
+                val targetPyqCnt = formatQuizCountLabel(selectedChapterPooledPyqs.size, quizCount)
+                val multiTitle = buildString {
+                    append(subjDisplayName)
+                    append(" · ${selectedChapterTriples.size} Chapters")
+                    if (statusFilter != SafarQuestionStatusFilter.ALL) append(" · ${statusFilter.label}")
+                }
+                SafarMultiSelectActionBar(
+                    headline = "${selectedChapterTriples.size} Chapters · ${selectedChapterPooledQs.size} Qs",
+                    primaryLabel = "Practice ($targetCnt Qs)",
+                    primaryTag = "seekhein_ch_start_multi",
+                    onPrimaryClick = {
+                        if (selectedChapterPooledQs.isNotEmpty()) {
+                            onPracticeChapter(multiTitle, selectedChapterPooledQs)
+                        }
+                    },
+                    secondaryLabel = if (selectedChapterPooledPyqs.isNotEmpty()) "PYQ ($targetPyqCnt)" else null,
+                    secondaryTag = "seekhein_ch_start_multi_pyq",
+                    onSecondaryClick = {
+                        if (selectedChapterPooledPyqs.isNotEmpty()) {
+                            onPracticePyqForChapter("PYQ · $multiTitle", selectedChapterPooledPyqs)
+                        }
+                    },
+                    onClear = {
+                        selectedChapterIds = emptySet()
+                        multiSelectChaptersMode = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SafarMultiSelectActionBar(
+    headline: String,
+    primaryLabel: String,
+    primaryTag: String,
+    onPrimaryClick: () -> Unit,
+    secondaryLabel: String? = null,
+    secondaryTag: String = "",
+    onSecondaryClick: () -> Unit = {},
+    onClear: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = SafarColors.Card,
+        border = BorderStroke(1.5.dp, SafarColors.Accent),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = SafarColors.Pill,
+                border = BorderStroke(1.dp, SafarColors.Border),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onClear)
+                    .testTag("${primaryTag}_clear"),
+            ) {
+                Box(
+                    modifier = Modifier.padding(10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear selection",
+                        tint = SafarColors.Ink,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = headline,
+                    color = SafarColors.Ink,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!secondaryLabel.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = SafarColors.Card,
+                    color = SafarColors.Pill,
                     border = BorderStroke(1.dp, SafarColors.Border),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            selectedSubjectIndex = -1
-                            searchQuery = ""
-                        }
-                        .testTag("seekhein_back_btn"),
+                        .clickable(onClick = onSecondaryClick)
+                        .testTag(secondaryTag),
                 ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = "Back to subjects",
-                            tint = SafarColors.Ink,
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = safarCleanName(selectedSubject.name),
+                        text = secondaryLabel,
                         color = SafarColors.Ink,
-                        fontSize = (19f * zoom).sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                     )
-                    if (selectedSubject.nameEn.isNotBlank()) {
-                        Text(
-                            text = selectedSubject.nameEn,
-                            color = SafarColors.Muted,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
-
-            LazyColumn(
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SafarColors.Accent,
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .widthIn(max = 760.dp)
-                    .align(Alignment.CenterHorizontally),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onPrimaryClick)
+                    .testTag(primaryTag),
             ) {
-                if (selectedSubject.chapters.size > 6) {
-                    item {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("अध्याय खोजें…", color = SafarColors.Muted, fontSize = 14.sp) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = SafarColors.Muted)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SafarColors.Card,
-                                unfocusedContainerColor = SafarColors.Card,
-                                focusedBorderColor = SafarColors.Accent,
-                                unfocusedBorderColor = SafarColors.Border,
-                                focusedTextColor = SafarColors.Ink,
-                                unfocusedTextColor = SafarColors.Ink,
-                                cursorColor = SafarColors.Accent,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                itemsIndexed(chaptersWithQs, key = { _, pair -> "ch_${selectedSubject.index}_${pair.first.index}" }) { idx, (ch, chQs) ->
-                    SeekheinChapterCard(
-                        orderNo = idx + 1,
-                        subject = selectedSubject,
-                        chapter = ch,
-                        chapterQuestions = chQs,
-                        bank = bank,
-                        progress = progress,
-                        lang = lang,
-                        onRead = { onReadChapter(selectedSubject.index, ch.index) },
-                        onPractice = {
-                            onPracticeChapter(
-                                "${safarCleanName(ch.name)}",
-                                chQs,
-                            )
-                        },
-                        onPyq = {
-                            val pyqs = findRelatedPyqsForChapter(bank, selectedSubject.index, ch, chQs)
-                            if (pyqs.isNotEmpty()) {
-                                onPracticePyqForChapter("PYQ · ${safarCleanName(ch.name)}", pyqs)
-                            }
-                        },
-                    )
-                }
-
-                item { Spacer(Modifier.height(24.dp)) }
+                Text(
+                    text = primaryLabel,
+                    color = SafarColors.AccentInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                )
             }
         }
     }
@@ -375,15 +1069,20 @@ private fun SectionHeading(title: String) {
 @Composable
 private fun SeekheinSubjectCard(
     subj: SscSubject,
+    filteredQs: List<SscQuestion>,
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
     lang: String,
+    isSelected: Boolean,
+    multiSelectActive: Boolean,
+    onToggleSelect: () -> Unit,
+    onPracticeDirect: () -> Unit,
     onClick: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
-    val qs = remember(subj.index, bank) { bank.bySubject.getOrNull(subj.index).orEmpty() }
-    val done = remember(qs, progress.attempts) { qs.count { it.id in progress.attempts } }
-    val pct = if (qs.isNotEmpty()) ((done * 100f) / qs.size).roundToInt() else 0
+    val allQs = remember(subj.index, bank) { bank.bySubject.getOrNull(subj.index).orEmpty() }
+    val done = remember(filteredQs, progress.attempts) { filteredQs.count { it.id in progress.attempts } }
+    val pct = if (filteredQs.isNotEmpty()) ((done * 100f) / filteredQs.size).roundToInt() else 0
     val primaryName = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
     val secondaryName = when {
         lang == "bi" && subj.nameEn.isNotBlank() && !subj.nameEn.equals(primaryName, ignoreCase = true) -> subj.nameEn
@@ -393,8 +1092,8 @@ private fun SeekheinSubjectCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = SafarColors.Card,
-        border = BorderStroke(1.dp, SafarColors.Border),
+        color = if (isSelected) SafarColors.Accent.copy(alpha = 0.08f) else SafarColors.Card,
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) SafarColors.Accent else SafarColors.Border),
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
@@ -403,16 +1102,31 @@ private fun SeekheinSubjectCard(
             .testTag("seekhein_subj_${subj.index}"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onToggleSelect)
+                        .padding(6.dp)
+                        .testTag("seekhein_subj_check_${subj.index}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = if (isSelected) "Deselect $primaryName" else "Select $primaryName",
+                        tint = if (isSelected) SafarColors.Accent else SafarColors.Muted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 Column(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
@@ -455,11 +1169,41 @@ private fun SeekheinSubjectCard(
                         .background(SafarColors.Accent),
                 )
             }
-            Text(
-                text = "${subj.chapters.size} अध्याय · $done / ${qs.size} सवाल",
-                color = SafarColors.Muted,
-                fontSize = (12.5f * zoom).sp,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val countLabel = if (filteredQs.size == allQs.size) {
+                    "${subj.chapters.size} अध्याय · $done / ${filteredQs.size} सवाल"
+                } else {
+                    "${subj.chapters.size} अध्याय · ${filteredQs.size} matched (${allQs.size})"
+                }
+                Text(
+                    text = countLabel,
+                    color = SafarColors.Muted,
+                    fontSize = (12.5f * zoom).sp,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!multiSelectActive) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SafarToolPill(
+                            label = "Chapters",
+                            highlight = false,
+                            tag = "seekhein_subj_chapters_${subj.index}",
+                            onClick = onClick,
+                        )
+                        SafarToolPill(
+                            label = "Practice",
+                            highlight = true,
+                            tag = "seekhein_subj_practice_${subj.index}",
+                            onClick = onPracticeDirect,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -469,21 +1213,26 @@ private fun SeekheinChapterCard(
     orderNo: Int,
     subject: SscSubject,
     chapter: SscChapter,
-    chapterQuestions: List<SscQuestion>,
+    allChapterQuestions: List<SscQuestion>,
+    filteredQuestions: List<SscQuestion>,
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
     lang: String,
+    isSelected: Boolean,
+    multiSelectActive: Boolean,
+    onToggleSelect: () -> Unit,
+    onCardTap: () -> Unit,
     onRead: () -> Unit,
     onPractice: () -> Unit,
     onPyq: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
-    val done = remember(chapterQuestions, progress.attempts) {
-        chapterQuestions.count { it.id in progress.attempts }
+    val done = remember(filteredQuestions, progress.attempts) {
+        filteredQuestions.count { it.id in progress.attempts }
     }
-    val pct = if (chapterQuestions.isNotEmpty()) ((done * 100f) / chapterQuestions.size).roundToInt() else 0
-    val pyqCount = remember(subject.index, chapter.index, chapterQuestions.size) {
-        findRelatedPyqsForChapter(bank, subject.index, chapter, chapterQuestions).size
+    val pct = if (filteredQuestions.isNotEmpty()) ((done * 100f) / filteredQuestions.size).roundToInt() else 0
+    val pyqCount = remember(subject.index, chapter.index, allChapterQuestions.size) {
+        findRelatedPyqsForChapter(bank, subject.index, chapter, allChapterQuestions).size
     }
     val chHi = safarCleanName(chapter.name)
     val primaryTitle = if (lang == "en" && chapter.nameEn.isNotBlank()) chapter.nameEn else chHi
@@ -495,14 +1244,18 @@ private fun SeekheinChapterCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = SafarColors.Card,
-        border = BorderStroke(1.dp, SafarColors.Border),
+        color = if (isSelected) SafarColors.Accent.copy(alpha = 0.08f) else SafarColors.Card,
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) SafarColors.Accent else SafarColors.Border),
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (multiSelectActive) Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onCardTap)
+                else Modifier
+            )
             .testTag("seekhein_ch_${subject.index}_${chapter.index}"),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -510,8 +1263,24 @@ private fun SeekheinChapterCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onToggleSelect)
+                        .padding(6.dp)
+                        .testTag("seekhein_ch_check_${subject.index}_${chapter.index}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = if (isSelected) "Deselect $primaryTitle" else "Select $primaryTitle",
+                        tint = if (isSelected) SafarColors.Accent else SafarColors.Muted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 Column(
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
@@ -530,7 +1299,9 @@ private fun SeekheinChapterCard(
                     }
                 }
                 Text(
-                    text = "$done/${chapterQuestions.size}",
+                    text = if (filteredQuestions.size == allChapterQuestions.size) {
+                        "$done/${filteredQuestions.size}"
+                    } else "${filteredQuestions.size} match",
                     color = SafarColors.Muted,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -553,7 +1324,7 @@ private fun SeekheinChapterCard(
                 )
             }
 
-            // Exactly 3 clear chapter actions: पढ़ें | Practice | PYQ
+            // 3 clear chapter actions: पढ़ें | Practice | PYQ
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

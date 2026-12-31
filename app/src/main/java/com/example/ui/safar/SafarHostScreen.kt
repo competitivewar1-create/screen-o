@@ -381,6 +381,8 @@ fun SafarHostScreen(
                                     bank = bank,
                                     progress = state.progress,
                                     lang = state.lang,
+                                    quizCount = quizCount,
+                                    onUpdateQuizCount = ::updateQuizCount,
                                     onReadChapter = { si, gi -> openChapterRead(si, gi) },
                                     onPracticeChapter = { title, qs ->
                                         launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
