@@ -1,6 +1,8 @@
 package com.example.cloud
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Base64
 import android.util.Log
 import androidx.annotation.Keep
@@ -21,9 +23,13 @@ import com.google.firebase.firestore.ServerTimestamp
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,12 +41,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -489,6 +499,11 @@ class HtmlCloudSyncRepository(
         )
     )
 
+    companion object {
+        private const val FIRESTORE_OP_TIMEOUT_MS = 12_000L
+        private const val SYNC_ALL_TIMEOUT_MS = 25_000L
+    }
+
     private fun currentUserOrNull() = runCatching { Firebase.auth.currentUser }.getOrNull()
 
     private fun requireUserId(): String {
@@ -523,7 +538,10 @@ class HtmlCloudSyncRepository(
         )
     }
 
-    suspend fun uploadHtmlProgress(entity: HtmlDocumentEntity): Result<String> {
+    suspend fun uploadHtmlProgress(
+        entity: HtmlDocumentEntity,
+        knownExists: Boolean? = null,
+    ): Result<String> {
         val uidOrPlaceholder = currentUserOrNull()?.uid ?: "unauthenticated"
         val docKey = HtmlCloudCodec.buildDocKey(entity.sourceUri, entity.title)
         val docPath = "users/$uidOrPlaceholder/html_progress/$docKey"
@@ -541,7 +559,9 @@ class HtmlCloudSyncRepository(
             val safeTheme = entity.readerTheme.trim().ifBlank { "DAY" }
                 .take(HtmlCloudCodec.MAX_THEME_CHARS)
 
-            val existingSnap = docRef.get().await()
+            val exists = knownExists ?: withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                docRef.get().await().exists()
+            }
             val baseFields = linkedMapOf<String, Any?>(
                 "title" to safeTitle,
                 "sourceUri" to safeSource,
@@ -565,17 +585,22 @@ class HtmlCloudSyncRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             ).filterValues { it != null }
 
-            if (existingSnap.exists()) {
-                docRef.update(baseFields).await()
-            } else {
-                val createFields = LinkedHashMap<String, Any?>(baseFields).apply {
-                    put("userId", uid)
-                    put("docKey", docKey)
-                    put("createdAt", FieldValue.serverTimestamp())
-                }.filterValues { it != null }
-                docRef.set(createFields).await()
+            withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                if (exists) {
+                    docRef.update(baseFields).await()
+                } else {
+                    val createFields = LinkedHashMap<String, Any?>(baseFields).apply {
+                        put("userId", uid)
+                        put("docKey", docKey)
+                        put("createdAt", FieldValue.serverTimestamp())
+                    }.filterValues { it != null }
+                    docRef.set(createFields).await()
+                }
             }
             Result.success(docKey)
+        } catch (e: TimeoutCancellationException) {
+            Log.w("HtmlCloudSync", "Cloud upload timed out for $docPath", e)
+            Result.failure(IllegalStateException("Cloud sync timed out. Check internet connection and tap Retry."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -591,101 +616,109 @@ class HtmlCloudSyncRepository(
         val uidOrPlaceholder = currentUserOrNull()?.uid ?: "unauthenticated"
         val path = "users/$uidOrPlaceholder/html_progress"
         try {
-            val uid = requireUserId()
-            val colRef = db.collection("users").document(uid).collection("html_progress")
-            val cloudSnap = colRef.orderBy("updatedAt", Query.Direction.DESCENDING).get().await()
-            val cloudRecords = cloudSnap.toObjects(
-                HtmlProgressCloudRecord::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            )
-            val cloudByKey = cloudRecords.associateBy { it.docKey.ifBlank { it.id } }
-
-            val localEntities = htmlDao.observeAll().first()
-            var restored = 0
-            var uploaded = 0
-            val now = System.currentTimeMillis()
-
-            for (local in localEntities) {
-                val key = HtmlCloudCodec.buildDocKey(local.sourceUri, local.title)
-                val isBundledGk = local.sourceUri?.trim() == "asset://ssc_master_workspace.html"
-                // Also pull any matching legacy doc stored under the bundled sourceUri or older key
-                val matchingClouds = if (isBundledGk) {
-                    cloudRecords.filter { rec ->
-                        val rk = rec.docKey.ifBlank { rec.id }
-                        rk == key ||
-                            rec.sourceUri?.trim() == "asset://ssc_master_workspace.html" ||
-                            rk == "asset_ssc_master_workspace_html"
-                    }
-                } else {
-                    listOfNotNull(cloudByKey[key])
+            withTimeout(SYNC_ALL_TIMEOUT_MS) {
+                val uid = requireUserId()
+                val colRef = db.collection("users").document(uid).collection("html_progress")
+                val cloudSnap = withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                    colRef.orderBy("updatedAt", Query.Direction.DESCENDING).get().await()
                 }
-                val cloud = cloudByKey[key] ?: matchingClouds.maxByOrNull { it.clientUpdatedAt }
-                if (cloud != null) {
-                    val scopedLocalLs = HtmlCloudCodec.filterLocalStorageJson(local.savedLocalStorageJson, local.sourceUri)
-                    var mergedCloudLs = "{}"
-                    matchingClouds.sortedBy { it.clientUpdatedAt }.forEach { rec ->
-                        val dec = HtmlCloudCodec.filterLocalStorageJson(
-                            HtmlCloudCodec.decodeFromCloud(rec.localStorageJson),
-                            local.sourceUri
-                        )
-                        mergedCloudLs = HtmlCloudCodec.mergeLocalStorageJson(
-                            localJson = mergedCloudLs,
-                            cloudJson = dec,
-                            preferCloudScalars = true
-                        )
-                    }
-                    val decodedCloudLs = mergedCloudLs
-                    val decodedCloudDom = HtmlCloudCodec.decodeFromCloud(cloud.domStateJson)
-                    val cloudIsNewer = preferCloudOnly || cloud.clientUpdatedAt > local.updatedAt
-                    val mergedLs = HtmlCloudCodec.mergeLocalStorageJson(
-                        localJson = scopedLocalLs,
-                        cloudJson = decodedCloudLs,
-                        preferCloudScalars = cloudIsNewer
-                    )
+                val cloudRecords = cloudSnap.toObjects(
+                    HtmlProgressCloudRecord::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+                val cloudByKey = cloudRecords.associateBy { it.docKey.ifBlank { it.id } }
 
-                    val localUpdated = mergedLs != local.savedLocalStorageJson || cloudIsNewer
-                    if (localUpdated) {
-                        htmlDao.updateProgress(
-                            id = local.id,
-                            scrollY = if (cloudIsNewer) cloud.lastScrollY.toInt().coerceAtLeast(0) else local.lastScrollY,
-                            scrollPercent = if (cloudIsNewer) cloud.scrollPercent.toFloat().coerceIn(0f, 100f) else local.scrollPercent,
-                            localStorageJson = mergedLs,
-                            domStateJson = if (cloudIsNewer && decodedCloudDom.isNotBlank()) decodedCloudDom else local.savedDomStateJson,
-                            bookmarksJson = if (cloudIsNewer && cloud.bookmarksJson.isNotBlank()) cloud.bookmarksJson else local.bookmarksJson,
-                            notesText = if (cloudIsNewer) cloud.notesText else local.notesText,
-                            readerTheme = if (cloudIsNewer && cloud.readerTheme.isNotBlank()) cloud.readerTheme else local.readerTheme,
-                            zoomPercent = if (cloudIsNewer) cloud.zoomPercent.toInt().coerceIn(60, 220) else local.zoomPercent,
-                            interactionCount = maxOf(local.interactionCount, cloud.interactionCount.toInt()),
-                            updatedAt = maxOf(local.updatedAt, cloud.clientUpdatedAt, now)
-                        )
-                        restored++
-                    }
+                val localEntities = htmlDao.observeAll().first()
+                var restored = 0
+                var uploaded = 0
+                val now = System.currentTimeMillis()
 
-                    val mergedEntity = htmlDao.getById(local.id) ?: local
-                    if (!preferCloudOnly && (mergedEntity.savedLocalStorageJson != decodedCloudLs || local.updatedAt > cloud.clientUpdatedAt)) {
-                        uploadHtmlProgress(mergedEntity).getOrThrow()
+                for (local in localEntities) {
+                    val key = HtmlCloudCodec.buildDocKey(local.sourceUri, local.title)
+                    val isBundledGk = local.sourceUri?.trim() == "asset://ssc_master_workspace.html"
+                    // Also pull any matching legacy doc stored under the bundled sourceUri or older key
+                    val matchingClouds = if (isBundledGk) {
+                        cloudRecords.filter { rec ->
+                            val rk = rec.docKey.ifBlank { rec.id }
+                            rk == key ||
+                                rec.sourceUri?.trim() == "asset://ssc_master_workspace.html" ||
+                                rk == "asset_ssc_master_workspace_html"
+                        }
+                    } else {
+                        listOfNotNull(cloudByKey[key])
+                    }
+                    val exactCloud = cloudByKey[key]
+                    val cloud = exactCloud ?: matchingClouds.maxByOrNull { it.clientUpdatedAt }
+                    if (cloud != null) {
+                        val scopedLocalLs = HtmlCloudCodec.filterLocalStorageJson(local.savedLocalStorageJson, local.sourceUri)
+                        var mergedCloudLs = "{}"
+                        matchingClouds.sortedBy { it.clientUpdatedAt }.forEach { rec ->
+                            val dec = HtmlCloudCodec.filterLocalStorageJson(
+                                HtmlCloudCodec.decodeFromCloud(rec.localStorageJson),
+                                local.sourceUri
+                            )
+                            mergedCloudLs = HtmlCloudCodec.mergeLocalStorageJson(
+                                localJson = mergedCloudLs,
+                                cloudJson = dec,
+                                preferCloudScalars = true
+                            )
+                        }
+                        val decodedCloudLs = mergedCloudLs
+                        val decodedCloudDom = HtmlCloudCodec.decodeFromCloud(cloud.domStateJson)
+                        val cloudIsNewer = preferCloudOnly || cloud.clientUpdatedAt > local.updatedAt
+                        val mergedLs = HtmlCloudCodec.mergeLocalStorageJson(
+                            localJson = scopedLocalLs,
+                            cloudJson = decodedCloudLs,
+                            preferCloudScalars = cloudIsNewer
+                        )
+
+                        val localUpdated = mergedLs != local.savedLocalStorageJson || cloudIsNewer
+                        if (localUpdated) {
+                            htmlDao.updateProgress(
+                                id = local.id,
+                                scrollY = if (cloudIsNewer) cloud.lastScrollY.toInt().coerceAtLeast(0) else local.lastScrollY,
+                                scrollPercent = if (cloudIsNewer) cloud.scrollPercent.toFloat().coerceIn(0f, 100f) else local.scrollPercent,
+                                localStorageJson = mergedLs,
+                                domStateJson = if (cloudIsNewer && decodedCloudDom.isNotBlank()) decodedCloudDom else local.savedDomStateJson,
+                                bookmarksJson = if (cloudIsNewer && cloud.bookmarksJson.isNotBlank()) cloud.bookmarksJson else local.bookmarksJson,
+                                notesText = if (cloudIsNewer) cloud.notesText else local.notesText,
+                                readerTheme = if (cloudIsNewer && cloud.readerTheme.isNotBlank()) cloud.readerTheme else local.readerTheme,
+                                zoomPercent = if (cloudIsNewer) cloud.zoomPercent.toInt().coerceIn(60, 220) else local.zoomPercent,
+                                interactionCount = maxOf(local.interactionCount, cloud.interactionCount.toInt()),
+                                updatedAt = maxOf(local.updatedAt, cloud.clientUpdatedAt, now)
+                            )
+                            restored++
+                        }
+
+                        val mergedEntity = htmlDao.getById(local.id) ?: local
+                        if (!preferCloudOnly && (mergedEntity.savedLocalStorageJson != decodedCloudLs || local.updatedAt > cloud.clientUpdatedAt)) {
+                            uploadHtmlProgress(mergedEntity, knownExists = exactCloud != null).getOrThrow()
+                            uploaded++
+                        }
+                    } else if (!preferCloudOnly) {
+                        uploadHtmlProgress(local, knownExists = false).getOrThrow()
                         uploaded++
                     }
-                } else if (!preferCloudOnly) {
-                    uploadHtmlProgress(local).getOrThrow()
-                    uploaded++
                 }
-            }
 
-            val totalDocs = maxOf(cloudRecords.size, uploaded + restored)
-            updateUserProfileSummary(
-                uid = uid,
-                totalItems = localEntities.size,
-                summary = "Synced ${localEntities.size} HTML workspaces ($uploaded up, $restored merged)"
-            )
-            Result.success(
-                CloudSyncSummary(
-                    uploadedCount = uploaded,
-                    restoredCount = restored,
-                    totalCloudDocs = totalDocs,
-                    syncedAtMillis = now
+                val totalDocs = maxOf(cloudRecords.size, uploaded + restored)
+                updateUserProfileSummary(
+                    uid = uid,
+                    totalItems = localEntities.size,
+                    summary = "Synced ${localEntities.size} HTML workspaces ($uploaded up, $restored merged)"
                 )
-            )
+                Result.success(
+                    CloudSyncSummary(
+                        uploadedCount = uploaded,
+                        restoredCount = restored,
+                        totalCloudDocs = totalDocs,
+                        syncedAtMillis = now
+                    )
+                )
+            }
+        } catch (e: TimeoutCancellationException) {
+            Log.w("HtmlCloudSync", "Cloud syncAll timed out for $path", e)
+            Result.failure(IllegalStateException("Cloud sync timed out. Check internet connection and tap Retry."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -703,7 +736,9 @@ class HtmlCloudSyncRepository(
         try {
             val user = currentUserOrNull() ?: return
             val docRef = db.collection("users").document(uid)
-            val snap = docRef.get().await()
+            val snap = withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                docRef.get().await()
+            }
             val displayName = (user.displayName ?: user.email?.substringBefore('@') ?: "Student")
                 .trim()
                 .ifBlank { "Student" }
@@ -712,27 +747,31 @@ class HtmlCloudSyncRepository(
             val safeSummary = summary.take(240)
             val safeCount = totalItems.coerceIn(0, 100_000).toLong()
 
-            if (snap.exists()) {
-                val updates = linkedMapOf<String, Any?>(
-                    "displayName" to displayName,
-                    "email" to email,
-                    "lastSyncSummary" to safeSummary,
-                    "totalBackedUpItems" to safeCount,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ).filterValues { it != null }
-                docRef.update(updates).await()
-            } else {
-                val payload = linkedMapOf<String, Any?>(
-                    "userId" to uid,
-                    "displayName" to displayName,
-                    "email" to email,
-                    "lastSyncSummary" to safeSummary,
-                    "totalBackedUpItems" to safeCount,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ).filterValues { it != null }
-                docRef.set(payload).await()
+            withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                if (snap.exists()) {
+                    val updates = linkedMapOf<String, Any?>(
+                        "displayName" to displayName,
+                        "email" to email,
+                        "lastSyncSummary" to safeSummary,
+                        "totalBackedUpItems" to safeCount,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ).filterValues { it != null }
+                    docRef.update(updates).await()
+                } else {
+                    val payload = linkedMapOf<String, Any?>(
+                        "userId" to uid,
+                        "displayName" to displayName,
+                        "email" to email,
+                        "lastSyncSummary" to safeSummary,
+                        "totalBackedUpItems" to safeCount,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ).filterValues { it != null }
+                    docRef.set(payload).await()
+                }
             }
+        } catch (e: TimeoutCancellationException) {
+            Log.w("HtmlCloudSync", "Profile summary update timed out for $docPath")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -746,7 +785,14 @@ class HtmlCloudSyncManager private constructor(
     private val appContext: Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncMutex = Mutex()
     private val uploadJobs = mutableMapOf<Long, Job>()
+    private val activeTokenGen = AtomicLong(0L)
+    @Volatile
+    private var activeSyncToken: Long = 0L
+    @Volatile
+    private var activeSyncTask: Deferred<Result<CloudSyncSummary>>? = null
+
     private val _syncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Idle)
     val syncState: StateFlow<CloudSyncUiState> = _syncState.asStateFlow()
 
@@ -765,9 +811,20 @@ class HtmlCloudSyncManager private constructor(
         metaPrefs.edit().putString("owner_uid", uid).apply()
     }
 
+    private fun hasInternetConnection(): Boolean = runCatching {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
+
     fun cancelPendingJobs() {
         uploadJobs.values.forEach { it.cancel() }
         uploadJobs.clear()
+        activeSyncTask?.cancel()
+        activeSyncTask = null
+        activeSyncToken = 0L
         _syncState.value = CloudSyncUiState.Idle
     }
 
@@ -780,21 +837,34 @@ class HtmlCloudSyncManager private constructor(
             return
         }
         uploadJobs[entity.id]?.cancel()
+        val token = activeTokenGen.incrementAndGet()
         uploadJobs[entity.id] = scope.launch {
             delay(2_500L)
             val activeUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return@launch
             if (activeUid != currentUid) return@launch
+            if (!hasInternetConnection()) return@launch
+            if (syncMutex.isLocked) return@launch
+
+            activeSyncToken = token
             _syncState.value = CloudSyncUiState.Syncing
-            repository.uploadHtmlProgress(entity)
-                .onSuccess {
-                    setOwnerUid(activeUid)
-                    val ts = System.currentTimeMillis()
-                    _lastCloudSyncAt.value = ts
-                    _syncState.value = CloudSyncUiState.Success("Auto-synced \"${entity.title}\"", ts)
+            try {
+                repository.uploadHtmlProgress(entity)
+                    .onSuccess {
+                        setOwnerUid(activeUid)
+                        val ts = System.currentTimeMillis()
+                        _lastCloudSyncAt.value = ts
+                        _syncState.value = CloudSyncUiState.Success("Auto-synced \"${entity.title}\"", ts)
+                    }
+                    .onFailure { err ->
+                        _syncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Cloud auto-sync failed.")
+                    }
+            } finally {
+                withContext(NonCancellable) {
+                    if (activeSyncToken == token && _syncState.value is CloudSyncUiState.Syncing) {
+                        _syncState.value = CloudSyncUiState.Idle
+                    }
                 }
-                .onFailure { err ->
-                    _syncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Cloud auto-sync failed.")
-                }
+            }
         }
     }
 
@@ -809,19 +879,55 @@ class HtmlCloudSyncManager private constructor(
             _syncState.value = CloudSyncUiState.Error(msg)
             return Result.failure(IllegalStateException(msg))
         }
-        _syncState.value = CloudSyncUiState.Syncing
-        return repository.syncAllHtmlProgress(htmlDao, preferCloudOnly)
-            .onSuccess { summary ->
-                setOwnerUid(currentUid)
-                _lastCloudSyncAt.value = summary.syncedAtMillis
-                _syncState.value = CloudSyncUiState.Success(
-                    message = "Synced: ${summary.uploadedCount} uploaded • ${summary.restoredCount} restored/merged",
-                    syncedAtMillis = summary.syncedAtMillis
-                )
+        if (!hasInternetConnection()) {
+            val msg = "Offline — progress saved locally. Connect to internet to sync."
+            _syncState.value = CloudSyncUiState.Error(msg)
+            return Result.failure(IllegalStateException(msg))
+        }
+
+        // Reuse an in-flight sync task if already running rather than double-syncing or hanging
+        activeSyncTask?.takeIf { it.isActive }?.let { existing ->
+            return existing.await()
+        }
+
+        val deferred = scope.async {
+            try {
+                syncMutex.withLock {
+                    val token = activeTokenGen.incrementAndGet()
+                    activeSyncToken = token
+                    _syncState.value = CloudSyncUiState.Syncing
+                    try {
+                        repository.syncAllHtmlProgress(htmlDao, preferCloudOnly)
+                            .onSuccess { summary ->
+                                setOwnerUid(currentUid)
+                                _lastCloudSyncAt.value = summary.syncedAtMillis
+                                _syncState.value = CloudSyncUiState.Success(
+                                    message = "Synced: ${summary.uploadedCount} uploaded • ${summary.restoredCount} restored/merged",
+                                    syncedAtMillis = summary.syncedAtMillis
+                                )
+                            }
+                            .onFailure { err ->
+                                _syncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Cloud sync failed.")
+                            }
+                    } catch (e: Throwable) {
+                        if (e is CancellationException) throw e
+                        val msg = e.localizedMessage ?: "Cloud sync failed."
+                        _syncState.value = CloudSyncUiState.Error(msg)
+                        Result.failure(e)
+                    } finally {
+                        withContext(NonCancellable) {
+                            if (activeSyncToken == token && _syncState.value is CloudSyncUiState.Syncing) {
+                                _syncState.value = CloudSyncUiState.Error("Cloud sync interrupted. Tap Retry.")
+                            }
+                        }
+                    }
+                }
+            } finally {
+                activeSyncTask = null
             }
-            .onFailure { err ->
-                _syncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Cloud sync failed.")
-            }
+        }
+        activeSyncTask = deferred
+        return deferred.await()
     }
 
     companion object {

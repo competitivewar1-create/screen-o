@@ -68,10 +68,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -86,8 +87,24 @@ sealed class CloudRecordsUiState {
 class CloudSyncViewModel(
     repository: HtmlCloudSyncRepository,
 ) : ViewModel() {
-    val recordsState: StateFlow<CloudRecordsUiState> = repository.observeSyncedProgress()
-        .map<List<HtmlProgressCloudRecord>, CloudRecordsUiState> { CloudRecordsUiState.Success(it) }
+    val recordsState: StateFlow<CloudRecordsUiState> = channelFlow {
+        var receivedFirst = false
+        val timeoutJob = launch {
+            delay(12_000L)
+            if (!receivedFirst) {
+                send(
+                    CloudRecordsUiState.Error(
+                        "Cloud records timed out. Check your internet connection and tap Sync Now."
+                    )
+                )
+            }
+        }
+        repository.observeSyncedProgress().collect { records ->
+            receivedFirst = true
+            timeoutJob.cancel()
+            send(CloudRecordsUiState.Success(records))
+        }
+    }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()

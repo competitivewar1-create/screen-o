@@ -178,20 +178,20 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val now = System.currentTimeMillis()
         if (!force && now - lastAutoSyncAttemptAt < 45_000L) return
         val user = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
-        if (user.uid.isBlank() || _uiState.value.isSyncingNow) return
+        if (user.uid.isBlank() || _uiState.value.isSyncingNow || syncState.value is CloudSyncUiState.Syncing) return
         lastAutoSyncAttemptAt = now
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingNow = true) }
-            progressStore.syncNow(preferCloudOnly = false)
-                .onSuccess {
-                    val bank = _uiState.value.bank
-                    val mergedSnap = progressStore.loadSnapshot()
-                    if (bank != null) applyBankAndSnapshot(bank, mergedSnap)
-                    _uiState.update { it.copy(isSyncingNow = false) }
-                }
-                .onFailure {
-                    _uiState.update { it.copy(isSyncingNow = false) }
-                }
+            try {
+                progressStore.syncNow(preferCloudOnly = false)
+                    .onSuccess {
+                        val bank = _uiState.value.bank
+                        val mergedSnap = progressStore.loadSnapshot()
+                        if (bank != null) applyBankAndSnapshot(bank, mergedSnap)
+                    }
+            } finally {
+                _uiState.update { it.copy(isSyncingNow = false) }
+            }
         }
     }
 
@@ -551,27 +551,29 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     // ---- Cloud Sync ----
 
     fun syncNow(preferCloudOnly: Boolean = false) {
-        if (_uiState.value.isSyncingNow) return
+        if (_uiState.value.isSyncingNow || syncState.value is CloudSyncUiState.Syncing) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingNow = true) }
-            val res = progressStore.syncNow(preferCloudOnly)
-            res.onSuccess { summary ->
-                val bank = _uiState.value.bank
-                val snap = progressStore.loadSnapshot()
-                if (bank != null) applyBankAndSnapshot(bank, snap)
-                _uiState.update {
-                    it.copy(
-                        isSyncingNow = false,
-                        statusBanner = "Sync complete: ${summary.uploadedCount} ↑ • ${summary.restoredCount} ↓"
-                    )
+            try {
+                val res = progressStore.syncNow(preferCloudOnly)
+                res.onSuccess { summary ->
+                    val bank = _uiState.value.bank
+                    val snap = progressStore.loadSnapshot()
+                    if (bank != null) applyBankAndSnapshot(bank, snap)
+                    _uiState.update {
+                        it.copy(
+                            statusBanner = "Sync complete: ${summary.uploadedCount} ↑ • ${summary.restoredCount} ↓"
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            statusBanner = err.localizedMessage ?: "Sync failed. Google Sign-In check karein."
+                        )
+                    }
                 }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        isSyncingNow = false,
-                        statusBanner = err.localizedMessage ?: "Sync failed. Google Sign-In check karein."
-                    )
-                }
+            } finally {
+                _uiState.update { it.copy(isSyncingNow = false) }
             }
         }
     }

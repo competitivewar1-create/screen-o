@@ -139,7 +139,7 @@ fun SafarHostScreen(
     fun cycleTheme() = setTheme(themeMode.next())
 
     LaunchedEffect(Unit) {
-        viewModel.autoSyncIfSignedIn(force = true)
+        viewModel.autoSyncIfSignedIn(force = false)
     }
 
     fun pushRoute(target: SafarRoute) {
