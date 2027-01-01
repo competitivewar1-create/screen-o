@@ -135,6 +135,8 @@ fun SafarHostScreen(
     var routeStack by remember { mutableStateOf(emptyList<SafarRoute>()) }
     var chapterReadSubjectIndex by remember { mutableIntStateOf(-1) }
     var chapterReadChapterIndex by remember { mutableIntStateOf(-1) }
+    var learnStatusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
+    var chapterReadStatusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
     var revisionInitialTab by remember { mutableIntStateOf(0) }
     var lastQuizReplay by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
     var lastQuizSourceLevelId by remember { mutableStateOf<String?>(null) }
@@ -202,12 +204,17 @@ fun SafarHostScreen(
         return true
     }
 
-    fun openChapterRead(subjectIndex: Int, chapterIndex: Int) {
+    fun openChapterRead(
+        subjectIndex: Int,
+        chapterIndex: Int,
+        statusFilter: SafarQuestionStatusFilter = SafarQuestionStatusFilter.ALL,
+    ) {
         if (subjectIndex >= 0 && chapterIndex >= 0) {
             viewModel.saveLastReadChapter(subjectIndex, chapterIndex)
         }
         chapterReadSubjectIndex = subjectIndex
         chapterReadChapterIndex = chapterIndex
+        chapterReadStatusFilter = statusFilter
         pushRoute(SafarRoute.CHAPTER_READ)
     }
 
@@ -434,8 +441,10 @@ fun SafarHostScreen(
                                             progress = state.progress,
                                             lang = state.lang,
                                             quizCount = quizCount,
+                                            statusFilter = learnStatusFilter,
+                                            onStatusFilterChange = { learnStatusFilter = it },
                                             onUpdateQuizCount = ::updateQuizCount,
-                                            onReadChapter = { si, gi -> openChapterRead(si, gi) },
+                                            onReadChapter = { si, gi, filter -> openChapterRead(si, gi, filter) },
                                             onPracticeChapter = { title, qs ->
                                                 launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                                             },
@@ -862,6 +871,7 @@ fun SafarHostScreen(
                             lang = state.lang,
                             initialSubjectIndex = chapterReadSubjectIndex,
                             initialChapterIndex = chapterReadChapterIndex,
+                            initialStatusFilter = chapterReadStatusFilter,
                             englishLookup = viewModel::getPairedEntry,
                             showTopHeader = true,
                             onToggleLang = viewModel::toggleLanguage,
@@ -875,6 +885,7 @@ fun SafarHostScreen(
                             onBack = {
                                 chapterReadSubjectIndex = -1
                                 chapterReadChapterIndex = -1
+                                chapterReadStatusFilter = SafarQuestionStatusFilter.ALL
                                 popRoute()
                             },
                         )

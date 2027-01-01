@@ -418,12 +418,68 @@
     if (meta && tObj) meta.setAttribute("content", tObj.bg);
   }
 
+  const STATUS_FILTERS = [
+    ["all", "All"],
+    ["fresh", "Fresh"],
+    ["wrong", "Wrong"],
+    ["new", "New"],
+    ["saved", "Saved"],
+    ["known", "Mastered"],
+  ];
+
+  const NEW_CORE_RE = /\b(2025|2026|2027)\b/;
+  const NEW_PYQ_RE = /\b(2026|2027)\b/;
+
+  function statusFilterLabel(k) {
+    const f = STATUS_FILTERS.find(([key]) => key === k);
+    return f ? f[1] : "All";
+  }
+
+  function renderStatusFilterChipsHtml(activeKey, onClickFnName) {
+    return '<div class="chips">' +
+      STATUS_FILTERS.map(([k, lbl]) =>
+        '<button class="chip ' + (activeKey === k ? "active" : "") + '" onclick="' + onClickFnName + '(\'' + k + '\')">' + lbl + '</button>'
+      ).join("") +
+    '</div>';
+  }
+
   function qStatus(qid) {
     const m = store.mem[qid];
-    if (m && m.wrong > 0 && (m.box || 0) < 3) return "wrong";
-    if (store.know[qid]) return "known";
-    if (store.att[qid] || m) return "seen";
+    const a = store.att[qid];
+    if ((m && m.wrong > 0 && (m.box || 0) < 3) || (a && a.w > 0 && a.lastOk === 0 && !(m && (m.box || 0) >= 3))) {
+      return "wrong";
+    }
+    if (store.know[qid] || (a && a.c > 0 && a.lastOk === 1)) return "known";
+    if (a || m) return "seen";
     return "fresh";
+  }
+
+  function isQuestionNewWeb(q, subj, chName) {
+    if (!q) return false;
+    const sName = (subj && subj.name) || q.subjectName || "";
+    const cName = chName || q.chapterName || "";
+    const isVault = !!(subj ? subj.isPyqVault : false);
+    const yr = String(q.year || "");
+    if (isVault) {
+      if (yr === "2026" || yr === "2027") return true;
+      return NEW_PYQ_RE.test(q.cu || "") || NEW_PYQ_RE.test(q.detail || "") || NEW_PYQ_RE.test(cName);
+    }
+    if (yr === "2025" || yr === "2026" || yr === "2027") return true;
+    return NEW_CORE_RE.test(q.cu || "") ||
+      NEW_CORE_RE.test(q.detail || "") ||
+      NEW_CORE_RE.test(q.topicTag || "") ||
+      NEW_CORE_RE.test(sName) ||
+      NEW_CORE_RE.test(cName);
+  }
+
+  function qMatchesStatusWeb(q, status, subj, chName) {
+    if (!status || status === "all") return true;
+    if (status === "fresh") return !store.att[q.id] && !store.mem[q.id];
+    if (status === "wrong") return qStatus(q.id) === "wrong";
+    if (status === "new") return isQuestionNewWeb(q, subj, chName);
+    if (status === "saved") return !!store.bm[q.id];
+    if (status === "known") return qStatus(q.id) === "known";
+    return true;
   }
 
   function derivedStars(level) {
@@ -580,6 +636,9 @@
     mapStatus: "all",
     readerSubjectIdx: -1,
     readerChapterIdx: -1,
+    readerLevelTitle: "",
+    readerLevelQuestions: null,
+    readerStatus: "all",
     readerShown: {},
     pyqExam: "ALL",
     pyqYear: "ALL",
@@ -1206,26 +1265,56 @@
 
   function renderLearn() {
     const coreWorlds = bank.worlds.filter((w) => !w.isPyqVault);
-    let html = '<div class="col" style="margin-bottom:12px">' +
+    const activeStatus = state.mapStatus || "all";
+    let html = '<div class="col" style="margin-bottom:10px">' +
       '<strong style="font-size:1.3rem">Learn</strong>' +
-      '<span class="muted">Select a subject to read or practice chapter-wise</span>' +
-      '</div>';
+      '<span class="muted">Filter &amp; select a subject to carry your filter into levels</span>' +
+      '</div>' +
+      renderStatusFilterChipsHtml(activeStatus, "MS.setMapStatus") +
+      renderQuizCountBar();
 
+    let visibleCount = 0;
     coreWorlds.forEach((w) => {
-      const totalStars = w.levels.length * 3;
-      const gotStars = w.levels.reduce((sum, l) => sum + derivedStars(l), 0);
-      const pct = totalStars ? Math.round((gotStars * 100) / totalStars) : 0;
+      const subj = bank.subjects[w.subjectIndex];
+      const matchedLevels = w.levels.map((l) => {
+        const matched = activeStatus === "all"
+          ? l.questions
+          : l.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, l.chapterTitle));
+        return matched.length ? { lvl: l, matched } : null;
+      }).filter(Boolean);
+      if (!matchedLevels.length) return;
+      visibleCount++;
+
+      const matchedQs = dedupQs(matchedLevels.flatMap((x) => x.matched));
+      const totalStars = matchedLevels.length * 3;
+      const gotStars = matchedLevels.reduce((sum, x) => sum + derivedStars(x.lvl), 0);
+      const solvedCnt = matchedQs.filter((q) => !!store.att[q.id]).length;
+      const pct = activeStatus === "all"
+        ? (totalStars ? Math.round((gotStars * 100) / totalStars) : 0)
+        : (matchedQs.length ? Math.round((solvedCnt * 100) / matchedQs.length) : 0);
+      const metaText = activeStatus === "all"
+        ? (w.levels.length + ' levels · ' + w.totalQuestions + ' Qs')
+        : (matchedLevels.length + ' of ' + w.levels.length + ' levels · ' + matchedQs.length + ' ' + statusFilterLabel(activeStatus) + ' Qs');
+
       html += '<section class="card tight clickable" onclick="MS.openWorld(\'' + esc(w.id) + '\')">' +
         '<div class="row between nowrap">' +
           '<div class="col grow">' +
             '<strong style="font-size:1.05rem">' + esc(w.title) + '</strong>' +
-            '<span class="muted">' + w.levels.length + ' levels · ' + w.totalQuestions + ' Qs</span>' +
+            '<span class="muted">' + esc(metaText) + '</span>' +
           '</div>' +
-          '<span class="stars">★ ' + gotStars + '/' + totalStars + '</span>' +
+          '<span class="stars">' + (activeStatus === "all" ? ('★ ' + gotStars + '/' + totalStars) : (matchedQs.length + ' Q')) + '</span>' +
         '</div>' +
         '<div class="pbar sm" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>' +
       '</section>';
     });
+
+    if (!visibleCount) {
+      html += '<div class="card" style="text-align:center;padding:28px">' +
+        '<strong>No subjects match "' + esc(statusFilterLabel(activeStatus)) + '" filter</strong>' +
+        '<div class="muted" style="margin:6px 0 14px">Try another status or reset back to All.</div>' +
+        '<button class="btn primary sm" onclick="MS.setMapStatus(\'all\')">Reset to All</button>' +
+      '</div>';
+    }
     return html;
   }
 
@@ -1497,25 +1586,33 @@
     if (!w) { goTab("learn"); return ""; }
     const subj = bank.subjects[w.subjectIndex];
     const lang = store.prefs.lang || "bi";
-    const filters = [["all", "All"], ["fresh", "Fresh"], ["wrong", "Wrong"], ["known", "Known"]];
-    let html = '<div class="card tight">' +
-      '<div class="row between"><div><strong style="font-size:1.2rem">' + esc(w.title) + '</strong><div class="muted">' + w.levels.length + ' levels · ' + w.totalQuestions + ' Qs</div></div>' +
-      '<button class="btn primary sm" onclick="MS.practiceWorld(\'' + esc(w.id) + '\')">Practice Mix</button></div>' +
-      '</div>' +
-      '<div class="chips">' +
-      filters.map(([k, lbl]) => '<button class="chip ' + (state.mapStatus === k ? "active" : "") + '" onclick="MS.setMapStatus(\'' + k + '\')">' + lbl + '</button>').join("") +
-      '</div>' +
-      renderQuizCountBar();
+    const activeStatus = state.mapStatus || "all";
 
     const filteredLevels = w.levels.map((lvl) => {
-      const matched = state.mapStatus === "all"
+      const matched = activeStatus === "all"
         ? lvl.questions
-        : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
+        : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
       return matched.length ? { lvl, matched } : null;
     }).filter(Boolean);
+    const totalMatchedCount = dedupQs(filteredLevels.flatMap((x) => x.matched)).length;
+
+    let html = '<div class="card tight">' +
+      '<div class="row between"><div><strong style="font-size:1.2rem">' + esc(w.title) + '</strong>' +
+      '<div class="muted">' + (activeStatus === "all"
+        ? (w.levels.length + ' levels · ' + w.totalQuestions + ' Qs')
+        : (filteredLevels.length + ' levels · ' + totalMatchedCount + ' ' + statusFilterLabel(activeStatus) + ' Qs')) +
+      '</div></div>' +
+      '<button class="btn primary sm" onclick="MS.practiceWorld(\'' + esc(w.id) + '\')">Practice Mix' + (activeStatus === "all" ? "" : " (" + totalMatchedCount + ")") + '</button></div>' +
+      '</div>' +
+      renderStatusFilterChipsHtml(activeStatus, "MS.setMapStatus") +
+      renderQuizCountBar();
 
     if (!filteredLevels.length) {
-      return html + '<div class="card" style="text-align:center;padding:28px"><strong>No levels match this filter</strong><div class="muted" style="margin-top:6px">Try switching back to All status.</div></div>';
+      return html + '<div class="card" style="text-align:center;padding:28px">' +
+        '<strong>No levels match "' + esc(statusFilterLabel(activeStatus)) + '" filter</strong>' +
+        '<div class="muted" style="margin:6px 0 14px">Only levels with matching questions are shown.</div>' +
+        '<button class="btn primary sm" onclick="MS.setMapStatus(\'all\')">Reset to All</button>' +
+      '</div>';
     }
 
     const groups = resolveSubjectGroupsWeb(
@@ -1539,13 +1636,13 @@
             '<div class="col grow">' +
               '<span class="small bold" style="color:var(--accent)">Level ' + lvl.levelNumber + '</span>' +
               '<strong>' + esc(lvl.chapterTitle) + '</strong>' +
-              '<span class="muted">' + matched.length + ' Qs</span>' +
+              '<span class="muted">' + matched.length + (activeStatus === "all" ? " Qs" : " " + statusFilterLabel(activeStatus) + " Qs") + '</span>' +
             '</div>' +
             '<span class="stars">' + starStr + '</span>' +
           '</div>' +
           '<div class="row" style="margin-top:10px">' +
-            '<button class="btn sm grow" onclick="MS.openReader(' + w.subjectIndex + ',' + lvl.chapterIndex + ')">Read</button>' +
-            '<button class="btn primary sm grow" onclick="MS.startLevel(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">Quiz</button>' +
+            '<button class="btn sm grow" onclick="MS.openLevelReader(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">Read (' + matched.length + ')</button>' +
+            '<button class="btn primary sm grow" onclick="MS.startLevel(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">Quiz (' + matched.length + ')</button>' +
           '</div>' +
         '</section>';
       }).join("");
@@ -1575,23 +1672,48 @@
       '</div>';
   }
 
-  function renderReader() {
+  function getReaderPoolInfo() {
     const sj = bank.subjects[state.readerSubjectIdx];
     const ch = sj && sj.chapters[state.readerChapterIdx];
-    if (!sj || !ch) { goTab("learn"); return ""; }
-    const qs = (bank.byChapter[sj.index] && bank.byChapter[sj.index][ch.index]) || [];
-    const readKey = sj.index + ":" + ch.index;
+    const rawQs = Array.isArray(state.readerLevelQuestions) && state.readerLevelQuestions.length
+      ? state.readerLevelQuestions
+      : ((sj && bank.byChapter[sj.index] && ch && bank.byChapter[sj.index][ch.index]) || []);
+    const activeStatus = state.readerStatus || "all";
+    const chTitle = state.readerLevelTitle || (ch ? cleanName(ch.name) : "");
+    const filteredQs = activeStatus === "all"
+      ? rawQs
+      : rawQs.filter((q) => qMatchesStatusWeb(q, activeStatus, sj, chTitle));
+    return { sj, ch, rawQs, filteredQs, activeStatus, chTitle };
+  }
+
+  function renderReader() {
+    const { sj, ch, rawQs, filteredQs, activeStatus, chTitle } = getReaderPoolInfo();
+    if (!sj || (!ch && !rawQs.length)) { goTab("learn"); return ""; }
+    const readKey = sj.index + ":" + (ch ? ch.index : 0);
     const isRead = !!store.read[readKey];
 
     let html = '<div class="card">' +
-      '<strong style="font-size:1.18rem">' + esc(cleanName(ch.name)) + '</strong>' +
-      '<div class="muted">' + esc(cleanName(sj.name)) + ' · ' + qs.length + ' Questions</div>' +
+      '<strong style="font-size:1.18rem">' + esc(chTitle || cleanName(sj.name)) + '</strong>' +
+      '<div class="muted">' + esc(cleanName(sj.name)) + ' · ' +
+        (activeStatus === "all" ? (filteredQs.length + ' Questions') : (filteredQs.length + ' ' + statusFilterLabel(activeStatus) + ' of ' + rawQs.length + ' Qs')) +
+      '</div>' +
       '<div class="row" style="margin-top:12px">' +
-        '<button class="btn primary sm grow" onclick="MS.practiceChapter(' + sj.index + ',' + ch.index + ')">▶ Start Quiz</button>' +
+        (filteredQs.length
+          ? '<button class="btn primary sm grow" onclick="MS.practiceReaderFiltered()">▶ Start Quiz (' + filteredQs.length + ')</button>'
+          : '<button class="btn sm grow" onclick="MS.setReaderStatus(\'all\')">Show All Qs</button>') +
         '<button class="btn sm ' + (isRead ? "ok" : "") + '" onclick="MS.toggleRead(\'' + readKey + '\')">' + (isRead ? "✓ Read" : "Mark Read") + '</button>' +
-      '</div></div>';
+      '</div></div>' +
+      renderStatusFilterChipsHtml(activeStatus, "MS.setReaderStatus");
 
-    qs.slice(0, 80).forEach((q, i) => {
+    if (!filteredQs.length) {
+      return html + '<div class="card" style="text-align:center;padding:28px">' +
+        '<strong>No matching questions in "' + esc(statusFilterLabel(activeStatus)) + '" filter</strong>' +
+        '<div class="muted" style="margin:6px 0 14px">Only questions matching the active filter are shown here.</div>' +
+        '<button class="btn primary sm" onclick="MS.setReaderStatus(\'all\')">Reset to All</button>' +
+      '</div>';
+    }
+
+    filteredQs.slice(0, 80).forEach((q, i) => {
       const shown = !!state.readerShown[q.id];
       const bm = !!store.bm[q.id];
       html += '<section class="card tight">' +
@@ -1604,8 +1726,8 @@
         '</div>' +
       '</section>';
     });
-    if (qs.length > 80) {
-      html += '<div class="muted" style="text-align:center;padding:12px">Showing first 80 of ' + qs.length + ' Qs. Tap Start Quiz to practice all.</div>';
+    if (filteredQs.length > 80) {
+      html += '<div class="muted" style="text-align:center;padding:12px">Showing first 80 of ' + filteredQs.length + ' Qs. Tap Start Quiz to practice all.</div>';
     }
     return html;
   }
@@ -1613,7 +1735,7 @@
   function pyqMatches(q, subj, exam, year, status) {
     if (exam !== "ALL" && !String(q.topicTag || "").toLowerCase().includes(exam.toLowerCase())) return false;
     if (year !== "ALL" && q.year !== year) return false;
-    if (status !== "all" && qStatus(q.id) !== status) return false;
+    if (status !== "all" && !qMatchesStatusWeb(q, status, subj)) return false;
     return true;
   }
 
@@ -1675,7 +1797,7 @@
       ["Group-D GK", "Group-D GK"],
       ["Group-D Science", "Group-D Science"],
     ];
-    const statuses = [["all", "All"], ["fresh", "Fresh"], ["wrong", "Wrong"], ["known", "Known"]];
+    const statuses = STATUS_FILTERS;
     return '<div class="kicker" style="margin:6px 0 4px">1. Choose Exam</div>' +
       '<div class="chips">' + exams.map(([k, l]) => '<button class="chip ' + (state.pyqExam === k ? "active" : "") + '" onclick="MS.setPyqExam(\'' + esc(k) + '\')">' + esc(l) + '</button>').join("") + '</div>' +
       (availableYears.length > 1 ? (
@@ -2770,13 +2892,14 @@
     closeQuickControls,
     closeDialog,
     resumeQuiz: resumeUnfinishedQuiz,
-    openWorld(id) { state.selectedWorldId = id; state.mapStatus = "all"; state.expandedMapGroups = null; goRoute("map"); },
+    openWorld(id) { state.selectedWorldId = id; state.expandedMapGroups = null; goRoute("map"); },
     toggleMapGroup(gid) {
       const w = bank.worlds.find((x) => x.id === state.selectedWorldId);
       if (!w) return;
       const subj = bank.subjects[w.subjectIndex];
+      const activeStatus = state.mapStatus || "all";
       const filteredLevels = w.levels.map((lvl) => {
-        const matched = state.mapStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
+        const matched = activeStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
         return matched.length ? { lvl, matched } : null;
       }).filter(Boolean);
       const groups = resolveSubjectGroupsWeb(subj, filteredLevels, (e) => e.lvl.chapterIndex, (e) => e.matched, (e) => e.lvl.chapterTitle);
@@ -2789,26 +2912,54 @@
       const w = bank.worlds.find((x) => x.id === wid);
       if (!w) return;
       const subj = bank.subjects[w.subjectIndex];
+      const activeStatus = state.mapStatus || "all";
       const filteredLevels = w.levels.map((lvl) => {
-        const matched = state.mapStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
+        const matched = activeStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
         return matched.length ? { lvl, matched } : null;
       }).filter(Boolean);
       const groups = resolveSubjectGroupsWeb(subj, filteredLevels, (e) => e.lvl.chapterIndex, (e) => e.matched, (e) => e.lvl.chapterTitle);
       const grp = groups.find((g) => g.id === gid);
       if (grp && grp.questions.length) {
-        const title = w.title + " · " + groupDisplayTitle(grp, store.prefs.lang || "bi");
+        const sLbl = activeStatus === "all" ? "" : " · " + statusFilterLabel(activeStatus);
+        const title = w.title + " · " + groupDisplayTitle(grp, store.prefs.lang || "bi") + sLbl;
         startQuiz(title, grp.questions, {});
+      } else {
+        toast("No matching questions in this filter");
       }
     },
     setMapStatus(s) { state.mapStatus = s; render(); },
+    setReaderStatus(s) { state.readerStatus = s; state.mapStatus = s; render(); },
     setQuizCount(n) { store.prefs.quizCount = n; savePref(); render(); },
-    openReader(si, ci) {
+    openReader(si, ci, keepFilter) {
       state.readerSubjectIdx = si;
       state.readerChapterIdx = ci;
+      state.readerLevelTitle = "";
+      state.readerLevelQuestions = null;
+      state.readerStatus = keepFilter ? (state.mapStatus || "all") : "all";
       state.readerShown = {};
       store.lastRead = { si, ci };
       writeJson(KEYS.lastRead, store.lastRead);
       goRoute("reader");
+    },
+    openLevelReader(wId, lvlNo) {
+      const w = bank.worlds.find((x) => x.id === wId);
+      const lvl = w && w.levels.find((l) => l.levelNumber === lvlNo);
+      if (!w || !lvl) return;
+      state.readerSubjectIdx = w.subjectIndex;
+      state.readerChapterIdx = lvl.chapterIndex;
+      state.readerLevelTitle = lvl.chapterTitle;
+      state.readerLevelQuestions = lvl.questions;
+      state.readerStatus = state.mapStatus || "all";
+      state.readerShown = {};
+      store.lastRead = { si: w.subjectIndex, ci: lvl.chapterIndex };
+      writeJson(KEYS.lastRead, store.lastRead);
+      goRoute("reader");
+    },
+    practiceReaderFiltered() {
+      const { sj, filteredQs, activeStatus, chTitle } = getReaderPoolInfo();
+      if (!filteredQs.length) { toast("No matching questions in this filter"); return; }
+      const title = (chTitle || (sj ? cleanName(sj.name) : "Practice")) + (activeStatus === "all" ? "" : " · " + statusFilterLabel(activeStatus));
+      startQuiz(title, filteredQs, { limit: store.prefs.quizCount || 0 });
     },
     revealReader(qid) { state.readerShown[qid] = !state.readerShown[qid]; render(); },
     toggleRead(k) {
@@ -2819,15 +2970,25 @@
     practiceWorld(id) {
       const w = bank.worlds.find((x) => x.id === id);
       if (!w) return;
-      const pool = w.levels.flatMap((l) => l.questions).filter((q) => state.mapStatus === "all" || qStatus(q.id) === state.mapStatus);
-      startQuiz(w.title, pool, {});
+      const subj = bank.subjects[w.subjectIndex];
+      const activeStatus = state.mapStatus || "all";
+      const pool = dedupQs(w.levels.flatMap((l) => l.questions)).filter((q) => qMatchesStatusWeb(q, activeStatus, subj, q.chapterName));
+      if (!pool.length) { toast("No matching questions in this filter"); return; }
+      const title = w.title + (activeStatus === "all" ? "" : " · " + statusFilterLabel(activeStatus));
+      startQuiz(title, pool, {});
     },
     startLevel(wId, lvlNo) {
       const w = bank.worlds.find((x) => x.id === wId);
       const lvl = w && w.levels.find((l) => l.levelNumber === lvlNo);
       if (!lvl) return;
-      const pool = lvl.questions.filter((q) => state.mapStatus === "all" || qStatus(q.id) === state.mapStatus);
-      startQuiz(lvl.chapterTitle, pool.length ? pool : lvl.questions, { levelId: lvl.id, worldId: w.id, limit: 0 });
+      const subj = bank.subjects[w.subjectIndex];
+      const activeStatus = state.mapStatus || "all";
+      const pool = activeStatus === "all"
+        ? lvl.questions
+        : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
+      if (!pool.length) { toast("No matching questions for this filter"); return; }
+      const title = lvl.chapterTitle + (activeStatus === "all" ? "" : " · " + statusFilterLabel(activeStatus));
+      startQuiz(title, pool, { levelId: lvl.id, worldId: w.id, limit: 0 });
     },
     practiceSubject(si) {
       const sj = bank.subjects[si];

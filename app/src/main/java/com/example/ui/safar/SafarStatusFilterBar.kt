@@ -18,24 +18,53 @@ import com.example.data.ssc.SscQuestion
 
 enum class SafarQuestionStatusFilter(val key: String, val label: String) {
     ALL("all", "All"),
-    UNATTEMPTED("unattempted", "Unattempted"),
+    UNATTEMPTED("fresh", "Fresh"),
     WRONG("wrong", "Wrong"),
+    NEW("new", "New"),
     SAVED("saved", "Saved"),
     MASTERED("mastered", "Mastered"),
+}
+
+private val NEW_CORE_REGEX = Regex("\\b(2025|2026|2027)\\b")
+private val NEW_PYQ_REGEX = Regex("\\b(2026|2027)\\b")
+
+fun isQuestionNew(
+    q: SscQuestion,
+    subjectName: String = "",
+    chapterName: String = "",
+    isPyqVault: Boolean = false,
+): Boolean {
+    val yr = extractQuestionYear(q, subjectName)
+    if (isPyqVault) {
+        if (yr == "2026" || yr == "2027") return true
+        return NEW_PYQ_REGEX.containsMatchIn(q.currentLink) ||
+            NEW_PYQ_REGEX.containsMatchIn(q.detail) ||
+            NEW_PYQ_REGEX.containsMatchIn(chapterName)
+    }
+    if (yr == "2025" || yr == "2026" || yr == "2027") return true
+    return NEW_CORE_REGEX.containsMatchIn(q.currentLink) ||
+        NEW_CORE_REGEX.containsMatchIn(q.detail) ||
+        NEW_CORE_REGEX.containsMatchIn(q.topicTag) ||
+        NEW_CORE_REGEX.containsMatchIn(subjectName) ||
+        NEW_CORE_REGEX.containsMatchIn(chapterName)
 }
 
 fun matchesStatusFilter(
     q: SscQuestion,
     filter: SafarQuestionStatusFilter,
     progress: SscProgressSnapshot,
+    subjectName: String = "",
+    chapterName: String = "",
+    isPyqVault: Boolean = false,
 ): Boolean {
     return when (filter) {
         SafarQuestionStatusFilter.ALL -> true
-        SafarQuestionStatusFilter.UNATTEMPTED -> q.id !in progress.attempts
+        SafarQuestionStatusFilter.UNATTEMPTED -> (progress.attempts[q.id]?.attempts ?: 0) == 0
         SafarQuestionStatusFilter.WRONG -> {
             val st = progress.attempts[q.id]
             st != null && st.wrong > 0 && st.lastOk == 0
         }
+        SafarQuestionStatusFilter.NEW -> isQuestionNew(q, subjectName, chapterName, isPyqVault)
         SafarQuestionStatusFilter.SAVED -> q.id in progress.bookmarks
         SafarQuestionStatusFilter.MASTERED -> {
             val st = progress.attempts[q.id]

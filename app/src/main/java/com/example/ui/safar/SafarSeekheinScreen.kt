@@ -77,15 +77,22 @@ fun SafarSeekheinScreen(
     lang: String,
     initialSubjectIndex: Int = -1,
     quizCount: Int = 25,
+    statusFilter: SafarQuestionStatusFilter = SafarQuestionStatusFilter.ALL,
+    onStatusFilterChange: ((SafarQuestionStatusFilter) -> Unit)? = null,
     onUpdateQuizCount: (Int) -> Unit = {},
-    onReadChapter: (subjectIndex: Int, chapterIndex: Int) -> Unit,
+    onReadChapter: (subjectIndex: Int, chapterIndex: Int, statusFilter: SafarQuestionStatusFilter) -> Unit,
     onPracticeChapter: (title: String, questions: List<SscQuestion>) -> Unit,
     onPracticePyqForChapter: (title: String, questions: List<SscQuestion>) -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
     var selectedSubjectIndex by remember(initialSubjectIndex) { mutableIntStateOf(initialSubjectIndex) }
     var searchQuery by remember { mutableStateOf("") }
-    var statusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
+    var localStatusFilter by remember { mutableStateOf(statusFilter) }
+    val activeStatus = if (onStatusFilterChange != null) statusFilter else localStatusFilter
+    fun setStatus(next: SafarQuestionStatusFilter) {
+        localStatusFilter = next
+        onStatusFilterChange?.invoke(next)
+    }
 
     // Multi-select state for Subjects level and Chapters level
     var multiSelectSubjectsMode by remember { mutableStateOf(false) }
@@ -134,37 +141,37 @@ fun SafarSeekheinScreen(
             // Level 1: Subject List with Status Filter, Question Count Bar & Multi-Select
             val q = searchQuery.trim().lowercase()
 
-            val gkEntries = remember(coreSubjects, bank, q, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+            val gkEntries = remember(coreSubjects, bank, q, activeStatus, progress.attempts, progress.bookmarks, progress.known) {
                 coreSubjects.mapNotNull { subj ->
                     if (subj.isComp) return@mapNotNull null
                     if (q.isNotEmpty() && !subj.name.lowercase().contains(q) && !subj.nameEn.lowercase().contains(q)) {
                         return@mapNotNull null
                     }
                     val filteredQs = bank.bySubject.getOrNull(subj.index).orEmpty()
-                        .filter { matchesStatusFilter(it, statusFilter, progress) }
+                        .filter { matchesStatusFilter(it, activeStatus, progress, subj.name, "", subj.isPyqVault) }
                     if (filteredQs.isEmpty()) return@mapNotNull null
                     subj to filteredQs
                 }
             }
-            val compEntries = remember(coreSubjects, bank, q, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+            val compEntries = remember(coreSubjects, bank, q, activeStatus, progress.attempts, progress.bookmarks, progress.known) {
                 coreSubjects.mapNotNull { subj ->
                     if (!subj.isComp) return@mapNotNull null
                     if (q.isNotEmpty() && !subj.name.lowercase().contains(q) && !subj.nameEn.lowercase().contains(q)) {
                         return@mapNotNull null
                     }
                     val filteredQs = bank.bySubject.getOrNull(subj.index).orEmpty()
-                        .filter { matchesStatusFilter(it, statusFilter, progress) }
+                        .filter { matchesStatusFilter(it, activeStatus, progress, subj.name, "", subj.isPyqVault) }
                     if (filteredQs.isEmpty()) return@mapNotNull null
                     subj to filteredQs
                 }
             }
-            val pyqEntries = remember(pyqSubjects, bank, q, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+            val pyqEntries = remember(pyqSubjects, bank, q, activeStatus, progress.attempts, progress.bookmarks, progress.known) {
                 pyqSubjects.mapNotNull { subj ->
                     if (q.isNotEmpty() && !subj.name.lowercase().contains(q) && !subj.nameEn.lowercase().contains(q)) {
                         return@mapNotNull null
                     }
                     val filteredQs = bank.bySubject.getOrNull(subj.index).orEmpty()
-                        .filter { matchesStatusFilter(it, statusFilter, progress) }
+                        .filter { matchesStatusFilter(it, activeStatus, progress, subj.name, "", subj.isPyqVault) }
                     if (filteredQs.isEmpty()) return@mapNotNull null
                     subj to filteredQs
                 }
@@ -304,8 +311,8 @@ fun SafarSeekheinScreen(
 
                 item(key = "sk_status_bar") {
                     SafarStatusFilterBar(
-                        selected = statusFilter,
-                        onSelect = { statusFilter = it },
+                        selected = activeStatus,
+                        onSelect = ::setStatus,
                         label = "Status Filter",
                         tagPrefix = "seekhein_status",
                     )
@@ -380,10 +387,10 @@ fun SafarSeekheinScreen(
                             Column(
                                 modifier = Modifier.padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = "No matching questions in '${statusFilter.label}' filter",
+                                    text = "No matching questions in '${activeStatus.label}' filter",
                                     color = SafarColors.Ink,
                                     fontSize = (15.5f * zoom).sp,
                                     fontWeight = FontWeight.Bold,
@@ -393,6 +400,14 @@ fun SafarSeekheinScreen(
                                     color = SafarColors.Muted,
                                     fontSize = 13.5.sp,
                                 )
+                                if (activeStatus != SafarQuestionStatusFilter.ALL) {
+                                    SafarToolPill(
+                                        label = "Reset to All",
+                                        highlight = true,
+                                        tag = "seekhein_subj_reset_all",
+                                        onClick = { setStatus(SafarQuestionStatusFilter.ALL) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -413,7 +428,7 @@ fun SafarSeekheinScreen(
                                 onToggleSelect = { toggleSubjectSelection(subj.index) },
                                 onPracticeDirect = {
                                     val lbl = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
-                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${statusFilter.label}"
+                                    val title = if (activeStatus == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${activeStatus.label}"
                                     onPracticeChapter(title, filteredQs)
                                 },
                                 onClick = {
@@ -445,7 +460,7 @@ fun SafarSeekheinScreen(
                                 onToggleSelect = { toggleSubjectSelection(subj.index) },
                                 onPracticeDirect = {
                                     val lbl = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
-                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${statusFilter.label}"
+                                    val title = if (activeStatus == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${activeStatus.label}"
                                     onPracticeChapter(title, filteredQs)
                                 },
                                 onClick = {
@@ -477,7 +492,7 @@ fun SafarSeekheinScreen(
                                 onToggleSelect = { toggleSubjectSelection(subj.index) },
                                 onPracticeDirect = {
                                     val lbl = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
-                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${statusFilter.label}"
+                                    val title = if (activeStatus == SafarQuestionStatusFilter.ALL) lbl else "$lbl · ${activeStatus.label}"
                                     onPracticeChapter(title, filteredQs)
                                 },
                                 onClick = {
@@ -513,7 +528,7 @@ fun SafarSeekheinScreen(
                     } else {
                         append("${selectedSubjectEntries.size} Subjects Mix")
                     }
-                    if (statusFilter != SafarQuestionStatusFilter.ALL) append(" · ${statusFilter.label}")
+                    if (activeStatus != SafarQuestionStatusFilter.ALL) append(" · ${activeStatus.label}")
                 }
                 SafarMultiSelectActionBar(
                     headline = "${selectedSubjectEntries.size} Subjects · ${selectedSubjectPooledQs.size} Qs",
@@ -534,7 +549,7 @@ fun SafarSeekheinScreen(
             // Level 2: Chapter List with Status Filter, Quiz Count Bar, Subject Summary & Multi-Select
             val q = searchQuery.trim().lowercase()
             val chaptersWithQs = remember(
-                selectedSubject, bank, q, statusFilter,
+                selectedSubject, bank, q, activeStatus,
                 progress.attempts, progress.bookmarks, progress.known,
             ) {
                 selectedSubject.chapters.mapNotNull { ch ->
@@ -543,7 +558,9 @@ fun SafarSeekheinScreen(
                     if (q.isNotEmpty() && !ch.name.lowercase().contains(q) && !ch.nameEn.lowercase().contains(q)) {
                         return@mapNotNull null
                     }
-                    val filteredChQs = allChQs.filter { matchesStatusFilter(it, statusFilter, progress) }
+                    val filteredChQs = allChQs.filter {
+                        matchesStatusFilter(it, activeStatus, progress, selectedSubject.name, ch.name, selectedSubject.isPyqVault)
+                    }
                     if (filteredChQs.isEmpty()) return@mapNotNull null
                     Triple(ch, allChQs, filteredChQs)
                 }
@@ -558,9 +575,9 @@ fun SafarSeekheinScreen(
             val subjDisplayName = if (lang == "en" && selectedSubject.nameEn.isNotBlank()) {
                 selectedSubject.nameEn
             } else safarCleanName(selectedSubject.name)
-            val subjQuizLabel = if (statusFilter == SafarQuestionStatusFilter.ALL) {
+            val subjQuizLabel = if (activeStatus == SafarQuestionStatusFilter.ALL) {
                 subjDisplayName
-            } else "$subjDisplayName · ${statusFilter.label}"
+            } else "$subjDisplayName · ${activeStatus.label}"
 
             val selectedChapterTriples = remember(chaptersWithQs, selectedChapterIds) {
                 chaptersWithQs.filter { it.first.index in selectedChapterIds }
@@ -568,16 +585,13 @@ fun SafarSeekheinScreen(
             val selectedChapterPooledQs = remember(selectedChapterTriples) {
                 selectedChapterTriples.flatMap { it.third }.distinctBy { it.id }
             }
-            val selectedChapterPooledPyqs = remember(selectedChapterTriples, bank, selectedSubject.index, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+            val selectedChapterPooledPyqs = remember(selectedChapterTriples, bank, selectedSubject.index, activeStatus, progress.attempts, progress.bookmarks, progress.known) {
                 selectedChapterTriples
                     .flatMap { (ch, allChQs, _) ->
                         findRelatedPyqsForChapter(bank, selectedSubject.index, ch, allChQs)
+                            .filter { matchesStatusFilter(it, activeStatus, progress, selectedSubject.name, ch.name, isPyqVault = true) }
                     }
                     .distinctBy { it.id }
-                    .let { rawPyqs ->
-                        val filtered = rawPyqs.filter { matchesStatusFilter(it, statusFilter, progress) }
-                        filtered.ifEmpty { rawPyqs }
-                    }
             }
 
             fun toggleChapterSelection(chIdx: Int) {
@@ -708,8 +722,8 @@ fun SafarSeekheinScreen(
                     item(key = "sk_ch_filters") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SafarStatusFilterBar(
-                                selected = statusFilter,
-                                onSelect = { statusFilter = it },
+                                selected = activeStatus,
+                                onSelect = ::setStatus,
                                 label = "Status",
                                 tagPrefix = "seekhein_ch_status",
                             )
@@ -863,12 +877,25 @@ fun SafarSeekheinScreen(
                                 border = BorderStroke(1.dp, SafarColors.Border),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(
-                                    text = "No chapters match '${statusFilter.label}' filter yet.",
-                                    color = SafarColors.Muted,
-                                    fontSize = (14.5f * zoom).sp,
+                                Column(
                                     modifier = Modifier.padding(20.dp),
-                                )
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "No chapters match '${activeStatus.label}' filter yet.",
+                                        color = SafarColors.Muted,
+                                        fontSize = (14.5f * zoom).sp,
+                                    )
+                                    if (activeStatus != SafarQuestionStatusFilter.ALL) {
+                                        SafarToolPill(
+                                            label = "Reset to All",
+                                            highlight = true,
+                                            tag = "seekhein_ch_reset_all",
+                                            onClick = { setStatus(SafarQuestionStatusFilter.ALL) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -909,7 +936,7 @@ fun SafarSeekheinScreen(
                                 append(subjDisplayName)
                                 append(" · ")
                                 append(grpTitle)
-                                if (statusFilter != SafarQuestionStatusFilter.ALL) append(" · ${statusFilter.label}")
+                                if (activeStatus != SafarQuestionStatusFilter.ALL) append(" · ${activeStatus.label}")
                             }
 
                             SafarExpandableGroupCard(
@@ -957,24 +984,32 @@ fun SafarSeekheinScreen(
                                         bank = bank,
                                         progress = progress,
                                         lang = lang,
+                                        statusFilter = activeStatus,
                                         isSelected = isSelected,
                                         multiSelectActive = multiSelectChaptersMode,
                                         onToggleSelect = { toggleChapterSelection(ch.index) },
                                         onCardTap = {
                                             if (multiSelectChaptersMode) toggleChapterSelection(ch.index)
                                         },
-                                        onRead = { onReadChapter(selectedSubject.index, ch.index) },
+                                        onRead = { onReadChapter(selectedSubject.index, ch.index, activeStatus) },
                                         onPractice = {
                                             val chTitle = safarCleanName(ch.name)
-                                            val title = if (statusFilter == SafarQuestionStatusFilter.ALL) chTitle
-                                            else "$chTitle · ${statusFilter.label}"
+                                            val title = if (activeStatus == SafarQuestionStatusFilter.ALL) chTitle
+                                            else "$chTitle · ${activeStatus.label}"
                                             onPracticeChapter(title, filteredChQs)
                                         },
                                         onPyq = {
                                             val rawPyqs = findRelatedPyqsForChapter(bank, selectedSubject.index, ch, allChQs)
-                                            val pyqs = rawPyqs.filter { matchesStatusFilter(it, statusFilter, progress) }.ifEmpty { rawPyqs }
+                                            val pyqs = rawPyqs.filter {
+                                                matchesStatusFilter(it, activeStatus, progress, selectedSubject.name, ch.name, isPyqVault = true)
+                                            }
                                             if (pyqs.isNotEmpty()) {
-                                                onPracticePyqForChapter("PYQ · ${safarCleanName(ch.name)}", pyqs)
+                                                val pyqTitle = if (activeStatus == SafarQuestionStatusFilter.ALL) {
+                                                    "PYQ · ${safarCleanName(ch.name)}"
+                                                } else {
+                                                    "PYQ · ${safarCleanName(ch.name)} · ${activeStatus.label}"
+                                                }
+                                                onPracticePyqForChapter(pyqTitle, pyqs)
                                             }
                                         },
                                     )
@@ -1002,7 +1037,7 @@ fun SafarSeekheinScreen(
                 val multiTitle = buildString {
                     append(subjDisplayName)
                     append(" · ${selectedChapterTriples.size} Chapters")
-                    if (statusFilter != SafarQuestionStatusFilter.ALL) append(" · ${statusFilter.label}")
+                    if (activeStatus != SafarQuestionStatusFilter.ALL) append(" · ${activeStatus.label}")
                 }
                 SafarMultiSelectActionBar(
                     headline = "${selectedChapterTriples.size} Chapters · ${selectedChapterPooledQs.size} Qs",
@@ -1292,6 +1327,7 @@ private fun SeekheinChapterCard(
     bank: SscQuestionBank,
     progress: SscProgressSnapshot,
     lang: String,
+    statusFilter: SafarQuestionStatusFilter = SafarQuestionStatusFilter.ALL,
     isSelected: Boolean,
     multiSelectActive: Boolean,
     onToggleSelect: () -> Unit,
@@ -1305,8 +1341,9 @@ private fun SeekheinChapterCard(
         filteredQuestions.count { it.id in progress.attempts }
     }
     val pct = if (filteredQuestions.isNotEmpty()) ((done * 100f) / filteredQuestions.size).roundToInt() else 0
-    val pyqCount = remember(subject.index, chapter.index, allChapterQuestions.size) {
-        findRelatedPyqsForChapter(bank, subject.index, chapter, allChapterQuestions).size
+    val pyqCount = remember(subject.index, chapter.index, allChapterQuestions.size, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
+        findRelatedPyqsForChapter(bank, subject.index, chapter, allChapterQuestions)
+            .count { matchesStatusFilter(it, statusFilter, progress, subject.name, chapter.name, isPyqVault = true) }
     }
     val chHi = safarCleanName(chapter.name)
     val primaryTitle = if (lang == "en" && chapter.nameEn.isNotBlank()) chapter.nameEn else chHi

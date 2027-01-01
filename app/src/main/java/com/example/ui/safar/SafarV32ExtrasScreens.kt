@@ -414,6 +414,7 @@ fun SafarChapterReadScreen(
     lang: String = "bi",
     initialSubjectIndex: Int = -1,
     initialChapterIndex: Int = -1,
+    initialStatusFilter: SafarQuestionStatusFilter = SafarQuestionStatusFilter.ALL,
     englishLookup: (String) -> SscEnglishEntry? = { bank.englishMap[it] },
     showTopHeader: Boolean = true,
     onToggleLang: () -> Unit = {},
@@ -442,7 +443,30 @@ fun SafarChapterReadScreen(
         } else null
         mutableStateOf<Triple<Int, String, List<SscQuestion>>?>(initialCh)
     }
-    var visibleCount by remember(selectedChapter) { mutableIntStateOf(15) }
+    var statusFilter by remember(initialSubjectIndex, initialChapterIndex, initialStatusFilter) {
+        mutableStateOf(initialStatusFilter)
+    }
+    var visibleCount by remember(selectedChapter, statusFilter) { mutableIntStateOf(15) }
+
+    val activeSubjectIndex = selectedWorld?.subjectIndex ?: initialSubjectIndex
+    val activeSubjectObj = remember(activeSubjectIndex, bank) {
+        if (activeSubjectIndex >= 0) bank.subjects.getOrNull(activeSubjectIndex) else null
+    }
+    val filteredChapterQs = remember(
+        selectedChapter,
+        statusFilter,
+        activeSubjectObj,
+        progress.attempts,
+        progress.bookmarks,
+        progress.known,
+    ) {
+        val ch = selectedChapter ?: return@remember emptyList()
+        val sName = activeSubjectObj?.name.orEmpty()
+        val isVault = activeSubjectObj?.isPyqVault ?: false
+        ch.third.filter {
+            matchesStatusFilter(it, statusFilter, progress, sName, ch.second, isVault)
+        }
+    }
 
     LaunchedEffect(selectedWorld?.subjectIndex, selectedChapter?.first) {
         val si = selectedWorld?.subjectIndex ?: initialSubjectIndex
@@ -499,14 +523,19 @@ fun SafarChapterReadScreen(
                             tag = "chapter_read_lang_btn",
                             onClick = onToggleLang,
                         )
-                        if (selectedChapter != null) {
+                        if (selectedChapter != null && filteredChapterQs.isNotEmpty()) {
                             SafarToolPill(
-                                label = "▶ Test",
+                                label = "▶ Test (${filteredChapterQs.size})",
                                 highlight = true,
                                 tag = "chapter_read_practice_btn",
                                 onClick = {
                                     val ch = selectedChapter ?: return@SafarToolPill
-                                    onPracticeChapter(ch.second, ch.third)
+                                    val quizTitle = if (statusFilter == SafarQuestionStatusFilter.ALL) {
+                                        ch.second
+                                    } else {
+                                        "${ch.second} · ${statusFilter.label}"
+                                    }
+                                    onPracticeChapter(quizTitle, filteredChapterQs)
                                 },
                             )
                         }
@@ -665,15 +694,15 @@ fun SafarChapterReadScreen(
             // Level 3: Paginated Chapter Reading Cards (15 per page + Read More + Practice)
             else -> {
                 val ch = selectedChapter!!
-                val slice = ch.third.take(visibleCount)
-                val remaining = (ch.third.size - slice.size).coerceAtLeast(0)
+                val slice = filteredChapterQs.take(visibleCount)
+                val remaining = (filteredChapterQs.size - slice.size).coerceAtLeast(0)
                 val missingEnglishIds = remember(slice, lang, progress.aiTranslations) {
                     if (lang == "hi") emptyList()
                     else slice.map { it.id }.filter { id -> englishLookup(id)?.prompt.isNullOrBlank() }
                 }
 
                 // Automatically make visible chapter questions bilingual with Gemini AI
-                LaunchedEffect(ch.second, visibleCount, lang) {
+                LaunchedEffect(ch.second, statusFilter, visibleCount, lang) {
                     if (lang != "hi" && missingEnglishIds.isNotEmpty() && !isBatchTranslating) {
                         onTranslateBatch(missingEnglishIds.take(5))
                     }
@@ -688,6 +717,57 @@ fun SafarChapterReadScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    item(key = "read_status_bar") {
+                        SafarStatusFilterBar(
+                            selected = statusFilter,
+                            onSelect = {
+                                statusFilter = it
+                                visibleCount = 15
+                            },
+                            label = if (statusFilter == SafarQuestionStatusFilter.ALL) {
+                                "Filter · ${filteredChapterQs.size} Qs"
+                            } else {
+                                "Filter (${statusFilter.label}) · ${filteredChapterQs.size} of ${ch.third.size} Qs"
+                            },
+                            tagPrefix = "chapter_read_status",
+                        )
+                    }
+
+                    if (filteredChapterQs.isEmpty()) {
+                        item(key = "read_empty_filter") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = SafarColors.Card,
+                                border = BorderStroke(1.dp, SafarColors.Border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(22.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "No matching questions in '${statusFilter.label}' filter",
+                                        color = SafarColors.Ink,
+                                        fontSize = (15f * zoom).sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "Only questions matching the selected filter are shown.",
+                                        color = SafarColors.Muted,
+                                        fontSize = 13.sp,
+                                    )
+                                    SafarToolPill(
+                                        label = "Reset to All",
+                                        highlight = true,
+                                        tag = "chapter_read_reset_all",
+                                        onClick = { statusFilter = SafarQuestionStatusFilter.ALL },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (lang != "hi" && missingEnglishIds.isNotEmpty()) {
                         item(key = "read_translate_batch") {
                             Row(
@@ -696,7 +776,7 @@ fun SafarChapterReadScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "${ch.third.size} Qs",
+                                    text = "${filteredChapterQs.size} Qs",
                                     color = SafarColors.Muted,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -814,12 +894,19 @@ fun SafarChapterReadScreen(
                         }
                     }
 
-                    item(key = "practice_footer") {
-                        SafarWhitePillButton(
-                            text = "▶ इस अध्याय का Test दें (${ch.third.size} Qs)",
-                            tag = "chapter_read_practice_footer_btn",
-                            onClick = { onPracticeChapter(ch.second, ch.third) },
-                        )
+                    if (filteredChapterQs.isNotEmpty()) {
+                        item(key = "practice_footer") {
+                            val quizTitle = if (statusFilter == SafarQuestionStatusFilter.ALL) {
+                                ch.second
+                            } else {
+                                "${ch.second} · ${statusFilter.label}"
+                            }
+                            SafarWhitePillButton(
+                                text = "▶ इस अध्याय का Test दें (${filteredChapterQs.size} Qs)",
+                                tag = "chapter_read_practice_footer_btn",
+                                onClick = { onPracticeChapter(quizTitle, filteredChapterQs) },
+                            )
+                        }
                     }
                 }
             }

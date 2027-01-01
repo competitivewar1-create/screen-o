@@ -142,7 +142,13 @@ fun SafarPyqHubScreen(
             val filtered = subjQs.filter { q ->
                 val examOk = token == null || q.topicTag.contains(token, ignoreCase = true)
                 val yearOk = effectiveYear == "ALL" || extractQuestionYear(q, subj.name) == effectiveYear
-                examOk && yearOk && matchesStatusFilter(q, statusFilter, progress)
+                examOk && yearOk && matchesStatusFilter(
+                    q = q,
+                    filter = statusFilter,
+                    progress = progress,
+                    subjectName = subj.name,
+                    isPyqVault = subj.isPyqVault,
+                )
             }
             if (filtered.isEmpty()) return@mapNotNull null
             val byChap = filtered.groupBy { it.chapterIndex }

@@ -85,7 +85,7 @@ fun SafarTestHubScreen(
     val filteredSubjects = remember(coreSubjects, bank, jaanchStatus, progress.attempts, progress.bookmarks, progress.known) {
         coreSubjects.mapNotNull { subj ->
             val avail = bank.bySubject.getOrNull(subj.index).orEmpty()
-                .count { matchesStatusFilter(it, jaanchStatus, progress) }
+                .count { matchesStatusFilter(it, jaanchStatus, progress, subj.name, "", subj.isPyqVault) }
             if (avail == 0) return@mapNotNull null
             subj to avail
         }
