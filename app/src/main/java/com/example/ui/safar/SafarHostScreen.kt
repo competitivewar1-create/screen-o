@@ -137,6 +137,8 @@ fun SafarHostScreen(
     var chapterReadChapterIndex by remember { mutableIntStateOf(-1) }
     var revisionInitialTab by remember { mutableIntStateOf(0) }
     var lastQuizReplay by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
+    var lastQuizSourceLevelId by remember { mutableStateOf<String?>(null) }
+    var lastQuizSourceWorldId by remember { mutableStateOf<String?>(null) }
 
     fun setTheme(mode: SafarThemeMode) {
         themeMode = mode
@@ -214,6 +216,8 @@ fun SafarHostScreen(
         questions: List<SscQuestion>,
         maxCount: Int = quizCount,
         shuffle: Boolean = true,
+        sourceLevelId: String? = null,
+        sourceWorldId: String? = null,
     ) {
         val unique = questions.distinctBy { it.id }
         if (unique.isEmpty()) return
@@ -224,6 +228,8 @@ fun SafarHostScreen(
             ordered
         }
         lastQuizReplay = title to pool
+        lastQuizSourceLevelId = sourceLevelId
+        lastQuizSourceWorldId = sourceWorldId
         viewModel.startFilteredQuiz(
             title = title,
             questions = pool,
@@ -714,6 +720,21 @@ fun SafarHostScreen(
                             pct >= 50 -> 1
                             else -> 0
                         }
+                        val finishedQuestions = remember(aq?.items, bank) {
+                            aq?.items.orEmpty().mapNotNull { bank.byId[it.id] }
+                        }
+                        val nextSuggestion = remember(
+                            finishedQuestions, lastQuizSourceLevelId, lastQuizSourceWorldId, state.lang, bank, allWorlds,
+                        ) {
+                            resolveNextQuizSuggestion(
+                                bank = bank,
+                                worlds = allWorlds,
+                                currentQuestions = finishedQuestions,
+                                sourceLevelId = lastQuizSourceLevelId,
+                                sourceWorldId = lastQuizSourceWorldId,
+                                lang = state.lang,
+                            )
+                        }
                         if (aq != null && aq.items.isNotEmpty()) {
                             SafarLevelEndScreen(
                                 title = aq.title.ifBlank { "Practice Complete" },
@@ -723,6 +744,24 @@ fun SafarHostScreen(
                                 wrongCount = aq.wrongIds.size,
                                 weakChapterRefs = weakChapterRefs,
                                 reviewItems = reviewItems,
+                                nextSuggestion = nextSuggestion,
+                                onStartNextSuggestion = { next ->
+                                    routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                                    launchQuizDirectly(
+                                        title = next.title,
+                                        questions = next.questions,
+                                        maxCount = if (next.levelId != null) next.questions.size else quizCount,
+                                        shuffle = true,
+                                        sourceLevelId = next.levelId,
+                                        sourceWorldId = next.worldId,
+                                    )
+                                },
+                                onReadNextSuggestion = { next ->
+                                    viewModel.exitQuiz()
+                                    route = SafarRoute.HOME
+                                    routeStack = emptyList()
+                                    openChapterRead(next.subjectIndex, next.chapterIndex)
+                                },
                                 onReadWeakChapter = { ref ->
                                     viewModel.exitQuiz()
                                     route = SafarRoute.HOME

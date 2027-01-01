@@ -897,6 +897,7 @@
     state.quiz = {
       title,
       levelId: o.levelId || null,
+      worldId: o.worldId || null,
       items,
       index: 0,
       startedAt: Date.now(),
@@ -977,6 +978,7 @@
       items: qz.items,
       replaySource: qz.replaySource,
       levelId: qz.levelId,
+      worldId: qz.worldId || null,
     };
     state.route = "quiz_end";
     render();
@@ -2077,21 +2079,213 @@
     return html;
   }
 
+  function computeWeakChaptersWeb(wrongQuestions) {
+    const counts = new Map();
+    (wrongQuestions || []).forEach((q) => {
+      if (!q) return;
+      const key = q.subjectIndex + ":" + q.chapterIndex;
+      if (!counts.has(key)) {
+        const sj = bank.subjects[q.subjectIndex];
+        const ch = sj && sj.chapters[q.chapterIndex];
+        counts.set(key, {
+          subjectIndex: q.subjectIndex,
+          chapterIndex: q.chapterIndex,
+          subjectName: sj ? cleanName(sj.name) : cleanName(q.subjectName || ""),
+          chapterName: ch ? cleanName(ch.name) : cleanName(q.chapterName || ""),
+          chapterNameEn: (ch && ch.nameEn) || "",
+          wrongCount: 0,
+        });
+      }
+      counts.get(key).wrongCount++;
+    });
+    return Array.from(counts.values())
+      .sort((a, b) => b.wrongCount - a.wrongCount)
+      .slice(0, 3);
+  }
+
+  function buildOrderedChaptersWithGroupWeb(subj) {
+    const nonEmpty = (subj.chapters || []).map((ch) => {
+      const qs = (bank.byChapter[subj.index] && bank.byChapter[subj.index][ch.index]) || [];
+      return qs.length ? { ch, qs } : null;
+    }).filter(Boolean);
+    if (!nonEmpty.length) return [];
+    const groups = resolveSubjectGroupsWeb(subj, nonEmpty, (e) => e.ch.index, (e) => e.qs, (e) => e.ch.name);
+    const out = [];
+    groups.forEach((grp) => {
+      grp.items.forEach(({ ch, qs }) => {
+        out.push({ ch, groupLabel: grp.titleHi, qs });
+      });
+    });
+    return out;
+  }
+
+  function resolveNextSuggestionWeb(res) {
+    if (!res) return null;
+    const lang = store.prefs.lang || "bi";
+    // 1) Explicit level-based progression
+    if (res.levelId) {
+      const world = res.worldId
+        ? bank.worlds.find((w) => w.id === res.worldId)
+        : bank.worlds.find((w) => w.levels.some((l) => l.id === res.levelId));
+      if (world) {
+        const idx = world.levels.findIndex((l) => l.id === res.levelId);
+        if (idx >= 0) {
+          const nextLvl = world.levels[idx + 1];
+          if (nextLvl && nextLvl.questions.length) {
+            return {
+              eyebrow: "Next Level",
+              title: nextLvl.chapterTitle,
+              subtitle: world.title + (nextLvl.divider ? " · " + nextLvl.divider : "") + " · Level " + nextLvl.levelNumber + " · " + nextLvl.questions.length + " Q",
+              subjectIndex: world.subjectIndex,
+              chapterIndex: nextLvl.chapterIndex,
+              worldId: world.id,
+              levelId: nextLvl.id,
+              levelNumber: nextLvl.levelNumber,
+              questions: nextLvl.questions,
+            };
+          }
+          const sameWorlds = bank.worlds.filter((w) => w.isPyqVault === world.isPyqVault && w.levels.length);
+          const wPos = sameWorlds.findIndex((w) => w.id === world.id);
+          const nw = sameWorlds[wPos + 1];
+          const firstLvl = nw && nw.levels[0];
+          if (nw && firstLvl && firstLvl.questions.length) {
+            return {
+              eyebrow: "Next Subject",
+              title: firstLvl.chapterTitle,
+              subtitle: nw.title + " · Level " + firstLvl.levelNumber + " · " + firstLvl.questions.length + " Q",
+              subjectIndex: nw.subjectIndex,
+              chapterIndex: firstLvl.chapterIndex,
+              worldId: nw.id,
+              levelId: firstLvl.id,
+              levelNumber: firstLvl.levelNumber,
+              questions: firstLvl.questions,
+            };
+          }
+        }
+      }
+    }
+
+    // 2) Dominant chapter progression following grouped study order
+    const qsList = (res.items || []).map((it) => it.q).filter(Boolean);
+    if (!qsList.length) return null;
+    const counts = new Map();
+    qsList.forEach((q) => {
+      const k = q.subjectIndex + ":" + q.chapterIndex;
+      if (!counts.has(k)) counts.set(k, { si: q.subjectIndex, ci: q.chapterIndex, n: 0 });
+      counts.get(k).n++;
+    });
+    const dom = Array.from(counts.values()).sort((a, b) => b.n - a.n)[0];
+    const subj = dom && bank.subjects[dom.si];
+    if (!subj) return null;
+
+    const ordered = buildOrderedChaptersWithGroupWeb(subj);
+    const pos = ordered.findIndex((x) => x.ch.index === dom.ci);
+    if (pos >= 0 && pos + 1 < ordered.length) {
+      const nxt = ordered[pos + 1];
+      const chTitle = (lang === "en" && nxt.ch.nameEn) ? nxt.ch.nameEn : cleanName(nxt.ch.name);
+      const sLbl = (lang === "en" && subj.nameEn) ? subj.nameEn : cleanName(subj.name);
+      return {
+        eyebrow: "Next Chapter",
+        title: chTitle,
+        subtitle: sLbl + (nxt.groupLabel && nxt.groupLabel.toLowerCase() !== sLbl.toLowerCase() ? " · " + nxt.groupLabel : "") + " · " + nxt.qs.length + " Q",
+        subjectIndex: subj.index,
+        chapterIndex: nxt.ch.index,
+        worldId: null,
+        levelId: null,
+        questions: nxt.qs,
+      };
+    }
+
+    // 3) End of subject -> next subject's first chapter
+    const sameSubjs = bank.subjects.filter((s) => s.isPyqVault === subj.isPyqVault && s.questionCount > 0);
+    const sPos = sameSubjs.findIndex((s) => s.index === subj.index);
+    const nextSubj = sPos >= 0 ? sameSubjs[sPos + 1] : null;
+    if (nextSubj) {
+      const firstEntry = buildOrderedChaptersWithGroupWeb(nextSubj)[0];
+      if (firstEntry) {
+        const chTitle = (lang === "en" && firstEntry.ch.nameEn) ? firstEntry.ch.nameEn : cleanName(firstEntry.ch.name);
+        const sLbl = (lang === "en" && nextSubj.nameEn) ? nextSubj.nameEn : cleanName(nextSubj.name);
+        return {
+          eyebrow: "Next Subject",
+          title: chTitle,
+          subtitle: sLbl + (firstEntry.groupLabel && firstEntry.groupLabel.toLowerCase() !== sLbl.toLowerCase() ? " · " + firstEntry.groupLabel : "") + " · " + firstEntry.qs.length + " Q",
+          subjectIndex: nextSubj.index,
+          chapterIndex: firstEntry.ch.index,
+          worldId: null,
+          levelId: null,
+          questions: firstEntry.qs,
+        };
+      }
+    }
+    return null;
+  }
+
   function renderQuizEnd() {
     const res = state.quizResult;
     if (!res) { goTab("home"); return ""; }
     const starStr = "★".repeat(res.stars) + "☆".repeat(3 - res.stars);
+    const isLowScore = res.pct < 60 && res.wrongCount > 0;
+    const nextSug = resolveNextSuggestionWeb(res);
+    const weakRefs = computeWeakChaptersWeb(res.wrongQuestions);
+    const topWeak = weakRefs[0] || null;
+    const lang = store.prefs.lang || "bi";
+
     let html = '<section class="card" style="text-align:center">' +
+      '<div class="muted small bold" style="margin-bottom:4px">' + esc(res.title || "Practice Complete") + '</div>' +
       '<div class="stars" style="font-size:2rem">' + starStr + '</div>' +
       '<div class="big-num" style="margin:6px 0">' + res.correct + ' / ' + res.total + ' (' + res.pct + '%)</div>' +
       '<div class="muted">' + res.wrongCount + ' wrong · ' + res.skipped + ' skipped · ' + formatEta(res.elapsedSec) + '</div>' +
-      '<div class="row" style="margin-top:16px">' +
-        (res.wrongCount > 0 ? '<button class="btn danger grow" onclick="MS.practiceQuizMistakes()">Practice Mistakes (' + res.wrongCount + ')</button>' : '') +
-        '<button class="btn primary grow" onclick="MS.replayQuiz()">Play Again ↺</button>' +
-      '</div>' +
-      '<button class="btn full" style="margin-top:10px" onclick="MS.toggleQuizReview()">' +
+    '</section>';
+
+    if (isLowScore) {
+      html += '<section class="end-low-banner">' +
+        '<div class="small bold" style="color:var(--ink)">Review weak spots first, or move ahead to the next chapter when ready.</div>' +
+        '<button class="btn danger full" onclick="MS.practiceQuizMistakes()">Retry Wrong (' + res.wrongCount + ')</button>' +
+      '</section>';
+    }
+
+    if (nextSug) {
+      html += '<section class="end-next-card">' +
+        '<span class="end-eyebrow">Up Next · ' + esc(nextSug.eyebrow) + '</span>' +
+        '<strong style="font-size:1.1rem;color:var(--ink)">' + esc(nextSug.title) + '</strong>' +
+        '<span class="muted small">' + esc(nextSug.subtitle) + '</span>' +
+        '<div class="row" style="margin-top:4px">' +
+          '<button class="btn sm grow" onclick="MS.readNextSuggestion()">Read</button>' +
+          '<button class="btn primary sm grow" style="flex:1.5" onclick="MS.startNextSuggestion()">Start Next →</button>' +
+        '</div>' +
+      '</section>';
+    }
+
+    if (weakRefs.length) {
+      html += '<section class="end-weak-card">' +
+        '<span class="small bold muted">Weak Chapters</span>' +
+        weakRefs.map((w) => {
+          const chLbl = (lang === "en" && w.chapterNameEn) ? w.chapterNameEn : w.chapterName;
+          return '<div class="end-weak-row">' +
+            '<div class="col grow">' +
+              '<strong style="font-size:0.95rem">' + esc(chLbl) + '</strong>' +
+              '<span class="muted small">' + esc(w.subjectName) + '</span>' +
+            '</div>' +
+            '<span class="end-weak-cnt">' + w.wrongCount + ' wrong</span>' +
+          '</div>';
+        }).join("") +
+        (topWeak ? '<div class="row" style="margin-top:4px">' +
+          '<button class="btn sm grow" onclick="MS.readWeakChapter(' + topWeak.subjectIndex + ',' + topWeak.chapterIndex + ')">Read This Chapter →</button>' +
+          '<button class="btn sm grow" onclick="MS.practiceWeakChapter(' + topWeak.subjectIndex + ',' + topWeak.chapterIndex + ')">Practice Weakest →</button>' +
+        '</div>' : '') +
+      '</section>';
+    }
+
+    html += '<section class="card tight">' +
+      '<button class="btn full" onclick="MS.toggleQuizReview()">' +
         (state.quizShowReview ? "Hide Answer Review ▲" : "Review Answers (" + res.items.length + ") ▼") +
-      '</button></section>';
+      '</button>' +
+      '<div class="row" style="margin-top:10px">' +
+        (!isLowScore && res.wrongCount > 0 ? '<button class="btn danger grow" onclick="MS.practiceQuizMistakes()">Retry Wrong (' + res.wrongCount + ')</button>' : '') +
+        '<button class="btn grow" onclick="MS.replayQuiz()">Play Again ↺</button>' +
+      '</div>' +
+      '<button class="btn full" style="margin-top:10px" onclick="MS.goTab(\'home\')">Go Home</button>' +
+    '</section>';
 
     if (state.quizShowReview) {
       res.items.forEach((it, idx) => {
@@ -2519,7 +2713,7 @@
       const lvl = w && w.levels.find((l) => l.levelNumber === lvlNo);
       if (!lvl) return;
       const pool = lvl.questions.filter((q) => state.mapStatus === "all" || qStatus(q.id) === state.mapStatus);
-      startQuiz(lvl.chapterTitle, pool.length ? pool : lvl.questions, { levelId: lvl.id, limit: 0 });
+      startQuiz(lvl.chapterTitle, pool.length ? pool : lvl.questions, { levelId: lvl.id, worldId: w.id, limit: 0 });
     },
     practiceSubject(si) {
       const sj = bank.subjects[si];
@@ -2756,8 +2950,54 @@
     },
     replayQuiz() {
       if (state.quizResult && state.quizResult.replaySource.length) {
-        startQuiz(state.quizResult.title, state.quizResult.replaySource, { levelId: state.quizResult.levelId, limit: 0 });
+        startQuiz(state.quizResult.title, state.quizResult.replaySource, { levelId: state.quizResult.levelId, worldId: state.quizResult.worldId, limit: 0 });
       }
+    },
+    startNextSuggestion() {
+      const sug = resolveNextSuggestionWeb(state.quizResult);
+      if (!sug || !sug.questions.length) return;
+      startQuiz(sug.title, sug.questions, {
+        levelId: sug.levelId || null,
+        worldId: sug.worldId || null,
+        limit: sug.levelId ? 0 : (store.prefs.quizCount || 0),
+      });
+    },
+    readNextSuggestion() {
+      const sug = resolveNextSuggestionWeb(state.quizResult);
+      if (!sug) return;
+      const sj = bank.subjects[sug.subjectIndex];
+      if (sj && sj.isPyqVault) {
+        state.pyqReader = { title: sug.title, questions: sug.questions, shown: {}, limit: 20 };
+        state.pyqSubjectIdx = sj.index;
+        goTab("pyq");
+      } else {
+        state.readerSubjectIdx = sug.subjectIndex;
+        state.readerChapterIdx = sug.chapterIndex;
+        state.readerShown = {};
+        goRoute("reader");
+      }
+    },
+    readWeakChapter(si, ci) {
+      const sj = bank.subjects[si];
+      const qs = (bank.byChapter[si] && bank.byChapter[si][ci]) || [];
+      const ch = sj && sj.chapters[ci];
+      if (sj && sj.isPyqVault) {
+        state.pyqReader = { title: ch ? cleanName(ch.name) : cleanName(sj.name), questions: qs, shown: {}, limit: 20 };
+        state.pyqSubjectIdx = sj.index;
+        goTab("pyq");
+      } else {
+        state.readerSubjectIdx = si;
+        state.readerChapterIdx = ci;
+        state.readerShown = {};
+        goRoute("reader");
+      }
+    },
+    practiceWeakChapter(si, ci) {
+      const sj = bank.subjects[si];
+      const ch = sj && sj.chapters[ci];
+      const qs = (bank.byChapter[si] && bank.byChapter[si][ci]) || [];
+      if (!qs.length) return;
+      startQuiz(ch ? cleanName(ch.name) : (sj ? cleanName(sj.name) : "Weak Topic"), qs, {});
     },
     toggleBm(qid) { toggleBookmark(qid); render(); },
     setTheme(k) {

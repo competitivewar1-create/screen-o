@@ -728,6 +728,9 @@ fun SafarLevelEndScreen(
     weakChapters: List<Pair<String, Int>> = emptyList(),
     weakChapterRefs: List<SafarWeakChapterRef> = emptyList(),
     reviewItems: List<SafarQuizReviewEntry> = emptyList(),
+    nextSuggestion: SafarNextSuggestion? = null,
+    onStartNextSuggestion: ((SafarNextSuggestion) -> Unit)? = null,
+    onReadNextSuggestion: ((SafarNextSuggestion) -> Unit)? = null,
     onReadWeakChapter: ((SafarWeakChapterRef) -> Unit)? = null,
     onPracticeWeakChapter: ((SafarWeakChapterRef) -> Unit)? = null,
     onNextLevel: () -> Unit = {},
@@ -737,6 +740,7 @@ fun SafarLevelEndScreen(
 ) {
     val zoom = LocalSafarZoom.current
     val pct = if (total > 0) ((correct * 100f) / total).roundToInt() else 0
+    val isLowScore = pct < 60 && wrongCount > 0 && onRetryWrong != null
     val topWeak = weakChapterRefs.firstOrNull()
     var showReview by remember(title, total, correct, reviewItems.size) { mutableStateOf(false) }
 
@@ -775,15 +779,137 @@ fun SafarLevelEndScreen(
             )
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = SafarColors.SelBg,
+                color = if (isLowScore) SafarColors.BadOutline.copy(alpha = 0.12f) else SafarColors.SelBg,
             ) {
                 Text(
                     text = "$pct% Accuracy",
-                    color = SafarColors.Accent,
+                    color = if (isLowScore) SafarColors.BadOutline else SafarColors.Accent,
                     fontSize = (15f * zoom).sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
+            }
+
+            if (isLowScore) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = SafarColors.BadOutline.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, SafarColors.BadOutline.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Review weak spots first, or move ahead to the next chapter when ready.",
+                            color = SafarColors.Ink,
+                            fontSize = (13.5f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        SafarColorPillButton(
+                            text = "Retry Wrong ($wrongCount)",
+                            bgColor = SafarColors.Card,
+                            onClick = onRetryWrong!!,
+                            heightDp = 48,
+                            tag = "safar_end_retry_wrong_priority_btn",
+                        )
+                    }
+                }
+            }
+
+            if (nextSuggestion != null && onStartNextSuggestion != null) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.5.dp, SafarColors.Accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("safar_end_next_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "UP NEXT · ${nextSuggestion.eyebrow.uppercase()}",
+                            color = SafarColors.Accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.6.sp,
+                        )
+                        Text(
+                            text = nextSuggestion.title,
+                            color = SafarColors.Ink,
+                            fontSize = (17f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = nextSuggestion.subtitle,
+                            color = SafarColors.Muted,
+                            fontSize = (13f * zoom).sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (onReadNextSuggestion != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SafarColors.Pill,
+                                    border = BorderStroke(1.dp, SafarColors.Border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onReadNextSuggestion(nextSuggestion) }
+                                        .testTag("safar_end_next_read_btn"),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "Read",
+                                            color = SafarColors.Ink,
+                                            fontSize = (14f * zoom).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SafarColors.Accent,
+                                modifier = Modifier
+                                    .weight(if (onReadNextSuggestion != null) 1.5f else 1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onStartNextSuggestion(nextSuggestion) }
+                                    .testTag("safar_end_next_start_btn"),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Start Next →",
+                                        color = SafarColors.AccentInk,
+                                        fontSize = (14f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Weak chapter card + "Read This Chapter" / "Practice Weakest" CTA
@@ -970,7 +1096,7 @@ fun SafarLevelEndScreen(
                 }
             }
 
-            if (wrongCount > 0 && onRetryWrong != null) {
+            if (!isLowScore && wrongCount > 0 && onRetryWrong != null) {
                 SafarColorPillButton(
                     text = "Retry Wrong ($wrongCount)",
                     bgColor = SafarColors.Card,
