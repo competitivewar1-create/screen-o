@@ -587,6 +587,8 @@
     pyqSubjectIdx: null,
     pyqChapterIdx: null,
     pyqReader: null,
+    expandedMapGroups: null,
+    expandedPyqGroups: null,
     revTab: "mistakes",
     revReason: "all",
     revLimit: 25,
@@ -1225,9 +1227,274 @@
     return html;
   }
 
+  // --- Shared Subject Grouping Resolver (mirrors Android SafarSubjectGroups.kt) ---
+  const COMP_PRAC_TOKENS = ["अभ्यास", "अतिरिक्त", "प्रैक्टिस", "mcq", "practice", "extra", "सेट a", "सेट b", "विविध"];
+  const RANGE = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+  function getGroupDefs(subj) {
+    if (!subj) return null;
+    const name = ((subj.name || "") + " " + (subj.nameEn || "")).toLowerCase();
+    const count = (subj.chapters || []).length;
+    if (subj.isPyqVault) {
+      if (name.includes("इतिहास") || name.includes("history")) return [
+        ["pyq_his_anc", "प्राचीन इतिहास", "Ancient History", [0]],
+        ["pyq_his_med", "मध्यकालीन इतिहास", "Medieval History", [2]],
+        ["pyq_his_mod", "आधुनिक इतिहास", "Modern History", [1]],
+        ["pyq_his_wld", "विश्व इतिहास", "World History", [3]],
+      ];
+      if (name.includes("राजव्यवस्था") || name.includes("polity")) return [
+        ["pyq_pol_1", "संविधान निर्माण व अधिकार", "Constitution & Rights", [0, 3]],
+        ["pyq_pol_2", "संघ, राज्य व न्यायपालिका", "Union, State & Judiciary", [1, 2]],
+        ["pyq_pol_3", "निकाय, संशोधन व अनुसूची", "Bodies, Amendments & Schedules", [4]],
+      ];
+      if (name.includes("भूगोल") || name.includes("geography")) return [
+        ["pyq_geo_in", "भारत का भौतिक भूगोल", "Indian Physical Geography", [0, 3]],
+        ["pyq_geo_wd", "विश्व भूगोल, जलवायु व संसाधन", "World, Climate & Resources", [2, 4]],
+        ["pyq_geo_en", "पर्यावरण व संरक्षण", "Environment & Conservation", [1]],
+      ];
+      if (name.includes("अर्थव्यवस्था") || name.includes("econom")) return [
+        ["pyq_eco_1", "बैंकिंग, GDP व मुद्रास्फीति", "Banking, GDP & Inflation", [0, 1]],
+        ["pyq_eco_2", "योजनाएँ, बजट व कर प्रणाली", "Plans, Budget & Taxation", [2, 3]],
+      ];
+      if (name.includes("योजना") || name.includes("scheme")) return [
+        ["pyq_sch_1", "केंद्रीय योजनाएँ व पहल", "Central Schemes & Initiatives", [0, 1]],
+        ["pyq_sch_2", "राज्य सरकार की योजनाएँ", "State Government Schemes", [2]],
+      ];
+      if (name.includes("भौतिक") || name.includes("physics")) return [
+        ["pyq_phy_1", "यांत्रिकी, ध्वनि व ऊष्मा", "Mechanics, Sound & Heat", [0, 3, 4]],
+        ["pyq_phy_2", "विद्युत, प्रकाशिकी व आधुनिक भौतिकी", "Electricity, Optics & Modern", [1, 2, 5]],
+      ];
+      if (name.includes("रसायन") || name.includes("chemistry")) return [
+        ["pyq_che_1", "अकार्बनिक व भौतिक रसायन", "Inorganic & Physical", [0, 1]],
+        ["pyq_che_2", "कार्बनिक व दैनिक रसायन", "Organic & Everyday Chemistry", [2, 3, 4]],
+      ];
+      if (name.includes("जीव") || name.includes("biology")) return [
+        ["pyq_bio_1", "मानव शरीर, कोशिका व स्वास्थ्य", "Human Body, Cell & Health", [0, 2, 5]],
+        ["pyq_bio_2", "वनस्पति, आनुवंशिकी व पारिस्थितिकी", "Botany, Genetics & Ecology", [1, 3, 4]],
+      ];
+      if (name.includes("कला") || name.includes("संस्कृति") || name.includes("culture")) return [
+        ["pyq_art_1", "त्योहार, स्थापत्य व चित्रकला", "Festivals, Architecture & Art", [0]],
+        ["pyq_art_2", "नृत्य, संगीत व घराने", "Dance, Music & Gharanas", [1, 2]],
+      ];
+      if (name.includes("पुस्तक") || name.includes("book")) return [
+        ["pyq_bk_1", "पुस्तकें व आत्मकथाएँ", "Books & Autobiographies", [0]],
+        ["pyq_bk_2", "व्यक्तित्व व नियुक्तियाँ", "Personalities & Appointments", [1, 2]],
+      ];
+      if (name.includes("पुरस्कार") || name.includes("award")) return [
+        ["pyq_aw_1", "राष्ट्रीय व अंतर्राष्ट्रीय सम्मान", "National & Intl Honours", [0, 1]],
+        ["pyq_aw_2", "साहित्य, कला व सिनेमा", "Literature, Art & Cinema", [2]],
+      ];
+      if (name.includes("खेल") || name.includes("sport")) return [
+        ["pyq_sp_1", "ओलंपिक व प्रमुख खेल आयोजन", "Olympics & Major Events", [0, 1]],
+        ["pyq_sp_2", "क्रिकेट, फुटबॉल व अन्य खेल", "Cricket, Football & Racket", [2, 3]],
+      ];
+      if (name.includes("रक्षा") || name.includes("टेक") || name.includes("defence")) return [
+        ["pyq_tech_1", "AI, क्वांटम व बायोटेक", "Emerging Tech & Biotech", [0]],
+        ["pyq_tech_2", "रक्षा व अंतरिक्ष (ISRO)", "Defence & Space (ISRO)", [1, 2]],
+      ];
+      if (name.includes("स्टैटिक") || name.includes("दिवस") || name.includes("static")) return [
+        ["pyq_st_1", "प्रतीक, संगठन व विविध GK", "Symbols, Orgs & Misc GK", [0, 2]],
+        ["pyq_st_2", "राष्ट्रीय व अंतर्राष्ट्रीय दिवस", "Important Days", [1]],
+      ];
+      if (name.includes("करेंट") || name.includes("रिपोर्ट") || name.includes("current")) return [
+        ["pyq_ca_1", "राष्ट्रीय व आर्थिक करेंट", "National & Economic Affairs", [0, 3]],
+        ["pyq_ca_2", "अंतर्राष्ट्रीय मामले व रिपोर्ट्स", "International & Reports", [1, 2]],
+      ];
+      return null;
+    }
+    if (subj.isComp) return null;
+    if (name.includes("इतिहास") && count >= 20) return [
+      ["his_anc", "प्राचीन इतिहास", "Ancient History", RANGE(0, 9)],
+      ["his_med", "मध्यकालीन इतिहास", "Medieval History", RANGE(10, 15)],
+      ["his_mod", "आधुनिक इतिहास", "Modern History", RANGE(16, 24)],
+    ];
+    if (name.includes("राजव्यवस्था") && count === 18) return [
+      ["pol_1", "संविधान निर्माण व प्रस्तावना", "Making & Preamble", [0, 1, 2, 17, 3]],
+      ["pol_2", "मूल अधिकार, DPSP व कर्तव्य", "Rights, DPSP & Duties", [4, 5]],
+      ["pol_3", "संघ सरकार व न्यायपालिका", "Union Govt & Judiciary", [6, 7, 8, 12]],
+      ["pol_4", "राज्य व स्थानीय स्वशासन", "State & Local Govt", [9, 13]],
+      ["pol_5", "संघवाद, आपातकाल व संशोधन", "Federalism, Emergency & Amendments", [10, 11]],
+      ["pol_6", "निकाय व प्रमुख कानून", "Bodies & Key Laws", [14, 15, 16]],
+    ];
+    if (name.includes("विज्ञान") && count >= 20) return [
+      ["sci_bio", "जीव विज्ञान", "Biology", RANGE(0, 10)],
+      ["sci_phy", "भौतिक विज्ञान", "Physics", RANGE(11, 19)],
+      ["sci_che", "रसायन विज्ञान", "Chemistry", RANGE(20, 26)],
+    ];
+    if (name.includes("भूगोल") && count >= 20) return [
+      ["geo_world", "विश्व व भौतिक भूगोल", "World & Physical Geography", [0, 1, 2, 3, 4, 5, 16]],
+      ["geo_india", "भारत का भौतिक भूगोल", "Indian Physical Geography", [6, 7, 8, 9, 10, 11, 21]],
+      ["geo_human", "जलवायु, संसाधन व मानव भूगोल", "Climate, Resources & Human", [12, 13, 14, 15, 17, 18, 19, 20]],
+    ];
+    if (name.includes("स्टैटिक") && count >= 8) return [
+      ["st_art", "कला व संस्कृति", "Art & Culture", [0, 1, 2, 3]],
+      ["st_awd", "खेल, पुरस्कार व पुस्तकें", "Sports, Awards & Books", [6, 7, 10]],
+      ["st_org", "संगठन, दिवस व जनगणना", "Orgs, Days & Census", [4, 5, 8, 9]],
+    ];
+    if (name.includes("पर्यावरण") && count >= 5) return [
+      ["env_eco", "पारिस्थितिकी व चक्र", "Ecology & Cycles", [0, 1, 2, 3]],
+      ["env_con", "सम्मेलन व संरक्षण", "Conventions & Parks", [4, 5]],
+    ];
+    if (name.includes("अर्थव्यवस्था") && count >= 8) return [
+      ["eco_bas", "मूल सिद्धांत व समष्टि अर्थशास्त्र", "Basics & Macroeconomics", [0, 1, 2, 4]],
+      ["eco_fis", "बजट, बैंकिंग व मौद्रिक नीति", "Fiscal, Banking & Monetary", [3, 5, 6, 7]],
+      ["eco_pln", "योजनाएँ, गरीबी व संस्थान", "Planning, Poverty & Reports", [8, 9, 10]],
+    ];
+    if (name.includes("ntpc 2025") && count >= 3) return [
+      ["ntpc25_gl", "Graduate Level (CBT-1 जून 2025)", "Graduate Level Sets", [0, 1, 2]],
+      ["ntpc25_ug", "UG व संयुक्त सेट", "UG & Combined Sets", [3]],
+    ];
+    if (name.includes("मासिक करेंट") && count >= 3) return [
+      ["ca26_q1", "Q1 2026 (जनवरी–मार्च)", "Jan–Mar 2026", [0, 1, 2]],
+      ["ca26_q2", "Q2 2026 (अप्रैल+)", "Apr 2026 Onwards", [3]],
+    ];
+    if (name.includes("rrb ntpc 2026 ca") && count >= 6) return [
+      ["rrb_ca_1", "Top 1000 CA · Sets 1–5", "Core Current Affairs Sets", [0, 1, 2, 3, 4]],
+      ["rrb_ca_2", "Sets 6–9 व प्रमुख तालिकाएँ", "Sets 6–9 & Key Tables", RANGE(5, count - 1)],
+    ];
+    if (name.includes("combo")) return [
+      ["combo_ladder", "कठिनाई क्रम (Easy → Hard)", "Difficulty Ladder", RANGE(0, count - 1)],
+    ];
+    return null;
+  }
+
+  function dedupQs(list) {
+    const seen = new Set();
+    const out = [];
+    for (const q of list) {
+      if (!seen.has(q.id)) { seen.add(q.id); out.push(q); }
+    }
+    return out;
+  }
+
+  function resolveSubjectGroupsWeb(subj, items, chIdxOf, qsOf, nameOf) {
+    if (!items.length) return [];
+    const makeGroup = (id, titleHi, titleEn, matched) => {
+      const qs = dedupQs(matched.flatMap(qsOf));
+      const solved = qs.filter((q) => !!store.att[q.id]).length;
+      const pct = qs.length ? Math.round((solved * 100) / qs.length) : 0;
+      return { id, titleHi, titleEn, items: matched, questions: qs, solved, pct };
+    };
+
+    if (subj && subj.isComp && !subj.isPyqVault) {
+      const core = [], prac = [];
+      items.forEach((it) => {
+        const ch = (subj.chapters || [])[chIdxOf(it)];
+        const key = ((ch ? ch.name + " " + (ch.nameEn || "") : "") + " " + (nameOf ? nameOf(it) : "")).toLowerCase();
+        if (COMP_PRAC_TOKENS.some((t) => key.includes(t))) prac.push(it);
+        else core.push(it);
+      });
+      const out = [];
+      if (core.length) out.push(makeGroup("comp_" + subj.index + "_core", "मुख्य अवधारणाएँ", "Core Concepts", core));
+      if (prac.length) out.push(makeGroup("comp_" + subj.index + "_prac", "अभ्यास व अतिरिक्त", "Practice & Extras", prac));
+      return out;
+    }
+
+    const defs = getGroupDefs(subj);
+    if (!defs || !defs.length) {
+      return [makeGroup("all_" + (subj ? subj.index : 0), cleanName(subj ? subj.name : ""), subj ? subj.nameEn || "" : "", items)];
+    }
+
+    const assigned = new Set();
+    const byIdx = {};
+    items.forEach((it) => {
+      const ci = chIdxOf(it);
+      if (!byIdx[ci]) byIdx[ci] = [];
+      byIdx[ci].push(it);
+    });
+    const out = [];
+    defs.forEach(([id, hi, en, idxs]) => {
+      const matched = [];
+      idxs.forEach((ci) => {
+        if (byIdx[ci]) { matched.push(...byIdx[ci]); assigned.add(ci); }
+      });
+      if (matched.length) out.push(makeGroup(subj.index + "_" + id, hi, en, matched));
+    });
+    const leftovers = items.filter((it) => !assigned.has(chIdxOf(it)));
+    if (leftovers.length) out.push(makeGroup(subj.index + "_other", "अन्य अध्याय", "Other Chapters", leftovers));
+    return out;
+  }
+
+  function resolveCompPyqGroupsWeb(questions) {
+    const enMap = {
+      "कंप्यूटर परिचय, CPU व हार्डवेयर": "Intro, CPU & Hardware",
+      "मेमोरी, डेटा इकाई व संख्या प्रणाली": "Memory, Data Units & Number System",
+      "OS, Windows व शॉर्टकट कुंजी": "OS, Windows & Shortcuts",
+      "MS Office (Word, Excel, PowerPoint)": "MS Office Suite",
+      "इंटरनेट, नेटवर्किंग व साइबर सुरक्षा": "Internet, Networking & Cyber Security",
+    };
+    const buckets = new Map();
+    questions.forEach((q) => {
+      const raw = String(q.topicName || q.sectionLabel || "विविध प्रश्न").trim() || "विविध प्रश्न";
+      const base = raw.split(" · भाग ")[0].trim() || raw;
+      if (!buckets.has(base)) buckets.set(base, []);
+      buckets.get(base).push(q);
+    });
+    let idx = 0;
+    const out = [];
+    for (const [label, qs] of buckets.entries()) {
+      const dedup = dedupQs(qs);
+      const setsMap = new Map();
+      dedup.forEach((q) => {
+        const sn = String(q.topicName || q.sectionLabel || label).trim() || label;
+        if (!setsMap.has(sn)) setsMap.set(sn, []);
+        setsMap.get(sn).push(q);
+      });
+      const sets = Array.from(setsMap.entries()).map(([k, v]) => ({ name: k, questions: v }));
+      const solved = dedup.filter((q) => !!store.att[q.id]).length;
+      const pct = dedup.length ? Math.round((solved * 100) / dedup.length) : 0;
+      out.push({ id: "comp_pyq_" + (idx++), titleHi: label, titleEn: enMap[label] || "", items: sets, questions: dedup, solved, pct });
+    }
+    return out;
+  }
+
+  function getActiveExpandedSet(savedSet, groups) {
+    const valid = new Set(groups.map((g) => g.id));
+    const firstId = groups.length ? groups[0].id : null;
+    if (!Array.isArray(savedSet)) return firstId ? new Set([firstId]) : new Set();
+    const kept = savedSet.filter((id) => valid.has(id));
+    if (!kept.length && firstId) return new Set([firstId]);
+    return new Set(kept);
+  }
+
+  function groupDisplayTitle(grp, lang) {
+    return (lang === "en" && grp.titleEn) ? grp.titleEn : grp.titleHi;
+  }
+
+  function groupDisplaySub(grp, lang) {
+    return (lang === "bi" && grp.titleEn && grp.titleEn.toLowerCase() !== grp.titleHi.toLowerCase()) ? grp.titleEn : "";
+  }
+
+  function renderGroupCardHtml(opts) {
+    const chevSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+    const playSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+    return '<section class="grp-card ' + (opts.open ? "open" : "") + '" data-grp="' + esc(opts.id) + '">' +
+      '<div class="grp-head" role="button" tabindex="0" aria-expanded="' + (opts.open ? "true" : "false") + '" ' +
+        'onclick="' + opts.toggleJs + '" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();' + opts.toggleJs + ';}">' +
+        '<div class="grp-top">' +
+          '<div class="grp-meta">' +
+            '<span class="grp-title">' + esc(opts.orderNo + ". " + opts.title) + '</span>' +
+            '<span class="grp-sub">' + esc((opts.subtitle ? opts.subtitle + " · " : "") + opts.countLabel) + '</span>' +
+          '</div>' +
+          '<div class="grp-actions">' +
+            '<button type="button" class="grp-prac-btn" onclick="event.stopPropagation();' + opts.practiceJs + '">' + playSvg + 'Practice</button>' +
+            '<span class="grp-chev" aria-hidden="true">' + chevSvg + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="grp-prog-row">' +
+          '<div class="pbar sm grow"><i style="width:' + opts.pct + '%"></i></div>' +
+          '<span class="grp-pct ' + (opts.solved > 0 ? "has-prog" : "") + '">' + opts.solved + '/' + opts.total + ' (' + opts.pct + '%)</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="grp-body">' + opts.bodyHtml + '</div>' +
+    '</section>';
+  }
+
   function renderMap() {
     const w = bank.worlds.find((x) => x.id === state.selectedWorldId);
     if (!w) { goTab("learn"); return ""; }
+    const subj = bank.subjects[w.subjectIndex];
+    const lang = store.prefs.lang || "bi";
     const filters = [["all", "All"], ["fresh", "Fresh"], ["wrong", "Wrong"], ["known", "Known"]];
     let html = '<div class="card tight">' +
       '<div class="row between"><div><strong style="font-size:1.2rem">' + esc(w.title) + '</strong><div class="muted">' + w.levels.length + ' levels · ' + w.totalQuestions + ' Qs</div></div>' +
@@ -1238,32 +1505,62 @@
       '</div>' +
       renderQuizCountBar();
 
-    let lastDiv = null;
-    w.levels.forEach((lvl) => {
-      if (lvl.divider && lvl.divider !== lastDiv) {
-        lastDiv = lvl.divider;
-        html += '<div class="divider-lbl">' + esc(lvl.divider) + '</div>';
-      }
+    const filteredLevels = w.levels.map((lvl) => {
       const matched = state.mapStatus === "all"
         ? lvl.questions
         : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
-      if (!matched.length) return;
-      const st = derivedStars(lvl);
-      const starStr = "★".repeat(st) + "☆".repeat(3 - st);
-      html += '<section class="card tight">' +
-        '<div class="row between nowrap">' +
-          '<div class="col grow">' +
-            '<span class="small bold" style="color:var(--accent)">Level ' + lvl.levelNumber + '</span>' +
-            '<strong>' + esc(lvl.chapterTitle) + '</strong>' +
-            '<span class="muted">' + matched.length + ' Qs</span>' +
+      return matched.length ? { lvl, matched } : null;
+    }).filter(Boolean);
+
+    if (!filteredLevels.length) {
+      return html + '<div class="card" style="text-align:center;padding:28px"><strong>No levels match this filter</strong><div class="muted" style="margin-top:6px">Try switching back to All status.</div></div>';
+    }
+
+    const groups = resolveSubjectGroupsWeb(
+      subj,
+      filteredLevels,
+      (entry) => entry.lvl.chapterIndex,
+      (entry) => entry.matched,
+      (entry) => entry.lvl.chapterTitle,
+    );
+    const openSet = getActiveExpandedSet(state.expandedMapGroups, groups);
+
+    groups.forEach((grp, gIdx) => {
+      const title = groupDisplayTitle(grp, lang);
+      const sub = groupDisplaySub(grp, lang);
+      const lvlLbl = grp.items.length === 1 ? "1 level" : grp.items.length + " levels";
+      const bodyHtml = grp.items.map(({ lvl, matched }) => {
+        const st = derivedStars(lvl);
+        const starStr = "★".repeat(st) + "☆".repeat(3 - st);
+        return '<section class="card tight">' +
+          '<div class="row between nowrap">' +
+            '<div class="col grow">' +
+              '<span class="small bold" style="color:var(--accent)">Level ' + lvl.levelNumber + '</span>' +
+              '<strong>' + esc(lvl.chapterTitle) + '</strong>' +
+              '<span class="muted">' + matched.length + ' Qs</span>' +
+            '</div>' +
+            '<span class="stars">' + starStr + '</span>' +
           '</div>' +
-          '<span class="stars">' + starStr + '</span>' +
-        '</div>' +
-        '<div class="row" style="margin-top:10px">' +
-          '<button class="btn sm grow" onclick="MS.openReader(' + w.subjectIndex + ',' + lvl.chapterIndex + ')">📖 Read</button>' +
-          '<button class="btn primary sm grow" onclick="MS.startLevel(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">▶ Quiz</button>' +
-        '</div>' +
-      '</section>';
+          '<div class="row" style="margin-top:10px">' +
+            '<button class="btn sm grow" onclick="MS.openReader(' + w.subjectIndex + ',' + lvl.chapterIndex + ')">Read</button>' +
+            '<button class="btn primary sm grow" onclick="MS.startLevel(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">Quiz</button>' +
+          '</div>' +
+        '</section>';
+      }).join("");
+      html += renderGroupCardHtml({
+        id: grp.id,
+        orderNo: gIdx + 1,
+        title,
+        subtitle: sub,
+        countLabel: lvlLbl + " · " + grp.questions.length + " Q",
+        solved: grp.solved,
+        total: grp.questions.length,
+        pct: grp.pct,
+        open: openSet.has(grp.id),
+        toggleJs: "MS.toggleMapGroup('" + esc(grp.id) + "')",
+        practiceJs: "MS.practiceMapGroup('" + esc(w.id) + "','" + esc(grp.id) + "')",
+        bodyHtml,
+      });
     });
     return html;
   }
@@ -1446,6 +1743,7 @@
         return html + '<div class="card" style="text-align:center;padding:28px"><strong>No PYQs match this filter</strong><div class="muted" style="margin-top:6px">Try All Exams, All Years, or All status.</div></div>';
       }
 
+      const isCompMega = rawSubj.isComp && card.chapters.length === 1;
       html += '<section class="card tight">' +
         '<div class="row between"><strong class="small">' + card.chapters.length + ' chapters · ' + card.questions.length + ' Q</strong>' +
         '<span class="small bold" style="color:var(--accent)">' + card.solved + ' solved (' + sPct + '%)</span></div>' +
@@ -1454,23 +1752,88 @@
           '<button class="btn sm grow" onclick="MS.readPyqSubj(' + rawSubj.index + ')">Read All</button>' +
           '<button class="btn primary sm grow" onclick="MS.practicePyqSubj(' + rawSubj.index + ')">Practice Mixed</button>' +
         '</div></section>' +
-        '<div class="divider-lbl">Chapters</div>';
+        '<div class="divider-lbl">' + (isCompMega ? "Topic Groups" : "Chapters & Groups") + '</div>';
 
-      card.chapters.forEach((chData, idx) => {
-        const ch = chData.chapter;
-        const chName = (lang === "en" && ch.nameEn) ? ch.nameEn : cleanName(ch.name);
-        const chSub = (lang === "bi" && ch.nameEn && ch.nameEn.toLowerCase() !== ch.name.toLowerCase()) ? ch.nameEn : "";
-        const chPct = chData.questions.length ? Math.round((chData.solved * 100) / chData.questions.length) : 0;
-        html += '<section class="card tight">' +
-          '<div class="row between nowrap"><div class="col grow">' +
-            '<strong>' + (idx + 1) + '. ' + esc(chName) + '</strong>' +
-            (chSub ? '<span class="muted small">' + esc(chSub) + '</span>' : '') +
-          '</div><span class="small bold" style="color:var(--accent)">' + chData.questions.length + ' Q</span></div>' +
-          '<div class="row nowrap" style="margin:8px 0 10px"><div class="pbar sm grow"><i style="width:' + chPct + '%"></i></div><span class="small muted">' + chData.solved + ' solved</span></div>' +
-          '<div class="row">' +
-            '<button class="btn sm grow" onclick="MS.readPyqChap(' + rawSubj.index + ',' + ch.index + ')">Read</button>' +
-            '<button class="btn primary sm grow" onclick="MS.practicePyqChap(' + rawSubj.index + ',' + ch.index + ')">Practice</button>' +
-          '</div></section>';
+      if (isCompMega) {
+        const compGroups = resolveCompPyqGroupsWeb(card.questions);
+        const openSet = getActiveExpandedSet(state.expandedPyqGroups, compGroups);
+        compGroups.forEach((grp, gIdx) => {
+          const title = groupDisplayTitle(grp, lang);
+          const sub = groupDisplaySub(grp, lang);
+          const setLbl = grp.items.length === 1 ? "1 set" : grp.items.length + " sets";
+          const bodyHtml = grp.items.map((st, sIdx) => {
+            const sSolved = st.questions.filter((q) => !!store.att[q.id]).length;
+            const sP = st.questions.length ? Math.round((sSolved * 100) / st.questions.length) : 0;
+            return '<section class="card tight">' +
+              '<div class="row between nowrap"><div class="col grow"><strong>' + esc(st.name) + '</strong></div>' +
+              '<span class="small bold" style="color:var(--accent)">' + st.questions.length + ' Q</span></div>' +
+              '<div class="row nowrap" style="margin:8px 0 10px"><div class="pbar sm grow"><i style="width:' + sP + '%"></i></div><span class="small muted">' + sSolved + ' solved</span></div>' +
+              '<div class="row">' +
+                '<button class="btn sm grow" onclick="MS.readPyqCompSet(' + rawSubj.index + ',' + gIdx + ',' + sIdx + ')">Read</button>' +
+                '<button class="btn primary sm grow" onclick="MS.practicePyqCompSet(' + rawSubj.index + ',' + gIdx + ',' + sIdx + ')">Practice</button>' +
+              '</div></section>';
+          }).join("");
+          html += renderGroupCardHtml({
+            id: grp.id,
+            orderNo: gIdx + 1,
+            title,
+            subtitle: sub,
+            countLabel: setLbl + " · " + grp.questions.length + " Q",
+            solved: grp.solved,
+            total: grp.questions.length,
+            pct: grp.pct,
+            open: openSet.has(grp.id),
+            toggleJs: "MS.togglePyqGroup('" + esc(grp.id) + "')",
+            practiceJs: "MS.practicePyqGroup(" + rawSubj.index + ",'" + esc(grp.id) + "')",
+            bodyHtml,
+          });
+        });
+        return html;
+      }
+
+      const pyqGroups = resolveSubjectGroupsWeb(
+        rawSubj,
+        card.chapters,
+        (chData) => chData.chapter.index,
+        (chData) => chData.questions,
+        (chData) => chData.chapter.name,
+      );
+      const openSet = getActiveExpandedSet(state.expandedPyqGroups, pyqGroups);
+      let chOrd = 1;
+      pyqGroups.forEach((grp, gIdx) => {
+        const title = groupDisplayTitle(grp, lang);
+        const sub = groupDisplaySub(grp, lang);
+        const chLbl = grp.items.length === 1 ? "1 chapter" : grp.items.length + " chapters";
+        const bodyHtml = grp.items.map((chData) => {
+          const ch = chData.chapter;
+          const chName = (lang === "en" && ch.nameEn) ? ch.nameEn : cleanName(ch.name);
+          const chSub = (lang === "bi" && ch.nameEn && ch.nameEn.toLowerCase() !== ch.name.toLowerCase()) ? ch.nameEn : "";
+          const chPct = chData.questions.length ? Math.round((chData.solved * 100) / chData.questions.length) : 0;
+          return '<section class="card tight">' +
+            '<div class="row between nowrap"><div class="col grow">' +
+              '<strong>' + (chOrd++) + '. ' + esc(chName) + '</strong>' +
+              (chSub ? '<span class="muted small">' + esc(chSub) + '</span>' : '') +
+            '</div><span class="small bold" style="color:var(--accent)">' + chData.questions.length + ' Q</span></div>' +
+            '<div class="row nowrap" style="margin:8px 0 10px"><div class="pbar sm grow"><i style="width:' + chPct + '%"></i></div><span class="small muted">' + chData.solved + ' solved</span></div>' +
+            '<div class="row">' +
+              '<button class="btn sm grow" onclick="MS.readPyqChap(' + rawSubj.index + ',' + ch.index + ')">Read</button>' +
+              '<button class="btn primary sm grow" onclick="MS.practicePyqChap(' + rawSubj.index + ',' + ch.index + ')">Practice</button>' +
+            '</div></section>';
+        }).join("");
+        html += renderGroupCardHtml({
+          id: grp.id,
+          orderNo: gIdx + 1,
+          title,
+          subtitle: sub,
+          countLabel: chLbl + " · " + grp.questions.length + " Q",
+          solved: grp.solved,
+          total: grp.questions.length,
+          pct: grp.pct,
+          open: openSet.has(grp.id),
+          toggleJs: "MS.togglePyqGroup('" + esc(grp.id) + "')",
+          practiceJs: "MS.practicePyqGroup(" + rawSubj.index + ",'" + esc(grp.id) + "')",
+          bodyHtml,
+        });
       });
       return html;
     }
@@ -1500,9 +1863,11 @@
       const s = c.subject;
       const disp = (lang === "en" && s.nameEn) ? s.nameEn : cleanName(s.name);
       const sub = (lang === "bi" && s.nameEn && s.nameEn.toLowerCase() !== s.name.toLowerCase()) ? s.nameEn : "";
-      const chLbl = c.chapters.length === 1 ? "1 chapter" : c.chapters.length + " chapters";
+      const isCompMega = s.isComp && c.chapters.length === 1;
+      const chLbl = isCompMega ? "5 topic groups" : (c.chapters.length === 1 ? "1 chapter" : c.chapters.length + " chapters");
       const pct = c.questions.length ? Math.round((c.solved * 100) / c.questions.length) : 0;
-      const multi = c.chapters.length > 1;
+      const multi = c.chapters.length > 1 || isCompMega;
+      const openBtnLbl = isCompMega ? "Groups (5)" : ("Chapters (" + c.chapters.length + ")");
       html += '<section class="card tight ' + (multi ? "clickable" : "") + '" ' + (multi ? 'onclick="MS.openPyqSubj(' + s.index + ')"' : '') + '>' +
         '<div class="row between nowrap"><div class="col grow">' +
           '<strong style="font-size:1.05rem">' + esc(disp) + '</strong>' +
@@ -1510,7 +1875,7 @@
         '</div><span class="small bold" style="color:var(--accent)">' + c.questions.length + ' Q</span></div>' +
         '<div class="row nowrap" style="margin:8px 0 10px"><div class="pbar sm grow"><i style="width:' + pct + '%"></i></div><span class="small muted">' + c.solved + ' solved</span></div>' +
         '<div class="row">' +
-          (multi ? '<button class="btn primary sm grow" onclick="event.stopPropagation();MS.openPyqSubj(' + s.index + ')">Chapters (' + c.chapters.length + ')</button>' : '') +
+          (multi ? '<button class="btn primary sm grow" onclick="event.stopPropagation();MS.openPyqSubj(' + s.index + ')">' + openBtnLbl + '</button>' : '') +
           '<button class="btn sm grow" onclick="event.stopPropagation();MS.readPyqSubj(' + s.index + ')">Read</button>' +
           '<button class="btn ' + (multi ? "" : "primary ") + 'sm grow" onclick="event.stopPropagation();MS.practicePyqSubj(' + s.index + ')">Practice</button>' +
         '</div>' +
@@ -2097,7 +2462,36 @@
     closeQuickControls,
     closeDialog,
     resumeQuiz: resumeUnfinishedQuiz,
-    openWorld(id) { state.selectedWorldId = id; state.mapStatus = "all"; goRoute("map"); },
+    openWorld(id) { state.selectedWorldId = id; state.mapStatus = "all"; state.expandedMapGroups = null; goRoute("map"); },
+    toggleMapGroup(gid) {
+      const w = bank.worlds.find((x) => x.id === state.selectedWorldId);
+      if (!w) return;
+      const subj = bank.subjects[w.subjectIndex];
+      const filteredLevels = w.levels.map((lvl) => {
+        const matched = state.mapStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
+        return matched.length ? { lvl, matched } : null;
+      }).filter(Boolean);
+      const groups = resolveSubjectGroupsWeb(subj, filteredLevels, (e) => e.lvl.chapterIndex, (e) => e.matched, (e) => e.lvl.chapterTitle);
+      const cur = getActiveExpandedSet(state.expandedMapGroups, groups);
+      if (cur.has(gid)) cur.delete(gid); else cur.add(gid);
+      state.expandedMapGroups = Array.from(cur);
+      render();
+    },
+    practiceMapGroup(wid, gid) {
+      const w = bank.worlds.find((x) => x.id === wid);
+      if (!w) return;
+      const subj = bank.subjects[w.subjectIndex];
+      const filteredLevels = w.levels.map((lvl) => {
+        const matched = state.mapStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
+        return matched.length ? { lvl, matched } : null;
+      }).filter(Boolean);
+      const groups = resolveSubjectGroupsWeb(subj, filteredLevels, (e) => e.lvl.chapterIndex, (e) => e.matched, (e) => e.lvl.chapterTitle);
+      const grp = groups.find((g) => g.id === gid);
+      if (grp && grp.questions.length) {
+        const title = w.title + " · " + groupDisplayTitle(grp, store.prefs.lang || "bi");
+        startQuiz(title, grp.questions, {});
+      }
+    },
     setMapStatus(s) { state.mapStatus = s; render(); },
     setQuizCount(n) { store.prefs.quizCount = n; savePref(); render(); },
     openReader(si, ci) {
@@ -2141,7 +2535,53 @@
     setPyqExam(e) { state.pyqExam = e; render(); },
     setPyqYear(y) { state.pyqYear = y; render(); },
     setPyqStatus(s) { state.pyqStatus = s; render(); },
-    openPyqSubj(si) { state.pyqSubjectIdx = si; state.pyqReader = null; render(); window.scrollTo(0, 0); },
+    openPyqSubj(si) { state.pyqSubjectIdx = si; state.pyqReader = null; state.expandedPyqGroups = null; render(); window.scrollTo(0, 0); },
+    togglePyqGroup(gid) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === state.pyqSubjectIdx);
+      if (!card) return;
+      const groups = (card.subject.isComp && card.chapters.length === 1)
+        ? resolveCompPyqGroupsWeb(card.questions)
+        : resolveSubjectGroupsWeb(card.subject, card.chapters, (ch) => ch.chapter.index, (ch) => ch.questions, (ch) => ch.chapter.name);
+      const cur = getActiveExpandedSet(state.expandedPyqGroups, groups);
+      if (cur.has(gid)) cur.delete(gid); else cur.add(gid);
+      state.expandedPyqGroups = Array.from(cur);
+      render();
+    },
+    practicePyqGroup(si, gid) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      if (!card) return;
+      const groups = (card.subject.isComp && card.chapters.length === 1)
+        ? resolveCompPyqGroupsWeb(card.questions)
+        : resolveSubjectGroupsWeb(card.subject, card.chapters, (ch) => ch.chapter.index, (ch) => ch.questions, (ch) => ch.chapter.name);
+      const grp = groups.find((g) => g.id === gid);
+      if (!grp || !grp.questions.length) return;
+      const lbl = groupDisplayTitle(grp, store.prefs.lang || "bi") + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      startQuiz(lbl, grp.questions, {});
+    },
+    readPyqCompSet(si, gIdx, sIdx) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      if (!card) return;
+      const groups = resolveCompPyqGroupsWeb(card.questions);
+      const st = groups[gIdx] && groups[gIdx].items[sIdx];
+      if (!st || !st.questions.length) return;
+      const lbl = st.name + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      state.pyqReader = { title: lbl, questions: st.questions, shown: {}, limit: 20 };
+      render();
+      window.scrollTo(0, 0);
+    },
+    practicePyqCompSet(si, gIdx, sIdx) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      if (!card) return;
+      const groups = resolveCompPyqGroupsWeb(card.questions);
+      const st = groups[gIdx] && groups[gIdx].items[sIdx];
+      if (!st || !st.questions.length) return;
+      const lbl = st.name + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      startQuiz(lbl, st.questions, {});
+    },
     readPyqSubj(si) {
       const data = buildPyqData();
       const card = data.cards.find((c) => c.subject.index === si);

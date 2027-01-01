@@ -98,6 +98,7 @@ fun SafarPyqHubScreen(
     var selectedYear by remember { mutableStateOf("ALL") }
     var statusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
     var selectedSubjectIdx by remember { mutableStateOf<Int?>(null) }
+    var pyqExpandedGroups by remember(selectedSubjectIdx) { mutableStateOf<Set<String>?>(null) }
     var readingSubject by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
     var visibleReadCount by remember(readingSubject) { mutableIntStateOf(15) }
 
@@ -642,157 +643,376 @@ fun SafarPyqHubScreen(
 
                 item(key = "pyq_ch_heading") {
                     Text(
-                        text = "Chapters",
+                        text = if (subj.isComp && selectedCard.chapters.size == 1) "Topic Groups" else "Chapters & Groups",
                         color = SafarColors.Ink,
                         fontSize = (14.5f * zoom).sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                 }
 
-                itemsIndexed(
-                    items = selectedCard.chapters,
-                    key = { _, chData -> "pyq_ch_${subj.index}_${chData.chapter.index}" },
-                ) { idx, chData ->
-                    val ch = chData.chapter
-                    val chName = if (lang == "en" && ch.nameEn.isNotBlank()) ch.nameEn else ch.name
-                    val chSub = if (lang == "bi" && ch.nameEn.isNotBlank() && !ch.nameEn.equals(ch.name, ignoreCase = true)) {
-                        ch.nameEn
-                    } else null
-                    val chPct = if (chData.questions.isNotEmpty()) {
-                        ((chData.solvedCount * 100f) / chData.questions.size).roundToInt()
-                    } else 0
-                    val chLabel = buildString {
-                        append(chName)
-                        if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
-                        if (effectiveYear != "ALL") append(" · $effectiveYear")
+                if (subj.isComp && selectedCard.chapters.size == 1) {
+                    val compGroups = resolveComputerPyqSectionGroups(
+                        questions = selectedCard.questions,
+                        isSolved = { it.id in progress.attempts },
+                    )
+                    val visibleIds = compGroups.mapTo(HashSet()) { it.id }
+                    val firstId = compGroups.firstOrNull()?.id
+                    val activeExpanded = if (pyqExpandedGroups == null) {
+                        setOfNotNull(firstId)
+                    } else {
+                        pyqExpandedGroups!!.intersect(visibleIds).ifEmpty { setOfNotNull(firstId) }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = SafarColors.Card,
-                        border = BorderStroke(1.dp, SafarColors.Border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pyq_chapter_card_${subj.index}_${ch.index}"),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                    itemsIndexed(
+                        items = compGroups,
+                        key = { _, grp -> "pyq_comp_grp_${subj.index}_${grp.id}" },
+                    ) { gIdx, grp ->
+                        val grpTitle = grp.displayTitle(lang)
+                        val grpSub = grp.displaySubtitle(lang)
+                        val setLbl = if (grp.items.size == 1) "1 set" else "${grp.items.size} sets"
+                        val grpLabel = buildString {
+                            append(grpTitle)
+                            if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                            if (effectiveYear != "ALL") append(" · $effectiveYear")
+                        }
+
+                        SafarExpandableGroupCard(
+                            groupId = "pyq_${grp.id}",
+                            orderNo = gIdx + 1,
+                            title = grpTitle,
+                            subtitle = grpSub,
+                            countLabel = "$setLbl · ${grp.questions.size} Q",
+                            solvedCount = grp.solvedCount,
+                            totalQuestions = grp.questions.size,
+                            progressPct = grp.progressPct,
+                            expanded = grp.id in activeExpanded,
+                            zoom = zoom,
+                            onToggleExpand = {
+                                val base = activeExpanded.toMutableSet()
+                                if (!base.add(grp.id)) base.remove(grp.id)
+                                pyqExpandedGroups = base
+                            },
+                            onPracticeGroup = {
+                                if (grp.questions.isNotEmpty()) {
+                                    onPracticeQuestions(grpLabel, grp.questions)
+                                }
+                            },
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}. $chName",
-                                        color = SafarColors.Ink,
-                                        fontSize = (16.5f * zoom).sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (!chSub.isNullOrBlank()) {
-                                        Text(
-                                            text = chSub,
-                                            color = SafarColors.Muted,
-                                            fontSize = (13f * zoom).sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                            grp.items.forEachIndexed { sIdx, (setName, setQs) ->
+                                val sSolved = setQs.count { it.id in progress.attempts }
+                                val sPct = if (setQs.isNotEmpty()) ((sSolved * 100f) / setQs.size).roundToInt() else 0
+                                val setLabel = buildString {
+                                    append(setName)
+                                    if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                                    if (effectiveYear != "ALL") append(" · $effectiveYear")
                                 }
-                                Text(
-                                    text = "${chData.questions.size} Q",
-                                    color = SafarColors.Accent,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(SafarColors.SegTrack),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth((chPct / 100f).coerceIn(0f, 1f))
-                                            .fillMaxHeight()
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(SafarColors.Accent),
-                                    )
-                                }
-                                Text(
-                                    text = "${chData.solvedCount} solved",
-                                    color = SafarColors.Muted,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = SafarColors.Pill,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SafarColors.Card,
                                     border = BorderStroke(1.dp, SafarColors.Border),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            readingSubject = chLabel to chData.questions
-                                        }
-                                        .testTag("pyq_ch_read_${subj.index}_${ch.index}"),
+                                        .fillMaxWidth()
+                                        .testTag("pyq_comp_set_${gIdx}_$sIdx"),
                                 ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 10.dp),
-                                        contentAlignment = Alignment.Center,
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Text(
-                                            text = "Read",
-                                            color = SafarColors.Ink,
-                                            fontSize = (14f * zoom).sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            Text(
+                                                text = setName,
+                                                color = SafarColors.Ink,
+                                                fontSize = (14.5f * zoom).sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                            )
+                                            Text(
+                                                text = "${setQs.size} Q",
+                                                color = SafarColors.Accent,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(4.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(SafarColors.SegTrack),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth((sPct / 100f).coerceIn(0f, 1f))
+                                                        .fillMaxHeight()
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(SafarColors.Accent),
+                                                )
+                                            }
+                                            Text(
+                                                text = "$sSolved solved",
+                                                color = SafarColors.Muted,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = SafarColors.Pill,
+                                                border = BorderStroke(1.dp, SafarColors.Border),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { readingSubject = setLabel to setQs },
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 9.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text("Read", color = SafarColors.Ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = SafarColors.Accent,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { onPracticeQuestions(setLabel, setQs) },
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 9.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text("Practice", color = SafarColors.AccentInk, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                            }
+                        }
+                    }
+                } else {
+                    val pyqGroups = resolveSubjectGroups(
+                        subj = subj,
+                        items = selectedCard.chapters,
+                        chapterOf = { it.chapter },
+                        questionsOf = { it.questions },
+                        isSolved = { it.id in progress.attempts },
+                    )
+                    val visibleIds = pyqGroups.mapTo(HashSet()) { it.id }
+                    val firstId = pyqGroups.firstOrNull()?.id
+                    val activeExpanded = if (pyqExpandedGroups == null) {
+                        setOfNotNull(firstId)
+                    } else {
+                        pyqExpandedGroups!!.intersect(visibleIds).ifEmpty { setOfNotNull(firstId) }
+                    }
+                    val orderMap = HashMap<Int, Int>(selectedCard.chapters.size)
+                    var ord = 1
+                    pyqGroups.forEach { grp ->
+                        grp.items.forEach { chData ->
+                            orderMap[chData.chapter.index] = ord++
+                        }
+                    }
+
+                    itemsIndexed(
+                        items = pyqGroups,
+                        key = { _, grp -> "pyq_grp_${subj.index}_${grp.id}" },
+                    ) { gIdx, grp ->
+                        val grpTitle = grp.displayTitle(lang)
+                        val grpSub = grp.displaySubtitle(lang)
+                        val chLbl = if (grp.items.size == 1) "1 chapter" else "${grp.items.size} chapters"
+                        val grpLabel = buildString {
+                            append(subjDisplayName)
+                            append(" · ")
+                            append(grpTitle)
+                            if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                            if (effectiveYear != "ALL") append(" · $effectiveYear")
+                        }
+
+                        SafarExpandableGroupCard(
+                            groupId = "pyq_${grp.id}",
+                            orderNo = gIdx + 1,
+                            title = grpTitle,
+                            subtitle = grpSub,
+                            countLabel = "$chLbl · ${grp.questions.size} Q",
+                            solvedCount = grp.solvedCount,
+                            totalQuestions = grp.questions.size,
+                            progressPct = grp.progressPct,
+                            expanded = grp.id in activeExpanded,
+                            zoom = zoom,
+                            onToggleExpand = {
+                                val base = activeExpanded.toMutableSet()
+                                if (!base.add(grp.id)) base.remove(grp.id)
+                                pyqExpandedGroups = base
+                            },
+                            onPracticeGroup = {
+                                if (grp.questions.isNotEmpty()) {
+                                    onPracticeQuestions(grpLabel, grp.questions)
+                                }
+                            },
+                        ) {
+                            grp.items.forEach { chData ->
+                                val ch = chData.chapter
+                                val chName = if (lang == "en" && ch.nameEn.isNotBlank()) ch.nameEn else ch.name
+                                val chSub = if (lang == "bi" && ch.nameEn.isNotBlank() && !ch.nameEn.equals(ch.name, ignoreCase = true)) {
+                                    ch.nameEn
+                                } else null
+                                val chPct = if (chData.questions.isNotEmpty()) {
+                                    ((chData.solvedCount * 100f) / chData.questions.size).roundToInt()
+                                } else 0
+                                val chLabel = buildString {
+                                    append(chName)
+                                    if (selectedExam != PyqExamFilter.ALL) append(" · ${selectedExam.label}")
+                                    if (effectiveYear != "ALL") append(" · $effectiveYear")
+                                }
+
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = SafarColors.Accent,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = SafarColors.Card,
+                                    border = BorderStroke(1.dp, SafarColors.Border),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            onPracticeQuestions(chLabel, chData.questions)
-                                        }
-                                        .testTag("pyq_ch_practice_${subj.index}_${ch.index}"),
+                                        .fillMaxWidth()
+                                        .testTag("pyq_chapter_card_${subj.index}_${ch.index}"),
                                 ) {
-                                    Box(
-                                        modifier = Modifier.padding(vertical = 10.dp),
-                                        contentAlignment = Alignment.Center,
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Text(
-                                            text = "Practice",
-                                            color = SafarColors.AccentInk,
-                                            fontSize = (14f * zoom).sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "${orderMap[ch.index] ?: 1}. $chName",
+                                                    color = SafarColors.Ink,
+                                                    fontSize = (15.5f * zoom).sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (!chSub.isNullOrBlank()) {
+                                                    Text(
+                                                        text = chSub,
+                                                        color = SafarColors.Muted,
+                                                        fontSize = (12.5f * zoom).sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${chData.questions.size} Q",
+                                                color = SafarColors.Accent,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(5.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(SafarColors.SegTrack),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth((chPct / 100f).coerceIn(0f, 1f))
+                                                        .fillMaxHeight()
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(SafarColors.Accent),
+                                                )
+                                            }
+                                            Text(
+                                                text = "${chData.solvedCount} solved",
+                                                color = SafarColors.Muted,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = SafarColors.Pill,
+                                                border = BorderStroke(1.dp, SafarColors.Border),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        readingSubject = chLabel to chData.questions
+                                                    }
+                                                    .testTag("pyq_ch_read_${subj.index}_${ch.index}"),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 10.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = "Read",
+                                                        color = SafarColors.Ink,
+                                                        fontSize = (13.5f * zoom).sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = SafarColors.Accent,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        onPracticeQuestions(chLabel, chData.questions)
+                                                    }
+                                                    .testTag("pyq_ch_practice_${subj.index}_${ch.index}"),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 10.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = "Practice",
+                                                        color = SafarColors.AccentInk,
+                                                        fontSize = (13.5f * zoom).sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

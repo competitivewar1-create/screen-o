@@ -93,6 +93,7 @@ fun SafarSeekheinScreen(
 
     var multiSelectChaptersMode by remember(selectedSubjectIndex) { mutableStateOf(false) }
     var selectedChapterIds by remember(selectedSubjectIndex) { mutableStateOf(emptySet<Int>()) }
+    var userToggledGroups by remember(selectedSubjectIndex) { mutableStateOf<Set<String>?>(null) }
 
     BackHandler(
         enabled = selectedSubjectIndex >= 0 || multiSelectSubjectsMode || selectedSubjectIds.isNotEmpty(),
@@ -871,41 +872,114 @@ fun SafarSeekheinScreen(
                             }
                         }
                     } else {
+                        val chapterGroups = resolveSubjectGroups(
+                            subj = selectedSubject,
+                            items = chaptersWithQs,
+                            chapterOf = { it.first },
+                            questionsOf = { it.third },
+                            isSolved = { it.id in progress.attempts },
+                        )
+                        val visibleGroupIds = chapterGroups.mapTo(HashSet()) { it.id }
+                        val firstGroupId = chapterGroups.firstOrNull()?.id
+                        val activeExpandedIds = when {
+                            q.isNotEmpty() -> visibleGroupIds
+                            userToggledGroups == null -> setOfNotNull(firstGroupId)
+                            else -> userToggledGroups!!.intersect(visibleGroupIds)
+                                .ifEmpty { setOfNotNull(firstGroupId) }
+                        }
+                        val chapterOrderMap = HashMap<Int, Int>(chaptersWithQs.size)
+                        var orderCounter = 1
+                        chapterGroups.forEach { grp ->
+                            grp.items.forEach { triple ->
+                                chapterOrderMap[triple.first.index] = orderCounter++
+                            }
+                        }
+
                         itemsIndexed(
-                            chaptersWithQs,
-                            key = { _, triple -> "ch_${selectedSubject.index}_${triple.first.index}" },
-                        ) { idx, (ch, allChQs, filteredChQs) ->
-                            val isSelected = ch.index in selectedChapterIds
-                            SeekheinChapterCard(
-                                orderNo = idx + 1,
-                                subject = selectedSubject,
-                                chapter = ch,
-                                allChapterQuestions = allChQs,
-                                filteredQuestions = filteredChQs,
-                                bank = bank,
-                                progress = progress,
-                                lang = lang,
-                                isSelected = isSelected,
-                                multiSelectActive = multiSelectChaptersMode,
-                                onToggleSelect = { toggleChapterSelection(ch.index) },
-                                onCardTap = {
-                                    if (multiSelectChaptersMode) toggleChapterSelection(ch.index)
+                            chapterGroups,
+                            key = { _, grp -> "sk_grp_${selectedSubject.index}_${grp.id}" },
+                        ) { gIdx, grp ->
+                            val isExpanded = grp.id in activeExpandedIds
+                            val grpTitle = grp.displayTitle(lang)
+                            val grpSub = grp.displaySubtitle(lang)
+                            val chCountLbl = if (grp.items.size == 1) "1 chapter" else "${grp.items.size} chapters"
+                            val grpChIndices = grp.items.mapTo(HashSet()) { it.first.index }
+                            val allGrpSelected = grpChIndices.isNotEmpty() && grpChIndices.all { it in selectedChapterIds }
+                            val grpQuizLabel = buildString {
+                                append(subjDisplayName)
+                                append(" · ")
+                                append(grpTitle)
+                                if (statusFilter != SafarQuestionStatusFilter.ALL) append(" · ${statusFilter.label}")
+                            }
+
+                            SafarExpandableGroupCard(
+                                groupId = "sk_${grp.id}",
+                                orderNo = gIdx + 1,
+                                title = grpTitle,
+                                subtitle = grpSub,
+                                countLabel = "$chCountLbl · ${grp.questions.size} Q",
+                                solvedCount = grp.solvedCount,
+                                totalQuestions = grp.questions.size,
+                                progressPct = grp.progressPct,
+                                expanded = isExpanded,
+                                zoom = zoom,
+                                onToggleExpand = {
+                                    val base = activeExpandedIds.toMutableSet()
+                                    if (!base.add(grp.id)) base.remove(grp.id)
+                                    userToggledGroups = base
                                 },
-                                onRead = { onReadChapter(selectedSubject.index, ch.index) },
-                                onPractice = {
-                                    val chTitle = safarCleanName(ch.name)
-                                    val title = if (statusFilter == SafarQuestionStatusFilter.ALL) chTitle
-                                    else "$chTitle · ${statusFilter.label}"
-                                    onPracticeChapter(title, filteredChQs)
-                                },
-                                onPyq = {
-                                    val rawPyqs = findRelatedPyqsForChapter(bank, selectedSubject.index, ch, allChQs)
-                                    val pyqs = rawPyqs.filter { matchesStatusFilter(it, statusFilter, progress) }.ifEmpty { rawPyqs }
-                                    if (pyqs.isNotEmpty()) {
-                                        onPracticePyqForChapter("PYQ · ${safarCleanName(ch.name)}", pyqs)
+                                onPracticeGroup = {
+                                    if (grp.questions.isNotEmpty()) {
+                                        onPracticeChapter(grpQuizLabel, grp.questions)
                                     }
                                 },
-                            )
+                                multiSelectActive = multiSelectChaptersMode,
+                                allGroupSelected = allGrpSelected,
+                                onToggleSelectGroup = {
+                                    selectedChapterIds = if (allGrpSelected) {
+                                        val next = selectedChapterIds - grpChIndices
+                                        if (next.isEmpty()) multiSelectChaptersMode = false
+                                        next
+                                    } else {
+                                        multiSelectChaptersMode = true
+                                        selectedChapterIds + grpChIndices
+                                    }
+                                },
+                            ) {
+                                grp.items.forEach { (ch, allChQs, filteredChQs) ->
+                                    val isSelected = ch.index in selectedChapterIds
+                                    SeekheinChapterCard(
+                                        orderNo = chapterOrderMap[ch.index] ?: 1,
+                                        subject = selectedSubject,
+                                        chapter = ch,
+                                        allChapterQuestions = allChQs,
+                                        filteredQuestions = filteredChQs,
+                                        bank = bank,
+                                        progress = progress,
+                                        lang = lang,
+                                        isSelected = isSelected,
+                                        multiSelectActive = multiSelectChaptersMode,
+                                        onToggleSelect = { toggleChapterSelection(ch.index) },
+                                        onCardTap = {
+                                            if (multiSelectChaptersMode) toggleChapterSelection(ch.index)
+                                        },
+                                        onRead = { onReadChapter(selectedSubject.index, ch.index) },
+                                        onPractice = {
+                                            val chTitle = safarCleanName(ch.name)
+                                            val title = if (statusFilter == SafarQuestionStatusFilter.ALL) chTitle
+                                            else "$chTitle · ${statusFilter.label}"
+                                            onPracticeChapter(title, filteredChQs)
+                                        },
+                                        onPyq = {
+                                            val rawPyqs = findRelatedPyqsForChapter(bank, selectedSubject.index, ch, allChQs)
+                                            val pyqs = rawPyqs.filter { matchesStatusFilter(it, statusFilter, progress) }.ifEmpty { rawPyqs }
+                                            if (pyqs.isNotEmpty()) {
+                                                onPracticePyqForChapter("PYQ · ${safarCleanName(ch.name)}", pyqs)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
 
