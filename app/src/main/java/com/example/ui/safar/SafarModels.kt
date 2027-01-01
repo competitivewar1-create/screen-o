@@ -95,8 +95,18 @@ fun extractQuestionYear(q: SscQuestion, subjectName: String = ""): String {
     return ""
 }
 
+private val PYQ_MATCH_STOPWORDS = setOf(
+    "and", "the", "for", "with", "from", "into", "age", "era", "part", "unit", "chapter",
+    "india", "indian", "world", "ancient", "medieval", "modern", "basic", "basics", "types",
+    "history", "polity", "geography", "economy", "science", "static", "general", "notes",
+    "civilisation", "civilization", "empire", "dynasty", "system", "movement", "act", "acts",
+    "और", "एवं", "तथा", "का", "की", "के", "में", "से", "पर", "व", "एक",
+    "युग", "काल", "परिचय", "प्रमुख", "इतिहास", "भारत", "भारतीय", "विश्व",
+    "प्राचीन", "मध्यकालीन", "आधुनिक", "सभ्यता", "धर्म", "अध्याय", "भाग", "मूल", "बातें",
+)
+
 /**
- * Matches PYQ questions relevant to a subject/chapter cleanly without external duplication.
+ * Matches PYQ questions relevant to a subject/chapter cleanly without cross-subject leakage.
  */
 fun findRelatedPyqsForChapter(
     bank: SscQuestionBank,
@@ -113,7 +123,11 @@ fun findRelatedPyqsForChapter(
     val chName = chapter.name.lowercase()
     val chEn = chapter.nameEn.lowercase()
 
-    val pyqSubjects = bank.subjects.filter { it.isPyqVault || it.isPyq }
+    // Never allow Computer subjects (e.g. "कंप्यूटर मूल बातें व इतिहास") to leak into GK subjects.
+    val pyqSubjects = bank.subjects.filter { ps ->
+        if (subj?.isComp == true) ps.isPyqVault || ps.isComp
+        else ps.isPyqVault && !ps.isComp
+    }
     val matchingSubjIndices = pyqSubjects.filter { ps ->
         val pName = (ps.name + " " + ps.nameEn).lowercase()
         when {
@@ -136,22 +150,28 @@ fun findRelatedPyqsForChapter(
     }.map { it.index }.toSet()
 
     val poolFromMatchingSubjs = matchingSubjIndices.flatMap { si -> bank.bySubject.getOrNull(si).orEmpty() }
-    val keywords = (chapter.name + " " + chapter.nameEn)
+    val rawKeywords = (chapter.name + " " + chapter.nameEn)
         .lowercase()
-        .split(Regex("[\\s,&/·\\-()]+"))
+        .split(Regex("[\\s,&/·\\-():]+"))
         .map { it.trim() }
-        .filter { it.length >= 3 && it !in setOf("and", "the", "for", "with", "और", "एवं", "तथा") }
+        .filter { it.length >= 3 && it !in PYQ_MATCH_STOPWORDS }
+        .distinct()
 
-    val chapterSpecific = if (keywords.isNotEmpty()) {
+    val asciiRegexes = rawKeywords
+        .filter { kw -> kw.all { it in 'a'..'z' || it in '0'..'9' } }
+        .map { kw -> Regex("\\b${Regex.escape(kw)}\\b") }
+    val unicodeKeywords = rawKeywords
+        .filterNot { kw -> kw.all { it in 'a'..'z' || it in '0'..'9' } }
+
+    val chapterSpecific = if (asciiRegexes.isNotEmpty() || unicodeKeywords.isNotEmpty()) {
         poolFromMatchingSubjs.filter { q ->
-            val hay = (q.topicName + " " + q.sectionLabel + " " + q.prompt).lowercase()
-            keywords.any { kw -> hay.contains(kw) }
+            val hay = (q.prompt + " " + q.sectionLabel).lowercase()
+            unicodeKeywords.any { kw -> hay.contains(kw) } ||
+                asciiRegexes.any { re -> re.containsMatchIn(hay) }
         }
     } else emptyList()
 
-    val combined = (directPyqs + chapterSpecific).distinctBy { it.id }
-    if (combined.size >= 5) return combined
-    return (combined + poolFromMatchingSubjs).distinctBy { it.id }
+    return (directPyqs + chapterSpecific).distinctBy { it.id }
 }
 
 private val POLITY_PARTS: List<Pair<String, List<Int>>> = listOf(
