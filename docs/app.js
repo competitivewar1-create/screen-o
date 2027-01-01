@@ -660,15 +660,68 @@
     document.querySelectorAll("[data-route]").forEach((el) => {
       el.classList.toggle("active", el.getAttribute("data-route") === state.route);
     });
+
+    const isFocus = state.route === "quiz" || state.route === "mock_exam";
+    if (document.body) document.body.classList.toggle("focus-mode", isFocus);
+  }
+
+  function isFullscreen() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function canFullscreen() {
+    const el = document.documentElement;
+    return !!(el && (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+
+  function toggleFullscreen() {
+    try {
+      if (isFullscreen()) {
+        const ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) Promise.resolve(ex.call(document)).catch(() => {});
+      } else {
+        const el = document.documentElement;
+        const req = el && (el.requestFullscreen || el.webkitRequestFullscreen);
+        if (req) Promise.resolve(req.call(el)).catch(() => toast("Fullscreen not allowed in this window"));
+        else toast("Fullscreen not supported in this browser");
+      }
+    } catch (_) {
+      toast("Fullscreen not available");
+    }
+  }
+
+  function exitFullscreenIfActive() {
+    try {
+      if (isFullscreen()) {
+        const ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) Promise.resolve(ex.call(document)).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function fsIconSvg(active) {
+    return active
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>';
+  }
+
+  function pushHistState() {
+    try {
+      if (window.history && window.history.pushState) {
+        window.history.pushState({ route: state.route, tab: state.tab }, "");
+      }
+    } catch (_) {}
   }
 
   function goTab(tab) {
     clearTimers();
     if (state.route === "mock_exam") stopMockTimer();
+    exitFullscreenIfActive();
     state.tab = tab;
     state.route = tab;
     state.stack = [];
     if (tab === "pyq") ensurePyqLoaded();
+    pushHistState();
     render();
     window.scrollTo(0, 0);
   }
@@ -678,15 +731,21 @@
     if (state.route !== route) {
       state.stack.push({ route: state.route, tab: state.tab });
       state.route = route;
+      pushHistState();
     }
     if (route === "pyq") ensurePyqLoaded();
     render();
     window.scrollTo(0, 0);
   }
 
-  function goBack() {
+  function goBack(fromPopState) {
     clearTimers();
+    if (state.route === "mock_exam" && !fromPopState) {
+      confirmExitMock();
+      return;
+    }
     if (state.route === "mock_exam") stopMockTimer();
+    if (state.route === "quiz" || state.route === "mock_exam") exitFullscreenIfActive();
     if (state.route === "pyq" && state.pyqChapterIdx !== null) {
       state.pyqChapterIdx = null;
       render();
@@ -707,6 +766,19 @@
     }
     render();
     window.scrollTo(0, 0);
+  }
+
+  function confirmExitMock() {
+    const mk = state.mock;
+    if (!mk) { goBack(true); return; }
+    const ans = mk.items.filter((i) => i.chosenIdx != null).length;
+    openDialog(
+      '<strong>Leave active mock?</strong>' +
+      '<div class="muted" style="margin:8px 0 16px">Answered: ' + ans + ' / ' + mk.items.length + '. Submit now to save your report, or leave without saving.</div>' +
+      '<div class="row" style="margin-bottom:8px"><button class="btn primary grow" onclick="MS.closeDialog();MS.submitMock()">Submit &amp; Save</button></div>' +
+      '<div class="row"><button class="btn grow" onclick="MS.closeDialog()">Keep Going</button>' +
+      '<button class="btn danger grow" onclick="MS.closeDialog();MS.leaveMock()">Leave</button></div>'
+    );
   }
 
   // --- Lazy PYQ Loader (Script chunks work on both file:// and https://; fetch JSON fallback) ---
@@ -954,6 +1026,7 @@
         const m = Math.floor(Math.max(0, state.mock.remainSec) / 60);
         const s = String(Math.max(0, state.mock.remainSec) % 60).padStart(2, "0");
         timerEl.textContent = "⏱ " + m + ":" + s;
+        timerEl.classList.toggle("urgent", state.mock.remainSec <= 300);
       }
       if (state.mock.remainSec <= 0) submitMockExam();
     }, 1000);
@@ -1423,20 +1496,33 @@
     const tObj = THEMES.find((t) => t.key === store.theme);
     const bm = !!store.bm[item.q.id];
     const lang = store.prefs.lang || "bi";
+    const langLbl = lang === "en" ? "EN" : lang === "bi" ? "HI+EN" : "HI";
+    const fsActive = isFullscreen();
+    const shortOpts = item.options.length === 4 && item.options.every((o) => String(o || "").length <= 54);
 
-    let html = '<div class="row between" style="margin-bottom:8px">' +
-      '<span class="small bold muted">Q ' + (qz.index + 1) + ' / ' + qz.items.length + ' · ETA ' + eta + '</span>' +
-      '<div class="row" style="gap:6px">' +
-        '<button class="chip" onclick="MS.cycleLang()">' + lang.toUpperCase() + '</button>' +
-        '<button class="chip ' + (store.prefs.autoAdvance ? "active" : "") + '" onclick="MS.toggleAutoAdv()">Auto</button>' +
-        '<button class="chip" onclick="MS.cycleTheme()">' + (tObj ? tObj.icon : "🎨") + '</button>' +
-        '<button class="chip" onclick="MS.toggleBm(\'' + item.q.id + '\')">' + (bm ? "★" : "☆") + '</button>' +
-      '</div></div>' +
-      '<div class="pbar sm" style="margin-bottom:14px"><i style="width:' + pct + '%"></i></div>' +
+    let html = '<div class="fs-bar">' +
+      '<div class="fs-row">' +
+        '<button class="fs-btn" onclick="MS.goBack()" aria-label="Exit quiz">‹</button>' +
+        '<div class="fs-meta">' +
+          '<div class="fs-title">' + esc(qz.title || "Quiz") + '</div>' +
+          '<div class="fs-sub">Q ' + (qz.index + 1) + ' / ' + qz.items.length + ' · ETA ' + eta + '</div>' +
+        '</div>' +
+        '<div class="fs-actions">' +
+          '<button class="fs-btn ' + (lang === "bi" ? "active" : "") + '" onclick="MS.cycleLang()" title="Language (L)">' + langLbl + '</button>' +
+          '<button class="fs-btn ' + (store.prefs.autoAdvance ? "active" : "") + '" onclick="MS.toggleAutoAdv()" title="Auto-advance"><span class="fs-lbl">Auto</span></button>' +
+          '<button class="fs-btn" onclick="MS.openQuickControls()" title="Theme & Text size" aria-label="Theme & display">' + (tObj ? tObj.icon : "☀") + '</button>' +
+          '<button class="fs-btn ' + (bm ? "active" : "") + '" onclick="MS.toggleBm(\'' + item.q.id + '\')" title="Bookmark (S)" aria-label="Bookmark">' + (bm ? "★" : "☆") + '</button>' +
+          (canFullscreen() ? '<button class="fs-btn ' + (fsActive ? "active" : "") + '" onclick="MS.toggleFullscreen()" title="Fullscreen (F)" aria-label="Toggle fullscreen">' + fsIconSvg(fsActive) + '</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="pbar sm" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
+    '</div>' +
+    '<div class="quiz-wrap">' +
       '<section class="card">' +
         '<div class="row between"><span class="badge">' + esc(cleanName(item.q.subjectName)) + '</span>' +
         (item.q.lvl ? '<span class="small muted bold">' + esc(item.q.lvl.toUpperCase()) + '</span>' : '') + '</div>' +
         '<div class="q-prompt">' + renderPromptHtml(item.q) + '</div>' +
+        '<div class="opt-grid ' + (shortOpts ? "two-col" : "") + '">' +
         item.options.map((opt, oi) => {
           let cls = "opt";
           if (item.answered) {
@@ -1446,7 +1532,8 @@
           return '<button class="' + cls + '" ' + (item.answered ? "disabled" : "") + ' onclick="MS.answerQuiz(' + oi + ')">' +
             '<span class="letter">' + String.fromCharCode(65 + oi) + '</span><span>' + esc(opt) + '</span></button>';
         }).join("") +
-        (isWrong ? '<div style="margin-top:10px"><div class="small bold muted" style="margin-bottom:6px">Why did you miss it?</div><div class="chips wrap">' +
+        '</div>' +
+        (isWrong ? '<div style="margin-top:12px"><div class="small bold muted" style="margin-bottom:6px">Why did you miss it?</div><div class="chips wrap">' +
           WRONG_REASONS.map((r) => '<button class="chip bad ' + (store.wrongReasons[item.q.id] === r.key ? "active" : "") + '" onclick="MS.tagWrong(\'' + item.q.id + '\',\'' + r.key + '\')">' + r.label + '</button>').join("") +
           '</div></div>' : '') +
         (item.answered ? '<div class="exp-box ' + (isWrong ? "bad" : "ok") + '">' + renderExpHtml(item.q) + '</div>' : '') +
@@ -1456,7 +1543,15 @@
         '<button class="btn primary grow" onclick="MS.nextQuiz()">' +
           (qz.index + 1 >= qz.items.length ? (item.answered ? "Finish ✓" : "Skip & Finish") : (item.answered ? "Next ›" : "Skip ›")) +
         '</button>' +
-      '</div>';
+      '</div>' +
+      '<div class="kbd-hints">' +
+        '<span><kbd>1</kbd>–<kbd>4</kbd> Option</span>' +
+        '<span><kbd>←</kbd> <kbd>→</kbd> Prev / Next</span>' +
+        '<span><kbd>S</kbd> Save</span>' +
+        '<span><kbd>L</kbd> Lang</span>' +
+        (canFullscreen() ? '<span><kbd>F</kbd> Fullscreen</span>' : '') +
+      '</div>' +
+    '</div>';
     return html;
   }
 
@@ -1500,6 +1595,13 @@
     const m = Math.floor(Math.max(0, mk.remainSec) / 60);
     const s = String(Math.max(0, mk.remainSec) % 60).padStart(2, "0");
     const pf = mk.palFilter || "all";
+    const lang = store.prefs.lang || "bi";
+    const langLbl = lang === "en" ? "EN" : lang === "bi" ? "HI+EN" : "HI";
+    const fsActive = isFullscreen();
+    const shortOpts = item.options.length === 4 && item.options.every((o) => String(o || "").length <= 54);
+    const ansCount = mk.items.filter((i) => i.chosenIdx != null).length;
+    const markCount = mk.items.filter((i) => i.marked).length;
+    const unseenCount = mk.items.filter((i) => !i.visited).length;
 
     const filteredPal = mk.items.map((it, idx) => ({ it, idx })).filter(({ it }) => {
       if (pf === "ans") return it.chosenIdx != null;
@@ -1509,26 +1611,51 @@
       return true;
     });
 
-    return '<div class="row between" style="margin-bottom:10px">' +
-      '<span class="badge" id="mockTimer">⏱ ' + m + ':' + s + '</span>' +
-      '<span class="small bold muted">Q ' + (mk.index + 1) + ' / ' + mk.items.length + '</span>' +
-      '<button class="btn danger sm" onclick="MS.confirmSubmitMock()">Submit</button>' +
+    return '<div class="fs-bar">' +
+      '<div class="fs-row">' +
+        '<button class="fs-btn" onclick="MS.confirmExitMock()" aria-label="Exit mock">‹</button>' +
+        '<div class="fs-meta">' +
+          '<div class="fs-title">' + esc(mk.title || "Timed Mock") + '</div>' +
+          '<div class="fs-sub">Q ' + (mk.index + 1) + ' / ' + mk.items.length + ' · ' + ansCount + ' answered</div>' +
+        '</div>' +
+        '<div class="fs-actions">' +
+          '<span class="badge ' + (mk.remainSec <= 300 ? "urgent" : "") + '" id="mockTimer">⏱ ' + m + ':' + s + '</span>' +
+          '<button class="fs-btn ' + (lang === "bi" ? "active" : "") + '" onclick="MS.cycleLang()" title="Language (L)">' + langLbl + '</button>' +
+          (canFullscreen() ? '<button class="fs-btn ' + (fsActive ? "active" : "") + '" onclick="MS.toggleFullscreen()" title="Fullscreen (F)" aria-label="Toggle fullscreen">' + fsIconSvg(fsActive) + '</button>' : '') +
+          '<button class="btn danger sm" style="min-height:48px" onclick="MS.confirmSubmitMock()">Submit</button>' +
+        '</div>' +
       '</div>' +
-      '<section class="card">' +
-        '<div class="row between"><span class="small muted bold">' + esc(cleanName(item.q.subjectName)) + '</span>' +
-        '<button class="chip ' + (item.marked ? "active" : "") + '" onclick="MS.toggleMockMark()">' + (item.marked ? "🚩 Marked" : "Mark Review") + '</button></div>' +
-        '<div class="q-prompt">' + renderPromptHtml(item.q) + '</div>' +
-        item.options.map((opt, oi) => '<button class="opt ' + (item.chosenIdx === oi ? "selected" : "") + '" onclick="MS.pickMockOpt(' + oi + ')">' +
-          '<span class="letter">' + String.fromCharCode(65 + oi) + '</span><span>' + esc(opt) + '</span></button>').join("") +
-        '<div class="row"><button class="btn sm" onclick="MS.clearMockOpt()">Clear</button></div>' +
-      '</section>' +
-      '<div class="action-bar">' +
-        '<button class="btn grow" ' + (mk.index === 0 ? "disabled" : "") + ' onclick="MS.jumpMock(' + (mk.index - 1) + ')">‹ Prev</button>' +
-        '<button class="btn primary grow" onclick="MS.jumpMock(' + Math.min(mk.items.length - 1, mk.index + 1) + ')">Next ›</button>' +
+    '</div>' +
+    '<div class="mock-layout">' +
+      '<div class="mock-main">' +
+        '<section class="card">' +
+          '<div class="row between"><span class="badge">' + esc(cleanName(item.q.subjectName)) + '</span>' +
+          '<button class="chip ' + (item.marked ? "active" : "") + '" onclick="MS.toggleMockMark()">' + (item.marked ? "Marked" : "Mark Review") + '</button></div>' +
+          '<div class="q-prompt">' + renderPromptHtml(item.q) + '</div>' +
+          '<div class="opt-grid ' + (shortOpts ? "two-col" : "") + '">' +
+          item.options.map((opt, oi) => '<button class="opt ' + (item.chosenIdx === oi ? "selected" : "") + '" onclick="MS.pickMockOpt(' + oi + ')">' +
+            '<span class="letter">' + String.fromCharCode(65 + oi) + '</span><span>' + esc(opt) + '</span></button>').join("") +
+          '</div>' +
+          '<div class="row" style="margin-top:12px"><button class="btn sm" onclick="MS.clearMockOpt()" ' + (item.chosenIdx == null ? "disabled" : "") + '>Clear Answer</button></div>' +
+        '</section>' +
+        '<div class="action-bar">' +
+          '<button class="btn grow" ' + (mk.index === 0 ? "disabled" : "") + ' onclick="MS.jumpMock(' + (mk.index - 1) + ')">‹ Prev</button>' +
+          '<button class="btn primary grow" onclick="MS.jumpMock(' + Math.min(mk.items.length - 1, mk.index + 1) + ')">' +
+            (mk.index + 1 >= mk.items.length ? "Review Palette" : "Next ›") +
+          '</button>' +
+        '</div>' +
+        '<div class="kbd-hints">' +
+          '<span><kbd>1</kbd>–<kbd>4</kbd> Pick</span>' +
+          '<span><kbd>←</kbd> <kbd>→</kbd> Prev / Next</span>' +
+          '<span><kbd>M</kbd> Mark</span>' +
+          '<span><kbd>L</kbd> Lang</span>' +
+          (canFullscreen() ? '<span><kbd>F</kbd> Fullscreen</span>' : '') +
+        '</div>' +
       '</div>' +
-      '<section class="card tight" style="margin-top:12px">' +
-        '<div class="chips">' +
-          [["all", "All"], ["ans", "Answered"], ["unans", "Unanswered"], ["mark", "Marked"], ["unseen", "Not Visited"]]
+      '<aside class="mock-side card tight" aria-label="Question palette">' +
+        '<div class="row between" style="margin-bottom:8px"><strong class="small">Question Palette</strong><span class="small muted">' + ansCount + '/' + mk.items.length + '</span></div>' +
+        '<div class="chips wrap" style="margin-bottom:6px">' +
+          [["all", "All (" + mk.items.length + ")"], ["ans", "Ans (" + ansCount + ")"], ["unans", "Left (" + (mk.items.length - ansCount) + ")"], ["mark", "Mark (" + markCount + ")"], ["unseen", "New (" + unseenCount + ")"]]
             .map(([k, l]) => '<button class="chip ' + (pf === k ? "active" : "") + '" onclick="MS.setPalFilter(\'' + k + '\')">' + l + '</button>').join("") +
         '</div>' +
         '<div class="pal-grid">' +
@@ -1541,7 +1668,8 @@
             return '<button class="' + cls + '" onclick="MS.jumpMock(' + idx + ')">' + (idx + 1) + '</button>';
           }).join("") +
         '</div>' +
-      '</section>';
+      '</aside>' +
+    '</div>';
   }
 
   function renderMockReport() {
@@ -2115,17 +2243,62 @@
       Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
       location.reload();
     },
+    toggleFullscreen,
+    confirmExitMock,
+    leaveMock() {
+      stopMockTimer();
+      exitFullscreenIfActive();
+      state.mock = null;
+      goTab("test");
+    },
   };
 
-  // Keyboard shortcuts during Quiz
+  // Sync UI when browser fullscreen exits via Esc
+  ["fullscreenchange", "webkitfullscreenchange"].forEach((ev) => {
+    document.addEventListener(ev, () => {
+      if (state.route === "quiz" || state.route === "mock_exam") render();
+    });
+  });
+
+  // Sync browser Back/Forward with app router
+  if (window.addEventListener) {
+    window.addEventListener("popstate", () => {
+      if (state.route === "quiz" || state.route === "mock_exam") {
+        goBack(true);
+      } else if (state.stack.length || state.route !== "home") {
+        goBack(true);
+      }
+    });
+  }
+
+  // Keyboard shortcuts during Quiz & Mock Exam (ignored while typing)
   document.addEventListener("keydown", (e) => {
-    if (state.route === "quiz" && state.quiz) {
-      if (e.key >= "1" && e.key <= "4") selectQuizOption(Number(e.key) - 1);
-      else if (e.key === "ArrowRight" || e.key === "Enter") nextQuizItem();
-      else if (e.key === "ArrowLeft") prevQuizItem();
-    } else if (e.key === "Escape") {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    const k = e.key ? e.key.toLowerCase() : "";
+    if (e.key === "Escape") {
       closeQuickControls();
       closeDialog();
+      return;
+    }
+    if (state.route === "quiz" && state.quiz) {
+      if (k >= "1" && k <= "4") selectQuizOption(Number(k) - 1);
+      else if (k === "a" || k === "b" || k === "c" || k === "d") selectQuizOption(k.charCodeAt(0) - 97);
+      else if (k === "s") {
+        const cur = state.quiz.items[state.quiz.index];
+        if (cur) { toggleBookmark(cur.q.id); render(); }
+      } else if (e.key === "ArrowRight" || e.key === "Enter") nextQuizItem();
+      else if (e.key === "ArrowLeft") prevQuizItem();
+      else if (k === "l") window.MS.cycleLang();
+      else if (k === "f") toggleFullscreen();
+    } else if (state.route === "mock_exam" && state.mock) {
+      if (k >= "1" && k <= "4") window.MS.pickMockOpt(Number(k) - 1);
+      else if (k === "a" || k === "b" || k === "c" || k === "d") window.MS.pickMockOpt(k.charCodeAt(0) - 97);
+      else if (e.key === "ArrowRight") window.MS.jumpMock(Math.min(state.mock.items.length - 1, state.mock.index + 1));
+      else if (e.key === "ArrowLeft") window.MS.jumpMock(Math.max(0, state.mock.index - 1));
+      else if (k === "m") window.MS.toggleMockMark();
+      else if (k === "l") window.MS.cycleLang();
+      else if (k === "f") toggleFullscreen();
     }
   });
 
