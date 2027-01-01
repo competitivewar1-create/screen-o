@@ -723,6 +723,24 @@ fun SafarHostScreen(
                         val finishedQuestions = remember(aq?.items, bank) {
                             aq?.items.orEmpty().mapNotNull { bank.byId[it.id] }
                         }
+                        val attemptedIds = remember(state.progress.attempts, aq?.items, aq?.answersByIndex) {
+                            buildSet {
+                                state.progress.attempts.forEach { (id, stat) ->
+                                    if (stat.attempts > 0) add(id)
+                                }
+                                aq?.answersByIndex?.keys?.forEach { idx ->
+                                    aq.items.getOrNull(idx)?.id?.let(::add)
+                                }
+                            }
+                        }
+                        val completionPush = remember(finishedQuestions, attemptedIds, state.lang, bank) {
+                            resolveTopicCompletionPush(
+                                bank = bank,
+                                currentQuestions = finishedQuestions,
+                                attemptedIds = attemptedIds,
+                                lang = state.lang,
+                            )
+                        }
                         val nextSuggestion = remember(
                             finishedQuestions, lastQuizSourceLevelId, lastQuizSourceWorldId, state.lang, bank, allWorlds,
                         ) {
@@ -744,6 +762,31 @@ fun SafarHostScreen(
                                 wrongCount = aq.wrongIds.size,
                                 weakChapterRefs = weakChapterRefs,
                                 reviewItems = reviewItems,
+                                lang = state.lang,
+                                quizCount = quizCount,
+                                completionPush = completionPush,
+                                onStartRemainingChapter = { push ->
+                                    routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                                    launchQuizDirectly(
+                                        title = push.chapterTitle,
+                                        questions = push.remainingChapterQuestions,
+                                        maxCount = quizCount,
+                                        shuffle = true,
+                                        sourceLevelId = null,
+                                        sourceWorldId = null,
+                                    )
+                                },
+                                onStartRemainingGroup = { push ->
+                                    routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }
+                                    launchQuizDirectly(
+                                        title = push.groupTitle,
+                                        questions = push.remainingGroupQuestions,
+                                        maxCount = quizCount,
+                                        shuffle = true,
+                                        sourceLevelId = null,
+                                        sourceWorldId = null,
+                                    )
+                                },
                                 nextSuggestion = nextSuggestion,
                                 onStartNextSuggestion = { next ->
                                     routeStack = routeStack.filterNot { it == SafarRoute.QUIZ || it == SafarRoute.LEVEL_END }

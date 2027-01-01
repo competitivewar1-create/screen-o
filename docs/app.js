@@ -2220,15 +2220,83 @@
     return null;
   }
 
+  function resolveTopicCompletionPushWeb(res) {
+    if (!res) return null;
+    const lang = store.prefs.lang || "bi";
+    const qsList = (res.items || []).map((it) => it.q).filter(Boolean);
+    if (!qsList.length) return null;
+
+    const counts = new Map();
+    qsList.forEach((q) => {
+      const k = q.subjectIndex + ":" + q.chapterIndex;
+      if (!counts.has(k)) counts.set(k, { si: q.subjectIndex, ci: q.chapterIndex, n: 0 });
+      counts.get(k).n++;
+    });
+    const dom = Array.from(counts.values()).sort((a, b) => b.n - a.n)[0];
+    const subj = dom && bank.subjects[dom.si];
+    if (!subj) return null;
+    const ch = (subj.chapters || [])[dom.ci];
+    if (!ch) return null;
+
+    const allChQs = dedupQs((bank.byChapter[subj.index] && bank.byChapter[subj.index][ch.index]) || []);
+    if (!allChQs.length) return null;
+    const remChQs = allChQs.filter((q) => !store.att[q.id]);
+    const chSolved = allChQs.length - remChQs.length;
+    const chPct = Math.max(0, Math.min(100, Math.round((chSolved * 100) / allChQs.length)));
+
+    const nonEmpty = (subj.chapters || []).map((itemCh) => {
+      const qs = dedupQs((bank.byChapter[subj.index] && bank.byChapter[subj.index][itemCh.index]) || []);
+      return qs.length ? { ch: itemCh, qs } : null;
+    }).filter(Boolean);
+    const groups = resolveSubjectGroupsWeb(subj, nonEmpty, (e) => e.ch.index, (e) => e.qs, (e) => e.ch.name);
+    const parentGroup = groups.find((grp) => grp.items.some((it) => it.ch.index === ch.index)) || null;
+    const groupAllQs = dedupQs(parentGroup ? parentGroup.questions : allChQs);
+    const remGrpQs = groupAllQs.filter((q) => !store.att[q.id]);
+    const grpSolved = groupAllQs.length - remGrpQs.length;
+    const grpPct = groupAllQs.length ? Math.max(0, Math.min(100, Math.round((grpSolved * 100) / groupAllQs.length))) : chPct;
+    const grpTotalChapters = parentGroup ? parentGroup.items.length : 1;
+    const grpRemainingChapters = parentGroup
+      ? parentGroup.items.filter((it) => it.qs.some((q) => !store.att[q.id])).length
+      : (remChQs.length ? 1 : 0);
+
+    if (!remChQs.length && !remGrpQs.length) return null;
+
+    const chTitle = (lang === "en" && ch.nameEn) ? ch.nameEn : cleanName(ch.name);
+    const subjTitle = (lang === "en" && subj.nameEn) ? subj.nameEn : cleanName(subj.name);
+    const grpTitle = parentGroup
+      ? ((lang === "en" && parentGroup.titleEn) ? parentGroup.titleEn : parentGroup.titleHi) || subjTitle
+      : subjTitle;
+
+    return {
+      subjectIndex: subj.index,
+      chapterIndex: ch.index,
+      chapterTitle: chTitle,
+      subjectTitle: subjTitle,
+      chapterSolved: chSolved,
+      chapterTotal: allChQs.length,
+      chapterPct: chPct,
+      remainingChapterQuestions: remChQs,
+      groupTitle: grpTitle,
+      groupSolved: grpSolved,
+      groupTotal: groupAllQs.length,
+      groupPct: grpPct,
+      groupTotalChapters: grpTotalChapters,
+      groupRemainingChapters: grpRemainingChapters,
+      remainingGroupQuestions: remGrpQs,
+    };
+  }
+
   function renderQuizEnd() {
     const res = state.quizResult;
     if (!res) { goTab("home"); return ""; }
     const starStr = "★".repeat(res.stars) + "☆".repeat(3 - res.stars);
     const isLowScore = res.pct < 60 && res.wrongCount > 0;
+    const push = resolveTopicCompletionPushWeb(res);
     const nextSug = resolveNextSuggestionWeb(res);
     const weakRefs = computeWeakChaptersWeb(res.wrongQuestions);
     const topWeak = weakRefs[0] || null;
     const lang = store.prefs.lang || "bi";
+    const prefCount = store.prefs.quizCount || 0;
 
     let html = '<section class="card" style="text-align:center">' +
       '<div class="muted small bold" style="margin-bottom:4px">' + esc(res.title || "Practice Complete") + '</div>' +
@@ -2241,6 +2309,52 @@
       html += '<section class="end-low-banner">' +
         '<div class="small bold" style="color:var(--ink)">Review weak spots first, or move ahead to the next chapter when ready.</div>' +
         '<button class="btn danger full" onclick="MS.practiceQuizMistakes()">Retry Wrong (' + res.wrongCount + ')</button>' +
+      '</section>';
+    }
+
+    if (push) {
+      const chLeft = push.remainingChapterQuestions.length;
+      const grpLeft = push.remainingGroupQuestions.length;
+      const showGrp = push.groupTotalChapters > 1 || push.groupTotal > push.chapterTotal;
+      const chNudge = !chLeft
+        ? (lang === "en"
+          ? "Chapter 100% done! " + push.groupRemainingChapters + " chapter(s) left in " + push.groupTitle + "."
+          : "यह चैप्टर 100% पूरा हो गया! " + push.groupTitle + " में अभी " + push.groupRemainingChapters + " चैप्टर बचे हैं।")
+        : (lang === "en"
+          ? (push.chapterPct >= 65
+            ? "Almost done! Only " + chLeft + " Q" + (chLeft === 1 ? "" : "s") + " left in this chapter."
+            : chLeft + " Q" + (chLeft === 1 ? "" : "s") + " left — keep going to finish this chapter!")
+          : (push.chapterPct >= 65
+            ? "बस थोड़ा और करो! सिर्फ " + chLeft + " सवाल बाकी — यह चैप्टर खत्म हो जाएगा!"
+            : chLeft + " सवाल बचे हैं — थोड़ा और करो, यह चैप्टर खत्म हो जाएगा!"));
+      const chBatch = (prefCount > 0 && chLeft > prefCount) ? prefCount : chLeft;
+      const chBtnLbl = (prefCount > 0 && chLeft > prefCount)
+        ? "Start Remaining (" + chBatch + " of " + chLeft + " left) →"
+        : "Start Remaining (" + chLeft + ") →";
+      const grpBatch = (prefCount > 0 && grpLeft > prefCount) ? prefCount : grpLeft;
+      const grpBtnLbl = (prefCount > 0 && grpLeft > prefCount)
+        ? "Finish Group (" + grpBatch + " of " + grpLeft + " Q) →"
+        : "Finish Group (" + grpLeft + " Q) →";
+
+      html += '<section class="end-push-card">' +
+        '<span class="end-eyebrow">' + (chLeft > 0 ? "Momentum · Keep Going" : "Group Momentum · Almost Done") + '</span>' +
+        '<div class="end-push-head">' +
+          '<strong style="font-size:1rem;color:var(--ink)">' + esc(push.chapterTitle) + '</strong>' +
+          '<span class="small bold" style="color:' + (chLeft ? 'var(--accent)' : 'var(--ok-line)') + '">' + push.chapterSolved + '/' + push.chapterTotal + ' (' + push.chapterPct + '%)</span>' +
+        '</div>' +
+        '<div class="end-push-bar"><div class="end-push-fill' + (chLeft ? '' : ' done') + '" style="width:' + push.chapterPct + '%"></div></div>' +
+        '<div class="small bold" style="color:var(--ink)">' + esc(chNudge) + '</div>' +
+        (chLeft > 0 ? '<button class="btn primary full" onclick="MS.startRemainingChapter()">' + esc(chBtnLbl) + '</button>' : '') +
+        (showGrp ? (
+          '<div class="end-push-grp">' +
+            '<div class="end-push-head">' +
+              '<span class="small bold" style="color:var(--ink)">' + esc(push.groupTitle) + ' · ' + push.groupRemainingChapters + '/' + push.groupTotalChapters + ' ch left</span>' +
+              '<span class="small bold muted">' + push.groupSolved + '/' + push.groupTotal + ' · ' + push.groupPct + '%</span>' +
+            '</div>' +
+            '<div class="end-push-bar sm"><div class="end-push-fill" style="width:' + push.groupPct + '%"></div></div>' +
+            (grpLeft > 0 ? '<button class="btn sm full" onclick="MS.startRemainingGroup()">' + esc(grpBtnLbl) + '</button>' : '') +
+          '</div>'
+        ) : '') +
       '</section>';
     }
 
@@ -2952,6 +3066,20 @@
       if (state.quizResult && state.quizResult.replaySource.length) {
         startQuiz(state.quizResult.title, state.quizResult.replaySource, { levelId: state.quizResult.levelId, worldId: state.quizResult.worldId, limit: 0 });
       }
+    },
+    startRemainingChapter() {
+      const push = resolveTopicCompletionPushWeb(state.quizResult);
+      if (!push || !push.remainingChapterQuestions.length) return;
+      startQuiz(push.chapterTitle, push.remainingChapterQuestions, {
+        limit: store.prefs.quizCount || 0,
+      });
+    },
+    startRemainingGroup() {
+      const push = resolveTopicCompletionPushWeb(state.quizResult);
+      if (!push || !push.remainingGroupQuestions.length) return;
+      startQuiz(push.groupTitle, push.remainingGroupQuestions, {
+        limit: store.prefs.quizCount || 0,
+      });
     },
     startNextSuggestion() {
       const sug = resolveNextSuggestionWeb(state.quizResult);

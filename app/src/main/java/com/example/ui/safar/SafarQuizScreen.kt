@@ -728,6 +728,11 @@ fun SafarLevelEndScreen(
     weakChapters: List<Pair<String, Int>> = emptyList(),
     weakChapterRefs: List<SafarWeakChapterRef> = emptyList(),
     reviewItems: List<SafarQuizReviewEntry> = emptyList(),
+    lang: String = "bi",
+    quizCount: Int = 25,
+    completionPush: SafarTopicCompletionPush? = null,
+    onStartRemainingChapter: ((SafarTopicCompletionPush) -> Unit)? = null,
+    onStartRemainingGroup: ((SafarTopicCompletionPush) -> Unit)? = null,
     nextSuggestion: SafarNextSuggestion? = null,
     onStartNextSuggestion: ((SafarNextSuggestion) -> Unit)? = null,
     onReadNextSuggestion: ((SafarNextSuggestion) -> Unit)? = null,
@@ -816,6 +821,204 @@ fun SafarLevelEndScreen(
                             heightDp = 48,
                             tag = "safar_end_retry_wrong_priority_btn",
                         )
+                    }
+                }
+            }
+
+            if (completionPush != null) {
+                val chLeft = completionPush.remainingChapterQuestions.size
+                val grpLeft = completionPush.remainingGroupQuestions.size
+                val showGroupStrip = completionPush.groupTotalChapters > 1 ||
+                    completionPush.groupTotal > completionPush.chapterTotal
+                val chNudge = when {
+                    chLeft == 0 -> if (lang == "en") {
+                        "Chapter 100% done! ${completionPush.groupRemainingChapters} chapter(s) left in ${completionPush.groupTitle}."
+                    } else {
+                        "यह चैप्टर 100% पूरा हो गया! ${completionPush.groupTitle} में अभी ${completionPush.groupRemainingChapters} चैप्टर बचे हैं।"
+                    }
+                    lang == "en" -> if (completionPush.chapterPct >= 65) {
+                        "Almost done! Only $chLeft Q${if (chLeft == 1) "" else "s"} left in this chapter."
+                    } else {
+                        "$chLeft Q${if (chLeft == 1) "" else "s"} left — keep going to finish this chapter!"
+                    }
+                    completionPush.chapterPct >= 65 ->
+                        "बस थोड़ा और करो! सिर्फ $chLeft सवाल बाकी — यह चैप्टर खत्म हो जाएगा!"
+                    else ->
+                        "$chLeft सवाल बचे हैं — थोड़ा और करो, यह चैप्टर खत्म हो जाएगा!"
+                }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.5.dp, SafarColors.Accent.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("safar_end_push_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = if (chLeft > 0) "MOMENTUM · KEEP GOING" else "GROUP MOMENTUM · ALMOST DONE",
+                            color = SafarColors.Accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.6.sp,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = completionPush.chapterTitle,
+                                color = SafarColors.Ink,
+                                fontSize = (16f * zoom).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            Text(
+                                text = "${completionPush.chapterSolved}/${completionPush.chapterTotal} (${completionPush.chapterPct}%)",
+                                color = if (chLeft == 0) SafarColors.OkOutline else SafarColors.Accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SafarColors.Pill),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth((completionPush.chapterPct / 100f).coerceIn(0f, 1f))
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (chLeft == 0) SafarColors.OkOutline else SafarColors.Accent),
+                            )
+                        }
+                        Text(
+                            text = chNudge,
+                            color = SafarColors.Ink,
+                            fontSize = (13.5f * zoom).sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (chLeft > 0 && onStartRemainingChapter != null) {
+                            val chBatch = if (quizCount in 1 until chLeft) quizCount else chLeft
+                            val btnText = if (quizCount in 1 until chLeft) {
+                                "Start Remaining ($chBatch of $chLeft left) →"
+                            } else {
+                                "Start Remaining ($chLeft) →"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SafarColors.Accent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onStartRemainingChapter(completionPush) }
+                                    .testTag("safar_end_push_chapter_btn"),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = btnText,
+                                        color = SafarColors.AccentInk,
+                                        fontSize = (14f * zoom).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showGroupStrip) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SafarColors.Bg,
+                                border = BorderStroke(1.dp, SafarColors.Border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "${completionPush.groupTitle} · ${completionPush.groupRemainingChapters}/${completionPush.groupTotalChapters} ch left",
+                                            color = SafarColors.Ink,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        )
+                                        Text(
+                                            text = "${completionPush.groupSolved}/${completionPush.groupTotal} · ${completionPush.groupPct}%",
+                                            color = SafarColors.Muted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(SafarColors.Pill),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .fillMaxWidth((completionPush.groupPct / 100f).coerceIn(0f, 1f))
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(SafarColors.Accent.copy(alpha = 0.78f)),
+                                        )
+                                    }
+                                    if (grpLeft > 0 && onStartRemainingGroup != null) {
+                                        val grpBatch = if (quizCount in 1 until grpLeft) quizCount else grpLeft
+                                        val grpBtnText = if (quizCount in 1 until grpLeft) {
+                                            "Finish Group ($grpBatch of $grpLeft Q) →"
+                                        } else {
+                                            "Finish Group ($grpLeft Q) →"
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = SafarColors.Pill,
+                                            border = BorderStroke(1.dp, SafarColors.Border),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onStartRemainingGroup(completionPush) }
+                                                .testTag("safar_end_push_group_btn"),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = grpBtnText,
+                                                    color = SafarColors.Ink,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

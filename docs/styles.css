@@ -1002,5 +1002,48 @@ body.focus-mode .action-bar {
   font-weight: 800;
   white-space: nowrap;
 }
-
-
+.end-push-card {
+  background: var(--card);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  border-radius: 18px;
+  padding: 16px;
+  margin-bottom: 12px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.end-push-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.end-push-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--seg-track);
+  overflow: hidden;
+}
+.end-push-bar.sm {
+  height: 5px;
+}
+.end-push-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.end-push-fill.done {
+  background: var(--ok-line);
+}
+.end-push-grp {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

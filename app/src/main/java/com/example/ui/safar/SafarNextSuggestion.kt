@@ -2,6 +2,7 @@ package com.example.ui.safar
 
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscQuestionBank
+import kotlin.math.roundToInt
 
 /**
  * Recommendation shown on the Quiz End analysis screen for seamless forward progress.
@@ -17,6 +18,95 @@ data class SafarNextSuggestion(
     val questions: List<SscQuestion>,
     val isPyqVault: Boolean = false,
 )
+
+/**
+ * Completion-push snapshot for the active chapter and its parent group (e.g. Indus Valley inside Ancient History).
+ * Shown whenever any unattempted questions remain in either the active chapter or its enclosing group.
+ */
+data class SafarTopicCompletionPush(
+    val subjectIndex: Int,
+    val chapterIndex: Int,
+    val chapterTitle: String,
+    val subjectTitle: String,
+    val chapterSolved: Int,
+    val chapterTotal: Int,
+    val chapterPct: Int,
+    val remainingChapterQuestions: List<SscQuestion>,
+    val groupTitle: String,
+    val groupSolved: Int,
+    val groupTotal: Int,
+    val groupPct: Int,
+    val groupTotalChapters: Int,
+    val groupRemainingChapters: Int,
+    val remainingGroupQuestions: List<SscQuestion>,
+)
+
+fun resolveTopicCompletionPush(
+    bank: SscQuestionBank,
+    currentQuestions: List<SscQuestion>,
+    attemptedIds: Set<String>,
+    lang: String = "bi",
+): SafarTopicCompletionPush? {
+    if (currentQuestions.isEmpty()) return null
+    val counts = LinkedHashMap<Pair<Int, Int>, Int>()
+    currentQuestions.forEach { q ->
+        val key = q.subjectIndex to q.chapterIndex
+        counts[key] = (counts[key] ?: 0) + 1
+    }
+    val dominant = counts.entries.maxByOrNull { it.value }?.key ?: return null
+    val subj = bank.subjects.getOrNull(dominant.first) ?: return null
+    val ch = subj.chapters.getOrNull(dominant.second) ?: return null
+
+    val allChQs = bank.byChapter.getOrNull(subj.index)?.getOrNull(ch.index).orEmpty().distinctBy { it.id }
+    if (allChQs.isEmpty()) return null
+    val remainingChQs = allChQs.filter { it.id !in attemptedIds }
+    val chSolved = allChQs.size - remainingChQs.size
+    val chPct = ((chSolved * 100f) / allChQs.size).roundToInt().coerceIn(0, 100)
+
+    val nonEmpty = subj.chapters.mapNotNull { itemCh ->
+        val qs = bank.byChapter.getOrNull(subj.index)?.getOrNull(itemCh.index).orEmpty().distinctBy { it.id }
+        if (qs.isEmpty()) null else itemCh to qs
+    }
+    val groups = resolveSubjectGroups(
+        subj = subj,
+        items = nonEmpty,
+        chapterOf = { it.first },
+        questionsOf = { it.second },
+        isSolved = { it.id in attemptedIds },
+    )
+    val parentGroup = groups.firstOrNull { grp -> grp.items.any { it.first.index == ch.index } }
+    val groupAllQs = (parentGroup?.questions ?: allChQs).distinctBy { it.id }
+    val remainingGrpQs = groupAllQs.filter { it.id !in attemptedIds }
+    val grpSolved = groupAllQs.size - remainingGrpQs.size
+    val grpPct = if (groupAllQs.isNotEmpty()) ((grpSolved * 100f) / groupAllQs.size).roundToInt().coerceIn(0, 100) else chPct
+    val grpTotalChapters = parentGroup?.items?.size ?: 1
+    val grpRemainingChapters = parentGroup?.items?.count { (_, qs) -> qs.any { it.id !in attemptedIds } }
+        ?: if (remainingChQs.isNotEmpty()) 1 else 0
+
+    if (remainingChQs.isEmpty() && remainingGrpQs.isEmpty()) return null
+
+    val chTitle = if (lang == "en" && ch.nameEn.isNotBlank()) ch.nameEn else safarCleanName(ch.name)
+    val subjTitle = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
+    val grpTitle = parentGroup?.displayTitle(lang)?.takeIf { it.isNotBlank() } ?: subjTitle
+
+    return SafarTopicCompletionPush(
+        subjectIndex = subj.index,
+        chapterIndex = ch.index,
+        chapterTitle = chTitle,
+        subjectTitle = subjTitle,
+        chapterSolved = chSolved,
+        chapterTotal = allChQs.size,
+        chapterPct = chPct,
+        remainingChapterQuestions = remainingChQs,
+        groupTitle = grpTitle,
+        groupSolved = grpSolved,
+        groupTotal = groupAllQs.size,
+        groupPct = grpPct,
+        groupTotalChapters = grpTotalChapters,
+        groupRemainingChapters = grpRemainingChapters,
+        remainingGroupQuestions = remainingGrpQs,
+    )
+}
 
 /**
  * Resolves the best sequential next level or chapter after completing any quiz:
