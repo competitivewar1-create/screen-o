@@ -614,17 +614,17 @@
   function syncNavUi() {
     const isTop = state.route === "home" || state.route === "learn" || state.route === "pyq" || state.route === "revision" || state.route === "test";
     const backBtn = document.getElementById("backBtn");
-    if (backBtn) backBtn.classList.toggle("hidden", isTop && state.tab === "home");
+    if (backBtn) backBtn.classList.toggle("hidden", isTop);
 
     const titleMap = {
-      home: "मेरा सफ़र",
+      home: "Mera Safar",
       learn: "Learn",
       map: "Chapter Map",
       reader: "Chapter Reader",
-      pyq: "PYQ Vault",
+      pyq: "PYQ",
       revision: "Revision",
       flashcards: "Flashcards",
-      test: "Test Hub",
+      test: "Test",
       quiz: state.quiz ? state.quiz.title : "Quiz",
       quiz_end: "Quiz Summary",
       mock_exam: "Timed Mock",
@@ -632,10 +632,27 @@
       analytics: "Analytics",
       study_plan: "Study Plan",
       search: "Search",
-      settings: "Sync & Settings",
+      settings: "Backup & Sync",
     };
     const topTitle = document.getElementById("topTitle");
-    if (topTitle) topTitle.textContent = titleMap[state.route] || "मेरा सफ़र";
+    if (topTitle) topTitle.textContent = titleMap[state.route] || "Mera Safar";
+
+    const topSub = document.getElementById("topSub");
+    if (topSub) topSub.classList.toggle("hidden", !isTop);
+
+    const langBtn = document.getElementById("langPillBtn");
+    if (langBtn) {
+      const lang = store.prefs.lang || "bi";
+      langBtn.textContent = lang === "en" ? "EN" : lang === "bi" ? "HI+EN" : "HI";
+      langBtn.classList.toggle("active", lang === "bi");
+    }
+
+    const themeBtn = document.getElementById("themePillBtn");
+    if (themeBtn) {
+      const tObj = THEMES.find((t) => t.key === store.theme);
+      themeBtn.textContent = (tObj ? tObj.icon : "☀️") + " Theme";
+      themeBtn.classList.toggle("active", store.theme !== "light");
+    }
 
     document.querySelectorAll("[data-tab]").forEach((el) => {
       el.classList.toggle("active", el.getAttribute("data-tab") === state.tab && isTop);
@@ -643,7 +660,6 @@
     document.querySelectorAll("[data-route]").forEach((el) => {
       el.classList.toggle("active", el.getAttribute("data-route") === state.route);
     });
-    updateStreakPill();
   }
 
   function goTab(tab) {
@@ -1053,7 +1069,7 @@
 
       '<section class="card continue clickable" onclick="' + contAction + '">' +
         '<div class="row nowrap" style="gap:14px">' +
-          '<div class="play-circle">▶</div>' +
+          '<div class="play-circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>' +
           '<div class="col grow">' +
             '<span class="kicker accent">Continue</span>' +
             '<strong style="font-size:1.08rem">' + esc(contTitle) + '</strong>' +
@@ -1065,36 +1081,41 @@
 
       '<div class="grid-2">' +
         '<button class="home-tile" onclick="MS.goTab(\'learn\')">' +
-          '<div class="tile-ico">📖</div>' +
+          '<div class="tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5c-1.1-.35-2.3-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg></div>' +
           '<div><div class="tile-title">Learn</div><div class="tile-sub">Chapter-wise</div><div class="tile-meta">' + coreCount + ' Subjects · Read &amp; Practice</div></div>' +
         '</button>' +
         '<button class="home-tile" onclick="MS.goTab(\'pyq\')">' +
-          '<div class="tile-ico">📜</div>' +
+          '<div class="tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v1.38c-.83-.33-1.72-.5-2.61-.5-1.79 0-3.58.68-4.95 2.05l3.33 3.33h1.11v1.11c.86.86 1.98 1.31 3.11 1.36V15H6v3c0 1.1.9 2 2 2h10c1.66 0 3-1.34 3-3V4H9zm-1.11 6.41V8.26H5.61L4.57 7.22a5.07 5.07 0 0 1 1.82-.34c1.34 0 2.59.52 3.54 1.46l1.41 1.41-.2.2a2.7 2.7 0 0 1-1.92.8c-.47 0-.93-.12-1.33-.34zM19 17c0 .55-.45 1-1 1s-1-.45-1-1v-2h-6v-2.59c.57-.23 1.1-.57 1.56-1.03l.2-.2L15.59 14H17v-1.41l-6-5.97V6h8v11z"/></svg></div>' +
           '<div><div class="tile-title">PYQ</div><div class="tile-sub">Previous Year</div><div class="tile-meta">' + (bank.pyqLoaded ? pyqCount + ' Qs Ready' : 'Exam → Year → Subject') + '</div></div>' +
         '</button>' +
         '<button class="home-tile" onclick="MS.goTab(\'revision\')">' +
-          '<div class="tile-ico">🔖</div>' +
+          '<div class="tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 18l2 1V3c0-1.1-.9-2-2-2H8.99C7.89 1 7 1.9 7 3h10c1.1 0 2 .9 2 2v13zM15 5H5c-1.1 0-2 .9-2 2v16l7-3 7 3V7c0-1.1-.9-2-2-2z"/></svg></div>' +
           '<div><div class="tile-title">Revision</div><div class="tile-sub">Smart Review</div><div class="tile-meta">' + (revTotal > 0 ? st.mistakes.length + ' wrong · ' + st.due.length + ' due' : 'Mistakes · Saved · Due') + '</div></div>' +
         '</button>' +
         '<button class="home-tile" onclick="MS.goTab(\'test\')">' +
-          '<div class="tile-ico">✅</div>' +
+          '<div class="tile-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM10 17H5v-2h5v2zm0-4H5v-2h5v2zm0-4H5V7h5v2zm4.82 6L12 12.16l1.41-1.41 1.41 1.42L17.99 9l1.42 1.42L14.82 15z"/></svg></div>' +
           '<div><div class="tile-title">Test</div><div class="tile-sub">Subject &amp; Mock</div><div class="tile-meta">Timed Mock (-1/3)</div></div>' +
         '</button>' +
       '</div>' +
 
-      '<div class="grid-3">' +
-        '<button class="util-chip" onclick="MS.goRoute(\'analytics\')">📊 Analytics</button>' +
-        '<button class="util-chip" onclick="MS.goRoute(\'study_plan\')">📅 Study Plan</button>' +
-        '<button class="util-chip" onclick="MS.openCloudSync()">☁️ Sync</button>' +
+      '<div class="grid-2">' +
+        '<button class="util-chip" onclick="MS.goRoute(\'analytics\')">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM10 17H5v-2h5v2zm0-4H5v-2h5v2zm0-4H5V7h5v2zm4.82 6L12 12.16l1.41-1.41 1.41 1.42L17.99 9l1.42 1.42L14.82 15z"/></svg>' +
+          '<span>Analytics</span>' +
+        '</button>' +
+        '<button class="util-chip" onclick="MS.goRoute(\'settings\')">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67 2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>' +
+          '<span>Sync</span>' +
+        '</button>' +
       '</div>'
     );
   }
 
   function renderLearn() {
     const coreWorlds = bank.worlds.filter((w) => !w.isPyqVault);
-    let html = '<div class="row between" style="margin-bottom:12px">' +
-      '<div class="col"><strong style="font-size:1.3rem">Learn</strong><span class="muted">Select a subject to read or practice chapter-wise</span></div>' +
-      '<a class="btn sm" href="computer.html">💻 Computer Vault</a>' +
+    let html = '<div class="col" style="margin-bottom:12px">' +
+      '<strong style="font-size:1.3rem">Learn</strong>' +
+      '<span class="muted">Select a subject to read or practice chapter-wise</span>' +
       '</div>';
 
     coreWorlds.forEach((w) => {
@@ -1610,7 +1631,8 @@
           return '<div style="margin-bottom:10px"><div class="row between"><span class="small bold">' + esc(cleanName(s.name)) + '</span><span class="small muted">' + done + '/' + qs.length + '</span></div>' +
             '<div class="pbar sm" style="margin-top:4px"><i class="ok" style="width:' + pct + '%"></i></div></div>';
         }).join("") +
-      '</section>';
+      '</section>' +
+      '<button class="btn full" onclick="MS.goRoute(\'study_plan\')">Study Plan &amp; Exam Countdown ›</button>';
   }
 
   function renderStudyPlan() {
@@ -1713,12 +1735,11 @@
       '<section class="card">' +
         '<strong style="display:block;margin-bottom:8px">Cloud Sync &amp; Backup</strong>' +
         '<div class="muted" style="margin-bottom:12px">Sign in with Google on HTTPS to sync progress with the Android app, or export/import JSON backups.</div>' +
-        '<button class="btn primary full" style="margin-bottom:10px" onclick="MS.openCloudSync()">☁️ Google / Firebase Cloud Sync</button>' +
+        '<button class="btn primary full" style="margin-bottom:10px" onclick="MS.openCloudSync()">Google / Firebase Cloud Sync</button>' +
         '<div class="row">' +
           '<button class="btn grow" onclick="MS.exportBackup()">Export JSON</button>' +
           '<label class="btn grow" style="cursor:pointer">Import JSON<input type="file" accept="application/json,.json" style="display:none" onchange="MS.importBackup(this)"></label>' +
         '</div>' +
-        '<a class="btn full" style="margin-top:10px" href="computer.html">💻 Open Computer Vault</a>' +
         '<button class="btn danger full" style="margin-top:10px" onclick="MS.confirmReset()">Reset Local Progress</button>' +
       '</section>';
   }
@@ -1765,7 +1786,7 @@
       '<div class="seg" style="margin-bottom:12px">' +
         [["hi", "HI"], ["en", "EN"], ["bi", "HI+EN"]].map(([c, l]) => '<button class="' + (lang === c ? "active" : "") + '" onclick="MS.setLang(\'' + c + '\')">' + l + '</button>').join("") +
       '</div>' +
-      '<button class="btn primary full" onclick="MS.closeQuickControls();MS.goRoute(\'settings\')">Sync &amp; Settings</button>';
+      '<button class="btn primary full" onclick="MS.closeQuickControls();MS.goRoute(\'settings\')">Backup &amp; Sync</button>';
     document.getElementById("quickModal").classList.add("open");
   }
 

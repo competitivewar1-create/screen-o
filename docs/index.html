@@ -4,61 +4,98 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f7fb">
-  <title>मेरा सफ़र — SSC / RRB GK &amp; PYQ</title>
+  <title>Mera Safar — SSC &amp; RRB NTPC</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="splash" style="position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);font-weight:900;font-size:1.35rem;">
-    <div>मेरा सफ़र…</div>
+    <div>Mera Safar…</div>
     <div style="font-size:0.85rem;color:var(--muted);font-weight:600;">Loading question bank</div>
   </div>
 
   <div class="shell">
-    <!-- Tablet / Desktop Left Rail (>= 900px) -->
+    <!-- Tablet / Desktop Left Rail (>= 900px) — matches Android SafarSideNavRail -->
     <aside class="rail" aria-label="Primary navigation">
-      <div class="rail-brand"><span class="rail-dot"></span><span>मेरा सफ़र</span></div>
-      <button class="rail-btn" data-tab="home" onclick="MS.goTab('home')">🏠 Home</button>
-      <button class="rail-btn" data-tab="learn" onclick="MS.goTab('learn')">📖 Learn</button>
-      <button class="rail-btn" data-tab="pyq" onclick="MS.goTab('pyq')">📜 PYQ</button>
-      <button class="rail-btn" data-tab="revision" onclick="MS.goTab('revision')">🔖 Revision</button>
-      <button class="rail-btn" data-tab="test" onclick="MS.goTab('test')">✅ Test</button>
+      <div class="rail-brand-wrap">
+        <div class="rail-brand">Mera Safar</div>
+        <div class="rail-sub">SSC · RRB NTPC</div>
+      </div>
+      <button class="rail-btn" data-tab="home" onclick="MS.goTab('home')">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 9v12h5v-7h6v7h5V9l-8-6z"/></svg>
+        <span>Home</span>
+      </button>
+      <button class="rail-btn" data-tab="learn" onclick="MS.goTab('learn')">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5c-1.1-.35-2.3-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
+        <span>Learn</span>
+      </button>
+      <button class="rail-btn" data-tab="pyq" onclick="MS.goTab('pyq')">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v1.38c-.83-.33-1.72-.5-2.61-.5-1.79 0-3.58.68-4.95 2.05l3.33 3.33h1.11v1.11c.86.86 1.98 1.31 3.11 1.36V15H6v3c0 1.1.9 2 2 2h10c1.66 0 3-1.34 3-3V4H9zm-1.11 6.41V8.26H5.61L4.57 7.22a5.07 5.07 0 0 1 1.82-.34c1.34 0 2.59.52 3.54 1.46l1.41 1.41-.2.2a2.7 2.7 0 0 1-1.92.8c-.47 0-.93-.12-1.33-.34zM19 17c0 .55-.45 1-1 1s-1-.45-1-1v-2h-6v-2.59c.57-.23 1.1-.57 1.56-1.03l.2-.2L15.59 14H17v-1.41l-6-5.97V6h8v11z"/></svg>
+        <span>PYQ</span>
+      </button>
+      <button class="rail-btn" data-tab="revision" onclick="MS.goTab('revision')">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 18l2 1V3c0-1.1-.9-2-2-2H8.99C7.89 1 7 1.9 7 3h10c1.1 0 2 .9 2 2v13zM15 5H5c-1.1 0-2 .9-2 2v16l7-3 7 3V7c0-1.1-.9-2-2-2z"/></svg>
+        <span>Revision</span>
+      </button>
+      <button class="rail-btn" data-tab="test" onclick="MS.goTab('test')">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM10 17H5v-2h5v2zm0-4H5v-2h5v2zm0-4H5V7h5v2zm4.82 6L12 12.16l1.41-1.41 1.41 1.42L17.99 9l1.42 1.42L14.82 15z"/></svg>
+        <span>Test</span>
+      </button>
       <div class="rail-spacer"></div>
-      <button class="rail-btn" data-route="analytics" onclick="MS.goRoute('analytics')">📊 Analytics</button>
-      <button class="rail-btn" data-route="study_plan" onclick="MS.goRoute('study_plan')">📅 Study Plan</button>
-      <button class="rail-btn" data-route="search" onclick="MS.goRoute('search')">🔎 Search</button>
-      <button class="rail-btn" data-route="settings" onclick="MS.goRoute('settings')">⚙️ Sync &amp; Settings</button>
+      <button class="rail-btn rail-backup" data-route="settings" onclick="MS.goRoute('settings')">
+        <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67 2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+        <span>Backup &amp; Sync</span>
+      </button>
     </aside>
 
     <!-- Main Column -->
     <div class="main-col">
+      <!-- Top Bar — matches Android SafarCleanTopBar exactly -->
       <header class="topbar">
         <div class="top-left">
           <button id="backBtn" class="icon-btn hidden" onclick="MS.goBack()" aria-label="Back">‹</button>
-          <button class="aa-btn" onclick="MS.openQuickControls()" aria-label="Quick controls">
-            <span class="dot"></span><span>Aa</span>
-          </button>
-          <div id="topTitle" class="top-title">मेरा सफ़र</div>
+          <div class="top-title-wrap">
+            <div id="topTitle" class="top-title">Mera Safar</div>
+            <div id="topSub" class="top-sub">Offline Ready · Progress Saved</div>
+          </div>
         </div>
         <div class="top-spacer"></div>
-        <button id="cloudBtn" class="cloud-btn" onclick="MS.openCloudSync()" aria-label="Cloud Sync" title="Google Sign-In &amp; Firebase Cloud Sync">☁️ Sync</button>
-        <button class="icon-btn" onclick="MS.goRoute('search')" aria-label="Search">🔎</button>
-        <div id="streakPill" class="streak-pill hidden">🔥 0d</div>
+        <button id="langPillBtn" class="tool-pill active" onclick="MS.cycleLang()" aria-label="Switch language">HI+EN</button>
+        <button id="themePillBtn" class="tool-pill" onclick="MS.openQuickControls()" aria-label="Theme and display settings">☀️ Theme</button>
+        <button class="backup-pill" onclick="MS.goRoute('settings')" aria-label="Backup and Sync">
+          <svg class="pill-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67 2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+          <span class="backup-lbl">Backup</span>
+        </button>
       </header>
 
       <main id="app" class="content"></main>
     </div>
   </div>
 
-  <!-- Mobile Bottom Navigation (< 900px) -->
+  <!-- Mobile Bottom Navigation (< 900px) — matches Android SafarBottomNavBar -->
   <nav class="bottom-nav" aria-label="Bottom navigation">
-    <button class="bnav-btn" data-tab="home" onclick="MS.goTab('home')"><span class="ico">🏠</span><span>Home</span></button>
-    <button class="bnav-btn" data-tab="learn" onclick="MS.goTab('learn')"><span class="ico">📖</span><span>Learn</span></button>
-    <button class="bnav-btn" data-tab="pyq" onclick="MS.goTab('pyq')"><span class="ico">📜</span><span>PYQ</span></button>
-    <button class="bnav-btn" data-tab="revision" onclick="MS.goTab('revision')"><span class="ico">🔖</span><span>Revision</span></button>
-    <button class="bnav-btn" data-tab="test" onclick="MS.goTab('test')"><span class="ico">✅</span><span>Test</span></button>
+    <button class="bnav-btn" data-tab="home" onclick="MS.goTab('home')">
+      <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 9v12h5v-7h6v7h5V9l-8-6z"/></svg>
+      <span>Home</span>
+    </button>
+    <button class="bnav-btn" data-tab="learn" onclick="MS.goTab('learn')">
+      <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5c-1.1-.35-2.3-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
+      <span>Learn</span>
+    </button>
+    <button class="bnav-btn" data-tab="pyq" onclick="MS.goTab('pyq')">
+      <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v1.38c-.83-.33-1.72-.5-2.61-.5-1.79 0-3.58.68-4.95 2.05l3.33 3.33h1.11v1.11c.86.86 1.98 1.31 3.11 1.36V15H6v3c0 1.1.9 2 2 2h10c1.66 0 3-1.34 3-3V4H9zm-1.11 6.41V8.26H5.61L4.57 7.22a5.07 5.07 0 0 1 1.82-.34c1.34 0 2.59.52 3.54 1.46l1.41 1.41-.2.2a2.7 2.7 0 0 1-1.92.8c-.47 0-.93-.12-1.33-.34zM19 17c0 .55-.45 1-1 1s-1-.45-1-1v-2h-6v-2.59c.57-.23 1.1-.57 1.56-1.03l.2-.2L15.59 14H17v-1.41l-6-5.97V6h8v11z"/></svg>
+      <span>PYQ</span>
+    </button>
+    <button class="bnav-btn" data-tab="revision" onclick="MS.goTab('revision')">
+      <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 18l2 1V3c0-1.1-.9-2-2-2H8.99C7.89 1 7 1.9 7 3h10c1.1 0 2 .9 2 2v13zM15 5H5c-1.1 0-2 .9-2 2v16l7-3 7 3V7c0-1.1-.9-2-2-2z"/></svg>
+      <span>Revision</span>
+    </button>
+    <button class="bnav-btn" data-tab="test" onclick="MS.goTab('test')">
+      <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM10 17H5v-2h5v2zm0-4H5v-2h5v2zm0-4H5V7h5v2zm4.82 6L12 12.16l1.41-1.41 1.41 1.42L17.99 9l1.42 1.42L14.82 15z"/></svg>
+      <span>Test</span>
+    </button>
   </nav>
 
-  <!-- Quick Controls Modal (Aa) -->
+  <!-- Quick Controls / Theme Customizer Modal -->
   <div id="quickModal" class="modal-backdrop" onclick="if(event.target===this)MS.closeQuickControls()">
     <div class="modal-card" id="quickModalBody"></div>
   </div>
@@ -68,11 +105,11 @@
     <div class="modal-card" id="dialogModalBody"></div>
   </div>
 
-  <!-- Firebase Cloud Sync Modal (used by cloud_sync.js) -->
+  <!-- Firebase Cloud Sync Modal (opened from Backup & Sync settings) -->
   <div id="cloudModal" onclick="if(event.target===this)closeCloudModal()">
     <div class="cloud-card" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
       <div class="cloud-hd">
-        <h2 id="cloudModalTitle">☁️ Firebase Cloud Sync</h2>
+        <h2 id="cloudModalTitle">Firebase Cloud Sync</h2>
         <button class="cloud-x" onclick="closeCloudModal()" aria-label="Close">✕</button>
       </div>
       <div id="cloudModalBody"></div>
