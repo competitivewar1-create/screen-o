@@ -1,0 +1,2053 @@
+/* Mera Safar Web — Exact functional & visual mirror of Android SafarHostScreen */
+(function () {
+  "use strict";
+
+  const THEMES = [
+    { key: "dark", icon: "🌑", label: "Dark", bg: "#0e1118" },
+    { key: "amoled", icon: "🖤", label: "AMOLED", bg: "#000000" },
+    { key: "light", icon: "☀️", label: "Light", bg: "#f6f7fb" },
+    { key: "sepia", icon: "📜", label: "Sepia", bg: "#f5efe1" },
+    { key: "plum", icon: "🍇", label: "Royal Plum", bg: "#1c0b3a" },
+    { key: "emerald", icon: "🌲", label: "Emerald", bg: "#061612" },
+    { key: "ocean", icon: "🌊", label: "Ocean Blue", bg: "#071222" },
+    { key: "sunset", icon: "🌅", label: "Sunset", bg: "#190e12" },
+    { key: "sakura", icon: "🌸", label: "Sakura", bg: "#180c17" },
+    { key: "nord", icon: "🧊", label: "Nord", bg: "#131820" },
+    { key: "mint_light", icon: "🍃", label: "Mint Light", bg: "#effaf5" },
+    { key: "lavender_light", icon: "🪻", label: "Lavender", bg: "#f5f3ff" },
+  ];
+
+  const ACCENTS = [
+    { key: "default", label: "Default", color: "#4338ca" },
+    { key: "violet", label: "Violet", color: "#7c6bff" },
+    { key: "emerald", label: "Emerald", color: "#10b981" },
+    { key: "ocean", label: "Ocean", color: "#3b82f6" },
+    { key: "amber", label: "Amber", color: "#f59e0b" },
+    { key: "rose", label: "Rose", color: "#ec4899" },
+  ];
+
+  const WRONG_REASONS = [
+    { key: "concept", label: "Concept Gap" },
+    { key: "silly", label: "Silly Error" },
+    { key: "guess", label: "Guess" },
+    { key: "time", label: "Time" },
+  ];
+
+  const POLITY_PARTS = [
+    ["प्रस्तावना व परिचय", [0, 1, 2, 17]],
+    ["भाग 1–2: संघ व नागरिकता", [3]],
+    ["भाग 3: मौलिक अधिकार", [4]],
+    ["भाग 4–4A: निदेशक तत्व व कर्तव्य", [5]],
+    ["भाग 5: संघ", [6, 7, 8, 12]],
+    ["भाग 6: राज्य", [9]],
+    ["भाग 9–9A: स्थानीय सरकार", [13]],
+    ["भाग 11: केंद्र-राज्य संबंध", [10]],
+    ["भाग 18 व 20: आपातकाल, संशोधन", [11]],
+    ["निकाय व कानून", [14, 15, 16]],
+  ];
+
+  const SCIENCE_SPLITS = [
+    ["जीव विज्ञान", ["जीव", "biology", "बायो", "पादप", "जंतु", "कोशिका", "रोग", "विटामिन"]],
+    ["भौतिकी", ["भौतिक", "physics", "बल", "ऊर्जा", "प्रकाश", "ध्वनि", "विद्युत", "चुंबक", "मात्रक"]],
+    ["रसायन विज्ञान", ["रसायन", "chemistry", "अम्ल", "धातु", "परमाणु", "तत्व", "आवर्त", "अभिक्रिया"]],
+  ];
+
+  const KEYS = {
+    att: "p1_att",
+    mem: "p1_mem",
+    bm: "r_bm",
+    read: "r_read",
+    know: "p1_know",
+    daily: "p1_daily",
+    lastRead: "p1_last_read",
+    stars: "p1_ms_stars",
+    exam: "p1_ms_exam",
+    wrongReasons: "p1_wrong_reasons",
+    diag: "p1_diag_100",
+    prefs: "p1_prefs",
+    theme: "ms_theme",
+    accent: "ms_accent",
+    zoom: "p1_ms_zoom",
+    unfinished: "ms_unfinished_quiz",
+  };
+
+  // --- Safe helpers ---
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function cleanName(raw) {
+    return String(raw || "")
+      .replace(/^[\p{So}\p{Cs}\uFE0F\u200D\s]+/gu, "")
+      .trim() || String(raw || "").trim();
+  }
+
+  // Exact match of SscQuestionBankRepository.computeQid
+  function computeQid(prompt, correctOpt) {
+    const s = String(prompt || "") + "|" + String(correctOpt || "");
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) {
+      h = (((h << 5) + h) + s.charCodeAt(i)) | 0;
+    }
+    return "q" + (h >>> 0).toString(36);
+  }
+
+  function todayKey(offsetDays) {
+    const d = new Date();
+    if (offsetDays) d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + day;
+  }
+
+  function formatEta(totalSec) {
+    const s = Math.max(0, Math.round(totalSec));
+    if (s < 60) return s + "s";
+    if (s < 3600) {
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return rem ? m + "m " + rem + "s" : m + "m";
+    }
+    const h = Math.floor(s / 3600);
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+    return h + "h " + m + "m";
+  }
+
+  function readJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed == null ? fallback : parsed;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeJson(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+      if (typeof window.__atelierCloudNotify === "function") {
+        window.__atelierCloudNotify(key);
+      }
+    } catch (_) {}
+  }
+
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 2000);
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = a[i];
+      a[i] = a[j];
+      a[j] = tmp;
+    }
+    return a;
+  }
+
+  function extractYear(q, subjName) {
+    const hay = [q.cu, q.d, q.t, q.sec, subjName].join(" ");
+    const m = hay.match(/\b(202[0-9]|201[5-9])\b/);
+    return m ? m[1] : "";
+  }
+
+  // --- Data Normalization ---
+  const EN_DICT = window.EN_DICT || {};
+  const bank = {
+    subjects: [],
+    byId: Object.create(null),
+    bySubject: [],
+    byChapter: [],
+    worlds: [],
+    pyqLoaded: false,
+    pyqLoading: false,
+    pyqError: null,
+    pyqSubjectIndices: [],
+  };
+
+  function parseSubjects(rawList, isPyqDefault) {
+    if (!Array.isArray(rawList)) return;
+    rawList.forEach((rawSubj) => {
+      if (!rawSubj || !rawSubj.n) return;
+      const si = bank.subjects.length;
+      const isPyqVault = !!(rawSubj.isPyqVault || isPyqDefault);
+      const subj = {
+        index: si,
+        name: String(rawSubj.n || ""),
+        nameEn: String(rawSubj.en || ""),
+        title: String(rawSubj.title || rawSubj.n || ""),
+        isPyq: !!rawSubj.isPyq || isPyqVault,
+        isPyqVault,
+        isComp: !!rawSubj.isComp || /कंप्यूटर|computer|ms word|ms excel|powerpoint|साइबर|इंटरनेट|ई-मेल/i.test(rawSubj.n || ""),
+        exams: Array.isArray(rawSubj.exams) ? rawSubj.exams : [],
+        chapters: [],
+        questionCount: 0,
+      };
+      const subjQs = [];
+      const chapQsList = [];
+
+      const groups = Array.isArray(rawSubj.G) ? rawSubj.G : [];
+      groups.forEach((g) => {
+        const ci = subj.chapters.length;
+        const chapter = {
+          index: ci,
+          subjectIndex: si,
+          name: String(g.n || "अध्याय " + (ci + 1)),
+          nameEn: String(g.en || ""),
+          tag: String(g.tag || ""),
+          topics: [],
+          questionCount: 0,
+        };
+        const chapQs = [];
+        const ks = Array.isArray(g.k) ? g.k : [];
+
+        const pushQ = (rq, topicName, secLabel, qIds) => {
+          if (!rq || !rq.p || !Array.isArray(rq.o) || rq.o.length < 2) return;
+          const opts = rq.o.map((x) => String(x));
+          const ansText = opts[0];
+          const id = computeQid(rq.p, ansText);
+          const qObj = {
+            id,
+            prompt: String(rq.p),
+            options: opts,
+            correctOpt: ansText,
+            explanation: String(rq.e || ""),
+            detail: String(rq.d || ""),
+            extra: String(rq.x || ""),
+            topicTag: String(rq.t || ""),
+            lvl: String(rq.lvl || ""),
+            cu: String(rq.cu || ""),
+            isPyq: !!(rq.pyq || isPyqVault || subj.isPyq),
+            subjectIndex: si,
+            chapterIndex: ci,
+            subjectName: subj.name,
+            chapterName: chapter.name,
+            topicName: topicName || "",
+            sectionLabel: secLabel || "",
+          };
+          qObj.year = extractYear(qObj, subj.name);
+          if (!bank.byId[id]) bank.byId[id] = qObj;
+          subjQs.push(qObj);
+          chapQs.push(qObj);
+          qIds.push(id);
+        };
+
+        ks.forEach((k) => {
+          const tName = String(k.n || "पूरा अध्याय");
+          const qIds = [];
+          if (Array.isArray(k.q)) {
+            k.q.forEach((rq) => pushQ(rq, tName, "", qIds));
+          }
+          if (Array.isArray(k.s)) {
+            k.s.forEach((sub) => {
+              const sLabel = String(sub.n || "");
+              if (Array.isArray(sub.q)) {
+                sub.q.forEach((rq) => pushQ(rq, tName, sLabel, qIds));
+              }
+            });
+          }
+          if (qIds.length) {
+            chapter.topics.push({ name: tName, questionIds: qIds });
+          }
+        });
+
+        chapter.questionCount = chapQs.length;
+        subj.chapters.push(chapter);
+        chapQsList.push(chapQs);
+        subj.questionCount += chapQs.length;
+      });
+
+      bank.subjects.push(subj);
+      bank.bySubject.push(subjQs);
+      bank.byChapter.push(chapQsList);
+      if (isPyqVault) bank.pyqSubjectIndices.push(si);
+    });
+  }
+
+  function buildLevelsFromChapters(subj, chapterSubset, dividerMap) {
+    const out = [];
+    let levelNo = 1;
+    chapterSubset.forEach((chIdx) => {
+      const ch = subj.chapters[chIdx];
+      if (!ch) return;
+      const qs = (bank.byChapter[subj.index] && bank.byChapter[subj.index][chIdx]) || [];
+      if (!qs.length) return;
+      const chTitle = cleanName(ch.name);
+      const div = (dividerMap && dividerMap[chIdx]) || (subj.isPyqVault ? chTitle : "");
+      if (ch.topics.length) {
+        let part = 1;
+        ch.topics.forEach((topic) => {
+          const partQs = topic.questionIds.map((id) => bank.byId[id]).filter(Boolean);
+          if (!partQs.length) return;
+          const cleanT = cleanName(topic.name);
+          const levelTitle = subj.isPyqVault && cleanT
+            ? cleanT
+            : (ch.topics.length === 1 || !cleanT || cleanT === "पूरा अध्याय" || cleanT.toLowerCase() === chTitle.toLowerCase())
+              ? chTitle
+              : chTitle + " · " + cleanT;
+          out.push({
+            id: subj.name + "|" + ch.name + "|" + part,
+            levelNumber: levelNo++,
+            partNumber: part++,
+            chapterIndex: chIdx,
+            chapterTitle: levelTitle,
+            divider: div,
+            questions: partQs,
+          });
+        });
+      } else {
+        out.push({
+          id: subj.name + "|" + ch.name + "|1",
+          levelNumber: levelNo++,
+          partNumber: 1,
+          chapterIndex: chIdx,
+          chapterTitle: chTitle,
+          divider: div,
+          questions: qs,
+        });
+      }
+    });
+    return out;
+  }
+
+  function rebuildWorlds() {
+    const worlds = [];
+    bank.subjects.forEach((subj) => {
+      const rawName = subj.name.trim();
+      const isPolity = !subj.isPyqVault && rawName.includes("राजव्यवस्था");
+      const isScience = !subj.isPyqVault && rawName.includes("विज्ञान") && !/जीव|भौतिक|रसायन/.test(rawName);
+      if (isScience && subj.chapters.length >= 6) {
+        const buckets = SCIENCE_SPLITS.map(([title]) => ({ title, idxs: [] }));
+        subj.chapters.forEach((ch) => {
+          const qs = (bank.byChapter[subj.index] && bank.byChapter[subj.index][ch.index]) || [];
+          if (!qs.length) return;
+          const key = (ch.name + " " + ch.tag).toLowerCase();
+          const idx = SCIENCE_SPLITS.findIndex(([, words]) => words.some((w) => key.includes(w)));
+          buckets[idx >= 0 ? idx : 0].idxs.push(ch.index);
+        });
+        buckets.forEach((b) => {
+          if (!b.idxs.length) return;
+          const levels = buildLevelsFromChapters(subj, b.idxs, {});
+          if (levels.length) {
+            worlds.push({
+              id: subj.index + ":" + b.title,
+              title: b.title,
+              subjectIndex: subj.index,
+              levels,
+              totalQuestions: levels.reduce((s, l) => s + l.questions.length, 0),
+              isPyqVault: subj.isPyqVault,
+            });
+          }
+        });
+      } else {
+        const divMap = {};
+        const order = isPolity && subj.chapters.length === 18
+          ? POLITY_PARTS.flatMap(([lbl, idxs]) => {
+              idxs.forEach((i) => { divMap[i] = lbl; });
+              return idxs;
+            })
+          : subj.chapters.map((_, i) => i);
+        const levels = buildLevelsFromChapters(subj, order, divMap);
+        if (levels.length) {
+          worlds.push({
+            id: String(subj.index),
+            title: cleanName(rawName),
+            subjectIndex: subj.index,
+            levels,
+            totalQuestions: levels.reduce((s, l) => s + l.questions.length, 0),
+            isPyqVault: subj.isPyqVault,
+          });
+        }
+      }
+    });
+    bank.worlds = worlds;
+  }
+
+  // --- Progress Store ---
+  const store = {
+    att: readJson(KEYS.att, {}),
+    mem: readJson(KEYS.mem, {}),
+    bm: readJson(KEYS.bm, {}),
+    read: readJson(KEYS.read, {}),
+    know: readJson(KEYS.know, {}),
+    daily: readJson(KEYS.daily, {}),
+    lastRead: readJson(KEYS.lastRead, null),
+    stars: readJson(KEYS.stars, {}),
+    exam: localStorage.getItem(KEYS.exam) || "",
+    wrongReasons: readJson(KEYS.wrongReasons, {}),
+    diag: readJson(KEYS.diag, []),
+    prefs: Object.assign({ lang: "bi", dailyTarget: 50, quizCount: 25, autoAdvance: false }, readJson(KEYS.prefs, {})),
+    theme: localStorage.getItem(KEYS.theme) || "light",
+    accent: localStorage.getItem(KEYS.accent) || "default",
+    zoom: Math.min(1.55, Math.max(0.85, parseFloat(localStorage.getItem(KEYS.zoom) || "1.0") || 1.0)),
+    unfinished: readJson(KEYS.unfinished, null),
+  };
+  if (!Array.isArray(store.diag)) store.diag = [];
+
+  function savePref() { writeJson(KEYS.prefs, store.prefs); }
+
+  function applyTheme() {
+    document.documentElement.setAttribute("data-theme", store.theme);
+    if (store.accent && store.accent !== "default") {
+      document.documentElement.setAttribute("data-accent", store.accent);
+    } else {
+      document.documentElement.removeAttribute("data-accent");
+    }
+    document.documentElement.style.setProperty("--zoom", String(store.zoom));
+    const tObj = THEMES.find((t) => t.key === store.theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && tObj) meta.setAttribute("content", tObj.bg);
+  }
+
+  function qStatus(qid) {
+    const m = store.mem[qid];
+    if (m && m.wrong > 0 && (m.box || 0) < 3) return "wrong";
+    if (store.know[qid]) return "known";
+    if (store.att[qid] || m) return "seen";
+    return "fresh";
+  }
+
+  function derivedStars(level) {
+    const saved = store.stars[level.id] || 0;
+    if (saved >= 3 || !level.questions.length) return saved;
+    let touched = 0;
+    let ok = 0;
+    level.questions.forEach((q) => {
+      const att = store.att[q.id];
+      const mem = store.mem[q.id];
+      if (store.know[q.id]) { touched++; ok++; }
+      else if (att && att.a > 0) {
+        touched++;
+        if (att.lastOk === 1 || (att.c > 0 && att.c >= att.w)) ok++;
+      } else if (mem) {
+        touched++;
+        if ((mem.box || 0) >= 1) ok++;
+      }
+    });
+    if (touched / level.questions.length < 0.5) return saved;
+    const pct = (ok * 100) / level.questions.length;
+    const drv = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 50 ? 1 : 0;
+    return Math.max(saved, drv);
+  }
+
+  function recordAnswer(q, isCorrect) {
+    const now = Date.now();
+    const prev = store.att[q.id] || { a: 0, c: 0, w: 0, lastOk: 0, ts: 0 };
+    prev.a = (prev.a || 0) + 1;
+    if (isCorrect) prev.c = (prev.c || 0) + 1;
+    else prev.w = (prev.w || 0) + 1;
+    prev.lastOk = isCorrect ? 1 : 0;
+    prev.ts = now;
+    store.att[q.id] = prev;
+    writeJson(KEYS.att, store.att);
+
+    const mem = store.mem[q.id] || { box: 0, wrong: 0, due: 0 };
+    if (isCorrect) {
+      mem.box = Math.min(5, (mem.box || 0) + 1);
+      if (mem.box >= 3) {
+        store.know[q.id] = 1;
+        writeJson(KEYS.know, store.know);
+      }
+      const days = [1, 2, 4, 7, 15, 30][mem.box] || 1;
+      mem.due = now + days * 86400000;
+    } else {
+      mem.box = 0;
+      mem.wrong = (mem.wrong || 0) + 1;
+      mem.due = now + 4 * 3600000;
+      delete store.know[q.id];
+      writeJson(KEYS.know, store.know);
+    }
+    store.mem[q.id] = mem;
+    writeJson(KEYS.mem, store.mem);
+
+    const tk = todayKey(0);
+    store.daily[tk] = (store.daily[tk] || 0) + 1;
+    writeJson(KEYS.daily, store.daily);
+    updateStreakPill();
+  }
+
+  function toggleBookmark(qid) {
+    if (store.bm[qid]) delete store.bm[qid];
+    else store.bm[qid] = 1;
+    writeJson(KEYS.bm, store.bm);
+    toast(store.bm[qid] ? "Saved ★" : "Removed from Saved");
+  }
+
+  function setWrongReason(qid, reason) {
+    if (!reason) delete store.wrongReasons[qid];
+    else store.wrongReasons[qid] = reason;
+    writeJson(KEYS.wrongReasons, store.wrongReasons);
+  }
+
+  function computeStats() {
+    const todayDone = store.daily[todayKey(0)] || 0;
+    let streak = 0;
+    for (let i = 0; i < 365; i++) {
+      const cnt = store.daily[todayKey(-i)] || 0;
+      if (cnt > 0) streak++;
+      else if (i > 0) break;
+    }
+    let totalAtt = 0;
+    let totalOk = 0;
+    Object.keys(store.att).forEach((id) => {
+      const a = store.att[id];
+      totalAtt += a.c || 0;
+      totalAtt += a.w || 0;
+      totalOk += a.c || 0;
+    });
+    const accuracy = totalAtt > 0 ? Math.round((totalOk * 100) / totalAtt) : 0;
+
+    const now = Date.now();
+    const mistakes = [];
+    const saved = [];
+    const due = [];
+    const allIds = Object.keys(bank.byId);
+    allIds.forEach((id) => {
+      const q = bank.byId[id];
+      const m = store.mem[id];
+      if (m && m.wrong > 0 && (m.box || 0) < 3 && !store.know[id]) mistakes.push(q);
+      if (store.bm[id]) saved.push(q);
+      if (m && m.due && m.due <= now && !store.know[id]) due.push(q);
+    });
+    return { todayDone, streak, accuracy, totalAtt, totalOk, mistakes, saved, due };
+  }
+
+  function updateStreakPill() {
+    const st = computeStats();
+    const pill = document.getElementById("streakPill");
+    if (!pill) return;
+    if (st.streak > 0) {
+      pill.textContent = "🔥 " + st.streak + "d";
+      pill.classList.remove("hidden");
+    } else {
+      pill.classList.add("hidden");
+    }
+  }
+
+  // --- Bilingual Helpers ---
+  function getEn(q) {
+    return EN_DICT[q.id] || null;
+  }
+
+  function renderPromptHtml(q) {
+    const lang = store.prefs.lang || "bi";
+    const en = getEn(q);
+    if (lang === "en" && en && en.p) return esc(en.p);
+    let out = esc(q.prompt);
+    if (lang === "bi" && en && en.p) {
+      out += '<div class="q-en">' + esc(en.p) + "</div>";
+    }
+    return out;
+  }
+
+  function renderExpHtml(q) {
+    const lang = store.prefs.lang || "bi";
+    const en = getEn(q);
+    const hiExp = [q.explanation, q.detail, q.extra].filter(Boolean).join("\n");
+    if (lang === "en" && en && en.e) return esc(en.e);
+    let out = esc(hiExp || "Explanation not available for this question.");
+    if (lang === "bi" && en && en.e) {
+      out += "\n\n" + esc(en.e);
+    }
+    return out;
+  }
+
+  // --- App State & Router ---
+  const state = {
+    tab: "home",
+    route: "home",
+    stack: [],
+    selectedWorldId: null,
+    mapStatus: "all",
+    readerSubjectIdx: -1,
+    readerChapterIdx: -1,
+    readerShown: {},
+    pyqExam: "ALL",
+    pyqYear: "ALL",
+    pyqStatus: "all",
+    pyqSubjectIdx: null,
+    pyqChapterIdx: null,
+    revTab: "mistakes",
+    revReason: "all",
+    revLimit: 25,
+    testTab: "subject",
+    jaanchCount: 25,
+    jaanchNeg: true,
+    jaanchStatus: "all",
+    mockConfig: { count: 50, neg: 1 / 3, minutes: 45, subjects: [] },
+    quiz: null,
+    quizResult: null,
+    quizShowReview: false,
+    flash: null,
+    mock: null,
+    mockTimerId: null,
+    mockReport: null,
+    mockReportShowReview: false,
+    searchQuery: "",
+    autoAdvTimer: null,
+  };
+
+  function clearTimers() {
+    if (state.autoAdvTimer) { clearTimeout(state.autoAdvTimer); state.autoAdvTimer = null; }
+  }
+
+  function stopMockTimer() {
+    if (state.mockTimerId) { clearInterval(state.mockTimerId); state.mockTimerId = null; }
+  }
+
+  function syncNavUi() {
+    const isTop = state.route === "home" || state.route === "learn" || state.route === "pyq" || state.route === "revision" || state.route === "test";
+    const backBtn = document.getElementById("backBtn");
+    if (backBtn) backBtn.classList.toggle("hidden", isTop && state.tab === "home");
+
+    const titleMap = {
+      home: "मेरा सफ़र",
+      learn: "Learn",
+      map: "Chapter Map",
+      reader: "Chapter Reader",
+      pyq: "PYQ Vault",
+      revision: "Revision",
+      flashcards: "Flashcards",
+      test: "Test Hub",
+      quiz: state.quiz ? state.quiz.title : "Quiz",
+      quiz_end: "Quiz Summary",
+      mock_exam: "Timed Mock",
+      mock_report: "Mock Report",
+      analytics: "Analytics",
+      study_plan: "Study Plan",
+      search: "Search",
+      settings: "Sync & Settings",
+    };
+    const topTitle = document.getElementById("topTitle");
+    if (topTitle) topTitle.textContent = titleMap[state.route] || "मेरा सफ़र";
+
+    document.querySelectorAll("[data-tab]").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-tab") === state.tab && isTop);
+    });
+    document.querySelectorAll("[data-route]").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-route") === state.route);
+    });
+    updateStreakPill();
+  }
+
+  function goTab(tab) {
+    clearTimers();
+    if (state.route === "mock_exam") stopMockTimer();
+    state.tab = tab;
+    state.route = tab;
+    state.stack = [];
+    if (tab === "pyq") ensurePyqLoaded();
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function goRoute(route) {
+    clearTimers();
+    if (state.route !== route) {
+      state.stack.push({ route: state.route, tab: state.tab });
+      state.route = route;
+    }
+    if (route === "pyq") ensurePyqLoaded();
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function goBack() {
+    clearTimers();
+    if (state.route === "mock_exam") stopMockTimer();
+    if (state.route === "pyq" && state.pyqChapterIdx !== null) {
+      state.pyqChapterIdx = null;
+      render();
+      return;
+    }
+    if (state.route === "pyq" && state.pyqSubjectIdx !== null) {
+      state.pyqSubjectIdx = null;
+      render();
+      return;
+    }
+    if (state.stack.length) {
+      const prev = state.stack.pop();
+      state.route = prev.route;
+      state.tab = prev.tab;
+    } else if (state.route !== "home") {
+      state.tab = "home";
+      state.route = "home";
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // --- Lazy PYQ Loader ---
+  function ensurePyqLoaded() {
+    if (bank.pyqLoaded || bank.pyqLoading) return;
+    bank.pyqLoading = true;
+    bank.pyqError = null;
+    fetch("rrb_pyq_bank.json")
+      .then((res) => {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then((data) => {
+        parseSubjects(data, true);
+        rebuildWorlds();
+        bank.pyqLoaded = true;
+        bank.pyqLoading = false;
+        if (state.route === "pyq" || state.route === "search" || state.route === "home") render();
+      })
+      .catch((err) => {
+        bank.pyqLoading = false;
+        bank.pyqError = err && err.message ? err.message : "Failed to load PYQ bank";
+        if (state.route === "pyq") render();
+      });
+  }
+
+  // --- Quiz Engine ---
+  function startQuiz(title, questions, opts) {
+    const o = opts || {};
+    const seen = new Set();
+    let pool = [];
+    questions.forEach((q) => {
+      if (q && !seen.has(q.id)) { seen.add(q.id); pool.push(q); }
+    });
+    if (!pool.length) { toast("No questions match this filter"); return; }
+    if (o.shuffle !== false) pool = shuffle(pool);
+    const limit = o.limit != null ? o.limit : (store.prefs.quizCount || 0);
+    if (limit > 0 && pool.length > limit) pool = pool.slice(0, limit);
+
+    const items = pool.map((q) => {
+      const shuffledOpts = shuffle(q.options);
+      return {
+        q,
+        options: shuffledOpts,
+        correctIdx: shuffledOpts.indexOf(q.correctOpt),
+        chosenIdx: null,
+        answered: false,
+      };
+    });
+    state.quiz = {
+      title,
+      levelId: o.levelId || null,
+      items,
+      index: 0,
+      startedAt: Date.now(),
+      replaySource: pool,
+    };
+    state.quizResult = null;
+    state.quizShowReview = false;
+    store.unfinished = {
+      title,
+      levelId: o.levelId || null,
+      ids: pool.map((q) => q.id),
+      index: 0,
+    };
+    writeJson(KEYS.unfinished, store.unfinished);
+    goRoute("quiz");
+  }
+
+  function resumeUnfinishedQuiz() {
+    const u = store.unfinished;
+    if (!u || !Array.isArray(u.ids) || !u.ids.length) { goTab("learn"); return; }
+    const qs = u.ids.map((id) => bank.byId[id]).filter(Boolean);
+    if (!qs.length) {
+      store.unfinished = null;
+      writeJson(KEYS.unfinished, null);
+      goTab("learn");
+      return;
+    }
+    startQuiz(u.title || "Resume Quiz", qs, { levelId: u.levelId, shuffle: false, limit: 0 });
+  }
+
+  function selectQuizOption(optIdx) {
+    const qz = state.quiz;
+    if (!qz) return;
+    const item = qz.items[qz.index];
+    if (!item || item.answered) return;
+    item.chosenIdx = optIdx;
+    item.answered = true;
+    const isOk = optIdx === item.correctIdx;
+    recordAnswer(item.q, isOk);
+    if (store.unfinished) {
+      store.unfinished.index = Math.min(qz.items.length - 1, qz.index + 1);
+      writeJson(KEYS.unfinished, store.unfinished);
+    }
+    render();
+    if (isOk && store.prefs.autoAdvance) {
+      clearTimers();
+      state.autoAdvTimer = setTimeout(() => {
+        if (state.route === "quiz" && state.quiz === qz) nextQuizItem();
+      }, 900);
+    }
+  }
+
+  function finishQuiz() {
+    clearTimers();
+    const qz = state.quiz;
+    if (!qz) return;
+    const total = qz.items.length;
+    const correct = qz.items.filter((it) => it.answered && it.chosenIdx === it.correctIdx).length;
+    const wrongItems = qz.items.filter((it) => it.answered && it.chosenIdx !== it.correctIdx);
+    const pct = total ? Math.round((correct * 100) / total) : 0;
+    const stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 50 ? 1 : 0;
+    if (qz.levelId && stars > (store.stars[qz.levelId] || 0)) {
+      store.stars[qz.levelId] = stars;
+      writeJson(KEYS.stars, store.stars);
+    }
+    store.unfinished = null;
+    writeJson(KEYS.unfinished, null);
+    state.quizResult = {
+      title: qz.title,
+      total,
+      correct,
+      wrongCount: wrongItems.length,
+      skipped: qz.items.filter((it) => !it.answered).length,
+      pct,
+      stars,
+      elapsedSec: Math.max(1, Math.round((Date.now() - qz.startedAt) / 1000)),
+      wrongQuestions: wrongItems.map((it) => it.q),
+      items: qz.items,
+      replaySource: qz.replaySource,
+      levelId: qz.levelId,
+    };
+    state.route = "quiz_end";
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function nextQuizItem() {
+    clearTimers();
+    const qz = state.quiz;
+    if (!qz) return;
+    if (qz.index + 1 >= qz.items.length) finishQuiz();
+    else {
+      qz.index++;
+      render();
+      window.scrollTo(0, 0);
+    }
+  }
+
+  function prevQuizItem() {
+    clearTimers();
+    const qz = state.quiz;
+    if (!qz || qz.index <= 0) return;
+    qz.index--;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // --- Mock Exam Engine ---
+  function startMockExam(title, pool, cfg) {
+    const uniq = [];
+    const seen = new Set();
+    pool.forEach((q) => { if (q && !seen.has(q.id)) { seen.add(q.id); uniq.push(q); } });
+    if (!uniq.length) { toast("Not enough questions for mock"); return; }
+    const count = Math.min(cfg.count || uniq.length, uniq.length);
+    const chosen = shuffle(uniq).slice(0, count);
+    const items = chosen.map((q) => {
+      const opts = shuffle(q.options);
+      return {
+        q,
+        options: opts,
+        correctIdx: opts.indexOf(q.correctOpt),
+        chosenIdx: null,
+        marked: false,
+        visited: false,
+      };
+    });
+    items[0].visited = true;
+    const totalSec = Math.max(60, Math.round((cfg.minutes || 45) * 60));
+    state.mock = {
+      title,
+      neg: cfg.neg != null ? cfg.neg : (1 / 3),
+      totalSec,
+      remainSec: totalSec,
+      items,
+      index: 0,
+      palFilter: "all",
+      startedAt: Date.now(),
+    };
+    stopMockTimer();
+    state.mockTimerId = setInterval(() => {
+      if (!state.mock || state.route !== "mock_exam") return;
+      state.mock.remainSec--;
+      const timerEl = document.getElementById("mockTimer");
+      if (timerEl) {
+        const m = Math.floor(Math.max(0, state.mock.remainSec) / 60);
+        const s = String(Math.max(0, state.mock.remainSec) % 60).padStart(2, "0");
+        timerEl.textContent = "⏱ " + m + ":" + s;
+      }
+      if (state.mock.remainSec <= 0) submitMockExam();
+    }, 1000);
+    goRoute("mock_exam");
+  }
+
+  function submitMockExam() {
+    stopMockTimer();
+    const mk = state.mock;
+    if (!mk) return;
+    let correct = 0;
+    let wrong = 0;
+    let skipped = 0;
+    const bySubj = {};
+    const wrongQs = [];
+
+    mk.items.forEach((it) => {
+      const sName = cleanName(it.q.subjectName);
+      if (!bySubj[sName]) bySubj[sName] = { total: 0, ok: 0, wrong: 0, subjIdx: it.q.subjectIndex };
+      bySubj[sName].total++;
+      if (it.chosenIdx == null) {
+        skipped++;
+      } else if (it.chosenIdx === it.correctIdx) {
+        correct++;
+        bySubj[sName].ok++;
+        recordAnswer(it.q, true);
+      } else {
+        wrong++;
+        bySubj[sName].wrong++;
+        wrongQs.push(it.q);
+        recordAnswer(it.q, false);
+      }
+    });
+
+    const elapsedSec = Math.max(1, mk.totalSec - mk.remainSec);
+    const netScore = Number((correct - wrong * mk.neg).toFixed(2));
+    const attempted = correct + wrong;
+    const acc = attempted ? Math.round((correct * 100) / attempted) : 0;
+    const report = {
+      id: "rep_" + Date.now(),
+      ts: Date.now(),
+      title: mk.title,
+      total: mk.items.length,
+      correct,
+      wrong,
+      skipped,
+      neg: mk.neg,
+      netScore,
+      accuracy: acc,
+      elapsedSec,
+      avgPaceSec: attempted ? Math.round(elapsedSec / attempted) : 0,
+      bySubj,
+      wrongIds: wrongQs.map((q) => q.id),
+      items: mk.items.map((it) => ({
+        qid: it.q.id,
+        options: it.options,
+        correctIdx: it.correctIdx,
+        chosenIdx: it.chosenIdx,
+      })),
+    };
+    store.diag.unshift(report);
+    if (store.diag.length > 30) store.diag = store.diag.slice(0, 30);
+    writeJson(KEYS.diag, store.diag);
+    state.mockReport = report;
+    state.mockReportShowReview = false;
+    state.mock = null;
+    state.route = "mock_report";
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  // --- Screens ---
+  function renderHome() {
+    const st = computeStats();
+    const target = store.prefs.dailyTarget || 50;
+    const pct = Math.min(100, Math.round((st.todayDone * 100) / Math.max(1, target)));
+    const pyqCount = bank.subjects.filter((s) => s.isPyqVault || s.isPyq).reduce((a, b) => a + b.questionCount, 0);
+    const coreCount = bank.subjects.filter((s) => !s.isPyqVault).length;
+    const revTotal = st.mistakes.length + st.due.length + st.saved.length;
+
+    let contTitle = "Start Learning";
+    let contSub = "Open your first subject to begin today's goal";
+    let contAction = "MS.goTab('learn')";
+    if (store.unfinished && Array.isArray(store.unfinished.ids) && store.unfinished.ids.length) {
+      contTitle = store.unfinished.title || "Resume unfinished quiz";
+      contSub = "Unfinished Quiz · Q " + ((store.unfinished.index || 0) + 1) + "/" + store.unfinished.ids.length;
+      contAction = "MS.resumeQuiz()";
+    } else if (store.lastRead && bank.subjects[store.lastRead.si]) {
+      const sj = bank.subjects[store.lastRead.si];
+      const ch = sj.chapters[store.lastRead.ci];
+      if (ch) {
+        contTitle = cleanName(ch.name);
+        contSub = cleanName(sj.name) + (ch.nameEn ? " · " + ch.nameEn : "");
+        contAction = "MS.openReader(" + sj.index + "," + ch.index + ")";
+      }
+    }
+
+    return (
+      '<section class="card clickable" onclick="MS.goRoute(\'analytics\')">' +
+        '<div class="row between">' +
+          '<div class="col">' +
+            '<span class="kicker">Today\'s Goal</span>' +
+            '<span class="big-num">' + st.todayDone + ' / ' + target + ' Qs</span>' +
+          '</div>' +
+          '<span class="badge">' + (st.streak > 0 ? st.streak + 'd streak' : pct + '%') + '</span>' +
+        '</div>' +
+        '<div class="pbar" style="margin:12px 0 10px"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="row between">' +
+          '<span class="muted bold">' + (st.todayDone >= target ? "Goal reached!" : Math.max(0, target - st.todayDone) + " Qs left") + '</span>' +
+          '<span class="small bold" style="color:var(--accent)">Accuracy: ' + st.accuracy + '% · Analytics ›</span>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="card continue clickable" onclick="' + contAction + '">' +
+        '<div class="row nowrap" style="gap:14px">' +
+          '<div class="play-circle">▶</div>' +
+          '<div class="col grow">' +
+            '<span class="kicker accent">Continue</span>' +
+            '<strong style="font-size:1.08rem">' + esc(contTitle) + '</strong>' +
+            '<span class="muted">' + esc(contSub) + '</span>' +
+          '</div>' +
+          '<span style="color:var(--accent);font-size:1.3rem;font-weight:900">›</span>' +
+        '</div>' +
+      '</section>' +
+
+      '<div class="grid-2">' +
+        '<button class="home-tile" onclick="MS.goTab(\'learn\')">' +
+          '<div class="tile-ico">📖</div>' +
+          '<div><div class="tile-title">Learn</div><div class="tile-sub">Chapter-wise</div><div class="tile-meta">' + coreCount + ' Subjects · Read &amp; Practice</div></div>' +
+        '</button>' +
+        '<button class="home-tile" onclick="MS.goTab(\'pyq\')">' +
+          '<div class="tile-ico">📜</div>' +
+          '<div><div class="tile-title">PYQ</div><div class="tile-sub">Previous Year</div><div class="tile-meta">' + (bank.pyqLoaded ? pyqCount + ' Qs Ready' : 'Exam → Year → Subject') + '</div></div>' +
+        '</button>' +
+        '<button class="home-tile" onclick="MS.goTab(\'revision\')">' +
+          '<div class="tile-ico">🔖</div>' +
+          '<div><div class="tile-title">Revision</div><div class="tile-sub">Smart Review</div><div class="tile-meta">' + (revTotal > 0 ? st.mistakes.length + ' wrong · ' + st.due.length + ' due' : 'Mistakes · Saved · Due') + '</div></div>' +
+        '</button>' +
+        '<button class="home-tile" onclick="MS.goTab(\'test\')">' +
+          '<div class="tile-ico">✅</div>' +
+          '<div><div class="tile-title">Test</div><div class="tile-sub">Subject &amp; Mock</div><div class="tile-meta">Timed Mock (-1/3)</div></div>' +
+        '</button>' +
+      '</div>' +
+
+      '<div class="grid-3">' +
+        '<button class="util-chip" onclick="MS.goRoute(\'analytics\')">📊 Analytics</button>' +
+        '<button class="util-chip" onclick="MS.goRoute(\'study_plan\')">📅 Study Plan</button>' +
+        '<button class="util-chip" onclick="MS.goRoute(\'settings\')">☁️ Sync</button>' +
+      '</div>'
+    );
+  }
+
+  function renderLearn() {
+    const coreWorlds = bank.worlds.filter((w) => !w.isPyqVault);
+    let html = '<div class="row between" style="margin-bottom:12px">' +
+      '<div class="col"><strong style="font-size:1.3rem">Learn</strong><span class="muted">Select a subject to read or practice chapter-wise</span></div>' +
+      '<a class="btn sm" href="computer.html">💻 Computer Vault</a>' +
+      '</div>';
+
+    coreWorlds.forEach((w) => {
+      const totalStars = w.levels.length * 3;
+      const gotStars = w.levels.reduce((sum, l) => sum + derivedStars(l), 0);
+      const pct = totalStars ? Math.round((gotStars * 100) / totalStars) : 0;
+      html += '<section class="card tight clickable" onclick="MS.openWorld(\'' + esc(w.id) + '\')">' +
+        '<div class="row between nowrap">' +
+          '<div class="col grow">' +
+            '<strong style="font-size:1.05rem">' + esc(w.title) + '</strong>' +
+            '<span class="muted">' + w.levels.length + ' levels · ' + w.totalQuestions + ' Qs</span>' +
+          '</div>' +
+          '<span class="stars">★ ' + gotStars + '/' + totalStars + '</span>' +
+        '</div>' +
+        '<div class="pbar sm" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>' +
+      '</section>';
+    });
+    return html;
+  }
+
+  function renderMap() {
+    const w = bank.worlds.find((x) => x.id === state.selectedWorldId);
+    if (!w) { goTab("learn"); return ""; }
+    const filters = [["all", "All"], ["fresh", "Fresh"], ["wrong", "Wrong"], ["known", "Known"]];
+    let html = '<div class="card tight">' +
+      '<div class="row between"><div><strong style="font-size:1.2rem">' + esc(w.title) + '</strong><div class="muted">' + w.levels.length + ' levels · ' + w.totalQuestions + ' Qs</div></div>' +
+      '<button class="btn primary sm" onclick="MS.practiceWorld(\'' + esc(w.id) + '\')">Practice Mix</button></div>' +
+      '</div>' +
+      '<div class="chips">' +
+      filters.map(([k, lbl]) => '<button class="chip ' + (state.mapStatus === k ? "active" : "") + '" onclick="MS.setMapStatus(\'' + k + '\')">' + lbl + '</button>').join("") +
+      '</div>' +
+      renderQuizCountBar();
+
+    let lastDiv = null;
+    w.levels.forEach((lvl) => {
+      if (lvl.divider && lvl.divider !== lastDiv) {
+        lastDiv = lvl.divider;
+        html += '<div class="divider-lbl">' + esc(lvl.divider) + '</div>';
+      }
+      const matched = state.mapStatus === "all"
+        ? lvl.questions
+        : lvl.questions.filter((q) => qStatus(q.id) === state.mapStatus);
+      if (!matched.length) return;
+      const st = derivedStars(lvl);
+      const starStr = "★".repeat(st) + "☆".repeat(3 - st);
+      html += '<section class="card tight">' +
+        '<div class="row between nowrap">' +
+          '<div class="col grow">' +
+            '<span class="small bold" style="color:var(--accent)">Level ' + lvl.levelNumber + '</span>' +
+            '<strong>' + esc(lvl.chapterTitle) + '</strong>' +
+            '<span class="muted">' + matched.length + ' Qs</span>' +
+          '</div>' +
+          '<span class="stars">' + starStr + '</span>' +
+        '</div>' +
+        '<div class="row" style="margin-top:10px">' +
+          '<button class="btn sm grow" onclick="MS.openReader(' + w.subjectIndex + ',' + lvl.chapterIndex + ')">📖 Read</button>' +
+          '<button class="btn primary sm grow" onclick="MS.startLevel(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">▶ Quiz</button>' +
+        '</div>' +
+      '</section>';
+    });
+    return html;
+  }
+
+  function renderQuizCountBar() {
+    const cur = store.prefs.quizCount || 0;
+    const opts = [[10, "10 Q"], [25, "25 Q"], [50, "50 Q"], [0, "All"]];
+    return '<div class="row" style="margin-bottom:10px"><span class="small bold muted">Quiz length:</span>' +
+      opts.map(([v, lbl]) => '<button class="chip ' + (cur === v ? "active" : "") + '" onclick="MS.setQuizCount(' + v + ')">' + lbl + '</button>').join("") +
+      '</div>';
+  }
+
+  function renderReader() {
+    const sj = bank.subjects[state.readerSubjectIdx];
+    const ch = sj && sj.chapters[state.readerChapterIdx];
+    if (!sj || !ch) { goTab("learn"); return ""; }
+    const qs = (bank.byChapter[sj.index] && bank.byChapter[sj.index][ch.index]) || [];
+    const readKey = sj.index + ":" + ch.index;
+    const isRead = !!store.read[readKey];
+
+    let html = '<div class="card">' +
+      '<strong style="font-size:1.18rem">' + esc(cleanName(ch.name)) + '</strong>' +
+      '<div class="muted">' + esc(cleanName(sj.name)) + ' · ' + qs.length + ' Questions</div>' +
+      '<div class="row" style="margin-top:12px">' +
+        '<button class="btn primary sm grow" onclick="MS.practiceChapter(' + sj.index + ',' + ch.index + ')">▶ Start Quiz</button>' +
+        '<button class="btn sm ' + (isRead ? "ok" : "") + '" onclick="MS.toggleRead(\'' + readKey + '\')">' + (isRead ? "✓ Read" : "Mark Read") + '</button>' +
+      '</div></div>';
+
+    qs.slice(0, 80).forEach((q, i) => {
+      const shown = !!state.readerShown[q.id];
+      const bm = !!store.bm[q.id];
+      html += '<section class="card tight">' +
+        '<div class="row between"><span class="small bold muted">Q' + (i + 1) + (q.lvl ? " · " + esc(q.lvl.toUpperCase()) : "") + '</span>' +
+        '<button class="chip" onclick="MS.toggleBm(\'' + q.id + '\')">' + (bm ? "★ Saved" : "☆ Save") + '</button></div>' +
+        '<div class="q-prompt" style="margin:6px 0">' + renderPromptHtml(q) + '</div>' +
+        '<div class="exp-box ok blur-ans ' + (shown ? "shown" : "") + '" onclick="MS.revealReader(\'' + q.id + '\')">' +
+          '<strong>✓ ' + esc(q.correctOpt) + '</strong>' +
+          (q.explanation ? '<div style="margin-top:6px">' + renderExpHtml(q) + '</div>' : '') +
+        '</div>' +
+      '</section>';
+    });
+    if (qs.length > 80) {
+      html += '<div class="muted" style="text-align:center;padding:12px">Showing first 80 of ' + qs.length + ' Qs. Tap Start Quiz to practice all.</div>';
+    }
+    return html;
+  }
+
+  function renderPyq() {
+    if (bank.pyqLoading) {
+      return '<div class="card" style="text-align:center;padding:40px 20px"><strong>Loading RRB PYQ Bank…</strong><div class="muted" style="margin-top:8px">Fetching 8,000+ previous year questions</div></div>';
+    }
+    if (bank.pyqError) {
+      return '<div class="card" style="text-align:center;padding:32px 20px"><strong>Could not load PYQ bank</strong><div class="muted" style="margin:8px 0 14px">' + esc(bank.pyqError) + '</div><button class="btn primary" onclick="MS.retryPyq()">Retry ↺</button></div>';
+    }
+
+    const pyqSubjs = bank.subjects.filter((s) => s.isPyqVault || s.isPyq);
+    if (state.pyqSubjectIdx !== null) {
+      const sj = bank.subjects[state.pyqSubjectIdx];
+      if (!sj) { state.pyqSubjectIdx = null; return renderPyq(); }
+      const sQs = bank.bySubject[sj.index] || [];
+      let html = '<div class="card tight"><div class="row between"><div><strong>' + esc(cleanName(sj.name)) + '</strong><div class="muted">' + sQs.length + ' PYQ Questions</div></div>' +
+        '<button class="btn primary sm" onclick="MS.practiceSubject(' + sj.index + ')">▶ Quiz</button></div></div>';
+      sj.chapters.forEach((ch) => {
+        const qs = (bank.byChapter[sj.index] && bank.byChapter[sj.index][ch.index]) || [];
+        if (!qs.length) return;
+        html += '<section class="card tight"><div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(ch.name)) + '</strong><span class="muted">' + qs.length + ' Qs</span></div>' +
+          '<button class="btn sm" onclick="MS.openReader(' + sj.index + ',' + ch.index + ')">Read</button>' +
+          '<button class="btn primary sm" onclick="MS.practiceChapter(' + sj.index + ',' + ch.index + ')">Quiz</button></div></section>';
+      });
+      return html;
+    }
+
+    const exams = ["ALL", "NTPC CBT-1 GL", "NTPC CBT-1 UG", "Group-D GK", "Group-D Science"];
+    const yearsSet = new Set();
+    pyqSubjs.forEach((s) => (bank.bySubject[s.index] || []).forEach((q) => { if (q.year) yearsSet.add(q.year); }));
+    const years = ["ALL"].concat(Array.from(yearsSet).sort().reverse());
+
+    let html = '<div class="col" style="margin-bottom:10px"><strong style="font-size:1.3rem">PYQ Vault</strong><span class="muted">Exam → Year → Subject → Chapter</span></div>' +
+      '<div class="chips">' + exams.map((e) => '<button class="chip ' + (state.pyqExam === e ? "active" : "") + '" onclick="MS.setPyqExam(\'' + esc(e) + '\')">' + (e === "ALL" ? "All Exams" : esc(e)) + '</button>').join("") + '</div>' +
+      '<div class="chips">' + years.map((y) => '<button class="chip ' + (state.pyqYear === y ? "active" : "") + '" onclick="MS.setPyqYear(\'' + esc(y) + '\')">' + (y === "ALL" ? "All Years" : esc(y)) + '</button>').join("") + '</div>';
+
+    pyqSubjs.forEach((s) => {
+      const qs = (bank.bySubject[s.index] || []).filter((q) => {
+        if (state.pyqExam !== "ALL" && !(q.topicTag + " " + q.detail + " " + s.exams.join(" ")).includes(state.pyqExam)) return false;
+        if (state.pyqYear !== "ALL" && q.year !== state.pyqYear) return false;
+        return true;
+      });
+      if (!qs.length) return;
+      const solved = qs.filter((q) => store.att[q.id]).length;
+      const pct = Math.round((solved * 100) / qs.length);
+      html += '<section class="card tight clickable" onclick="MS.openPyqSubj(' + s.index + ')">' +
+        '<div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(s.name)) + '</strong>' +
+        '<span class="muted">' + qs.length + ' Qs · ' + solved + ' solved</span></div>' +
+        '<span class="badge">' + pct + '%</span></div>' +
+        '<div class="pbar sm" style="margin-top:8px"><i class="ok" style="width:' + pct + '%"></i></div>' +
+      '</section>';
+    });
+    return html;
+  }
+
+  function renderRevision() {
+    const st = computeStats();
+    let list = state.revTab === "mistakes" ? st.mistakes : state.revTab === "saved" ? st.saved : st.due;
+    if (state.revTab === "mistakes" && state.revReason !== "all") {
+      list = list.filter((q) => store.wrongReasons[q.id] === state.revReason);
+    }
+
+    let html = '<div class="seg">' +
+      '<button class="' + (state.revTab === "mistakes" ? "active" : "") + '" onclick="MS.setRevTab(\'mistakes\')">Mistakes (' + st.mistakes.length + ')</button>' +
+      '<button class="' + (state.revTab === "saved" ? "active" : "") + '" onclick="MS.setRevTab(\'saved\')">Saved (' + st.saved.length + ')</button>' +
+      '<button class="' + (state.revTab === "due" ? "active" : "") + '" onclick="MS.setRevTab(\'due\')">Due (' + st.due.length + ')</button>' +
+      '</div>';
+
+    if (state.revTab === "mistakes") {
+      html += '<div class="chips">' +
+        '<button class="chip ' + (state.revReason === "all" ? "active" : "") + '" onclick="MS.setRevReason(\'all\')">All</button>' +
+        WRONG_REASONS.map((r) => '<button class="chip ' + (state.revReason === r.key ? "active" : "") + '" onclick="MS.setRevReason(\'' + r.key + '\')">' + r.label + '</button>').join("") +
+        '</div>';
+    }
+
+    html += '<div class="row" style="margin-bottom:12px">' +
+      '<button class="btn primary grow" ' + (list.length ? "" : "disabled") + ' onclick="MS.practiceRevision()">▶ Practice (' + list.length + ')</button>' +
+      '<button class="btn" ' + (list.length ? "" : "disabled") + ' onclick="MS.openFlashcards()">🃏 Flashcards</button>' +
+      '</div>';
+
+    if (!list.length) {
+      return html + '<div class="card" style="text-align:center;padding:32px"><strong>Nothing here yet</strong><div class="muted" style="margin-top:6px">Practice questions or save bookmarks to fill your revision queue.</div></div>';
+    }
+
+    list.slice(0, state.revLimit).forEach((q) => {
+      const rKey = store.wrongReasons[q.id];
+      const rObj = WRONG_REASONS.find((r) => r.key === rKey);
+      html += '<section class="card tight">' +
+        '<div class="row between"><span class="small muted bold">' + esc(cleanName(q.subjectName)) + (rObj ? " · " + rObj.label : "") + '</span>' +
+        '<button class="chip" onclick="MS.toggleBm(\'' + q.id + '\')">' + (store.bm[q.id] ? "★" : "☆") + '</button></div>' +
+        '<div class="q-prompt" style="font-size:1rem;margin:6px 0">' + renderPromptHtml(q) + '</div>' +
+        '<div class="muted bold" style="color:var(--ok-line)">✓ ' + esc(q.correctOpt) + '</div>' +
+      '</section>';
+    });
+    if (list.length > state.revLimit) {
+      html += '<button class="btn full" onclick="MS.moreRev()">Show more (' + (list.length - state.revLimit) + ' left)</button>';
+    }
+    return html;
+  }
+
+  function renderFlashcards() {
+    const fc = state.flash;
+    if (!fc || !fc.items.length) { goTab("revision"); return ""; }
+    const q = fc.items[fc.index];
+    return '<div class="row between" style="margin-bottom:10px"><span class="muted bold">Card ' + (fc.index + 1) + ' / ' + fc.items.length + '</span>' +
+      '<button class="chip" onclick="MS.toggleBm(\'' + q.id + '\')">' + (store.bm[q.id] ? "★ Saved" : "☆ Save") + '</button></div>' +
+      '<section class="card flashcard" onclick="MS.flipFlash()">' +
+        (fc.flipped
+          ? '<div class="kicker accent">Answer</div><strong style="font-size:1.25rem;margin:10px 0">' + esc(q.correctOpt) + '</strong><div class="exp-box ok" style="text-align:left;width:100%">' + renderExpHtml(q) + '</div>'
+          : '<div class="kicker">Tap to reveal answer</div><div class="q-prompt" style="margin-top:12px">' + renderPromptHtml(q) + '</div>') +
+      '</section>' +
+      '<div class="row"><button class="btn grow" ' + (fc.index === 0 ? "disabled" : "") + ' onclick="MS.stepFlash(-1)">‹ Prev</button>' +
+      '<button class="btn primary grow" onclick="MS.stepFlash(1)">' + (fc.index + 1 >= fc.items.length ? "Done ✓" : "Next ›") + '</button></div>';
+  }
+
+  function renderTest() {
+    let html = '<div class="seg">' +
+      '<button class="' + (state.testTab === "subject" ? "active" : "") + '" onclick="MS.setTestTab(\'subject\')">Subject</button>' +
+      '<button class="' + (state.testTab === "mock" ? "active" : "") + '" onclick="MS.setTestTab(\'mock\')">Mock Test</button>' +
+      '<button class="' + (state.testTab === "reports" ? "active" : "") + '" onclick="MS.setTestTab(\'reports\')">Reports (' + store.diag.length + ')</button>' +
+      '</div>';
+
+    if (state.testTab === "subject") {
+      const core = bank.subjects.filter((s) => !s.isPyqVault && s.questionCount >= 10);
+      html += '<div class="card tight">' +
+        '<div class="row"><span class="small bold muted">Questions:</span>' +
+        [15, 25, 50].map((n) => '<button class="chip ' + (state.jaanchCount === n ? "active" : "") + '" onclick="MS.setJaanchCount(' + n + ')">' + n + '</button>').join("") +
+        '<button class="chip ' + (state.jaanchNeg ? "active" : "") + '" onclick="MS.toggleJaanchNeg()">-1/3 Neg ' + (state.jaanchNeg ? "ON" : "OFF") + '</button></div>' +
+        '<div class="chips" style="margin-top:6px">' +
+        [["all", "All"], ["fresh", "Fresh"], ["wrong", "Weak"]].map(([k, l]) => '<button class="chip ' + (state.jaanchStatus === k ? "active" : "") + '" onclick="MS.setJaanchStatus(\'' + k + '\')">' + l + '</button>').join("") +
+        '</div></div>';
+
+      core.forEach((s) => {
+        const pool = (bank.bySubject[s.index] || []).filter((q) => state.jaanchStatus === "all" || qStatus(q.id) === state.jaanchStatus);
+        if (!pool.length) return;
+        html += '<section class="card tight"><div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(s.name)) + '</strong><span class="muted">' + pool.length + ' available</span></div>' +
+          '<button class="btn primary sm" onclick="MS.startSubjectMock(' + s.index + ')">Start Test</button></div></section>';
+      });
+      return html;
+    }
+
+    if (state.testTab === "mock") {
+      const mc = state.mockConfig;
+      const core = bank.subjects.filter((s) => !s.isPyqVault && s.questionCount >= 10);
+      return html + '<div class="card">' +
+        '<strong style="font-size:1.15rem">Timed Full Mock Exam</strong>' +
+        '<div class="muted" style="margin:4px 0 14px">Negative marking, countdown timer, palette filter strip, and pace analytics.</div>' +
+        '<div class="kicker">Question Count</div><div class="row" style="margin:6px 0 12px">' +
+        [25, 50, 100].map((n) => '<button class="chip ' + (mc.count === n ? "active" : "") + '" onclick="MS.setMockCfg(\'count\',' + n + ')">' + n + ' Qs</button>').join("") +
+        '</div>' +
+        '<div class="kicker">Negative Marking</div><div class="row" style="margin:6px 0 12px">' +
+        [[1 / 3, "-1/3 (RRB)"], [0.25, "-1/4 (SSC)"], [0, "No Neg"]].map(([v, l]) => '<button class="chip ' + (Math.abs(mc.neg - v) < 0.01 ? "active" : "") + '" onclick="MS.setMockCfg(\'neg\',' + v + ')">' + l + '</button>').join("") +
+        '</div>' +
+        '<div class="kicker">Timer (minutes)</div><div class="row" style="margin:6px 0 12px">' +
+        [20, 45, 60, 90].map((m) => '<button class="chip ' + (mc.minutes === m ? "active" : "") + '" onclick="MS.setMockCfg(\'minutes\',' + m + ')">' + m + ' min</button>').join("") +
+        '</div>' +
+        '<div class="kicker">Subjects (empty = All mixed)</div><div class="chips wrap" style="margin:6px 0 16px">' +
+        core.map((s) => '<button class="chip ' + (mc.subjects.includes(s.index) ? "active" : "") + '" onclick="MS.toggleMockSubj(' + s.index + ')">' + esc(cleanName(s.name)) + '</button>').join("") +
+        '</div>' +
+        '<button class="btn primary full" onclick="MS.launchFullMock()">Start Timed Mock ▶</button>' +
+      '</div>';
+    }
+
+    if (!store.diag.length) {
+      return html + '<div class="card" style="text-align:center;padding:32px"><strong>No mock reports yet</strong><div class="muted" style="margin-top:6px">Take a Subject or Timed Mock test to see your pace &amp; net score.</div></div>';
+    }
+    store.diag.forEach((r, idx) => {
+      const dt = new Date(r.ts).toLocaleDateString();
+      html += '<section class="card tight clickable" onclick="MS.openReport(' + idx + ')">' +
+        '<div class="row between"><div class="col"><strong>' + esc(r.title) + '</strong><span class="muted">' + dt + ' · ' + r.correct + '✓ ' + r.wrong + '✕ ' + r.skipped + ' skip</span></div>' +
+        '<span class="badge">' + r.netScore + ' / ' + r.total + '</span></div>' +
+      '</section>';
+    });
+    return html;
+  }
+
+  function renderQuiz() {
+    const qz = state.quiz;
+    if (!qz) { goTab("home"); return ""; }
+    const item = qz.items[qz.index];
+    if (!item) { finishQuiz(); return ""; }
+    const pct = Math.round(((qz.index + (item.answered ? 1 : 0)) * 100) / Math.max(1, qz.items.length));
+    const elapsed = Math.max(1, Math.round((Date.now() - qz.startedAt) / 1000));
+    const avgPerQ = elapsed / Math.max(1, qz.index + (item.answered ? 1 : 0));
+    const eta = formatEta(avgPerQ * Math.max(0, qz.items.length - qz.index - (item.answered ? 1 : 0)));
+    const isWrong = item.answered && item.chosenIdx !== item.correctIdx;
+    const tObj = THEMES.find((t) => t.key === store.theme);
+    const bm = !!store.bm[item.q.id];
+    const lang = store.prefs.lang || "bi";
+
+    let html = '<div class="row between" style="margin-bottom:8px">' +
+      '<span class="small bold muted">Q ' + (qz.index + 1) + ' / ' + qz.items.length + ' · ETA ' + eta + '</span>' +
+      '<div class="row" style="gap:6px">' +
+        '<button class="chip" onclick="MS.cycleLang()">' + lang.toUpperCase() + '</button>' +
+        '<button class="chip ' + (store.prefs.autoAdvance ? "active" : "") + '" onclick="MS.toggleAutoAdv()">Auto</button>' +
+        '<button class="chip" onclick="MS.cycleTheme()">' + (tObj ? tObj.icon : "🎨") + '</button>' +
+        '<button class="chip" onclick="MS.toggleBm(\'' + item.q.id + '\')">' + (bm ? "★" : "☆") + '</button>' +
+      '</div></div>' +
+      '<div class="pbar sm" style="margin-bottom:14px"><i style="width:' + pct + '%"></i></div>' +
+      '<section class="card">' +
+        '<div class="row between"><span class="badge">' + esc(cleanName(item.q.subjectName)) + '</span>' +
+        (item.q.lvl ? '<span class="small muted bold">' + esc(item.q.lvl.toUpperCase()) + '</span>' : '') + '</div>' +
+        '<div class="q-prompt">' + renderPromptHtml(item.q) + '</div>' +
+        item.options.map((opt, oi) => {
+          let cls = "opt";
+          if (item.answered) {
+            if (oi === item.correctIdx) cls += " correct";
+            else if (oi === item.chosenIdx) cls += " wrong";
+          }
+          return '<button class="' + cls + '" ' + (item.answered ? "disabled" : "") + ' onclick="MS.answerQuiz(' + oi + ')">' +
+            '<span class="letter">' + String.fromCharCode(65 + oi) + '</span><span>' + esc(opt) + '</span></button>';
+        }).join("") +
+        (isWrong ? '<div style="margin-top:10px"><div class="small bold muted" style="margin-bottom:6px">Why did you miss it?</div><div class="chips wrap">' +
+          WRONG_REASONS.map((r) => '<button class="chip bad ' + (store.wrongReasons[item.q.id] === r.key ? "active" : "") + '" onclick="MS.tagWrong(\'' + item.q.id + '\',\'' + r.key + '\')">' + r.label + '</button>').join("") +
+          '</div></div>' : '') +
+        (item.answered ? '<div class="exp-box ' + (isWrong ? "bad" : "ok") + '">' + renderExpHtml(item.q) + '</div>' : '') +
+      '</section>' +
+      '<div class="action-bar">' +
+        '<button class="btn grow" ' + (qz.index === 0 ? "disabled" : "") + ' onclick="MS.prevQuiz()">‹ Prev</button>' +
+        '<button class="btn primary grow" onclick="MS.nextQuiz()">' +
+          (qz.index + 1 >= qz.items.length ? (item.answered ? "Finish ✓" : "Skip & Finish") : (item.answered ? "Next ›" : "Skip ›")) +
+        '</button>' +
+      '</div>';
+    return html;
+  }
+
+  function renderQuizEnd() {
+    const res = state.quizResult;
+    if (!res) { goTab("home"); return ""; }
+    const starStr = "★".repeat(res.stars) + "☆".repeat(3 - res.stars);
+    let html = '<section class="card" style="text-align:center">' +
+      '<div class="stars" style="font-size:2rem">' + starStr + '</div>' +
+      '<div class="big-num" style="margin:6px 0">' + res.correct + ' / ' + res.total + ' (' + res.pct + '%)</div>' +
+      '<div class="muted">' + res.wrongCount + ' wrong · ' + res.skipped + ' skipped · ' + formatEta(res.elapsedSec) + '</div>' +
+      '<div class="row" style="margin-top:16px">' +
+        (res.wrongCount > 0 ? '<button class="btn danger grow" onclick="MS.practiceQuizMistakes()">Practice Mistakes (' + res.wrongCount + ')</button>' : '') +
+        '<button class="btn primary grow" onclick="MS.replayQuiz()">Play Again ↺</button>' +
+      '</div>' +
+      '<button class="btn full" style="margin-top:10px" onclick="MS.toggleQuizReview()">' +
+        (state.quizShowReview ? "Hide Answer Review ▲" : "Review Answers (" + res.items.length + ") ▼") +
+      '</button></section>';
+
+    if (state.quizShowReview) {
+      res.items.forEach((it, idx) => {
+        const ok = it.answered && it.chosenIdx === it.correctIdx;
+        const rKey = store.wrongReasons[it.q.id];
+        const rObj = WRONG_REASONS.find((r) => r.key === rKey);
+        html += '<section class="card tight">' +
+          '<div class="row between"><span class="badge ' + (ok ? "ok" : "bad") + '">Q' + (idx + 1) + (ok ? " ✓" : it.answered ? " ✕" : " Skip") + '</span>' +
+          (rObj ? '<span class="small bold muted">' + rObj.label + '</span>' : '') + '</div>' +
+          '<div class="q-prompt" style="font-size:0.98rem;margin:6px 0">' + esc(it.q.prompt) + '</div>' +
+          '<div class="small bold" style="color:var(--ok-line)">Correct: ' + esc(it.q.correctOpt) + '</div>' +
+          (it.answered && !ok ? '<div class="small bold" style="color:var(--bad-line)">Your answer: ' + esc(it.options[it.chosenIdx]) + '</div>' : '') +
+        '</section>';
+      });
+    }
+    return html;
+  }
+
+  function renderMockExam() {
+    const mk = state.mock;
+    if (!mk) { goTab("test"); return ""; }
+    const item = mk.items[mk.index];
+    const m = Math.floor(Math.max(0, mk.remainSec) / 60);
+    const s = String(Math.max(0, mk.remainSec) % 60).padStart(2, "0");
+    const pf = mk.palFilter || "all";
+
+    const filteredPal = mk.items.map((it, idx) => ({ it, idx })).filter(({ it }) => {
+      if (pf === "ans") return it.chosenIdx != null;
+      if (pf === "unans") return it.chosenIdx == null;
+      if (pf === "mark") return it.marked;
+      if (pf === "unseen") return !it.visited;
+      return true;
+    });
+
+    return '<div class="row between" style="margin-bottom:10px">' +
+      '<span class="badge" id="mockTimer">⏱ ' + m + ':' + s + '</span>' +
+      '<span class="small bold muted">Q ' + (mk.index + 1) + ' / ' + mk.items.length + '</span>' +
+      '<button class="btn danger sm" onclick="MS.confirmSubmitMock()">Submit</button>' +
+      '</div>' +
+      '<section class="card">' +
+        '<div class="row between"><span class="small muted bold">' + esc(cleanName(item.q.subjectName)) + '</span>' +
+        '<button class="chip ' + (item.marked ? "active" : "") + '" onclick="MS.toggleMockMark()">' + (item.marked ? "🚩 Marked" : "Mark Review") + '</button></div>' +
+        '<div class="q-prompt">' + renderPromptHtml(item.q) + '</div>' +
+        item.options.map((opt, oi) => '<button class="opt ' + (item.chosenIdx === oi ? "selected" : "") + '" onclick="MS.pickMockOpt(' + oi + ')">' +
+          '<span class="letter">' + String.fromCharCode(65 + oi) + '</span><span>' + esc(opt) + '</span></button>').join("") +
+        '<div class="row"><button class="btn sm" onclick="MS.clearMockOpt()">Clear</button></div>' +
+      '</section>' +
+      '<div class="action-bar">' +
+        '<button class="btn grow" ' + (mk.index === 0 ? "disabled" : "") + ' onclick="MS.jumpMock(' + (mk.index - 1) + ')">‹ Prev</button>' +
+        '<button class="btn primary grow" onclick="MS.jumpMock(' + Math.min(mk.items.length - 1, mk.index + 1) + ')">Next ›</button>' +
+      '</div>' +
+      '<section class="card tight" style="margin-top:12px">' +
+        '<div class="chips">' +
+          [["all", "All"], ["ans", "Answered"], ["unans", "Unanswered"], ["mark", "Marked"], ["unseen", "Not Visited"]]
+            .map(([k, l]) => '<button class="chip ' + (pf === k ? "active" : "") + '" onclick="MS.setPalFilter(\'' + k + '\')">' + l + '</button>').join("") +
+        '</div>' +
+        '<div class="pal-grid">' +
+          filteredPal.map(({ it, idx }) => {
+            let cls = "pal-btn";
+            if (idx === mk.index) cls += " cur";
+            if (it.marked) cls += " mark";
+            else if (it.chosenIdx != null) cls += " ans";
+            else if (it.visited) cls += " miss";
+            return '<button class="' + cls + '" onclick="MS.jumpMock(' + idx + ')">' + (idx + 1) + '</button>';
+          }).join("") +
+        '</div>' +
+      '</section>';
+  }
+
+  function renderMockReport() {
+    const r = state.mockReport;
+    if (!r) { goTab("test"); return ""; }
+    const wrongCount = (r.wrongIds || []).length;
+    let html = '<section class="card">' +
+      '<div class="kicker">Mock Report</div>' +
+      '<div class="big-num">' + r.netScore + ' / ' + r.total + '</div>' +
+      '<div class="grid-3" style="margin-top:14px">' +
+        '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Accuracy</div><strong>' + r.accuracy + '%</strong></div>' +
+        '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Avg Pace</div><strong>' + r.avgPaceSec + 's/Q</strong></div>' +
+        '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Time</div><strong>' + formatEta(r.elapsedSec) + '</strong></div>' +
+      '</div>' +
+      '<div class="row" style="margin-top:14px">' +
+        '<span class="badge ok">✓ ' + r.correct + '</span><span class="badge bad">✕ ' + r.wrong + '</span><span class="badge">Skip ' + r.skipped + '</span>' +
+      '</div>' +
+      '<div class="row" style="margin-top:14px">' +
+        (wrongCount > 0 ? '<button class="btn danger grow" onclick="MS.practiceReportMistakes()">Practice Mistakes (' + wrongCount + ')</button>' : '') +
+        '<button class="btn primary grow" onclick="MS.goTab(\'test\')">New Mock</button>' +
+      '</div></section>' +
+      '<section class="card"><strong style="display:block;margin-bottom:10px">Subject Breakdown</strong>' +
+      Object.keys(r.bySubj).map((sName) => {
+        const b = r.bySubj[sName];
+        const pct = b.total ? Math.round((b.ok * 100) / b.total) : 0;
+        return '<div style="margin-bottom:10px"><div class="row between"><span class="bold small">' + esc(sName) + '</span><span class="small muted">' + b.ok + '/' + b.total + ' (' + pct + '%)</span></div>' +
+          '<div class="pbar sm" style="margin-top:4px"><i style="width:' + pct + '%"></i></div></div>';
+      }).join("") +
+      '<button class="btn full" style="margin-top:8px" onclick="MS.toggleReportReview()">' +
+        (state.mockReportShowReview ? "Hide Answer Review ▲" : "Review Answers ▼") +
+      '</button></section>';
+
+    if (state.mockReportShowReview && Array.isArray(r.items)) {
+      r.items.forEach((it, idx) => {
+        const q = bank.byId[it.qid];
+        if (!q) return;
+        const ok = it.chosenIdx === it.correctIdx;
+        html += '<section class="card tight">' +
+          '<span class="badge ' + (ok ? "ok" : it.chosenIdx == null ? "" : "bad") + '">Q' + (idx + 1) + (ok ? " ✓" : it.chosenIdx == null ? " Skip" : " ✕") + '</span>' +
+          '<div class="q-prompt" style="font-size:0.96rem;margin:6px 0">' + esc(q.prompt) + '</div>' +
+          '<div class="small bold" style="color:var(--ok-line)">Correct: ' + esc(q.correctOpt) + '</div>' +
+        '</section>';
+      });
+    }
+    return html;
+  }
+
+  function renderAnalytics() {
+    const st = computeStats();
+    const days = [];
+    let maxVal = 1;
+    for (let i = 6; i >= 0; i--) {
+      const k = todayKey(-i);
+      const v = store.daily[k] || 0;
+      if (v > maxVal) maxVal = v;
+      days.push({ lbl: k.slice(5), val: v });
+    }
+    const core = bank.subjects.filter((s) => !s.isPyqVault);
+    const weakChaps = [];
+    core.forEach((s) => {
+      s.chapters.forEach((ch) => {
+        const qs = (bank.byChapter[s.index] && bank.byChapter[s.index][ch.index]) || [];
+        const wc = qs.filter((q) => qStatus(q.id) === "wrong").length;
+        if (wc > 0) weakChaps.push({ si: s.index, ci: ch.index, sName: cleanName(s.name), cName: cleanName(ch.name), wc });
+      });
+    });
+    weakChaps.sort((a, b) => b.wc - a.wc);
+
+    return '<div class="grid-3">' +
+      '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Solved</div><div class="big-num" style="font-size:1.35rem">' + Object.keys(store.att).length + '</div></div>' +
+      '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Accuracy</div><div class="big-num" style="font-size:1.35rem">' + st.accuracy + '%</div></div>' +
+      '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Mistakes</div><div class="big-num" style="font-size:1.35rem">' + st.mistakes.length + '</div></div>' +
+      '</div>' +
+      '<section class="card"><strong>Last 7 Days Activity</strong><div class="bar-chart">' +
+        days.map((d) => '<div class="bar-col"><span class="bar-val">' + d.val + '</span><div class="bar-fill" style="height:' + Math.max(4, Math.round((d.val * 70) / maxVal)) + 'px"></div><span class="bar-lbl">' + d.lbl + '</span></div>').join("") +
+      '</div></section>' +
+      (weakChaps.length ? '<section class="card"><strong style="display:block;margin-bottom:8px">Weak Chapters (Focus First)</strong>' +
+        weakChaps.slice(0, 8).map((w) => '<div class="row between nowrap" style="padding:8px 0;border-bottom:1px solid var(--border)">' +
+          '<div class="col grow"><strong class="small">' + esc(w.cName) + '</strong><span class="small muted">' + esc(w.sName) + ' · ' + w.wc + ' wrong</span></div>' +
+          '<button class="btn primary sm" onclick="MS.practiceChapter(' + w.si + ',' + w.ci + ')">Fix</button></div>').join("") +
+        '</section>' : '') +
+      '<section class="card"><strong style="display:block;margin-bottom:10px">Subject Progress</strong>' +
+        core.map((s) => {
+          const qs = bank.bySubject[s.index] || [];
+          const done = qs.filter((q) => store.att[q.id]).length;
+          const pct = qs.length ? Math.round((done * 100) / qs.length) : 0;
+          return '<div style="margin-bottom:10px"><div class="row between"><span class="small bold">' + esc(cleanName(s.name)) + '</span><span class="small muted">' + done + '/' + qs.length + '</span></div>' +
+            '<div class="pbar sm" style="margin-top:4px"><i class="ok" style="width:' + pct + '%"></i></div></div>';
+        }).join("") +
+      '</section>';
+  }
+
+  function renderStudyPlan() {
+    const val = store.exam || "";
+    let daysLeft = null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      const target = new Date(val + "T00:00:00");
+      if (!isNaN(target.getTime())) {
+        daysLeft = Math.ceil((target.getTime() - new Date(todayKey(0) + "T00:00:00").getTime()) / 86400000);
+      }
+    }
+    const coreRemaining = bank.subjects.filter((s) => !s.isPyqVault).reduce((acc, s) => {
+      return acc + (bank.bySubject[s.index] || []).filter((q) => !store.att[q.id]).length;
+    }, 0);
+    const recDaily = daysLeft && daysLeft > 0 ? Math.max(20, Math.ceil(coreRemaining / daysLeft)) : (store.prefs.dailyTarget || 50);
+
+    return '<section class="card">' +
+      '<strong style="font-size:1.18rem">Exam Countdown &amp; Study Plan</strong>' +
+      '<div class="muted" style="margin:6px 0 12px">Set your target exam date (YYYY-MM-DD). Saved locally.</div>' +
+      '<div class="row"><input id="examDateInput" class="input grow" placeholder="2027-03-15" value="' + esc(val) + '">' +
+      '<button class="btn primary" onclick="MS.saveExamDate()">Save</button></div>' +
+      (daysLeft !== null ? '<div class="grid-3" style="margin-top:14px">' +
+        '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Days Left</div><div class="big-num" style="font-size:1.35rem">' + Math.max(0, daysLeft) + '</div></div>' +
+        '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Pending Qs</div><div class="big-num" style="font-size:1.35rem">' + coreRemaining + '</div></div>' +
+        '<div class="card tight" style="margin:0;text-align:center"><div class="small muted">Daily Pace</div><div class="big-num" style="font-size:1.35rem">' + recDaily + '</div></div>' +
+      '</div>' +
+      '<button class="btn ok full" style="margin-top:12px" onclick="MS.applyRecommendedDaily(' + recDaily + ')">Set Daily Goal to ' + recDaily + ' Qs</button>' : '') +
+      '</section>' +
+      '<section class="card"><strong style="display:block;margin-bottom:8px">Recommended Daily Split</strong>' +
+      '<div class="card tight"><strong class="small">1. Concept &amp; Chapter Learning (45%)</strong><div class="muted">Read &amp; solve new chapters in Learn tab.</div></div>' +
+      '<div class="card tight"><strong class="small">2. PYQ Drill (30%)</strong><div class="muted">Practice shift-wise questions in PYQ Vault.</div></div>' +
+      '<div class="card tight" style="margin:0"><strong class="small">3. Mistakes &amp; Due Review (25%)</strong><div class="muted">Clear wrong &amp; due items in Revision tab.</div></div>' +
+      '</section>';
+  }
+
+  function renderSearch() {
+    const qStr = state.searchQuery.trim().toLowerCase();
+    let results = [];
+    if (qStr.length >= 2) {
+      const ids = Object.keys(bank.byId);
+      for (let i = 0; i < ids.length && results.length < 60; i++) {
+        const q = bank.byId[ids[i]];
+        const en = getEn(q);
+        const hay = (q.prompt + " " + q.correctOpt + " " + (en ? en.p + " " + en.a : "") + " " + q.chapterName).toLowerCase();
+        if (hay.includes(qStr)) results.push(q);
+      }
+    }
+    let html = '<div class="row" style="margin-bottom:12px">' +
+      '<input id="searchBox" class="input grow" placeholder="Search questions in Hindi or English…" value="' + esc(state.searchQuery) + '" onkeydown="if(event.key===\'Enter\')MS.runSearch()">' +
+      '<button class="btn primary" onclick="MS.runSearch()">Search</button></div>';
+    if (qStr.length >= 2) {
+      html += '<div class="row between" style="margin-bottom:10px"><span class="muted bold">' + results.length + (results.length >= 60 ? "+" : "") + ' matches</span>' +
+        (results.length ? '<button class="btn sm primary" onclick="MS.practiceSearch()">Practice Results</button>' : '') + '</div>';
+      results.forEach((q) => {
+        html += '<section class="card tight"><div class="row between"><span class="small muted bold">' + esc(cleanName(q.subjectName)) + '</span>' +
+          '<button class="chip" onclick="MS.toggleBm(\'' + q.id + '\')">' + (store.bm[q.id] ? "★" : "☆") + '</button></div>' +
+          '<div class="q-prompt" style="font-size:0.98rem;margin:6px 0">' + renderPromptHtml(q) + '</div>' +
+          '<div class="small bold" style="color:var(--ok-line)">✓ ' + esc(q.correctOpt) + '</div></section>';
+      });
+    } else {
+      html += '<div class="card" style="text-align:center;padding:28px"><div class="muted">Type at least 2 characters to search across ' + Object.keys(bank.byId).length + ' loaded questions.</div></div>';
+    }
+    return html;
+  }
+
+  function renderThemePickerHtml() {
+    return '<div class="kicker" style="margin-bottom:8px">Theme (' + THEMES.length + ')</div>' +
+      '<div class="theme-grid">' +
+      THEMES.map((t) => '<button class="theme-swatch ' + (store.theme === t.key ? "active" : "") + '" onclick="MS.setTheme(\'' + t.key + '\')">' +
+        '<span class="swatch-dot" style="background:' + t.bg + '"></span><span>' + t.icon + ' ' + esc(t.label) + '</span></button>').join("") +
+      '</div>' +
+      '<div class="kicker" style="margin:14px 0 8px">Accent Color (' + ACCENTS.length + ')</div>' +
+      '<div class="accent-row">' +
+      ACCENTS.map((a) => '<button class="accent-btn ' + (store.accent === a.key ? "active" : "") + '" onclick="MS.setAccent(\'' + a.key + '\')">' +
+        '<span class="swatch-dot" style="background:' + a.color + '"></span><span>' + a.label + '</span></button>').join("") +
+      '</div>';
+  }
+
+  function renderSettings() {
+    const lang = store.prefs.lang || "bi";
+    return '<section class="card">' +
+      '<strong style="display:block;margin-bottom:10px">Appearance &amp; Themes</strong>' +
+      renderThemePickerHtml() +
+      '<div class="kicker" style="margin:14px 0 8px">Text Size (' + Math.round(store.zoom * 100) + '%)</div>' +
+      '<div class="row"><button class="btn sm grow" onclick="MS.adjustZoom(-0.1)">A−</button>' +
+      '<button class="btn sm grow" onclick="MS.adjustZoom(0.1)">A+</button></div>' +
+      '<div class="kicker" style="margin:14px 0 8px">Language</div>' +
+      '<div class="seg" style="margin:0">' +
+        [["hi", "HI"], ["en", "EN"], ["bi", "HI + EN"]].map(([c, l]) => '<button class="' + (lang === c ? "active" : "") + '" onclick="MS.setLang(\'' + c + '\')">' + l + '</button>').join("") +
+      '</div></section>' +
+
+      '<section class="card">' +
+        '<strong style="display:block;margin-bottom:10px">Study Preferences</strong>' +
+        '<div class="row between" style="margin-bottom:10px"><span class="bold small">Daily Goal (Qs)</span>' +
+          '<div class="row">' + [25, 50, 100].map((v) => '<button class="chip ' + (store.prefs.dailyTarget === v ? "active" : "") + '" onclick="MS.setDailyTarget(' + v + ')">' + v + '</button>').join("") + '</div></div>' +
+        '<div class="row between"><span class="bold small">Auto-Advance on Correct</span>' +
+          '<button class="chip ' + (store.prefs.autoAdvance ? "active" : "") + '" onclick="MS.toggleAutoAdv()">' + (store.prefs.autoAdvance ? "ON" : "OFF") + '</button></div>' +
+      '</section>' +
+
+      '<section class="card">' +
+        '<strong style="display:block;margin-bottom:8px">Cloud Sync &amp; Backup</strong>' +
+        '<div class="muted" style="margin-bottom:12px">Sign in with Google on HTTPS to sync progress with the Android app, or export/import JSON backups.</div>' +
+        '<button class="btn primary full" style="margin-bottom:10px" onclick="MS.openCloudSync()">☁️ Google / Firebase Cloud Sync</button>' +
+        '<div class="row">' +
+          '<button class="btn grow" onclick="MS.exportBackup()">Export JSON</button>' +
+          '<label class="btn grow" style="cursor:pointer">Import JSON<input type="file" accept="application/json,.json" style="display:none" onchange="MS.importBackup(this)"></label>' +
+        '</div>' +
+        '<a class="btn full" style="margin-top:10px" href="computer.html">💻 Open Computer Vault</a>' +
+        '<button class="btn danger full" style="margin-top:10px" onclick="MS.confirmReset()">Reset Local Progress</button>' +
+      '</section>';
+  }
+
+  function render() {
+    applyTheme();
+    syncNavUi();
+    const root = document.getElementById("app");
+    if (!root) return;
+    let html = "";
+    switch (state.route) {
+      case "home": html = renderHome(); break;
+      case "learn": html = renderLearn(); break;
+      case "map": html = renderMap(); break;
+      case "reader": html = renderReader(); break;
+      case "pyq": html = renderPyq(); break;
+      case "revision": html = renderRevision(); break;
+      case "flashcards": html = renderFlashcards(); break;
+      case "test": html = renderTest(); break;
+      case "quiz": html = renderQuiz(); break;
+      case "quiz_end": html = renderQuizEnd(); break;
+      case "mock_exam": html = renderMockExam(); break;
+      case "mock_report": html = renderMockReport(); break;
+      case "analytics": html = renderAnalytics(); break;
+      case "study_plan": html = renderStudyPlan(); break;
+      case "search": html = renderSearch(); break;
+      case "settings": html = renderSettings(); break;
+      default: html = renderHome();
+    }
+    root.innerHTML = html;
+  }
+
+  // --- Modals ---
+  function openQuickControls() {
+    const body = document.getElementById("quickModalBody");
+    const lang = store.prefs.lang || "bi";
+    body.innerHTML =
+      '<div class="row between" style="margin-bottom:12px"><strong>Quick Controls</strong><button class="icon-btn" onclick="MS.closeQuickControls()">✕</button></div>' +
+      renderThemePickerHtml() +
+      '<div class="kicker" style="margin:14px 0 8px">Text Size (' + Math.round(store.zoom * 100) + '%)</div>' +
+      '<div class="row"><button class="btn sm grow" onclick="MS.adjustZoom(-0.1)">A−</button>' +
+      '<button class="btn sm grow" onclick="MS.adjustZoom(0.1)">A+</button></div>' +
+      '<div class="kicker" style="margin:14px 0 8px">Language</div>' +
+      '<div class="seg" style="margin-bottom:12px">' +
+        [["hi", "HI"], ["en", "EN"], ["bi", "HI+EN"]].map(([c, l]) => '<button class="' + (lang === c ? "active" : "") + '" onclick="MS.setLang(\'' + c + '\')">' + l + '</button>').join("") +
+      '</div>' +
+      '<button class="btn primary full" onclick="MS.closeQuickControls();MS.goRoute(\'settings\')">Sync &amp; Settings</button>';
+    document.getElementById("quickModal").classList.add("open");
+  }
+
+  function closeQuickControls() {
+    document.getElementById("quickModal").classList.remove("open");
+  }
+
+  function openDialog(html) {
+    document.getElementById("dialogModalBody").innerHTML = html;
+    document.getElementById("dialogModal").classList.add("open");
+  }
+
+  function closeDialog() {
+    document.getElementById("dialogModal").classList.remove("open");
+  }
+
+  // --- Public API ---
+  window.MS = {
+    goTab,
+    goRoute,
+    goBack,
+    openQuickControls,
+    closeQuickControls,
+    closeDialog,
+    resumeQuiz: resumeUnfinishedQuiz,
+    openWorld(id) { state.selectedWorldId = id; state.mapStatus = "all"; goRoute("map"); },
+    setMapStatus(s) { state.mapStatus = s; render(); },
+    setQuizCount(n) { store.prefs.quizCount = n; savePref(); render(); },
+    openReader(si, ci) {
+      state.readerSubjectIdx = si;
+      state.readerChapterIdx = ci;
+      state.readerShown = {};
+      store.lastRead = { si, ci };
+      writeJson(KEYS.lastRead, store.lastRead);
+      goRoute("reader");
+    },
+    revealReader(qid) { state.readerShown[qid] = !state.readerShown[qid]; render(); },
+    toggleRead(k) {
+      if (store.read[k]) delete store.read[k]; else store.read[k] = 1;
+      writeJson(KEYS.read, store.read);
+      render();
+    },
+    practiceWorld(id) {
+      const w = bank.worlds.find((x) => x.id === id);
+      if (!w) return;
+      const pool = w.levels.flatMap((l) => l.questions).filter((q) => state.mapStatus === "all" || qStatus(q.id) === state.mapStatus);
+      startQuiz(w.title, pool, {});
+    },
+    startLevel(wId, lvlNo) {
+      const w = bank.worlds.find((x) => x.id === wId);
+      const lvl = w && w.levels.find((l) => l.levelNumber === lvlNo);
+      if (!lvl) return;
+      const pool = lvl.questions.filter((q) => state.mapStatus === "all" || qStatus(q.id) === state.mapStatus);
+      startQuiz(lvl.chapterTitle, pool.length ? pool : lvl.questions, { levelId: lvl.id, limit: 0 });
+    },
+    practiceSubject(si) {
+      const sj = bank.subjects[si];
+      if (!sj) return;
+      startQuiz(cleanName(sj.name), bank.bySubject[si] || [], {});
+    },
+    practiceChapter(si, ci) {
+      const sj = bank.subjects[si];
+      const ch = sj && sj.chapters[ci];
+      if (!ch) return;
+      startQuiz(cleanName(ch.name), (bank.byChapter[si] && bank.byChapter[si][ci]) || [], { limit: 0 });
+    },
+    setPyqExam(e) { state.pyqExam = e; render(); },
+    setPyqYear(y) { state.pyqYear = y; render(); },
+    openPyqSubj(si) { state.pyqSubjectIdx = si; render(); window.scrollTo(0, 0); },
+    retryPyq() { bank.pyqError = null; ensurePyqLoaded(); render(); },
+    setRevTab(t) { state.revTab = t; state.revLimit = 25; render(); },
+    setRevReason(r) { state.revReason = r; render(); },
+    moreRev() { state.revLimit += 25; render(); },
+    practiceRevision() {
+      const st = computeStats();
+      let list = state.revTab === "mistakes" ? st.mistakes : state.revTab === "saved" ? st.saved : st.due;
+      if (state.revTab === "mistakes" && state.revReason !== "all") {
+        list = list.filter((q) => store.wrongReasons[q.id] === state.revReason);
+      }
+      startQuiz("Revision · " + state.revTab, list, {});
+    },
+    openFlashcards() {
+      const st = computeStats();
+      let list = state.revTab === "mistakes" ? st.mistakes : state.revTab === "saved" ? st.saved : st.due;
+      if (!list.length) return;
+      state.flash = { items: shuffle(list).slice(0, 50), index: 0, flipped: false };
+      goRoute("flashcards");
+    },
+    flipFlash() { if (state.flash) { state.flash.flipped = !state.flash.flipped; render(); } },
+    stepFlash(d) {
+      if (!state.flash) return;
+      const ni = state.flash.index + d;
+      if (ni < 0) return;
+      if (ni >= state.flash.items.length) { goBack(); return; }
+      state.flash.index = ni;
+      state.flash.flipped = false;
+      render();
+    },
+    setTestTab(t) { state.testTab = t; render(); },
+    setJaanchCount(n) { state.jaanchCount = n; render(); },
+    toggleJaanchNeg() { state.jaanchNeg = !state.jaanchNeg; render(); },
+    setJaanchStatus(s) { state.jaanchStatus = s; render(); },
+    startSubjectMock(si) {
+      const sj = bank.subjects[si];
+      if (!sj) return;
+      const pool = (bank.bySubject[si] || []).filter((q) => state.jaanchStatus === "all" || qStatus(q.id) === state.jaanchStatus);
+      startMockExam(cleanName(sj.name) + " Test", pool, {
+        count: state.jaanchCount,
+        neg: state.jaanchNeg ? (1 / 3) : 0,
+        minutes: Math.max(10, Math.round(state.jaanchCount * 0.75)),
+      });
+    },
+    setMockCfg(k, v) { state.mockConfig[k] = v; render(); },
+    toggleMockSubj(si) {
+      const arr = state.mockConfig.subjects;
+      const i = arr.indexOf(si);
+      if (i >= 0) arr.splice(i, 1); else arr.push(si);
+      render();
+    },
+    launchFullMock() {
+      const mc = state.mockConfig;
+      const idxs = mc.subjects.length
+        ? mc.subjects
+        : bank.subjects.filter((s) => !s.isPyqVault).map((s) => s.index);
+      const pool = idxs.flatMap((i) => bank.bySubject[i] || []);
+      startMockExam("Full Timed Mock", pool, mc);
+    },
+    pickMockOpt(oi) {
+      const mk = state.mock;
+      if (!mk) return;
+      mk.items[mk.index].chosenIdx = oi;
+      render();
+    },
+    clearMockOpt() {
+      const mk = state.mock;
+      if (!mk) return;
+      mk.items[mk.index].chosenIdx = null;
+      render();
+    },
+    toggleMockMark() {
+      const mk = state.mock;
+      if (!mk) return;
+      mk.items[mk.index].marked = !mk.items[mk.index].marked;
+      render();
+    },
+    jumpMock(idx) {
+      const mk = state.mock;
+      if (!mk || idx < 0 || idx >= mk.items.length) return;
+      mk.index = idx;
+      mk.items[idx].visited = true;
+      render();
+      window.scrollTo(0, 0);
+    },
+    setPalFilter(f) { if (state.mock) { state.mock.palFilter = f; render(); } },
+    confirmSubmitMock() {
+      const mk = state.mock;
+      if (!mk) return;
+      const ans = mk.items.filter((i) => i.chosenIdx != null).length;
+      openDialog(
+        '<strong>Submit Mock Exam?</strong><div class="muted" style="margin:8px 0 16px">Answered: ' + ans + ' / ' + mk.items.length + '</div>' +
+        '<div class="row"><button class="btn grow" onclick="MS.closeDialog()">Cancel</button>' +
+        '<button class="btn primary grow" onclick="MS.closeDialog();MS.submitMock()">Submit ✓</button></div>'
+      );
+    },
+    submitMock: submitMockExam,
+    openReport(idx) {
+      state.mockReport = store.diag[idx] || null;
+      state.mockReportShowReview = false;
+      goRoute("mock_report");
+    },
+    toggleReportReview() { state.mockReportShowReview = !state.mockReportShowReview; render(); },
+    practiceReportMistakes() {
+      const r = state.mockReport;
+      if (!r || !r.wrongIds) return;
+      const qs = r.wrongIds.map((id) => bank.byId[id]).filter(Boolean);
+      startQuiz("Mock Mistakes", qs, { limit: 0 });
+    },
+    answerQuiz: selectQuizOption,
+    nextQuiz: nextQuizItem,
+    prevQuiz: prevQuizItem,
+    tagWrong(qid, reason) {
+      setWrongReason(qid, store.wrongReasons[qid] === reason ? "" : reason);
+      render();
+    },
+    toggleQuizReview() { state.quizShowReview = !state.quizShowReview; render(); },
+    practiceQuizMistakes() {
+      if (state.quizResult && state.quizResult.wrongQuestions.length) {
+        startQuiz("Mistakes · " + state.quizResult.title, state.quizResult.wrongQuestions, { limit: 0 });
+      }
+    },
+    replayQuiz() {
+      if (state.quizResult && state.quizResult.replaySource.length) {
+        startQuiz(state.quizResult.title, state.quizResult.replaySource, { levelId: state.quizResult.levelId, limit: 0 });
+      }
+    },
+    toggleBm(qid) { toggleBookmark(qid); render(); },
+    setTheme(k) {
+      store.theme = k;
+      localStorage.setItem(KEYS.theme, k);
+      render();
+      if (document.getElementById("quickModal").classList.contains("open")) openQuickControls();
+    },
+    cycleTheme() {
+      const order = ["light", "dark", "amoled", "ocean", "sepia"];
+      const next = order[(order.indexOf(store.theme) + 1) % order.length];
+      this.setTheme(next);
+    },
+    setAccent(k) {
+      store.accent = k;
+      localStorage.setItem(KEYS.accent, k);
+      render();
+      if (document.getElementById("quickModal").classList.contains("open")) openQuickControls();
+    },
+    adjustZoom(d) {
+      store.zoom = Math.min(1.55, Math.max(0.85, Number((store.zoom + d).toFixed(2))));
+      localStorage.setItem(KEYS.zoom, String(store.zoom));
+      render();
+      if (document.getElementById("quickModal").classList.contains("open")) openQuickControls();
+    },
+    setLang(l) {
+      store.prefs.lang = l;
+      savePref();
+      render();
+      if (document.getElementById("quickModal").classList.contains("open")) openQuickControls();
+    },
+    cycleLang() {
+      const order = ["bi", "hi", "en"];
+      this.setLang(order[(order.indexOf(store.prefs.lang) + 1) % order.length]);
+    },
+    toggleAutoAdv() {
+      store.prefs.autoAdvance = !store.prefs.autoAdvance;
+      savePref();
+      render();
+    },
+    setDailyTarget(v) { store.prefs.dailyTarget = v; savePref(); render(); },
+    applyRecommendedDaily(v) { store.prefs.dailyTarget = v; savePref(); toast("Daily goal set to " + v + " Qs"); render(); },
+    saveExamDate() {
+      const inp = document.getElementById("examDateInput");
+      const v = inp ? inp.value.trim() : "";
+      if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { toast("Use YYYY-MM-DD format"); return; }
+      if (v) {
+        const dt = new Date(v + "T00:00:00");
+        const parts = v.split("-").map(Number);
+        if (isNaN(dt.getTime()) || dt.getFullYear() !== parts[0] || (dt.getMonth() + 1) !== parts[1] || dt.getDate() !== parts[2]) {
+          toast("Enter a valid calendar date");
+          return;
+        }
+      }
+      store.exam = v;
+      if (v) localStorage.setItem(KEYS.exam, v); else localStorage.removeItem(KEYS.exam);
+      toast(v ? "Exam date saved ✓" : "Exam date cleared");
+      render();
+    },
+    runSearch() {
+      const el = document.getElementById("searchBox");
+      if (el) state.searchQuery = el.value;
+      render();
+    },
+    practiceSearch() {
+      const qStr = state.searchQuery.trim().toLowerCase();
+      if (qStr.length < 2) return;
+      const matches = Object.keys(bank.byId).map((id) => bank.byId[id]).filter((q) => {
+        const en = getEn(q);
+        return (q.prompt + " " + q.correctOpt + " " + (en ? en.p + " " + en.a : "")).toLowerCase().includes(qStr);
+      });
+      startQuiz("Search: " + state.searchQuery.trim(), matches.slice(0, 60), {});
+    },
+    openCloudSync() {
+      if (typeof window.openCloudModal === "function") window.openCloudModal();
+      else toast("Cloud Sync loads over HTTPS");
+    },
+    exportBackup() {
+      const payload = {};
+      Object.values(KEYS).forEach((k) => {
+        const v = localStorage.getItem(k);
+        if (v != null) payload[k] = v;
+      });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "mera_safar_backup.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast("Backup exported ✓");
+    },
+    importBackup(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const obj = JSON.parse(String(reader.result || "{}"));
+          Object.keys(obj).forEach((k) => {
+            if (typeof obj[k] === "string") localStorage.setItem(k, obj[k]);
+            else localStorage.setItem(k, JSON.stringify(obj[k]));
+          });
+          toast("Backup restored ✓ Reloading…");
+          setTimeout(() => location.reload(), 600);
+        } catch (_) {
+          toast("Invalid backup JSON");
+        }
+      };
+      reader.readAsText(file);
+    },
+    confirmReset() {
+      openDialog(
+        '<strong>Reset Local Progress?</strong><div class="muted" style="margin:8px 0 16px">This clears solved counts, stars, bookmarks, and mock reports on this browser.</div>' +
+        '<div class="row"><button class="btn grow" onclick="MS.closeDialog()">Cancel</button>' +
+        '<button class="btn danger grow" onclick="MS.doReset()">Reset</button></div>'
+      );
+    },
+    doReset() {
+      Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
+      location.reload();
+    },
+  };
+
+  // Keyboard shortcuts during Quiz
+  document.addEventListener("keydown", (e) => {
+    if (state.route === "quiz" && state.quiz) {
+      if (e.key >= "1" && e.key <= "4") selectQuizOption(Number(e.key) - 1);
+      else if (e.key === "ArrowRight" || e.key === "Enter") nextQuizItem();
+      else if (e.key === "ArrowLeft") prevQuizItem();
+    } else if (e.key === "Escape") {
+      closeQuickControls();
+      closeDialog();
+    }
+  });
+
+  // --- Boot ---
+  function boot() {
+    const rawSubj = [].concat(window.SUBJ_PART_1 || [], window.SUBJ_PART_2 || []);
+    parseSubjects(rawSubj, false);
+    rebuildWorlds();
+    applyTheme();
+    render();
+    const splash = document.getElementById("splash");
+    if (splash) splash.style.display = "none";
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();

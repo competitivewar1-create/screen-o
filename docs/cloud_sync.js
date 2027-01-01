@@ -1,0 +1,1070 @@
+(function(){
+  var IS_ANDROID = (typeof window.AtelierBridge !== 'undefined');
+  var btn = document.getElementById('cloudBtn');
+  if (IS_ANDROID) {
+    if (btn) btn.style.display = 'none';
+    return;
+  }
+  if (btn) btn.style.display = '';
+
+  var CFG = {
+    apiKey: "AIzaSyDZXAy8LyaFR4EmXLez93uKNpT1cUp56o8",
+    authDomain: "gen-lang-client-0099387797.firebaseapp.com",
+    projectId: "gen-lang-client-0099387797",
+    storageBucket: "gen-lang-client-0099387797.firebasestorage.app",
+    messagingSenderId: "760664480742",
+    databaseId: "ai-studio-android-pandraw-7adb4d92-71e4-4fa9-8fba-ff029c984a73",
+    docKey: "asset_ssc_master_workspace_html",
+    sourceUri: "asset://ssc_master_workspace.html",
+    title: "SSC + RRB NTPC 2026 Master Studio",
+    allowedPrefixes: ["p1_", "r_"],
+    recaptchaSiteKey: "6LeD-ksuAAAAANqojay2WA-NiF__zWz-_nci3cNx"
+  };
+
+  var ALL_QUIZ_PREFIXES = ["p1_", "r_", "comp_"];
+  var GZ_PREFIX = "gz:";
+  var MAX_LS_CHARS = 700000;
+  var META_INTERACT = "atelier_cloud_interactions_" + CFG.docKey;
+  var META_UPDATED = "atelier_cloud_updated_at_" + CFG.docKey;
+  var META_OWNER_UID = "atelier_cloud_owner_uid";
+  var IS_HTTP = (location.protocol === "http:" || location.protocol === "https:");
+
+  var sdk = null;
+  var auth = null;
+  var db = null;
+  var currentUser = null;
+  var syncStatus = "idle"; // idle | syncing | ok | err
+  var syncMsg = "Auto-sync ready";
+  var lastSyncAt = 0;
+  var authErr = "";
+  var suppressNotify = false;
+  var uploadTimer = null;
+  var initPromise = null;
+  var reloadScheduled = false;
+
+  function withTimeout(promise, ms, label) {
+    return new Promise(function(resolve, reject) {
+      var settled = false;
+      var t = setTimeout(function() {
+        if (settled) return;
+        settled = true;
+        reject(new Error((label || "Firebase request") + " timed out (" + Math.round(ms / 1000) + "s). Check internet/ad-blocker and tap Retry."));
+      }, ms);
+      Promise.resolve(promise).then(function(val) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        resolve(val);
+      }, function(err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        reject(err);
+      });
+    });
+  }
+
+  function setBtnVisual(state, label) {
+    if (!btn) return;
+    btn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
+    if (state === "syncing") {
+      btn.classList.add("cloud-syncing");
+      btn.textContent = "⏳ Sync...";
+    } else if (state === "ok") {
+      btn.classList.add("cloud-on");
+      btn.textContent = "☁️ Synced";
+    } else if (state === "err") {
+      btn.classList.add("cloud-err");
+      btn.textContent = "☁️ Retry";
+    } else if (currentUser) {
+      btn.classList.add("cloud-on");
+      btn.textContent = "☁️ Cloud";
+    } else {
+      btn.textContent = "☁️ Sync";
+    }
+    if (label) btn.title = label;
+  }
+
+  function setStage(msg) {
+    syncMsg = msg;
+    renderModal();
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return "";
+    try { return new Date(ms).toLocaleString(); } catch (e) { return ""; }
+  }
+
+  function isAnyQuizKey(k) {
+    if (!k) return false;
+    for (var i = 0; i < ALL_QUIZ_PREFIXES.length; i++) {
+      if (k.indexOf(ALL_QUIZ_PREFIXES[i]) === 0) return true;
+    }
+    return false;
+  }
+
+  // Strict per-workspace isolation: SSC only syncs p1_/r_, Computer only syncs comp_.
+  function isOwnQuizKey(k) {
+    if (!k) return false;
+    for (var i = 0; i < CFG.allowedPrefixes.length; i++) {
+      if (k.indexOf(CFG.allowedPrefixes[i]) === 0) return true;
+    }
+    return false;
+  }
+
+  function getOwnerUid() {
+    try { return localStorage.getItem(META_OWNER_UID) || ""; } catch (e) { return ""; }
+  }
+
+  function setOwnerUid(uid) {
+    try {
+      if (uid) localStorage.setItem(META_OWNER_UID, uid);
+      else localStorage.removeItem(META_OWNER_UID);
+    } catch (e) {}
+  }
+
+  function clearAllLocalQuizData(clearOwner) {
+    suppressNotify = true;
+    try {
+      var toRemove = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k) continue;
+        if (isAnyQuizKey(k) || k.indexOf("atelier_cloud_interactions") === 0 || k.indexOf("atelier_cloud_updated_at") === 0) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach(function(k) {
+        try { localStorage.removeItem(k); } catch (e) {}
+      });
+      if (clearOwner) setOwnerUid("");
+    } finally {
+      suppressNotify = false;
+    }
+  }
+
+  function getInteractions() {
+    try {
+      var n = parseInt(localStorage.getItem(META_INTERACT) || "0", 10);
+      return (isFinite(n) && n >= 0) ? Math.min(n, 100000000) : 0;
+    } catch (e) { return 0; }
+  }
+
+  function bumpInteractions() {
+    try {
+      var next = getInteractions() + 1;
+      localStorage.setItem(META_INTERACT, String(next));
+      localStorage.setItem(META_UPDATED, String(Date.now()));
+    } catch (e) {}
+  }
+
+  function getLocalUpdatedAt() {
+    try {
+      var n = parseInt(localStorage.getItem(META_UPDATED) || "0", 10);
+      return (isFinite(n) && n >= 0) ? n : 0;
+    } catch (e) { return 0; }
+  }
+
+  function captureLocalStorageMap() {
+    var obj = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (isOwnQuizKey(k)) {
+          obj[k] = localStorage.getItem(k);
+        }
+      }
+    } catch (e) {}
+    return JSON.stringify(obj);
+  }
+
+  function isJsonObjStr(v) {
+    if (typeof v !== "string") return false;
+    var t = v.trim();
+    return t.length >= 2 && t[0] === "{" && t[t.length - 1] === "}";
+  }
+
+  function mergeObjects(base, winner) {
+    var out = Object.assign({}, base);
+    Object.keys(winner).forEach(function(k) {
+      var wv = winner[k];
+      var bv = out[k];
+      if (wv && typeof wv === "object" && !Array.isArray(wv) && bv && typeof bv === "object" && !Array.isArray(bv)) {
+        out[k] = mergeObjects(bv, wv);
+      } else {
+        out[k] = wv;
+      }
+    });
+    return out;
+  }
+
+  function mergeNestedStrMaps(baseStr, winStr) {
+    try {
+      var b = JSON.parse(baseStr);
+      var w = JSON.parse(winStr);
+      if (b && typeof b === "object" && !Array.isArray(b) && w && typeof w === "object" && !Array.isArray(w)) {
+        return JSON.stringify(mergeObjects(b, w));
+      }
+    } catch (e) {}
+    return winStr;
+  }
+
+  function mergeLocalStorageJson(localJson, cloudJson, preferCloudScalars) {
+    var lObj = {}, cObj = {};
+    try { lObj = JSON.parse(localJson || "{}") || {}; } catch (e) {}
+    try { cObj = JSON.parse(cloudJson || "{}") || {}; } catch (e) {}
+    var cleanLocal = {}, cleanCloud = {};
+    Object.keys(lObj).forEach(function(k) { if (isOwnQuizKey(k)) cleanLocal[k] = lObj[k]; });
+    Object.keys(cObj).forEach(function(k) { if (isOwnQuizKey(k)) cleanCloud[k] = cObj[k]; });
+    var base = Object.assign({}, preferCloudScalars ? cleanLocal : cleanCloud);
+    var winner = preferCloudScalars ? cleanCloud : cleanLocal;
+    Object.keys(winner).forEach(function(k) {
+      var wv = winner[k];
+      var bv = base[k];
+      if (isJsonObjStr(wv) && isJsonObjStr(bv)) {
+        base[k] = mergeNestedStrMaps(bv, wv);
+      } else if (wv !== undefined) {
+        base[k] = wv;
+      }
+    });
+    return JSON.stringify(base);
+  }
+
+  function applyLocalStorageJson(mergedJson) {
+    var obj = {};
+    try { obj = JSON.parse(mergedJson || "{}") || {}; } catch (e) { return false; }
+    var changed = false;
+    suppressNotify = true;
+    try {
+      Object.keys(obj).forEach(function(k) {
+        if (!isOwnQuizKey(k)) return;
+        var nextVal = (typeof obj[k] === "string") ? obj[k] : JSON.stringify(obj[k]);
+        var curVal = localStorage.getItem(k);
+        if (curVal !== nextVal) {
+          try {
+            localStorage.setItem(k, nextVal);
+            changed = true;
+          } catch (e) {}
+        }
+      });
+    } finally {
+      suppressNotify = false;
+    }
+    return changed;
+  }
+
+  function uint8ToBase64(bytes) {
+    var chunks = [];
+    var step = 0x8000;
+    for (var i = 0; i < bytes.length; i += step) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + step)));
+    }
+    return btoa(chunks.join(""));
+  }
+
+  function base64ToUint8(b64) {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function encodeForCloud(raw, maxChars) {
+    var safe = (raw && raw.length) ? raw : "{}";
+    if (safe.length <= 16000 && safe.length <= maxChars) return safe;
+    if (typeof CompressionStream === "function" && typeof Blob === "function") {
+      try {
+        var rawBytes = new TextEncoder().encode(safe);
+        var gzStream = new Blob([rawBytes]).stream().pipeThrough(new CompressionStream("gzip"));
+        var buf = await withTimeout(new Response(gzStream).arrayBuffer(), 8000, "Compress");
+        var gz = GZ_PREFIX + uint8ToBase64(new Uint8Array(buf));
+        if (gz.length < safe.length && gz.length <= maxChars) return gz;
+      } catch (e) {}
+    }
+    return safe.slice(0, maxChars);
+  }
+
+  async function decodeFromCloud(encoded) {
+    if (!encoded || typeof encoded !== "string") return "{}";
+    if (encoded.indexOf(GZ_PREFIX) !== 0) return encoded;
+    if (typeof DecompressionStream === "function" && typeof Blob === "function") {
+      try {
+        var bytes = base64ToUint8(encoded.slice(GZ_PREFIX.length));
+        var plainStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+        var txt = await withTimeout(new Response(plainStream).text(), 8000, "Decompress");
+        return txt || "{}";
+      } catch (e) {
+        return "{}";
+      }
+    }
+    return "{}";
+  }
+
+  function currentThemeName() {
+    var t = (document.documentElement.getAttribute("data-theme") || "dark").toLowerCase();
+    if (t === "dark") return "NIGHT";
+    if (t === "light") return "DAY";
+    return t.toUpperCase().slice(0, 40) || "DAY";
+  }
+
+  function currentZoomInt() {
+    var z = (typeof zm === "number" && isFinite(zm)) ? Math.round(zm) : 100;
+    return Math.max(60, Math.min(220, z));
+  }
+
+  function currentScrollMetrics() {
+    var sy = Math.round(window.scrollY || document.documentElement.scrollTop || 0);
+    sy = Math.max(0, Math.min(5000000, sy));
+    var maxS = Math.max(1, (document.documentElement.scrollHeight || 1) - window.innerHeight);
+    var pct = Math.max(0, Math.min(100, Math.round((sy / maxS) * 1000) / 10));
+    return { y: sy, pct: pct };
+  }
+
+  function friendlyAuthErr(e) {
+    var code = (e && e.code) ? String(e.code) : "";
+    if (code === "auth/unauthorized-domain") {
+      return "Yeh website domain abhi Firebase Authorized Domains mein added nahi hai. Firebase Console -> Authentication -> Settings -> Authorized domains mein is domain ko add karein.";
+    }
+    if (code === "auth/popup-blocked") {
+      return "Browser ne Google Sign-In popup block kar diya. Popup allow karke dubara try karein.";
+    }
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      return "";
+    }
+    if (code === "auth/operation-not-supported-in-this-environment") {
+      return "Google Sign-In ke liye is HTML file ko http://localhost ya kisi hosted website par kholein.";
+    }
+    return (e && e.message) ? String(e.message) : "Sign-in fail ho gaya.";
+  }
+
+  async function ensureSdk() {
+    if (!IS_HTTP) {
+      throw new Error("Google Sign-In browser mein file:// par nahi chalta. Is HTML ko hosted website (GitHub Pages / Netlify) ya localhost par kholein.");
+    }
+    if (initPromise) return initPromise;
+    initPromise = (async function() {
+      var appMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js"), 15000, "Firebase App SDK");
+      var authMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js"), 15000, "Firebase Auth SDK");
+      var fsMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js"), 15000, "Firestore SDK");
+      sdk = { appMod: appMod, authMod: authMod, fsMod: fsMod };
+      var app = appMod.getApps().length ? appMod.getApps()[0] : appMod.initializeApp({
+        apiKey: CFG.apiKey,
+        authDomain: CFG.authDomain,
+        projectId: CFG.projectId,
+        storageBucket: CFG.storageBucket,
+        messagingSenderId: CFG.messagingSenderId
+      });
+      auth = authMod.getAuth(app);
+      try {
+        db = fsMod.initializeFirestore(app, { experimentalForceLongPolling: true }, CFG.databaseId);
+      } catch (e) {
+        db = fsMod.getFirestore(app, CFG.databaseId);
+      }
+      authMod.onAuthStateChanged(auth, function(u) {
+        currentUser = u || null;
+        if (currentUser) {
+          authErr = "";
+          var prevOwner = getOwnerUid();
+          var switchedAccount = (prevOwner && prevOwner !== currentUser.uid);
+          if (switchedAccount) {
+            // Protect multi-user privacy: wipe previous user's local quiz cache before loading new user.
+            clearTimeout(uploadTimer);
+            clearAllLocalQuizData(false);
+            setOwnerUid(currentUser.uid);
+            setBtnVisual("syncing", "Loading your account progress...");
+            if (typeof toast === "function") toast("🔒 Switched account — loading your own progress");
+            syncNow(true, true, true);
+          } else {
+            setOwnerUid(currentUser.uid);
+            setBtnVisual("ok", "Signed in: " + (currentUser.email || currentUser.displayName || "Google"));
+            syncNow(false, true, false);
+          }
+        } else {
+          clearTimeout(uploadTimer);
+          syncStatus = "idle";
+          syncMsg = "Auto-sync ready";
+          setBtnVisual("idle", "Google Sign-In & Firebase Cloud Sync");
+        }
+        renderModal();
+      });
+      return sdk;
+    })();
+    try {
+      return await initPromise;
+    } catch (e) {
+      initPromise = null;
+      throw e;
+    }
+  }
+
+  async function updateUserProfile(uid, summaryText) {
+    try {
+      var ref = sdk.fsMod.doc(db, "users", uid);
+      var snap = await withTimeout(sdk.fsMod.getDoc(ref), 10000, "Profile read");
+      var rawName = (currentUser && (currentUser.displayName || (currentUser.email || "").split("@")[0])) || "Student";
+      var displayName = String(rawName).trim().slice(0, 80) || "Student";
+      var email = (currentUser && currentUser.email) ? String(currentUser.email).trim().slice(0, 160) : "";
+      var summary = String(summaryText || "Synced from Web").slice(0, 240);
+      if (snap.exists()) {
+        var upd = {
+          displayName: displayName,
+          lastSyncSummary: summary,
+          totalBackedUpItems: Math.max(1, Math.floor(Number(snap.data().totalBackedUpItems || 1))),
+          updatedAt: sdk.fsMod.serverTimestamp()
+        };
+        if (email) upd.email = email;
+        await withTimeout(sdk.fsMod.updateDoc(ref, upd), 10000, "Profile update");
+      } else {
+        var create = {
+          userId: uid,
+          displayName: displayName,
+          lastSyncSummary: summary,
+          totalBackedUpItems: 1,
+          createdAt: sdk.fsMod.serverTimestamp(),
+          updatedAt: sdk.fsMod.serverTimestamp()
+        };
+        if (email) create.email = email;
+        await withTimeout(sdk.fsMod.setDoc(ref, create), 10000, "Profile create");
+      }
+    } catch (e) {}
+  }
+
+  async function syncNow(preferCloudOnly, allowReload, forceReloadAfterSwitch) {
+    if (!currentUser || !sdk || !db) return;
+    if (syncStatus === "syncing") return;
+    syncStatus = "syncing";
+    setBtnVisual("syncing", "Syncing...");
+    setStage("Reading cloud progress...");
+    try {
+      var uid = currentUser.uid;
+      var ref = sdk.fsMod.doc(db, "users", uid, "html_progress", CFG.docKey);
+      var snap = await withTimeout(sdk.fsMod.getDoc(ref), 18000, "Cloud read");
+      var localRaw = captureLocalStorageMap();
+      var localUpdated = getLocalUpdatedAt();
+      var nowMs = Math.floor(Date.now());
+      var scr = currentScrollMetrics();
+      var interactions = getInteractions();
+      var mergedChanged = false;
+
+      if (snap.exists()) {
+        setStage("Merging quiz progress...");
+        var existing = snap.data() || {};
+        var cloudRaw = await decodeFromCloud(existing.localStorageJson || "{}");
+        var cloudUpdated = Math.floor(Number(existing.clientUpdatedAt || 0));
+        var cloudNewer = !!preferCloudOnly || cloudUpdated > localUpdated;
+        var mergedRaw = mergeLocalStorageJson(localRaw, cloudRaw, cloudNewer);
+        mergedChanged = applyLocalStorageJson(mergedRaw);
+        if (mergedChanged) {
+          try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
+        }
+        if (!preferCloudOnly && (mergedRaw !== cloudRaw || localUpdated > cloudUpdated)) {
+          setStage("Uploading merged progress...");
+          var enc = await encodeForCloud(mergedRaw, MAX_LS_CHARS);
+          await withTimeout(sdk.fsMod.updateDoc(ref, {
+            title: CFG.title,
+            sourceUri: CFG.sourceUri,
+            lastScrollY: scr.y,
+            scrollPercent: scr.pct,
+            localStorageJson: enc,
+            domStateJson: (typeof existing.domStateJson === "string") ? existing.domStateJson : "{}",
+            bookmarksJson: (typeof existing.bookmarksJson === "string") ? existing.bookmarksJson : "[]",
+            notesText: (typeof existing.notesText === "string") ? existing.notesText : "",
+            readerTheme: currentThemeName(),
+            zoomPercent: currentZoomInt(),
+            interactionCount: Math.max(interactions, Math.floor(Number(existing.interactionCount || 0))),
+            clientUpdatedAt: Math.max(nowMs, cloudUpdated),
+            updatedAt: sdk.fsMod.serverTimestamp()
+          }), 18000, "Cloud upload");
+          await updateUserProfile(uid, "Web synced " + CFG.docKey);
+        }
+        lastSyncAt = Date.now();
+        syncStatus = "ok";
+        syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
+        setBtnVisual("ok", syncMsg);
+        if ((mergedChanged || forceReloadAfterSwitch) && allowReload && !reloadScheduled) {
+          reloadScheduled = true;
+          if (typeof toast === "function") toast("☁️ Synced! Refreshing...");
+          setTimeout(function() { location.reload(); }, 650);
+        }
+      } else if (!preferCloudOnly) {
+        setStage("Uploading progress to Firebase...");
+        var encCreate = await encodeForCloud(localRaw, MAX_LS_CHARS);
+        await withTimeout(sdk.fsMod.setDoc(ref, {
+          userId: uid,
+          docKey: CFG.docKey,
+          title: CFG.title,
+          sourceUri: CFG.sourceUri,
+          lastScrollY: scr.y,
+          scrollPercent: scr.pct,
+          localStorageJson: encCreate,
+          domStateJson: "{}",
+          bookmarksJson: "[]",
+          notesText: "",
+          readerTheme: currentThemeName(),
+          zoomPercent: currentZoomInt(),
+          interactionCount: interactions,
+          clientUpdatedAt: nowMs,
+          createdAt: sdk.fsMod.serverTimestamp(),
+          updatedAt: sdk.fsMod.serverTimestamp()
+        }), 18000, "Cloud upload");
+        await updateUserProfile(uid, "Uploaded from Web: " + CFG.docKey);
+        lastSyncAt = Date.now();
+        syncStatus = "ok";
+        syncMsg = "Uploaded progress to Firebase!";
+        setBtnVisual("ok", syncMsg);
+      } else {
+        lastSyncAt = Date.now();
+        syncStatus = "ok";
+        syncMsg = "Fresh account — no cloud backup yet for this quiz.";
+        setBtnVisual("ok", syncMsg);
+        if (forceReloadAfterSwitch && allowReload && !reloadScheduled) {
+          reloadScheduled = true;
+          setTimeout(function() { location.reload(); }, 650);
+        }
+      }
+    } catch (e) {
+      syncStatus = "err";
+      var code = (e && e.code) ? ("[" + e.code + "] ") : "";
+      syncMsg = code + ((e && e.message) ? String(e.message) : "Cloud sync failed.");
+      setBtnVisual("err", syncMsg);
+    }
+    renderModal();
+  }
+
+  async function doGoogleSignIn() {
+    authErr = "";
+    renderModal();
+    try {
+      var s = await ensureSdk();
+      var provider = new s.authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await s.authMod.signInWithPopup(auth, provider);
+    } catch (e) {
+      var msg = friendlyAuthErr(e);
+      if (msg) authErr = msg;
+      renderModal();
+    }
+  }
+
+  async function doSignOut(clearLocal) {
+    clearTimeout(uploadTimer);
+    if (clearLocal) {
+      clearAllLocalQuizData(true);
+    }
+    if (auth && sdk) {
+      try { await sdk.authMod.signOut(auth); } catch (e) {}
+    }
+    currentUser = null;
+    syncStatus = "idle";
+    syncMsg = clearLocal ? "Signed out & local data cleared" : "Signed out";
+    setBtnVisual("idle", "Google Sign-In & Firebase Cloud Sync");
+    if (clearLocal && !reloadScheduled) {
+      reloadScheduled = true;
+      setTimeout(function() { location.reload(); }, 400);
+    }
+    renderModal();
+  }
+
+  function el(tag, cls, txt) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (txt !== undefined && txt !== null) node.textContent = String(txt);
+    return node;
+  }
+
+  function renderModal() {
+    var body = document.getElementById("cloudModalBody");
+    if (!body) return;
+    body.textContent = "";
+
+    if (!IS_HTTP) {
+      body.appendChild(el("div", "cloud-box err",
+        "Google Sign-In browser mein file:// par kaam nahi karta. Is HTML file ko hosted website (GitHub Pages / Netlify) ya localhost par kholein."));
+      return;
+    }
+
+    if (!currentUser) {
+      body.appendChild(el("p", "cloud-desc",
+        "Google se sign in karke apne quiz attempts, bookmarks aur settings ko Android app ke saath safely sync karein. SSC aur Computer alag-alag save hote hain, aur har user ka account private rehta hai."));
+      if (authErr) {
+        body.appendChild(el("div", "cloud-box err", authErr));
+      }
+      var signBtn = el("button", "cloud-btn-main", "🔐 Sign in with Google");
+      signBtn.onclick = doGoogleSignIn;
+      body.appendChild(signBtn);
+      return;
+    }
+
+    var uName = currentUser.displayName || (currentUser.email || "Student").split("@")[0];
+    var userCard = el("div", "cloud-user");
+    userCard.appendChild(el("div", "cloud-av", uName.slice(0, 1).toUpperCase()));
+    var uInfo = el("div", "cloud-uinfo");
+    uInfo.appendChild(el("div", "cloud-uname", uName));
+    if (currentUser.email) uInfo.appendChild(el("div", "cloud-uemail", currentUser.email));
+    userCard.appendChild(uInfo);
+    body.appendChild(userCard);
+
+    var boxCls = "cloud-box" + (syncStatus === "ok" ? " ok" : (syncStatus === "err" ? " err" : ""));
+    var stLine = syncMsg + (lastSyncAt ? (" • " + fmtTime(lastSyncAt)) : "");
+    body.appendChild(el("div", boxCls, stLine));
+
+    var acts = el("div", "cloud-acts");
+    var syncBtn = el("button", "cloud-btn-sec", "🔄 Sync Now");
+    syncBtn.disabled = (syncStatus === "syncing");
+    syncBtn.onclick = function() { syncNow(false, true, false); };
+    var resBtn = el("button", "cloud-btn-sec", "⬇️ Restore Cloud");
+    resBtn.disabled = (syncStatus === "syncing");
+    resBtn.onclick = function() { syncNow(true, true, false); };
+    acts.appendChild(syncBtn);
+    acts.appendChild(resBtn);
+    body.appendChild(acts);
+
+    var foot = el("div", "cloud-foot");
+    var clearOutBtn = el("button", "cloud-link", "🧹 Clear & Sign Out");
+    clearOutBtn.title = "Shared PC/browser ke liye: local quiz data saaf karke sign out karein";
+    clearOutBtn.onclick = function() { doSignOut(true); };
+    var outBtn = el("button", "cloud-link", "Sign Out");
+    outBtn.onclick = function() { doSignOut(false); };
+    foot.appendChild(clearOutBtn);
+    foot.appendChild(outBtn);
+    body.appendChild(foot);
+
+    var aiDet = document.createElement("details");
+    aiDet.className = "cloud-ai-details";
+    var aiSum = document.createElement("summary");
+    var hasAppId = !!getSavedWebAppId();
+    aiSum.textContent = hasAppId ? "✨ Gemini Web AI: Configured ▾" : "✨ Gemini Web AI Setup (Optional) ▾";
+    aiDet.appendChild(aiSum);
+    var aiHint = document.createElement("div");
+    aiHint.style.opacity = "0.82";
+    aiHint.style.marginTop = "5px";
+    aiHint.textContent = "Website par Gemini AI bina API key ke Firebase AI Logic se chalta hai. Agar Firebase Web App ID maange to yahan paste karein.";
+    aiDet.appendChild(aiHint);
+    var aiInp = document.createElement("input");
+    aiInp.type = "text";
+    aiInp.placeholder = "1:760664480742:web:xxxxxxxxxxxx";
+    aiInp.value = getSavedWebAppId();
+    aiDet.appendChild(aiInp);
+    var aiSaveBtn = document.createElement("button");
+    aiSaveBtn.className = "cloud-ai-save";
+    aiSaveBtn.type = "button";
+    aiSaveBtn.textContent = "Save Web App ID";
+    aiSaveBtn.onclick = function() {
+      saveWebAppId(aiInp.value);
+      aiSum.textContent = getSavedWebAppId() ? "✨ Gemini Web AI: Configured ▾" : "✨ Gemini Web AI Setup (Optional) ▾";
+      if (typeof toast === "function") toast(getSavedWebAppId() ? "✅ Gemini Web App ID saved" : "Cleared Web App ID");
+    };
+    aiDet.appendChild(aiSaveBtn);
+    body.appendChild(aiDet);
+  }
+
+  var AI_APP_ID_KEY = "atelier_web_ai_appid";
+  var AI_RECAP_KEY = "atelier_web_ai_recaptcha";
+  var aiMod = null;
+  var appCheckMod = null;
+  var aiInstance = null;
+  var aiInitPromise = null;
+  var AI_MODELS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-flash"];
+
+  function getSavedWebAppId() {
+    try { return (localStorage.getItem(AI_APP_ID_KEY) || "").trim(); } catch (e) { return ""; }
+  }
+  function getSavedRecaptchaKey() {
+    try { return (localStorage.getItem(AI_RECAP_KEY) || "").trim(); } catch (e) { return ""; }
+  }
+  function saveRecaptchaKey(val) {
+    try {
+      var clean = String(val || "").trim();
+      if (clean) localStorage.setItem(AI_RECAP_KEY, clean);
+      else localStorage.removeItem(AI_RECAP_KEY);
+    } catch (e) {}
+    resetAiClient();
+  }
+  function saveWebAppId(val) {
+    try {
+      var clean = String(val || "").trim();
+      if (clean) localStorage.setItem(AI_APP_ID_KEY, clean);
+      else localStorage.removeItem(AI_APP_ID_KEY);
+    } catch (e) {}
+    resetAiClient();
+  }
+  function resetAiClient() {
+    aiInstance = null;
+    aiInitPromise = null;
+  }
+
+  function extractJsonText(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    var m = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (m && m[1]) s = m[1].trim();
+    var i = s.indexOf("{"), j = s.lastIndexOf("}");
+    if (i >= 0 && j > i) return s.slice(i, j + 1);
+    return s;
+  }
+
+  function friendlyAiErr(e) {
+    var msg = (e && e.message) ? String(e.message) : String(e || "Gemini AI error");
+    if (/no-app-id|app.?id/i.test(msg)) {
+      return "Firebase Web App ID missing. Project Settings → Add Web App karke appId neeche paste karein.";
+    }
+    if (/app.?check|recaptcha|attest|403|forbidden/i.test(msg)) {
+      var tail = msg.length > 420 ? ("..." + msg.slice(-400)) : msg;
+      return "App Check / Domain blocked (" + location.hostname + "). Firebase Console → App Check me apna Web App register karke domain allow karein. Detail: " + tail;
+    }
+    if (/quota|429|resource.?exhausted/i.test(msg)) {
+      return "Gemini rate limit / quota reached. Thodi der baad dubara try karein.";
+    }
+    if (/offline|network|failed to fetch|timeout/i.test(msg)) {
+      return "Network slow ya offline hai. Internet check karke retry karein.";
+    }
+    return msg.slice(0, 260);
+  }
+
+  async function ensureAiReady() {
+    if (!IS_HTTP) {
+      throw new Error("Website AI ke liye is file ko https/http (GitHub Pages / localhost) par kholein.");
+    }
+    if (aiInstance) return aiInstance;
+    if (aiInitPromise) return aiInitPromise;
+    aiInitPromise = (async function() {
+      await ensureSdk();
+      if (!aiMod) {
+        aiMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js"), 15000, "Firebase AI SDK");
+      }
+      var webAppId = getSavedWebAppId();
+      var aiApp = null;
+      if (webAppId) {
+        var existing = sdk.appMod.getApps().find(function(a) { return a.name === "atelier_ai"; });
+        if (existing && existing.options && existing.options.appId === webAppId) {
+          aiApp = existing;
+        } else {
+          var appName = existing ? ("atelier_ai_" + Date.now()) : "atelier_ai";
+          aiApp = sdk.appMod.initializeApp({
+            apiKey: CFG.apiKey,
+            authDomain: CFG.authDomain,
+            projectId: CFG.projectId,
+            storageBucket: CFG.storageBucket,
+            messagingSenderId: CFG.messagingSenderId,
+            appId: webAppId
+          }, appName);
+        }
+      } else {
+        aiApp = sdk.appMod.getApps()[0];
+      }
+      var savedRecap = getSavedRecaptchaKey();
+      if (savedRecap === "6LcsEUQuAAAAAI2M06mN8wQY_SDTNWjyxefx0PmR") { try { localStorage.removeItem(AI_RECAP_KEY); } catch(_){} savedRecap = ""; }
+      var activeRecapKey = savedRecap || CFG.recaptchaSiteKey;
+      if (activeRecapKey && activeRecapKey.toLowerCase() !== "none") {
+        try {
+          if (!appCheckMod) {
+            appCheckMod = await withTimeout(import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js"), 10000, "App Check SDK");
+          }
+          appCheckMod.initializeAppCheck(aiApp, {
+            provider: new appCheckMod.ReCaptchaEnterpriseProvider(activeRecapKey),
+            isTokenAutoRefreshEnabled: true
+          });
+        } catch (acErr) {
+          // Keep going gracefully if App Check is already initialized or domain isn't allowlisted yet.
+          console.warn("[AtelierWebAi] AppCheck init skipped:", acErr && acErr.message);
+        }
+      }
+      aiInstance = aiMod.getAI(aiApp, { backend: new aiMod.GoogleAIBackend() });
+      return aiInstance;
+    })();
+    try {
+      return await aiInitPromise;
+    } catch (e) {
+      aiInitPromise = null;
+      throw e;
+    }
+  }
+
+  async function callGeminiWithFallback(promptText, systemText, genConfig) {
+    var ai = await ensureAiReady();
+    var lastErr = null;
+    for (var i = 0; i < AI_MODELS.length; i++) {
+      var modelName = AI_MODELS[i];
+      var timeoutMs = i === 0 ? 22000 : 28000;
+      try {
+        var opts = {
+          model: modelName,
+          generationConfig: genConfig || { maxOutputTokens: 2048 }
+        };
+        if (systemText) opts.systemInstruction = systemText;
+        var model = aiMod.getGenerativeModel(ai, opts);
+        var res = await withTimeout(model.generateContent(promptText), timeoutMs, "Gemini (" + modelName + ")");
+        var out = res && res.response ? res.response.text() : "";
+        if (out && String(out).trim()) return String(out);
+        throw new Error("Empty response from " + modelName);
+      } catch (err) {
+        lastErr = err;
+        var m = String((err && err.message) || err || "");
+        // Immediately surface hard config/auth/app-check errors without wasting retries.
+        if (/no-app-id|app.?check|recaptcha|403|forbidden|api.?key|permission/i.test(m)) {
+          throw err;
+        }
+        console.warn("[AtelierWebAi] Fallback from " + modelName + ":", m);
+      }
+    }
+    throw lastErr || new Error("Gemini AI response failed.");
+  }
+
+  var STUDY_SYS = "You are an expert Indian competitive exam coach for modern RRB NTPC (2025-2026 CBT-1 & CBT-2) and SSC (CGL/CHSL/MTS/GD) GK, Current Affairs 2026 & Computer Awareness. Focus on Statement I/II, Assertion-Reason, exception traps, -1/3 negative marking control, bilingual Hindi+English clarity, and exact facts/dates/articles/shortcuts.";
+
+  window.AtelierWebAi = {
+    resetClient: resetAiClient,
+    saveWebAppId: saveWebAppId,
+    requestCoachAnalysis: function(payloadJson) {
+      (async function() {
+        try {
+          var parsedIn = {};
+          try { parsedIn = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var subjList = Array.isArray(parsedIn.subjects)
+            ? parsedIn.subjects.map(function(s) { return s.si + "=" + s.name; }).join(", ")
+            : "";
+          var prompt = [
+            "Analyze this student's quiz & reading telemetry JSON and give smart Weak vs Easy topic advice.",
+            "Return ONLY valid JSON (no markdown fences) with these exact keys:",
+            "{",
+            '  "readinessLabel": "Short Hindi/Hinglish badge e.g. मजबूत, मध्यम, सुधार जरूरी",',
+            '  "coachSummary": "2-3 sentence Hindi/Hinglish analysis of attempts, accuracy, easy vs weak pattern",',
+            '  "weakFocus": "Specific weak subjects/chapters and why to prioritize them now",',
+            '  "easyWins": "Easy or high-accuracy subjects/chapters to revise fast for confidence & bonus marks",',
+            '  "recommendedAction": "Clear 1-line next action label",',
+            '  "suggestedSubjectIndex": integer (' + (subjList || "valid subject index") + "),",
+            '  "suggestedMode": "weak_quiz" | "read_facts" | "recall" | "easy_boost",',
+            '  "actionSteps": ["3 to 4 crisp actionable steps in Hindi/Hinglish"]',
+            "}",
+            "Telemetry JSON:",
+            String(payloadJson || "{}")
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 3072
+          });
+          var jsonStr = extractJsonText(raw);
+          JSON.parse(jsonStr); // validate
+          if (typeof window.__onGeminiCoachResult === "function") window.__onGeminiCoachResult(jsonStr);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestChapterLineFacts: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var prompt = [
+            "Create high-yield exam Line-by-Line Facts and NEW MCQs for this chapter.",
+            "Subject: " + (inp.subjectName || ""),
+            "Chapter: " + (inp.chapterName || ""),
+            inp.existingFacts && inp.existingFacts.length ? ("Avoid duplicating: " + inp.existingFacts.join(" | ")) : "",
+            inp.weakSamples && inp.weakSamples.length ? ("Student struggled with: " + inp.weakSamples.join(" | ")) : "",
+            "Return ONLY valid JSON matching:",
+            "{",
+            '  "lineFacts": ["8 to 12 crisp textbook one-liner facts in simple Hindi"],',
+            '  "mcqs": [{"prompt":"question in Hindi","options":["correct answer at index 0","wrong 1","wrong 2","wrong 3"],"explanation":"1-2 line Hindi explanation"}]',
+            "}",
+            "Include 4 to 5 brand-new MCQs with exactly 4 options where index 0 MUST be the correct answer."
+          ].filter(Boolean).join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 4096
+          });
+          var obj = JSON.parse(extractJsonText(raw));
+          var facts = Array.isArray(obj.lineFacts) ? obj.lineFacts.map(function(x) { return String(x || "").trim(); }).filter(Boolean) : [];
+          var rawMcqs = Array.isArray(obj.mcqs) ? obj.mcqs : [];
+          var normMcqs = rawMcqs.map(function(m) {
+            var p = String((m && (m.prompt || m.p)) || "").trim();
+            var o = (m && (Array.isArray(m.options) ? m.options : (Array.isArray(m.o) ? m.o : []))) || [];
+            o = o.map(function(v) { return String(v || "").trim(); }).filter(Boolean).slice(0, 4);
+            while (o.length < 4) o.push("None of these");
+            var e = String((m && (m.explanation || m.e)) || "").trim();
+            return p ? { p: p, o: o, e: e } : null;
+          }).filter(Boolean);
+          var normalized = JSON.stringify({
+            subjectName: inp.subjectName || "",
+            chapterName: inp.chapterName || "",
+            lineFacts: facts,
+            mcqs: normMcqs
+          });
+          if (typeof window.__onGeminiChapterResult === "function") window.__onGeminiChapterResult(normalized);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestQuestionHelp: function(reqJson) {
+      (async function() {
+        try {
+          var req = {};
+          try { req = JSON.parse(reqJson || "{}"); } catch (_) {}
+          var prompt = String(req.prompt || reqJson || "");
+          if (req.context) prompt = "Topic: " + req.context + "\n\n" + prompt;
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 2048
+          });
+          if (typeof window.__onGeminiHelpResult === "function") window.__onGeminiHelpResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestCustomTest: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var diff = String(inp.difficulty || "mixed");
+          var cnt = Math.max(3, Math.min(25, Number(inp.count || 10)));
+          var diffGuide = diff === "ntpc_2026"
+            ? "Modern RRB NTPC 2025-2026 CBT-1/CBT-2 BILINGUAL (Hindi + English) level: Statement I & II, Assertion-Reason, exception traps, close distractors."
+            : (diff === "easy"
+            ? "Easy foundational high-scoring exam questions."
+            : (diff === "hard"
+              ? "Hard tricky exam questions (elimination, comparisons, exact years/articles/shortcuts)."
+              : (diff === "medium"
+                ? "Standard SSC CGL/CHSL Medium difficulty."
+                : "Mix Easy (30%), Medium (45%), Hard (25%).")));
+          var prompt = [
+            "Build a custom " + (inp.exam || "SSC") + " mock test.",
+            "Subject: " + (inp.subjectName || "General"),
+            "Topic: " + (inp.topic || "Mixed"),
+            "Difficulty: " + diff + " — " + diffGuide,
+            "Exact question count: " + cnt,
+            "Return ONLY valid JSON (no markdown fences):",
+            "{",
+            '  "title": "Short catchy title",',
+            '  "difficulty": "' + diff + '",',
+            '  "topic": "' + (inp.topic || "Mixed") + '",',
+            '  "summary": "1-line focus summary",',
+            '  "mcqs": [{"p":"Question in Hindi (with English terms where helpful)","o":["CORRECT answer at index 0","Wrong 1","Wrong 2","Wrong 3"],"e":"Crisp 1-2 line explanation","diff":"Easy|Medium|Hard"}]',
+            "}",
+            "CRITICAL: index 0 of 'o' MUST ALWAYS be the exact correct answer."
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 6144
+          });
+          if (typeof window.__onGeminiTestResult === "function") window.__onGeminiTestResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestTutorPlan: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var tel = inp.telemetry || {};
+          var subjList = Array.isArray(tel.subjects)
+            ? tel.subjects.map(function(s) { return s.si + "=" + s.name; }).join(", ")
+            : "";
+          var prompt = [
+            "Create a practical TODAY study plan (~35-60 mins) for this " + (tel.exam || "SSC") + " student using their real telemetry.",
+            "Return ONLY valid JSON:",
+            "{",
+            '  "greeting": "Short motivating 1-line Hinglish greeting",',
+            '  "focusReason": "Why these weak & easy topics were chosen",',
+            '  "totalMinutes": 45,',
+            '  "blocks": [{"label":"Block title","minutes":15,"mode":"weak_quiz"|"easy_boost"|"read_facts"|"ai_test","subjectIndex":0,"chapterHint":"short topic","goal":"1 crisp line"}]',
+            "}",
+            "Use 3 to 4 blocks. Valid subjectIndex: " + (subjList || "0"),
+            "Telemetry: " + JSON.stringify(tel)
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 2048
+          });
+          if (typeof window.__onGeminiPlanResult === "function") window.__onGeminiPlanResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestTutorChat: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var tel = inp.telemetry || {};
+          var hist = Array.isArray(inp.history) ? inp.history : [];
+          var convo = hist.map(function(m) {
+            return (m.role === "user" ? "Student: " : "Tutor: ") + String(m.text || "");
+          }).join("\n");
+          var prompt = [
+            "You are a friendly, sharp personal " + (inp.exam || "SSC") + " GK Tutor.",
+            "Personalize every answer using the student's real telemetry (weak topics, easy topics, accuracy). Give mnemonics, exam traps, study tips, or mini quizzes clearly.",
+            "Telemetry: " + JSON.stringify(tel),
+            "Conversation:",
+            convo,
+            "Return ONLY valid JSON:",
+            '{"reply":"Clear formatted Hindi/Hinglish answer (use **bold** and bullet lines cleanly)","followUps":["3 short follow-up prompt chips"]}'
+          ].join("\n");
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 2048
+          });
+          if (typeof window.__onGeminiChatResult === "function") window.__onGeminiChatResult(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    },
+    requestDiag100Prescription: function(payloadJson) {
+      (async function() {
+        try {
+          var inp = {};
+          try { inp = JSON.parse(payloadJson || "{}"); } catch (_) {}
+          var prompt = String(inp.androidPrompt || "");
+          if (!prompt) {
+            prompt = "Analyze this SSC GK + Computer 100-marks test result and return JSON with headline, marksToTarget, verdict, mustStudyNow, easyBoosters, computerAdvice, weekPlan:\n" + JSON.stringify(inp.payload || inp);
+          }
+          var raw = await callGeminiWithFallback(prompt, STUDY_SYS, {
+            responseMimeType: "application/json",
+            maxOutputTokens: 3072
+          });
+          if (typeof window.__onGeminiDiag100Result === "function") window.__onGeminiDiag100Result(raw);
+        } catch (e) {
+          if (typeof window.__onGeminiAiError === "function") window.__onGeminiAiError(friendlyAiErr(e));
+        }
+      })();
+    }
+  };
+
+  window.openCloudModal = function() {
+    var m = document.getElementById("cloudModal");
+    if (!m) return;
+    m.classList.add("open");
+    renderModal();
+    if (IS_HTTP && !initPromise) {
+      ensureSdk().catch(function(e) {
+        authErr = friendlyAuthErr(e);
+        renderModal();
+      });
+    }
+  };
+  window.closeCloudModal = function() {
+    var m = document.getElementById("cloudModal");
+    if (m) m.classList.remove("open");
+  };
+  window.__atelierCloudNotify = function(key) {
+    if (suppressNotify || !isOwnQuizKey(key)) return;
+    bumpInteractions();
+    if (!currentUser || !IS_HTTP) return;
+    if (getOwnerUid() && getOwnerUid() !== currentUser.uid) return;
+    clearTimeout(uploadTimer);
+    uploadTimer = setTimeout(function() { syncNow(false, false, false); }, 2500);
+  };
+
+  document.addEventListener("keydown", function(e) {
+    if (e.key === "Escape") window.closeCloudModal();
+  });
+
+  if (IS_HTTP) {
+    ensureSdk().catch(function() {});
+  }
+})();
