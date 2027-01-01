@@ -388,6 +388,10 @@ fun SafarSettingsScreen(
                     mutableStateOf(uiPrefs.getString("web_app_url", "").orEmpty().ifBlank { defaultPagesUrl })
                 }
                 var webUrlMsg by remember { mutableStateOf<String?>(null) }
+                var webUrlIsError by remember { mutableStateOf(false) }
+                var showInAppBrowser by remember { mutableStateOf(false) }
+                var activeBrowserUrl by remember { mutableStateOf("") }
+                val normalizedDraft = remember(webUrlDraft) { normalizeWebAppUrl(webUrlDraft) }
 
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -400,19 +404,22 @@ fun SafarSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "🌐 Web App Link (External Browser)",
+                            text = "🌐 Web App Link",
                             color = SafarColors.Gold,
                             fontSize = (16f * zoom).sp,
                             fontWeight = FontWeight.Black,
                         )
                         Text(
-                            text = "ये लिंक सिर्फ़ बाहर Chrome या आपके डिफ़ॉल्ट ब्राउज़र में खुलेगा।",
+                            text = "अपना GitHub Pages या वेब लिंक डालें — ऐप के अंदर या Chrome/डिफ़ॉल्ट ब्राउज़र में खोलें।",
                             color = SafarColors.Muted,
                             fontSize = (13.5f * zoom).sp,
                         )
                         androidx.compose.material3.OutlinedTextField(
                             value = webUrlDraft,
-                            onValueChange = { webUrlDraft = it },
+                            onValueChange = {
+                                webUrlDraft = it
+                                webUrlMsg = null
+                            },
                             placeholder = { Text("https://username.github.io/repo/", color = SafarColors.Muted) },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
@@ -425,34 +432,50 @@ fun SafarSettingsScreen(
                                 unfocusedTextColor = SafarColors.Ink,
                                 cursorColor = SafarColors.Gold,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("safar_settings_weburl_input"),
                         )
+                        if (webUrlDraft.isBlank()) {
+                            Text(
+                                text = "उदाहरण: username.github.io/repo/ (https:// अपने-आप जुड़ जाएगा)",
+                                color = SafarColors.Muted,
+                                fontSize = 12.sp,
+                            )
+                        }
                         SafarWhitePillButton(
                             text = "Save Link",
                             onClick = {
-                                val cleaned = webUrlDraft.trim()
-                                if (cleaned.isEmpty()) {
+                                if (webUrlDraft.trim().isEmpty()) {
                                     uiPrefs.edit().remove("web_app_url").apply()
+                                    webUrlIsError = false
                                     webUrlMsg = "लिंक हटा दिया गया।"
-                                } else if (cleaned.startsWith("https://") || cleaned.startsWith("http://")) {
-                                    uiPrefs.edit().putString("web_app_url", cleaned).apply()
+                                } else if (normalizedDraft != null) {
+                                    webUrlDraft = normalizedDraft
+                                    uiPrefs.edit().putString("web_app_url", normalizedDraft).apply()
+                                    webUrlIsError = false
                                     webUrlMsg = "लिंक सेव हो गया ✓"
                                 } else {
-                                    webUrlMsg = "कृपया https:// से शुरू होने वाला सही लिंक डालें।"
+                                    webUrlIsError = true
+                                    webUrlMsg = "सही वेब लिंक डालें (जैसे https://username.github.io/repo/)।"
                                 }
                             },
                             tag = "safar_settings_save_weburl",
                         )
-                        var showInAppBrowser by remember { mutableStateOf(false) }
                         SafarWhitePillButton(
                             text = "Open In-App Web Viewer 🌐",
+                            enabled = normalizedDraft != null,
                             onClick = {
-                                val target = webUrlDraft.trim()
-                                if (target.startsWith("http://") || target.startsWith("https://")) {
+                                val target = normalizedDraft
+                                if (target != null) {
+                                    webUrlDraft = target
                                     uiPrefs.edit().putString("web_app_url", target).apply()
+                                    webUrlMsg = null
+                                    activeBrowserUrl = target
                                     showInAppBrowser = true
                                 } else {
-                                    webUrlMsg = "कृपया https:// से शुरू होने वाला सही लिंक डालें।"
+                                    webUrlIsError = true
+                                    webUrlMsg = "कृपया सही वेब लिंक डालें (जैसे https://username.github.io/repo/)।"
                                 }
                             },
                             tag = "safar_settings_inapp_web_btn",
@@ -460,32 +483,39 @@ fun SafarSettingsScreen(
                         SafarColorPillButton(
                             text = "Open in Chrome / Browser ↗",
                             bgColor = SafarColors.Cyan,
-                            enabled = webUrlDraft.trim().startsWith("http://") || webUrlDraft.trim().startsWith("https://"),
+                            enabled = normalizedDraft != null,
                             onClick = {
-                                val target = webUrlDraft.trim()
+                                val target = normalizedDraft
+                                if (target == null) {
+                                    webUrlIsError = true
+                                    webUrlMsg = "कृपया सही वेब लिंक डालें।"
+                                    return@SafarColorPillButton
+                                }
+                                webUrlDraft = target
                                 uiPrefs.edit().putString("web_app_url", target).apply()
-                                runCatching {
-                                    val intent = android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(target),
-                                    ).apply {
-                                        addCategory(android.content.Intent.CATEGORY_BROWSABLE)
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                }.onFailure {
-                                    webUrlMsg = "कोई ब्राउज़र ऐप नहीं मिला।"
+                                val err = openExternalBrowserUrl(context, target)
+                                if (err == null) {
+                                    webUrlIsError = false
+                                    webUrlMsg = "ब्राउज़र में खोला जा रहा है…"
+                                } else {
+                                    webUrlIsError = true
+                                    webUrlMsg = err
                                 }
                             },
                             tag = "safar_settings_open_weburl",
                         )
                         if (!webUrlMsg.isNullOrBlank()) {
-                            Text(webUrlMsg!!, color = SafarColors.Mint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = webUrlMsg!!,
+                                color = if (webUrlIsError) SafarColors.BadOutline else SafarColors.Mint,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
 
-                        if (showInAppBrowser) {
+                        if (showInAppBrowser && activeBrowserUrl.isNotBlank()) {
                             SafarInAppBrowserDialog(
-                                url = webUrlDraft.trim(),
+                                url = activeBrowserUrl,
                                 onDismiss = { showInAppBrowser = false },
                             )
                         }
@@ -576,14 +606,80 @@ fun SafarSettingsScreen(
     }
 }
 
+internal fun normalizeWebAppUrl(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
+    val hasScheme = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(trimmed)
+    val candidate = when {
+        hasScheme -> {
+            val scheme = trimmed.substringBefore(':').lowercase()
+            if (scheme != "http" && scheme != "https") return null
+            trimmed
+        }
+        else -> "https://$trimmed"
+    }
+    val uri = runCatching { android.net.Uri.parse(candidate) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val host = uri.host?.trim().orEmpty()
+    if (host.isEmpty()) return null
+    val validHost = host.equals("localhost", ignoreCase = true) || host.contains('.')
+    return if (validHost) uri.toString() else null
+}
+
+internal fun openExternalBrowserUrl(context: android.content.Context, rawUrl: String): String? {
+    val normalized = normalizeWebAppUrl(rawUrl)
+        ?: return "सही वेब लिंक डालें (जैसे https://username.github.io/repo/)।"
+    val uri = android.net.Uri.parse(normalized)
+    val browsableIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+        addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(browsableIntent)
+        return null
+    } catch (_: android.content.ActivityNotFoundException) {
+        val fallbackIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(fallbackIntent)
+            null
+        } catch (_: android.content.ActivityNotFoundException) {
+            "इस डिवाइस पर कोई ब्राउज़र ऐप नहीं मिला। इन-ऐप व्यूअर का उपयोग करें।"
+        } catch (e: Exception) {
+            "लिंक खोलने में त्रुटि: ${e.localizedMessage ?: "Unknown error"}"
+        }
+    } catch (e: Exception) {
+        return "लिंक खोलने में त्रुटि: ${e.localizedMessage ?: "Unknown error"}"
+    }
+}
+
 @Composable
 fun SafarInAppBrowserDialog(
     url: String,
     onDismiss: () -> Unit,
 ) {
-    var currentUrl by remember { mutableStateOf(url) }
-    var pageTitle by remember { mutableStateOf("Loading...") }
-    var webViewInstance by remember { mutableStateOf<android.webkit.WebView?>(null) }
+    val context = LocalContext.current
+    var currentUrl by remember(url) { mutableStateOf(url) }
+    var pageTitle by remember(url) { mutableStateOf("Loading…") }
+    var isLoading by remember(url) { mutableStateOf(true) }
+    var loadProgress by remember(url) { mutableStateOf(0) }
+    var loadError by remember(url) { mutableStateOf<String?>(null) }
+    var webViewInitFailed by remember(url) { mutableStateOf(false) }
+    var webViewInstance by remember(url) { mutableStateOf<android.webkit.WebView?>(null) }
+
+    androidx.compose.runtime.DisposableEffect(webViewInstance) {
+        val view = webViewInstance
+        onDispose {
+            runCatching {
+                view?.stopLoading()
+                view?.webViewClient = android.webkit.WebViewClient()
+                view?.webChromeClient = null
+                view?.destroy()
+            }
+        }
+    }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -592,7 +688,7 @@ fun SafarInAppBrowserDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp),
+                .padding(10.dp),
             shape = RoundedCornerShape(20.dp),
             color = SafarColors.Card,
             border = BorderStroke(1.dp, SafarColors.Border),
@@ -602,29 +698,36 @@ fun SafarInAppBrowserDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(SafarColors.Pill)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = SafarColors.Card,
+                    IconButton(
+                        onClick = {
+                            if (webViewInstance?.canGoBack() == true) {
+                                loadError = null
+                                webViewInstance?.goBack()
+                            } else {
+                                onDismiss()
+                            }
+                        },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(36.dp)
-                            .clickable {
-                                if (webViewInstance?.canGoBack() == true) {
-                                    webViewInstance?.goBack()
-                                } else {
-                                    onDismiss()
-                                }
-                            },
+                            .size(48.dp)
+                            .testTag("safar_webviewer_back"),
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(SafarColors.Card, androidx.compose.foundation.shape.CircleShape),
+                        ) {
                             Text("←", color = SafarColors.Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                    ) {
                         Text(
                             text = pageTitle,
                             color = SafarColors.Ink,
@@ -641,30 +744,61 @@ fun SafarInAppBrowserDialog(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = SafarColors.Card,
+                    IconButton(
+                        onClick = {
+                            loadError = null
+                            isLoading = true
+                            val wv = webViewInstance
+                            if (wv != null) {
+                                if (wv.url.isNullOrBlank()) wv.loadUrl(currentUrl) else wv.reload()
+                            }
+                        },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(36.dp)
-                            .clickable { webViewInstance?.reload() },
+                            .size(48.dp)
+                            .testTag("safar_webviewer_reload"),
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Text("↺", color = SafarColors.Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(SafarColors.Card, androidx.compose.foundation.shape.CircleShape),
+                        ) {
+                            Text("↺", color = SafarColors.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Surface(
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        color = SafarColors.Card,
+                    IconButton(
+                        onClick = {
+                            val err = openExternalBrowserUrl(context, currentUrl)
+                            if (err != null) loadError = err
+                        },
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(36.dp)
-                            .clickable(onClick = onDismiss),
+                            .size(48.dp)
+                            .testTag("safar_webviewer_external"),
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(SafarColors.Card, androidx.compose.foundation.shape.CircleShape),
+                        ) {
+                            Text("↗", color = SafarColors.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("safar_webviewer_close"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(SafarColors.Card, androidx.compose.foundation.shape.CircleShape),
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
+                                contentDescription = "Close web viewer",
                                 tint = SafarColors.Ink,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -672,44 +806,218 @@ fun SafarInAppBrowserDialog(
                     }
                 }
 
+                if (isLoading && loadError == null) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { (loadProgress / 100f).coerceIn(0.08f, 1f) },
+                        color = SafarColors.Gold,
+                        trackColor = SafarColors.Pill,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp),
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(androidx.compose.ui.graphics.Color.White),
+                        .background(SafarColors.Bg),
                 ) {
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { ctx ->
-                            android.webkit.WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.builtInZoomControls = true
-                                settings.displayZoomControls = false
-                                webViewClient = object : android.webkit.WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(
-                                        view: android.webkit.WebView?,
-                                        request: android.webkit.WebResourceRequest?,
-                                    ): Boolean {
-                                        request?.url?.toString()?.let { currentUrl = it }
-                                        return false
+                    if (!webViewInitFailed) {
+                        androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { ctx ->
+                                runCatching {
+                                    android.webkit.WebView(ctx).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.loadWithOverviewMode = true
+                                        settings.useWideViewPort = true
+                                        settings.builtInZoomControls = true
+                                        settings.displayZoomControls = false
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        webViewClient = object : android.webkit.WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?,
+                                            ): Boolean {
+                                                val reqUri = request?.url ?: return false
+                                                val scheme = reqUri.scheme?.lowercase().orEmpty()
+                                                if (scheme == "http" || scheme == "https") {
+                                                    currentUrl = reqUri.toString()
+                                                    loadError = null
+                                                    return false
+                                                }
+                                                runCatching {
+                                                    ctx.startActivity(
+                                                        android.content.Intent(android.content.Intent.ACTION_VIEW, reqUri).apply {
+                                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                }
+                                                return true
+                                            }
+
+                                            override fun onPageStarted(
+                                                view: android.webkit.WebView?,
+                                                startedUrl: String?,
+                                                favicon: android.graphics.Bitmap?,
+                                            ) {
+                                                startedUrl?.let { currentUrl = it }
+                                                isLoading = true
+                                                loadError = null
+                                            }
+
+                                            override fun onPageFinished(
+                                                view: android.webkit.WebView?,
+                                                finishedUrl: String?,
+                                            ) {
+                                                finishedUrl?.let { currentUrl = it }
+                                                isLoading = false
+                                                loadProgress = 100
+                                                view?.title?.takeIf { it.isNotBlank() }?.let { pageTitle = it }
+                                            }
+
+                                            override fun onReceivedError(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?,
+                                                error: android.webkit.WebResourceError?,
+                                            ) {
+                                                if (request?.isForMainFrame == true) {
+                                                    isLoading = false
+                                                    val desc = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                                                        ?: "पेज लोड नहीं हो सका"
+                                                    loadError = "लिंक नहीं खुला: $desc"
+                                                }
+                                            }
+
+                                            @Deprecated("Fallback for API < 23")
+                                            override fun onReceivedError(
+                                                view: android.webkit.WebView?,
+                                                errorCode: Int,
+                                                description: String?,
+                                                failingUrl: String?,
+                                            ) {
+                                                isLoading = false
+                                                loadError = "लिंक नहीं खुला: ${description ?: "Error $errorCode"}"
+                                            }
+
+                                            override fun onReceivedHttpError(
+                                                view: android.webkit.WebView?,
+                                                request: android.webkit.WebResourceRequest?,
+                                                errorResponse: android.webkit.WebResourceResponse?,
+                                            ) {
+                                                if (request?.isForMainFrame == true) {
+                                                    val code = errorResponse?.statusCode ?: return
+                                                    if (code >= 400) {
+                                                        isLoading = false
+                                                        loadError = "सर्वर त्रुटि (HTTP $code)। लिंक जांचें या दोबारा कोशिश करें।"
+                                                    }
+                                                }
+                                            }
+
+                                            override fun onReceivedSslError(
+                                                view: android.webkit.WebView?,
+                                                handler: android.webkit.SslErrorHandler?,
+                                                error: android.net.http.SslError?,
+                                            ) {
+                                                handler?.cancel()
+                                                isLoading = false
+                                                loadError = "सुरक्षित कनेक्शन (SSL) सत्यापित नहीं हो सका।"
+                                            }
+                                        }
+                                        webChromeClient = object : android.webkit.WebChromeClient() {
+                                            override fun onReceivedTitle(view: android.webkit.WebView?, title: String?) {
+                                                title?.takeIf { it.isNotBlank() }?.let { pageTitle = it }
+                                            }
+
+                                            override fun onProgressChanged(view: android.webkit.WebView?, newProgress: Int) {
+                                                loadProgress = newProgress
+                                                if (newProgress >= 100) isLoading = false
+                                            }
+                                        }
+                                        loadUrl(url)
+                                        webViewInstance = this
+                                    }
+                                }.getOrElse { err ->
+                                    webViewInitFailed = true
+                                    isLoading = false
+                                    loadError = "इन-ऐप वेब व्यूअर उपलब्ध नहीं है: ${err.localizedMessage ?: "WebView unavailable"}"
+                                    android.view.View(ctx)
+                                }
+                            },
+                            update = { view ->
+                                if (view is android.webkit.WebView && view.tag != url) {
+                                    view.tag = url
+                                    if (view.url.isNullOrBlank()) {
+                                        view.loadUrl(url)
                                     }
                                 }
-                                webChromeClient = object : android.webkit.WebChromeClient() {
-                                    override fun onReceivedTitle(view: android.webkit.WebView?, title: String?) {
-                                        title?.takeIf { it.isNotBlank() }?.let { pageTitle = it }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    if (loadError != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(SafarColors.Bg)
+                                .padding(24.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = SafarColors.Card,
+                                border = BorderStroke(1.dp, SafarColors.BadOutline),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = loadError!!,
+                                        color = SafarColors.Ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = currentUrl,
+                                        color = SafarColors.Muted,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    if (!webViewInitFailed) {
+                                        SafarWhitePillButton(
+                                            text = "Retry ↺",
+                                            onClick = {
+                                                loadError = null
+                                                isLoading = true
+                                                webViewInstance?.loadUrl(currentUrl)
+                                            },
+                                            tag = "safar_webviewer_retry",
+                                        )
                                     }
+                                    SafarColorPillButton(
+                                        text = "Open in Browser ↗",
+                                        bgColor = SafarColors.Cyan,
+                                        onClick = {
+                                            val err = openExternalBrowserUrl(context, currentUrl)
+                                            if (err != null) loadError = err
+                                        },
+                                        tag = "safar_webviewer_error_external",
+                                    )
                                 }
-                                loadUrl(url)
-                                webViewInstance = this
                             }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                        }
+                    }
                 }
             }
         }
     }
 }
+
 

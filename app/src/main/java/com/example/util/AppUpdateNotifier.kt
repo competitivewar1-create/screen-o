@@ -36,11 +36,20 @@ object AppUpdateNotifier {
 
     fun openReleaseInBrowser(context: Context, release: GitHubReleaseInfo) {
         val safeUri = resolveSafeHttpsUrl(release) ?: return
-        val intent = Intent(Intent.ACTION_VIEW, safeUri).apply {
+        val browsableIntent = Intent(Intent.ACTION_VIEW, safeUri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
+        val launched = runCatching {
+            context.startActivity(browsableIntent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            val fallbackIntent = Intent(Intent.ACTION_VIEW, safeUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallbackIntent) }
+        }
     }
 
     fun notifyOnceIfAllowed(context: Context, release: GitHubReleaseInfo) {
