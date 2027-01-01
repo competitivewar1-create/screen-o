@@ -161,9 +161,12 @@
   }
 
   function extractYear(q, subjName) {
-    const hay = [q.cu, q.detail, q.d, q.topicTag, q.t, q.sectionLabel, q.sec, subjName].join(" ");
-    const m = hay.match(/\b(202[0-9]|201[5-9])\b/);
-    return m ? m[1] : "";
+    const sources = [q.cu, q.detail, q.topicTag, q.sectionLabel, subjName];
+    for (let i = 0; i < sources.length; i++) {
+      const m = String(sources[i] || "").match(/\b(202[0-6]|201[5-9])\b/);
+      if (m) return m[1];
+    }
+    return "";
   }
 
   // --- Data Normalization ---
@@ -583,6 +586,7 @@
     pyqStatus: "all",
     pyqSubjectIdx: null,
     pyqChapterIdx: null,
+    pyqReader: null,
     revTab: "mistakes",
     revReason: "all",
     revLimit: 25,
@@ -746,6 +750,11 @@
     }
     if (state.route === "mock_exam") stopMockTimer();
     if (state.route === "quiz" || state.route === "mock_exam") exitFullscreenIfActive();
+    if (state.route === "pyq" && state.pyqReader) {
+      state.pyqReader = null;
+      render();
+      return;
+    }
     if (state.route === "pyq" && state.pyqChapterIdx !== null) {
       state.pyqChapterIdx = null;
       render();
@@ -813,6 +822,13 @@
 
   function ensurePyqLoaded() {
     if (bank.pyqLoaded || bank.pyqLoading) return;
+    if (Array.isArray(window.PYQ_PART_1) && Array.isArray(window.PYQ_PART_2)) {
+      const combined = [].concat(window.PYQ_PART_1, window.PYQ_PART_2);
+      if (combined.length) {
+        finishPyqLoad(combined);
+        return;
+      }
+    }
     bank.pyqLoading = true;
     bank.pyqError = null;
     bank.pyqProgress = "Loading part 1/2…";
@@ -1295,71 +1311,212 @@
     return html;
   }
 
+  function pyqMatches(q, subj, exam, year, status) {
+    if (exam !== "ALL" && !String(q.topicTag || "").toLowerCase().includes(exam.toLowerCase())) return false;
+    if (year !== "ALL" && q.year !== year) return false;
+    if (status !== "all" && qStatus(q.id) !== status) return false;
+    return true;
+  }
+
+  function buildPyqData() {
+    const pyqSubjs = bank.subjects.filter((s) => s.isPyqVault);
+    const exam = state.pyqExam;
+    const yearsSet = new Set();
+    pyqSubjs.forEach((s) => {
+      (bank.bySubject[s.index] || []).forEach((q) => {
+        if (exam !== "ALL" && !String(q.topicTag || "").toLowerCase().includes(exam.toLowerCase())) return;
+        if (q.year) yearsSet.add(q.year);
+      });
+    });
+    const availableYears = Array.from(yearsSet).sort().reverse();
+    const effectiveYear = (state.pyqYear !== "ALL" && !availableYears.includes(state.pyqYear)) ? "ALL" : state.pyqYear;
+    const status = state.pyqStatus || "all";
+
+    const cards = [];
+    pyqSubjs.forEach((subj) => {
+      const sQs = bank.bySubject[subj.index] || [];
+      const filtered = sQs.filter((q) => pyqMatches(q, subj, exam, effectiveYear, status));
+      if (!filtered.length) return;
+      const byCh = {};
+      filtered.forEach((q) => {
+        if (!byCh[q.chapterIndex]) byCh[q.chapterIndex] = [];
+        byCh[q.chapterIndex].push(q);
+      });
+      const chapters = [];
+      subj.chapters.forEach((ch) => {
+        const chQs = byCh[ch.index] || [];
+        if (!chQs.length) return;
+        chapters.push({
+          chapter: ch,
+          questions: chQs,
+          solved: chQs.filter((q) => store.att[q.id]).length,
+        });
+      });
+      cards.push({
+        subject: subj,
+        questions: filtered,
+        solved: filtered.filter((q) => store.att[q.id]).length,
+        chapters,
+      });
+    });
+    return {
+      availableYears,
+      effectiveYear,
+      cards,
+      totalQs: cards.reduce((a, c) => a + c.questions.length, 0),
+      totalSolved: cards.reduce((a, c) => a + c.solved, 0),
+    };
+  }
+
+  function renderPyqFilterBars(availableYears, effectiveYear) {
+    const exams = [
+      ["ALL", "All"],
+      ["NTPC CBT-1 GL", "NTPC CBT-1 GL"],
+      ["NTPC CBT-1 UG", "NTPC CBT-1 UG"],
+      ["Group-D GK", "Group-D GK"],
+      ["Group-D Science", "Group-D Science"],
+    ];
+    const statuses = [["all", "All"], ["fresh", "Fresh"], ["wrong", "Wrong"], ["known", "Known"]];
+    return '<div class="kicker" style="margin:6px 0 4px">1. Choose Exam</div>' +
+      '<div class="chips">' + exams.map(([k, l]) => '<button class="chip ' + (state.pyqExam === k ? "active" : "") + '" onclick="MS.setPyqExam(\'' + esc(k) + '\')">' + esc(l) + '</button>').join("") + '</div>' +
+      (availableYears.length > 1 ? (
+        '<div class="kicker" style="margin:6px 0 4px">2. Choose Year</div>' +
+        '<div class="chips"><button class="chip ' + (effectiveYear === "ALL" ? "active" : "") + '" onclick="MS.setPyqYear(\'ALL\')">All Years</button>' +
+        availableYears.map((y) => '<button class="chip ' + (effectiveYear === y ? "active" : "") + '" onclick="MS.setPyqYear(\'' + esc(y) + '\')">' + esc(y) + '</button>').join("") + '</div>'
+      ) : '') +
+      '<div class="kicker" style="margin:6px 0 4px">3. Status Filter</div>' +
+      '<div class="chips">' + statuses.map(([k, l]) => '<button class="chip ' + (state.pyqStatus === k ? "active" : "") + '" onclick="MS.setPyqStatus(\'' + k + '\')">' + l + '</button>').join("") + '</div>' +
+      renderQuizCountBar();
+  }
+
   function renderPyq() {
     if (!bank.pyqLoaded && !bank.pyqLoading && !bank.pyqError) {
       ensurePyqLoaded();
     }
-    if (bank.pyqLoading) {
-      return '<div class="card" style="text-align:center;padding:40px 20px"><strong>Loading RRB PYQ Bank…</strong><div class="muted" style="margin-top:8px">' + esc(bank.pyqProgress || "Fetching 8,600+ previous year questions") + '</div></div>';
+    if (!bank.pyqLoaded && bank.pyqLoading) {
+      return '<div class="card" style="text-align:center;padding:40px 20px"><strong>Loading RRB PYQ Bank…</strong><div class="muted" style="margin-top:8px">' + esc(bank.pyqProgress || "Fetching 8,604 previous year questions") + '</div></div>';
     }
-    if (bank.pyqError) {
+    if (!bank.pyqLoaded && bank.pyqError) {
       return '<div class="card" style="text-align:center;padding:32px 20px"><strong>Could not load PYQ bank</strong><div class="muted" style="margin:8px 0 14px">' + esc(bank.pyqError) + '</div><button class="btn primary" onclick="MS.retryPyq()">Retry ↺</button></div>';
     }
 
-    const pyqSubjs = bank.subjects.filter((s) => s.isPyqVault || s.isPyq);
+    // 1) Inline Reader View (Subject or Chapter filtered PYQs)
+    if (state.pyqReader) {
+      const rd = state.pyqReader;
+      const slice = rd.questions.slice(0, rd.limit);
+      let html = '<div class="card tight"><div class="row between nowrap">' +
+        '<div class="col grow"><strong>' + esc(rd.title) + '</strong><span class="muted">' + rd.questions.length + ' PYQs</span></div>' +
+        '<button class="btn primary sm" onclick="MS.practicePyqReader()">Practice</button></div></div>';
+      slice.forEach((q, i) => {
+        const bm = !!store.bm[q.id];
+        const shown = !!rd.shown[q.id];
+        const meta = [q.year, q.topicTag].filter(Boolean).join(" · ");
+        html += '<section class="card tight">' +
+          '<div class="row between"><span class="small bold" style="color:var(--accent)">Q' + (i + 1) + (meta ? " · " + esc(meta) : "") + '</span>' +
+          '<button class="chip" onclick="MS.toggleBm(\'' + q.id + '\')">' + (bm ? "★ Saved" : "☆ Save") + '</button></div>' +
+          '<div class="q-prompt" style="margin:6px 0">' + renderPromptHtml(q) + '</div>' +
+          '<div class="exp-box ok blur-ans ' + (shown ? "shown" : "") + '" onclick="MS.revealPyqAns(\'' + q.id + '\')">' +
+            '<strong>✓ ' + esc(q.correctOpt) + '</strong>' +
+            (q.explanation ? '<div style="margin-top:6px">' + renderExpHtml(q) + '</div>' : '') +
+          '</div>' +
+        '</section>';
+      });
+      if (rd.questions.length > rd.limit) {
+        html += '<button class="btn full" onclick="MS.morePyqRead()">Show more (+' + Math.min(20, rd.questions.length - rd.limit) + ' of ' + (rd.questions.length - rd.limit) + ' left)</button>';
+      }
+      return html;
+    }
+
+    const data = buildPyqData();
+    const lang = store.prefs.lang || "bi";
+
+    // 2) Subject → Chapters View (matches SafarPyqHubScreen.kt)
     if (state.pyqSubjectIdx !== null) {
-      const sj = bank.subjects[state.pyqSubjectIdx];
-      if (!sj) { state.pyqSubjectIdx = null; return renderPyq(); }
-      const sQs = bank.bySubject[sj.index] || [];
-      let html = '<div class="card tight"><div class="row between"><div><strong>' + esc(cleanName(sj.name)) + '</strong><div class="muted">' + sQs.length + ' PYQ Questions</div></div>' +
-        '<button class="btn primary sm" onclick="MS.practiceSubject(' + sj.index + ')">▶ Quiz</button></div></div>';
-      sj.chapters.forEach((ch) => {
-        const qs = (bank.byChapter[sj.index] && bank.byChapter[sj.index][ch.index]) || [];
-        if (!qs.length) return;
-        html += '<section class="card tight"><div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(ch.name)) + '</strong><span class="muted">' + qs.length + ' Qs</span></div>' +
-          '<button class="btn sm" onclick="MS.openReader(' + sj.index + ',' + ch.index + ')">Read</button>' +
-          '<button class="btn primary sm" onclick="MS.practiceChapter(' + sj.index + ',' + ch.index + ')">Quiz</button></div></section>';
+      const card = data.cards.find((c) => c.subject.index === state.pyqSubjectIdx);
+      const rawSubj = bank.subjects[state.pyqSubjectIdx];
+      if (!rawSubj) { state.pyqSubjectIdx = null; return renderPyq(); }
+      const sTitle = (lang === "en" && rawSubj.nameEn) ? rawSubj.nameEn : cleanName(rawSubj.name);
+      const sPct = (card && card.questions.length) ? Math.round((card.solved * 100) / card.questions.length) : 0;
+
+      let html = '<div class="col" style="margin-bottom:8px"><strong style="font-size:1.25rem">' + esc(sTitle) + '</strong>' +
+        (lang === "bi" && rawSubj.nameEn ? '<span class="muted">' + esc(rawSubj.nameEn) + '</span>' : '') + '</div>' +
+        renderPyqFilterBars(data.availableYears, data.effectiveYear);
+
+      if (!card) {
+        return html + '<div class="card" style="text-align:center;padding:28px"><strong>No PYQs match this filter</strong><div class="muted" style="margin-top:6px">Try All Exams, All Years, or All status.</div></div>';
+      }
+
+      html += '<section class="card tight">' +
+        '<div class="row between"><strong class="small">' + card.chapters.length + ' chapters · ' + card.questions.length + ' Q</strong>' +
+        '<span class="small bold" style="color:var(--accent)">' + card.solved + ' solved (' + sPct + '%)</span></div>' +
+        '<div class="pbar sm" style="margin:10px 0 12px"><i style="width:' + sPct + '%"></i></div>' +
+        '<div class="row">' +
+          '<button class="btn sm grow" onclick="MS.readPyqSubj(' + rawSubj.index + ')">Read All</button>' +
+          '<button class="btn primary sm grow" onclick="MS.practicePyqSubj(' + rawSubj.index + ')">Practice Mixed</button>' +
+        '</div></section>' +
+        '<div class="divider-lbl">Chapters</div>';
+
+      card.chapters.forEach((chData, idx) => {
+        const ch = chData.chapter;
+        const chName = (lang === "en" && ch.nameEn) ? ch.nameEn : cleanName(ch.name);
+        const chSub = (lang === "bi" && ch.nameEn && ch.nameEn.toLowerCase() !== ch.name.toLowerCase()) ? ch.nameEn : "";
+        const chPct = chData.questions.length ? Math.round((chData.solved * 100) / chData.questions.length) : 0;
+        html += '<section class="card tight">' +
+          '<div class="row between nowrap"><div class="col grow">' +
+            '<strong>' + (idx + 1) + '. ' + esc(chName) + '</strong>' +
+            (chSub ? '<span class="muted small">' + esc(chSub) + '</span>' : '') +
+          '</div><span class="small bold" style="color:var(--accent)">' + chData.questions.length + ' Q</span></div>' +
+          '<div class="row nowrap" style="margin:8px 0 10px"><div class="pbar sm grow"><i style="width:' + chPct + '%"></i></div><span class="small muted">' + chData.solved + ' solved</span></div>' +
+          '<div class="row">' +
+            '<button class="btn sm grow" onclick="MS.readPyqChap(' + rawSubj.index + ',' + ch.index + ')">Read</button>' +
+            '<button class="btn primary sm grow" onclick="MS.practicePyqChap(' + rawSubj.index + ',' + ch.index + ')">Practice</button>' +
+          '</div></section>';
       });
       return html;
     }
 
-    const exams = ["ALL", "NTPC CBT-1 GL", "NTPC CBT-1 UG", "Group-D GK", "Group-D Science"];
-    const yearsSet = new Set();
-    pyqSubjs.forEach((s) => (bank.bySubject[s.index] || []).forEach((q) => { if (q.year) yearsSet.add(q.year); }));
-    const years = ["ALL"].concat(Array.from(yearsSet).sort().reverse());
+    // 3) Subject List View (Exact Android SafarPyqHubScreen.kt)
+    let html = '<div class="col" style="margin-bottom:8px">' +
+      '<strong style="font-size:1.3rem">Previous Year Questions (PYQ)</strong>' +
+      '<span class="muted">Exam → Year → Subject → Chapter. Read bilingual explanations or practice.</span>' +
+      '</div>' +
+      renderPyqFilterBars(data.availableYears, data.effectiveYear);
 
-    let html = '<div class="col" style="margin-bottom:10px"><strong style="font-size:1.3rem">PYQ Vault</strong><span class="muted">Exam → Year → Subject → Chapter</span></div>' +
-      '<div class="chips">' + exams.map((e) => '<button class="chip ' + (state.pyqExam === e ? "active" : "") + '" onclick="MS.setPyqExam(\'' + esc(e) + '\')">' + (e === "ALL" ? "All Exams" : esc(e)) + '</button>').join("") + '</div>' +
-      '<div class="chips">' + years.map((y) => '<button class="chip ' + (state.pyqYear === y ? "active" : "") + '" onclick="MS.setPyqYear(\'' + esc(y) + '\')">' + (y === "ALL" ? "All Years" : esc(y)) + '</button>').join("") + '</div>';
+    if (data.totalQs > 0) {
+      const pct = Math.round((data.totalSolved * 100) / data.totalQs);
+      html += '<section class="card tight">' +
+        '<div class="row between"><strong class="small">' + data.totalQs + ' Qs · ' + data.cards.length + ' subjects</strong>' +
+        '<span class="small bold" style="color:var(--accent)">' + data.totalSolved + ' solved (' + pct + '%)</span></div>' +
+        '<div class="pbar sm" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
+      '</section>';
+    }
 
-    const renderGroup = (label, list) => {
-      let block = "";
-      let count = 0;
-      list.forEach((s) => {
-        const qs = (bank.bySubject[s.index] || []).filter((q) => {
-          if (state.pyqExam !== "ALL" && !(q.topicTag + " " + q.detail + " " + s.exams.join(" ")).includes(state.pyqExam)) return false;
-          if (state.pyqYear !== "ALL" && q.year !== state.pyqYear) return false;
-          return true;
-        });
-        if (!qs.length) return;
-        count++;
-        const solved = qs.filter((q) => store.att[q.id]).length;
-        const pct = Math.round((solved * 100) / qs.length);
-        block += '<section class="card tight clickable" onclick="MS.openPyqSubj(' + s.index + ')">' +
-          '<div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(s.name)) + '</strong>' +
-          '<span class="muted">' + qs.length + ' Qs · ' + solved + ' solved</span></div>' +
-          '<span class="badge">' + pct + '%</span></div>' +
-          '<div class="pbar sm" style="margin-top:8px"><i class="ok" style="width:' + pct + '%"></i></div>' +
-        '</section>';
-      });
-      return count ? ('<div class="divider-lbl">' + esc(label) + '</div>' + block) : "";
-    };
+    html += '<div class="divider-lbl">4. Choose Subject (' + data.cards.length + ')</div>';
+    if (!data.cards.length) {
+      return html + '<div class="card" style="text-align:center;padding:28px 16px"><strong>No PYQs found for this filter</strong><div class="muted" style="margin-top:6px">Try All or another year.</div></div>';
+    }
 
-    const vaultList = pyqSubjs.filter((s) => s.isPyqVault);
-    const extraList = pyqSubjs.filter((s) => !s.isPyqVault);
-    const out = renderGroup("RRB PYQ Vault (" + vaultList.length + " Subjects)", vaultList) +
-      renderGroup("More PYQ & Current Affairs", extraList);
-    return html + (out || '<div class="card" style="text-align:center;padding:28px 16px"><span class="muted">No PYQ questions match this filter.</span></div>');
+    data.cards.forEach((c) => {
+      const s = c.subject;
+      const disp = (lang === "en" && s.nameEn) ? s.nameEn : cleanName(s.name);
+      const sub = (lang === "bi" && s.nameEn && s.nameEn.toLowerCase() !== s.name.toLowerCase()) ? s.nameEn : "";
+      const chLbl = c.chapters.length === 1 ? "1 chapter" : c.chapters.length + " chapters";
+      const pct = c.questions.length ? Math.round((c.solved * 100) / c.questions.length) : 0;
+      const multi = c.chapters.length > 1;
+      html += '<section class="card tight ' + (multi ? "clickable" : "") + '" ' + (multi ? 'onclick="MS.openPyqSubj(' + s.index + ')"' : '') + '>' +
+        '<div class="row between nowrap"><div class="col grow">' +
+          '<strong style="font-size:1.05rem">' + esc(disp) + '</strong>' +
+          '<span class="muted">' + esc((sub ? sub + " · " : "") + chLbl) + '</span>' +
+        '</div><span class="small bold" style="color:var(--accent)">' + c.questions.length + ' Q</span></div>' +
+        '<div class="row nowrap" style="margin:8px 0 10px"><div class="pbar sm grow"><i style="width:' + pct + '%"></i></div><span class="small muted">' + c.solved + ' solved</span></div>' +
+        '<div class="row">' +
+          (multi ? '<button class="btn primary sm grow" onclick="event.stopPropagation();MS.openPyqSubj(' + s.index + ')">Chapters (' + c.chapters.length + ')</button>' : '') +
+          '<button class="btn sm grow" onclick="event.stopPropagation();MS.readPyqSubj(' + s.index + ')">Read</button>' +
+          '<button class="btn ' + (multi ? "" : "primary ") + 'sm grow" onclick="event.stopPropagation();MS.practicePyqSubj(' + s.index + ')">Practice</button>' +
+        '</div>' +
+      '</section>';
+    });
+    return html;
   }
 
   function renderRevision() {
@@ -1983,7 +2140,59 @@
     },
     setPyqExam(e) { state.pyqExam = e; render(); },
     setPyqYear(y) { state.pyqYear = y; render(); },
-    openPyqSubj(si) { state.pyqSubjectIdx = si; render(); window.scrollTo(0, 0); },
+    setPyqStatus(s) { state.pyqStatus = s; render(); },
+    openPyqSubj(si) { state.pyqSubjectIdx = si; state.pyqReader = null; render(); window.scrollTo(0, 0); },
+    readPyqSubj(si) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      if (!card || !card.questions.length) return;
+      const lbl = cleanName(card.subject.name) + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      state.pyqReader = { title: lbl, questions: card.questions, shown: {}, limit: 20 };
+      render();
+      window.scrollTo(0, 0);
+    },
+    readPyqChap(si, ci) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      const chData = card && card.chapters.find((x) => x.chapter.index === ci);
+      if (!chData || !chData.questions.length) return;
+      const lbl = cleanName(chData.chapter.name) + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      state.pyqReader = { title: lbl, questions: chData.questions, shown: {}, limit: 20 };
+      render();
+      window.scrollTo(0, 0);
+    },
+    practicePyqSubj(si) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      if (!card || !card.questions.length) return;
+      const lbl = cleanName(card.subject.name) + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      startQuiz(lbl, card.questions, {});
+    },
+    practicePyqChap(si, ci) {
+      const data = buildPyqData();
+      const card = data.cards.find((c) => c.subject.index === si);
+      const chData = card && card.chapters.find((x) => x.chapter.index === ci);
+      if (!chData || !chData.questions.length) return;
+      const lbl = cleanName(chData.chapter.name) + (state.pyqExam !== "ALL" ? " · " + state.pyqExam : "") + (data.effectiveYear !== "ALL" ? " · " + data.effectiveYear : "");
+      startQuiz(lbl, chData.questions, {});
+    },
+    practicePyqReader() {
+      if (state.pyqReader && state.pyqReader.questions.length) {
+        startQuiz(state.pyqReader.title, state.pyqReader.questions, {});
+      }
+    },
+    revealPyqAns(qid) {
+      if (state.pyqReader) {
+        state.pyqReader.shown[qid] = !state.pyqReader.shown[qid];
+        render();
+      }
+    },
+    morePyqRead() {
+      if (state.pyqReader) {
+        state.pyqReader.limit += 20;
+        render();
+      }
+    },
     retryPyq() { bank.pyqError = null; ensurePyqLoaded(); render(); },
     setRevTab(t) { state.revTab = t; state.revLimit = 25; render(); },
     setRevReason(r) { state.revReason = r; render(); },
@@ -2311,6 +2520,12 @@
     render();
     const splash = document.getElementById("splash");
     if (splash) splash.style.display = "none";
+    // Preload all 16 RRB PYQ Vault subjects immediately in the background
+    if (Array.isArray(window.PYQ_PART_1) && Array.isArray(window.PYQ_PART_2)) {
+      ensurePyqLoaded();
+    } else {
+      setTimeout(() => ensurePyqLoaded(), 60);
+    }
   }
 
   if (document.readyState === "loading") {
