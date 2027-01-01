@@ -40,6 +40,7 @@
           <div id="topTitle" class="top-title">मेरा सफ़र</div>
         </div>
         <div class="top-spacer"></div>
+        <button id="cloudBtn" class="cloud-btn" onclick="MS.openCloudSync()" aria-label="Cloud Sync" title="Google Sign-In &amp; Firebase Cloud Sync">☁️ Sync</button>
         <button class="icon-btn" onclick="MS.goRoute('search')" aria-label="Search">🔎</button>
         <div id="streakPill" class="streak-pill hidden">🔥 0d</div>
       </header>
@@ -65,6 +66,17 @@
   <!-- Generic Confirm / Info Modal -->
   <div id="dialogModal" class="modal-backdrop" onclick="if(event.target===this)MS.closeDialog()">
     <div class="modal-card" id="dialogModalBody"></div>
+  </div>
+
+  <!-- Firebase Cloud Sync Modal (used by cloud_sync.js) -->
+  <div id="cloudModal" onclick="if(event.target===this)closeCloudModal()">
+    <div class="cloud-card" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+      <div class="cloud-hd">
+        <h2 id="cloudModalTitle">☁️ Firebase Cloud Sync</h2>
+        <button class="cloud-x" onclick="closeCloudModal()" aria-label="Close">✕</button>
+      </div>
+      <div id="cloudModalBody"></div>
+    </div>
   </div>
 
   <!-- Toast -->

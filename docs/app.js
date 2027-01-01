@@ -147,6 +147,7 @@
     clearTimeout(toast._t);
     toast._t = setTimeout(() => el.classList.remove("show"), 2000);
   }
+  window.toast = toast;
 
   function shuffle(arr) {
     const a = arr.slice();
@@ -160,7 +161,7 @@
   }
 
   function extractYear(q, subjName) {
-    const hay = [q.cu, q.d, q.t, q.sec, subjName].join(" ");
+    const hay = [q.cu, q.detail, q.d, q.topicTag, q.t, q.sectionLabel, q.sec, subjName].join(" ");
     const m = hay.match(/\b(202[0-9]|201[5-9])\b/);
     return m ? m[1] : "";
   }
@@ -175,6 +176,7 @@
     worlds: [],
     pyqLoaded: false,
     pyqLoading: false,
+    pyqProgress: "",
     pyqError: null,
     pyqSubjectIndices: [],
   };
@@ -691,27 +693,75 @@
     window.scrollTo(0, 0);
   }
 
-  // --- Lazy PYQ Loader ---
+  // --- Lazy PYQ Loader (Script chunks work on both file:// and https://; fetch JSON fallback) ---
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const old = document.querySelector('script[data-pyq-src="' + src + '"]');
+      if (old) old.remove();
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.setAttribute("data-pyq-src", src);
+      const timer = setTimeout(() => {
+        s.onload = null;
+        s.onerror = null;
+        reject(new Error("Timed out loading " + src));
+      }, 30000);
+      s.onload = () => { clearTimeout(timer); resolve(); };
+      s.onerror = () => { clearTimeout(timer); reject(new Error("Failed to load " + src)); };
+      document.body.appendChild(s);
+    });
+  }
+
+  function finishPyqLoad(data) {
+    parseSubjects(data, true);
+    rebuildWorlds();
+    bank.pyqLoaded = true;
+    bank.pyqLoading = false;
+    bank.pyqProgress = "";
+    bank.pyqError = null;
+    if (state.route === "pyq" || state.route === "search" || state.route === "home") render();
+  }
+
   function ensurePyqLoaded() {
     if (bank.pyqLoaded || bank.pyqLoading) return;
     bank.pyqLoading = true;
     bank.pyqError = null;
-    fetch("rrb_pyq_bank.json")
-      .then((res) => {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
+    bank.pyqProgress = "Loading part 1/2…";
+    if (state.route === "pyq") render();
+
+    const p1 = Array.isArray(window.PYQ_PART_1) ? Promise.resolve() : loadScriptOnce("pyq_part1.js");
+    p1.then(() => {
+      bank.pyqProgress = "Loading part 2/2…";
+      if (state.route === "pyq") render();
+      return Array.isArray(window.PYQ_PART_2) ? Promise.resolve() : loadScriptOnce("pyq_part2.js");
+    })
+      .then(() => {
+        const combined = [].concat(window.PYQ_PART_1 || [], window.PYQ_PART_2 || []);
+        if (!combined.length) throw new Error("Empty PYQ chunk data");
+        finishPyqLoad(combined);
       })
-      .then((data) => {
-        parseSubjects(data, true);
-        rebuildWorlds();
-        bank.pyqLoaded = true;
-        bank.pyqLoading = false;
-        if (state.route === "pyq" || state.route === "search" || state.route === "home") render();
-      })
-      .catch((err) => {
-        bank.pyqLoading = false;
-        bank.pyqError = err && err.message ? err.message : "Failed to load PYQ bank";
+      .catch(() => {
+        bank.pyqProgress = "Switching to JSON bank…";
         if (state.route === "pyq") render();
+        fetch("./rrb_pyq_bank.json")
+          .then((res) => {
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            return res.json();
+          })
+          .then((data) => {
+            if (!Array.isArray(data) || !data.length) throw new Error("Empty PYQ JSON");
+            finishPyqLoad(data);
+          })
+          .catch((err) => {
+            bank.pyqLoading = false;
+            bank.pyqProgress = "";
+            const msg = err && err.message ? err.message : "Failed to load PYQ bank";
+            bank.pyqError = location.protocol === "file:"
+              ? "PYQ chunk files missing next to index.html (pyq_part1.js / pyq_part2.js). Detail: " + msg
+              : msg;
+            if (state.route === "pyq") render();
+          });
       });
   }
 
@@ -1035,7 +1085,7 @@
       '<div class="grid-3">' +
         '<button class="util-chip" onclick="MS.goRoute(\'analytics\')">📊 Analytics</button>' +
         '<button class="util-chip" onclick="MS.goRoute(\'study_plan\')">📅 Study Plan</button>' +
-        '<button class="util-chip" onclick="MS.goRoute(\'settings\')">☁️ Sync</button>' +
+        '<button class="util-chip" onclick="MS.openCloudSync()">☁️ Sync</button>' +
       '</div>'
     );
   }
@@ -1152,8 +1202,11 @@
   }
 
   function renderPyq() {
+    if (!bank.pyqLoaded && !bank.pyqLoading && !bank.pyqError) {
+      ensurePyqLoaded();
+    }
     if (bank.pyqLoading) {
-      return '<div class="card" style="text-align:center;padding:40px 20px"><strong>Loading RRB PYQ Bank…</strong><div class="muted" style="margin-top:8px">Fetching 8,000+ previous year questions</div></div>';
+      return '<div class="card" style="text-align:center;padding:40px 20px"><strong>Loading RRB PYQ Bank…</strong><div class="muted" style="margin-top:8px">' + esc(bank.pyqProgress || "Fetching 8,600+ previous year questions") + '</div></div>';
     }
     if (bank.pyqError) {
       return '<div class="card" style="text-align:center;padding:32px 20px"><strong>Could not load PYQ bank</strong><div class="muted" style="margin:8px 0 14px">' + esc(bank.pyqError) + '</div><button class="btn primary" onclick="MS.retryPyq()">Retry ↺</button></div>';
@@ -1185,23 +1238,34 @@
       '<div class="chips">' + exams.map((e) => '<button class="chip ' + (state.pyqExam === e ? "active" : "") + '" onclick="MS.setPyqExam(\'' + esc(e) + '\')">' + (e === "ALL" ? "All Exams" : esc(e)) + '</button>').join("") + '</div>' +
       '<div class="chips">' + years.map((y) => '<button class="chip ' + (state.pyqYear === y ? "active" : "") + '" onclick="MS.setPyqYear(\'' + esc(y) + '\')">' + (y === "ALL" ? "All Years" : esc(y)) + '</button>').join("") + '</div>';
 
-    pyqSubjs.forEach((s) => {
-      const qs = (bank.bySubject[s.index] || []).filter((q) => {
-        if (state.pyqExam !== "ALL" && !(q.topicTag + " " + q.detail + " " + s.exams.join(" ")).includes(state.pyqExam)) return false;
-        if (state.pyqYear !== "ALL" && q.year !== state.pyqYear) return false;
-        return true;
+    const renderGroup = (label, list) => {
+      let block = "";
+      let count = 0;
+      list.forEach((s) => {
+        const qs = (bank.bySubject[s.index] || []).filter((q) => {
+          if (state.pyqExam !== "ALL" && !(q.topicTag + " " + q.detail + " " + s.exams.join(" ")).includes(state.pyqExam)) return false;
+          if (state.pyqYear !== "ALL" && q.year !== state.pyqYear) return false;
+          return true;
+        });
+        if (!qs.length) return;
+        count++;
+        const solved = qs.filter((q) => store.att[q.id]).length;
+        const pct = Math.round((solved * 100) / qs.length);
+        block += '<section class="card tight clickable" onclick="MS.openPyqSubj(' + s.index + ')">' +
+          '<div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(s.name)) + '</strong>' +
+          '<span class="muted">' + qs.length + ' Qs · ' + solved + ' solved</span></div>' +
+          '<span class="badge">' + pct + '%</span></div>' +
+          '<div class="pbar sm" style="margin-top:8px"><i class="ok" style="width:' + pct + '%"></i></div>' +
+        '</section>';
       });
-      if (!qs.length) return;
-      const solved = qs.filter((q) => store.att[q.id]).length;
-      const pct = Math.round((solved * 100) / qs.length);
-      html += '<section class="card tight clickable" onclick="MS.openPyqSubj(' + s.index + ')">' +
-        '<div class="row between nowrap"><div class="col grow"><strong>' + esc(cleanName(s.name)) + '</strong>' +
-        '<span class="muted">' + qs.length + ' Qs · ' + solved + ' solved</span></div>' +
-        '<span class="badge">' + pct + '%</span></div>' +
-        '<div class="pbar sm" style="margin-top:8px"><i class="ok" style="width:' + pct + '%"></i></div>' +
-      '</section>';
-    });
-    return html;
+      return count ? ('<div class="divider-lbl">' + esc(label) + '</div>' + block) : "";
+    };
+
+    const vaultList = pyqSubjs.filter((s) => s.isPyqVault);
+    const extraList = pyqSubjs.filter((s) => !s.isPyqVault);
+    const out = renderGroup("RRB PYQ Vault (" + vaultList.length + " Subjects)", vaultList) +
+      renderGroup("More PYQ & Current Affairs", extraList);
+    return html + (out || '<div class="card" style="text-align:center;padding:28px 16px"><span class="muted">No PYQ questions match this filter.</span></div>');
   }
 
   function renderRevision() {
@@ -1970,8 +2034,18 @@
       startQuiz("Search: " + state.searchQuery.trim(), matches.slice(0, 60), {});
     },
     openCloudSync() {
-      if (typeof window.openCloudModal === "function") window.openCloudModal();
-      else toast("Cloud Sync loads over HTTPS");
+      if (typeof window.openCloudModal === "function") {
+        window.openCloudModal();
+        return;
+      }
+      const m = document.getElementById("cloudModal");
+      const b = document.getElementById("cloudModalBody");
+      if (m && b) {
+        b.innerHTML = '<div class="cloud-box err">Cloud Sync script load nahi hua. Page reload karein ya HTTPS link par kholein.</div>';
+        m.classList.add("open");
+      } else {
+        toast("Cloud Sync loads over HTTPS");
+      }
     },
     exportBackup() {
       const payload = {};
