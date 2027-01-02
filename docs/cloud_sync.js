@@ -113,6 +113,131 @@
     return await withTimeout(sdk.fsMod.getDoc(docRef), 18000, "Cloud verify");
   }
 
+  function restDocName(uid, docKey) {
+    return "projects/" + CFG.projectId + "/databases/" + CFG.databaseId + "/documents/users/" + uid + "/html_progress/" + docKey;
+  }
+
+  function parseRestTimestampMs(v) {
+    if (!v) return 0;
+    var t = Date.parse(String(v));
+    return isFinite(t) ? Math.floor(t) : 0;
+  }
+
+  function parseRestDoc(json) {
+    var f = (json && json.fields) || {};
+    var str = function(k, def) { return (f[k] && typeof f[k].stringValue === "string") ? f[k].stringValue : def; };
+    var intVal = function(k) { return (f[k] && f[k].integerValue !== undefined) ? Math.floor(Number(f[k].integerValue) || 0) : 0; };
+    var dblVal = function(k) { return (f[k] && f[k].doubleValue !== undefined) ? (Number(f[k].doubleValue) || 0) : ((f[k] && f[k].integerValue !== undefined) ? (Number(f[k].integerValue) || 0) : 0); };
+    var sTs = (f.updatedAt && f.updatedAt.timestampValue) ? parseRestTimestampMs(f.updatedAt.timestampValue) : parseRestTimestampMs(json && json.updateTime);
+    return {
+      id: (json && json.name) ? String(json.name).split("/").pop() : CFG.docKey,
+      userId: str("userId", ""),
+      docKey: str("docKey", CFG.docKey),
+      title: str("title", CFG.title),
+      sourceUri: str("sourceUri", CFG.sourceUri),
+      lastScrollY: intVal("lastScrollY"),
+      scrollPercent: dblVal("scrollPercent"),
+      localStorageJson: str("localStorageJson", "{}"),
+      domStateJson: str("domStateJson", "{}"),
+      bookmarksJson: str("bookmarksJson", "[]"),
+      notesText: str("notesText", ""),
+      readerTheme: str("readerTheme", "DAY"),
+      zoomPercent: intVal("zoomPercent") || 100,
+      interactionCount: intVal("interactionCount"),
+      clientUpdatedAt: intVal("clientUpdatedAt"),
+      serverUpdatedAtMs: sTs
+    };
+  }
+
+  async function readDocViaRest(uid, docKey) {
+    var idToken = await withTimeout(currentUser.getIdToken(), 10000, "Auth token");
+    var url = "https://firestore.googleapis.com/v1/" + restDocName(uid, docKey);
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 20000) : null;
+    try {
+      var res = await withTimeout(fetch(url, {
+        method: "GET",
+        headers: { "Authorization": "Bearer " + idToken },
+        cache: "no-store",
+        signal: ctrl ? ctrl.signal : undefined
+      }), 20000, "Firestore REST read");
+      if (res.status === 404) return { exists: false, data: null };
+      var body = await res.json().catch(function() { return {}; });
+      if (!res.ok) {
+        var msg = (body && body.error && body.error.message) ? body.error.message : ("HTTP " + res.status);
+        throw new Error("REST read failed (" + res.status + "): " + msg);
+      }
+      return { exists: true, data: parseRestDoc(body) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function commitViaRest(uid, docKey, payload, isCreate) {
+    var idToken = await withTimeout(currentUser.getIdToken(), 10000, "Auth token");
+    var url = "https://firestore.googleapis.com/v1/projects/" + CFG.projectId + "/databases/" + encodeURIComponent(CFG.databaseId) + "/documents:commit";
+    var fields = {
+      title: { stringValue: String(payload.title || CFG.title).slice(0, 160) },
+      sourceUri: { stringValue: String(payload.sourceUri || CFG.sourceUri).slice(0, 240) },
+      lastScrollY: { integerValue: String(Math.max(0, Math.min(5000000, Math.floor(Number(payload.lastScrollY || 0))))) },
+      scrollPercent: { doubleValue: Math.max(0, Math.min(100, Number(payload.scrollPercent || 0))) },
+      localStorageJson: { stringValue: String(payload.localStorageJson || "{}") },
+      domStateJson: { stringValue: String(payload.domStateJson || "{}").slice(0, 120000) },
+      bookmarksJson: { stringValue: String(payload.bookmarksJson || "[]").slice(0, 120000) },
+      notesText: { stringValue: String(payload.notesText || "").slice(0, 60000) },
+      readerTheme: { stringValue: String(payload.readerTheme || "DAY").slice(0, 40) },
+      zoomPercent: { integerValue: String(Math.max(60, Math.min(220, Math.floor(Number(payload.zoomPercent || 100))))) },
+      interactionCount: { integerValue: String(Math.max(0, Math.min(100000000, Math.floor(Number(payload.interactionCount || 0))))) },
+      clientUpdatedAt: { integerValue: String(Math.max(0, Math.floor(Number(payload.clientUpdatedAt || Date.now())))) }
+    };
+    var updateTransforms = [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }];
+    var write = {
+      update: {
+        name: restDocName(uid, docKey),
+        fields: fields
+      },
+      updateTransforms: updateTransforms
+    };
+    if (isCreate) {
+      fields.userId = { stringValue: uid };
+      fields.docKey = { stringValue: docKey };
+      updateTransforms.push({ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" });
+      write.currentDocument = { exists: false };
+    } else {
+      write.updateMask = {
+        fieldPaths: [
+          "title", "sourceUri", "lastScrollY", "scrollPercent",
+          "localStorageJson", "domStateJson", "bookmarksJson", "notesText",
+          "readerTheme", "zoomPercent", "interactionCount", "clientUpdatedAt"
+        ]
+      };
+    }
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 25000) : null;
+    try {
+      var res = await withTimeout(fetch(url, {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + idToken,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ writes: [write] }),
+        signal: ctrl ? ctrl.signal : undefined
+      }), 25000, "Firestore REST upload");
+      var body = await res.json().catch(function() { return {}; });
+      if (!res.ok) {
+        var msg = (body && body.error && body.error.message) ? body.error.message : ("HTTP " + res.status);
+        throw new Error("REST upload failed (" + res.status + "): " + msg);
+      }
+      var wr = (body && Array.isArray(body.writeResults) && body.writeResults[0]) || {};
+      return {
+        commitTimeMs: parseRestTimestampMs(wr.updateTime || (body && body.commitTime))
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   function countAttemptedEntries(rawJson) {
     try {
       var obj = typeof rawJson === "string" ? (JSON.parse(rawJson || "{}") || {}) : (rawJson || {});
@@ -892,7 +1017,7 @@
       });
       auth = authMod.getAuth(app);
       try {
-        db = fsMod.initializeFirestore(app, { experimentalForceLongPolling: true }, CFG.databaseId);
+        db = fsMod.initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, CFG.databaseId);
       } catch (e) {
         db = fsMod.getFirestore(app, CFG.databaseId);
       }
@@ -1178,6 +1303,22 @@
       diagState.allDocIds = allDocSummaries.join(", ");
       diagState.hasPendingWrites = hasPending;
 
+      if (hasPending) {
+        // SDK write queue has an uncommitted local mutation overlaying getDocsFromServer.
+        // Fetch the true server document via REST so we merge safely without losing anything.
+        try {
+          var restCur = await readDocViaRest(uid, CFG.docKey);
+          if (restCur && restCur.exists && restCur.data) {
+            exactDocExists = true;
+            exactDocData = restCur.data;
+            matchingDocs.push({ id: CFG.docKey, data: restCur.data, meta: { hasPendingWrites: false, fromCache: false }, fromRest: true });
+          } else if (restCur && !restCur.exists) {
+            exactDocExists = false;
+            exactDocData = null;
+          }
+        } catch (re) {}
+      }
+
       if (matchingDocs.length > 0) {
         setStage("Merging quiz progress...");
         matchingDocs.sort(function(a, b) {
@@ -1205,93 +1346,179 @@
           try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, maxCloudUpdated))); } catch (e) {}
           hydrateWebUi();
         }
-        var didUpload = (!preferCloudOnly && cloudDiffers);
+        var didUpload = (!preferCloudOnly && (cloudDiffers || hasPending));
         var uploadedEncLen = 0;
         var safeDom = ((typeof latestDoc.domStateJson === "string") ? latestDoc.domStateJson : "{}").slice(0, 120000);
         var safeBookmarks = ((typeof latestDoc.bookmarksJson === "string") ? latestDoc.bookmarksJson : "[]").slice(0, 120000);
         var safeNotes = ((typeof latestDoc.notesText === "string") ? latestDoc.notesText : "").slice(0, 60000);
+        var usedRestWrite = false;
+        var writePayloadObj = null;
         if (didUpload) {
           setStage("Uploading merged progress...");
           var enc = await encodeForCloud(mergedRaw, MAX_LS_CHARS);
           uploadedEncLen = enc.length;
-          if (exactDocExists) {
-            await withTimeout(sdk.fsMod.updateDoc(ref, {
-              title: CFG.title,
-              sourceUri: CFG.sourceUri,
-              lastScrollY: scr.y,
-              scrollPercent: scr.pct,
-              localStorageJson: enc,
-              domStateJson: safeDom,
-              bookmarksJson: safeBookmarks,
-              notesText: safeNotes,
-              readerTheme: currentThemeName(),
-              zoomPercent: currentZoomInt(),
-              interactionCount: maxInteractions,
-              clientUpdatedAt: Math.max(nowMs, maxCloudUpdated),
-              updatedAt: sdk.fsMod.serverTimestamp()
-            }), 18000, "Cloud upload");
+          var targetClientTs = Math.max(nowMs, maxCloudUpdated);
+          writePayloadObj = {
+            title: CFG.title,
+            sourceUri: CFG.sourceUri,
+            lastScrollY: scr.y,
+            scrollPercent: scr.pct,
+            localStorageJson: enc,
+            domStateJson: safeDom,
+            bookmarksJson: safeBookmarks,
+            notesText: safeNotes,
+            readerTheme: currentThemeName(),
+            zoomPercent: currentZoomInt(),
+            interactionCount: maxInteractions,
+            clientUpdatedAt: targetClientTs
+          };
+          if (hasPending) {
+            // Bypass wedged SDK write stream with a direct HTTPS Firestore REST commit.
+            setStage("Flushing pending write via HTTPS...");
+            usedRestWrite = true;
+            await commitViaRest(uid, CFG.docKey, writePayloadObj, !exactDocExists);
           } else {
-            await withTimeout(sdk.fsMod.setDoc(ref, {
-              userId: uid,
-              docKey: CFG.docKey,
-              title: CFG.title,
-              sourceUri: CFG.sourceUri,
-              lastScrollY: scr.y,
-              scrollPercent: scr.pct,
-              localStorageJson: enc,
-              domStateJson: safeDom,
-              bookmarksJson: safeBookmarks,
-              notesText: safeNotes,
-              readerTheme: currentThemeName(),
-              zoomPercent: currentZoomInt(),
-              interactionCount: maxInteractions,
-              clientUpdatedAt: Math.max(nowMs, maxCloudUpdated),
-              createdAt: sdk.fsMod.serverTimestamp(),
-              updatedAt: sdk.fsMod.serverTimestamp()
-            }), 18000, "Cloud upload");
+            try {
+              if (exactDocExists) {
+                await withTimeout(sdk.fsMod.updateDoc(ref, {
+                  title: writePayloadObj.title,
+                  sourceUri: writePayloadObj.sourceUri,
+                  lastScrollY: writePayloadObj.lastScrollY,
+                  scrollPercent: writePayloadObj.scrollPercent,
+                  localStorageJson: writePayloadObj.localStorageJson,
+                  domStateJson: writePayloadObj.domStateJson,
+                  bookmarksJson: writePayloadObj.bookmarksJson,
+                  notesText: writePayloadObj.notesText,
+                  readerTheme: writePayloadObj.readerTheme,
+                  zoomPercent: writePayloadObj.zoomPercent,
+                  interactionCount: writePayloadObj.interactionCount,
+                  clientUpdatedAt: writePayloadObj.clientUpdatedAt,
+                  updatedAt: sdk.fsMod.serverTimestamp()
+                }), 12000, "Cloud upload");
+              } else {
+                await withTimeout(sdk.fsMod.setDoc(ref, {
+                  userId: uid,
+                  docKey: CFG.docKey,
+                  title: writePayloadObj.title,
+                  sourceUri: writePayloadObj.sourceUri,
+                  lastScrollY: writePayloadObj.lastScrollY,
+                  scrollPercent: writePayloadObj.scrollPercent,
+                  localStorageJson: writePayloadObj.localStorageJson,
+                  domStateJson: writePayloadObj.domStateJson,
+                  bookmarksJson: writePayloadObj.bookmarksJson,
+                  notesText: writePayloadObj.notesText,
+                  readerTheme: writePayloadObj.readerTheme,
+                  zoomPercent: writePayloadObj.zoomPercent,
+                  interactionCount: writePayloadObj.interactionCount,
+                  clientUpdatedAt: writePayloadObj.clientUpdatedAt,
+                  createdAt: sdk.fsMod.serverTimestamp(),
+                  updatedAt: sdk.fsMod.serverTimestamp()
+                }), 12000, "Cloud upload");
+              }
+            } catch (sdkWriteErr) {
+              setStage("Retrying upload via HTTPS...");
+              usedRestWrite = true;
+              await commitViaRest(uid, CFG.docKey, writePayloadObj, !exactDocExists);
+            }
           }
           await updateUserProfile(uid, "Web synced " + CFG.docKey);
         }
         setOwnerUid(uid);
         lastSyncAt = Date.now();
-        var chosenDoc = matchingDocs.find(function(m) { return m.id === CFG.docKey; }) || matchingDocs[matchingDocs.length - 1];
+        var chosenDoc = matchingDocs.find(function(m) { return m.id === CFG.docKey && m.fromRest; }) ||
+          matchingDocs.find(function(m) { return m.id === CFG.docKey; }) ||
+          matchingDocs[matchingDocs.length - 1];
         var chosenData = (chosenDoc && chosenDoc.data) || {};
         var verifyErr = "";
         var finalCloudPayload = didUpload ? mergedRaw : mergedCloudRaw;
         var verifiedEncLen = (typeof chosenData.localStorageJson === "string") ? chosenData.localStorageJson.length : 0;
         var verifiedClientTs = maxCloudUpdated;
-        var verifiedServerTs = (chosenData.updatedAt && typeof chosenData.updatedAt.toMillis === "function") ? chosenData.updatedAt.toMillis() : 0;
+        var verifiedServerTs = chosenData.serverUpdatedAtMs || ((chosenData.updatedAt && typeof chosenData.updatedAt.toMillis === "function") ? chosenData.updatedAt.toMillis() : 0);
         var verifiedPending = hasPending;
         var verifiedSource = snapSource;
         var verifiedWriteState = "";
         if (didUpload) {
           setStage("Verifying server save...");
-          try {
-            var vSnap = await readDocFromServer(ref);
-            var vMeta = vSnap && vSnap.metadata;
-            verifiedPending = !!(vMeta && vMeta.hasPendingWrites);
-            verifiedSource = verifiedPending ? "PENDING" : ((vMeta && vMeta.fromCache) ? "CACHE" : "SERVER");
-            if (vSnap && vSnap.exists()) {
-              var vData = vSnap.data() || {};
-              verifiedEncLen = (typeof vData.localStorageJson === "string") ? vData.localStorageJson.length : 0;
-              verifiedClientTs = Math.floor(Number(vData.clientUpdatedAt || 0));
-              verifiedServerTs = (vData.updatedAt && typeof vData.updatedAt.toMillis === "function") ? vData.updatedAt.toMillis() : 0;
-              var vDec = await decodeFromCloud(vData.localStorageJson || "{}");
-              finalCloudPayload = vDec;
-              if (verifiedEncLen === uploadedEncLen && !verifiedPending && verifiedSource === "SERVER") {
-                verifiedWriteState = "ok";
+          var verifiedViaRest = false;
+          if (!usedRestWrite) {
+            try {
+              var vSnap = await readDocFromServer(ref);
+              var vMeta = vSnap && vSnap.metadata;
+              verifiedPending = !!(vMeta && vMeta.hasPendingWrites);
+              verifiedSource = verifiedPending ? "PENDING" : ((vMeta && vMeta.fromCache) ? "CACHE" : "SERVER");
+              if (vSnap && vSnap.exists()) {
+                var vData = vSnap.data() || {};
+                verifiedEncLen = (typeof vData.localStorageJson === "string") ? vData.localStorageJson.length : 0;
+                verifiedClientTs = Math.floor(Number(vData.clientUpdatedAt || 0));
+                verifiedServerTs = (vData.updatedAt && typeof vData.updatedAt.toMillis === "function") ? vData.updatedAt.toMillis() : 0;
+                var vDec = await decodeFromCloud(vData.localStorageJson || "{}");
+                finalCloudPayload = vDec;
+                if (verifiedEncLen === uploadedEncLen && !verifiedPending && verifiedSource === "SERVER") {
+                  verifiedWriteState = "ok";
+                }
+              }
+            } catch (ve) {}
+          }
+          if (verifiedWriteState !== "ok" && writePayloadObj) {
+            // If SDK write stayed PENDING or failed verify, commit & verify directly over HTTPS REST.
+            try {
+              if (!usedRestWrite) {
+                setStage("Confirming save via HTTPS...");
+                await commitViaRest(uid, CFG.docKey, writePayloadObj, !exactDocExists);
+                usedRestWrite = true;
+              }
+              var rCheck = await readDocViaRest(uid, CFG.docKey);
+              if (rCheck && rCheck.exists && rCheck.data) {
+                verifiedViaRest = true;
+                verifiedPending = false;
+                verifiedSource = "SERVER";
+                verifiedEncLen = String(rCheck.data.localStorageJson || "").length;
+                verifiedClientTs = Math.floor(Number(rCheck.data.clientUpdatedAt || 0));
+                verifiedServerTs = Math.floor(Number(rCheck.data.serverUpdatedAtMs || 0));
+                finalCloudPayload = await decodeFromCloud(rCheck.data.localStorageJson || "{}");
+                if (verifiedEncLen === uploadedEncLen) {
+                  verifiedWriteState = "ok_rest";
+                  verifyErr = "";
+                } else {
+                  verifiedWriteState = "mismatch";
+                  verifyErr = "Server read-back mismatch: uploaded " + uploadedEncLen + " chars, server returned " + verifiedEncLen + " chars.";
+                }
               } else {
                 verifiedWriteState = "mismatch";
-                verifyErr = "Server read-back mismatch: uploaded " + uploadedEncLen + " chars, server returned " + verifiedEncLen + " chars (source=" + verifiedSource + ", pending=" + verifiedPending + ")";
+                verifyErr = "Server read-back missing doc after HTTPS commit.";
               }
-            } else {
-              verifiedWriteState = "mismatch";
-              verifyErr = "Server read-back missing doc after upload.";
+            } catch (re2) {
+              verifiedWriteState = "unverified";
+              verifyErr = (re2 && re2.message) ? String(re2.message) : "HTTPS verify failed.";
             }
-          } catch (ve) {
-            verifiedWriteState = "unverified";
-            verifyErr = "Server verify failed: " + ((ve && ve.message) ? String(ve.message) : "unknown error");
           }
+          if (verifiedViaRest && verifiedServerTs > 0) {
+            // Replace summary entry for this doc so "All:" reflects live server commit immediately.
+            diagState.allDocIds = allDocSummaries.map(function(s) {
+              return s.indexOf(CFG.docKey + "(") === 0
+                ? (CFG.docKey + "(" + verifiedEncLen + "c," + Math.floor(verifiedServerTs / 1000) + ",REST)")
+                : s;
+            }).join(", ");
+          }
+        } else if (hasPending) {
+          // Read-only (Restore Cloud) while SDK had pending overlay: report true REST server doc.
+          try {
+            var rOnly = await readDocViaRest(uid, CFG.docKey);
+            if (rOnly && rOnly.exists && rOnly.data) {
+              verifiedPending = false;
+              verifiedSource = "SERVER";
+              verifiedEncLen = String(rOnly.data.localStorageJson || "").length;
+              verifiedClientTs = Math.floor(Number(rOnly.data.clientUpdatedAt || 0));
+              verifiedServerTs = Math.floor(Number(rOnly.data.serverUpdatedAtMs || 0));
+              finalCloudPayload = await decodeFromCloud(rOnly.data.localStorageJson || "{}");
+              verifiedWriteState = "rest_read";
+              diagState.allDocIds = allDocSummaries.map(function(s) {
+                return s.indexOf(CFG.docKey + "(") === 0
+                  ? (CFG.docKey + "(" + verifiedEncLen + "c," + Math.floor(verifiedServerTs / 1000) + ",REST)")
+                  : s;
+              }).join(", ");
+            }
+          } catch (roErr) {}
         }
         diagState.docId = (chosenDoc && chosenDoc.id) || CFG.docKey;
         diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
@@ -1323,7 +1550,7 @@
           diagState.healthStatus = "synced";
           diagState.lastError = "";
           syncStatus = "ok";
-          syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
+          syncMsg = usedRestWrite ? "Synced & verified via HTTPS!" : (mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase");
           setBtnVisual("ok", syncMsg);
         }
         if (mergedChanged && allowReload && !forceReloadAfterSwitch) {
