@@ -629,15 +629,22 @@ private fun CloudSyncDiagnosticsCard(
     val report = buildString {
         appendLine("Platform: Android")
         appendLine("Account: $accountLabel · UID: …$shortUid")
+        if (diagnostics.dbTail.isNotBlank()) appendLine("DB: ${diagnostics.dbTail}")
         appendLine("Local p1_att: ${diagnostics.localAttemptedCount}")
         appendLine("Cloud p1_att: ${diagnostics.cloudAttemptedCount}")
         if (diagnostics.cloudUpdatedAtMillis > 0L) {
             appendLine("Cloud Updated: ${formatCloudTimestamp(diagnostics.cloudUpdatedAtMillis)}")
         }
+        if (diagnostics.clientUpdatedAtMs > 0L) appendLine("clientUpdatedAt: ${diagnostics.clientUpdatedAtMs}")
+        if (diagnostics.serverUpdatedAtMs > 0L) appendLine("serverUpdatedAt: ${diagnostics.serverUpdatedAtMs}")
         if (diagnostics.source.isNotBlank()) appendLine("Source: ${diagnostics.source}")
         appendLine("p1_att raw keys: ${diagnostics.rawAttKeys}")
+        if (diagnostics.attHash.isNotBlank()) appendLine("p1_att hash: ${diagnostics.attHash}")
+        appendLine("Enc chars: ${diagnostics.encChars}")
         appendLine("Payload chars: ${diagnostics.payloadChars}")
+        appendLine("All Docs: ${diagnostics.allDocCount}")
         appendLine("Matched Docs: ${diagnostics.matchedDocCount}")
+        if (diagnostics.docId.isNotBlank()) appendLine("Doc ID: ${diagnostics.docId}")
         appendLine("Doc Key: ${diagnostics.docKey}")
         appendLine("Decode: ${diagnostics.decodeStatus}")
         appendLine("Health: ${diagnostics.healthStatus}")
@@ -705,7 +712,7 @@ private fun CloudSyncDiagnosticsCard(
             Text(
                 text = buildString {
                     if (diagnostics.source.isNotBlank()) append("Source: ${diagnostics.source} · ")
-                    append("Raw keys: ${diagnostics.rawAttKeys} · Payload: ${diagnostics.payloadChars} chars")
+                    append("Raw: ${diagnostics.rawAttKeys} · Hash: ${diagnostics.attHash.ifBlank { "—" }}")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -713,7 +720,14 @@ private fun CloudSyncDiagnosticsCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Doc: ${diagnostics.docKey} (${diagnostics.matchedDocCount} doc${if (diagnostics.matchedDocCount == 1) "" else "s"}) · Decode: ${diagnostics.decodeStatus}",
+                text = "Enc: ${diagnostics.encChars} · Payload: ${diagnostics.payloadChars} chars · Docs: ${diagnostics.matchedDocCount}/${diagnostics.allDocCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Doc: ${diagnostics.docId.ifBlank { diagnostics.docKey }} · Decode: ${diagnostics.decodeStatus}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
