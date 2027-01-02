@@ -479,6 +479,69 @@
     return JSON.stringify(out);
   }
 
+  function parseNestedIfJson(val) {
+    if (typeof val === "string") {
+      var t = val.trim();
+      if ((t[0] === "{" && t[t.length - 1] === "}") || (t[0] === "[" && t[t.length - 1] === "]")) {
+        try {
+          return parseNestedIfJson(JSON.parse(t));
+        } catch (e) {
+          return val;
+        }
+      }
+      return val;
+    }
+    if (Array.isArray(val)) {
+      return val.map(parseNestedIfJson);
+    }
+    if (val && typeof val === "object") {
+      var out = {};
+      Object.keys(val).forEach(function(k) {
+        out[k] = parseNestedIfJson(val[k]);
+      });
+      return out;
+    }
+    return val;
+  }
+
+  function jsonValuesEqual(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null) return a == null && b == null;
+    if (typeof a === "number" && typeof b === "number") {
+      return a === b;
+    }
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!jsonValuesEqual(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (typeof a === "object" && typeof b === "object") {
+      var keysA = Object.keys(a);
+      var keysB = Object.keys(b);
+      if (keysA.length !== keysB.length) return false;
+      for (var j = 0; j < keysA.length; j++) {
+        var k = keysA[j];
+        if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+        if (!jsonValuesEqual(a[k], b[k])) return false;
+      }
+      return true;
+    }
+    return String(a) === String(b);
+  }
+
+  function areScopedJsonSemanticallyEqual(jsonA, jsonB) {
+    var objA = safeParseObj(jsonA || "{}");
+    var objB = safeParseObj(jsonB || "{}");
+    if (!objA || !objB) return String(jsonA || "") === String(jsonB || "");
+    var cleanA = {};
+    var cleanB = {};
+    Object.keys(objA).forEach(function(k) { if (isOwnQuizKey(k)) cleanA[k] = parseNestedIfJson(objA[k]); });
+    Object.keys(objB).forEach(function(k) { if (isOwnQuizKey(k)) cleanB[k] = parseNestedIfJson(objB[k]); });
+    return jsonValuesEqual(cleanA, cleanB);
+  }
+
   function applyLocalStorageJson(mergedJson) {
     var obj = {};
     try { obj = JSON.parse(mergedJson || "{}") || {}; } catch (e) { return false; }
@@ -714,17 +777,19 @@
       var nowMs = Math.floor(Date.now());
       var cloudNewer = cloudUpdated > localUpdated;
       var mergedRaw = mergeLocalStorageJson(localRaw, cloudRaw, cloudNewer);
+      var localDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, localRaw);
+      var cloudDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, cloudRaw);
       var mergedChanged = applyLocalStorageJson(mergedRaw);
-      if (mergedChanged) {
-        try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
+      if (localDiffers || mergedChanged) {
+        try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated))); } catch (e) {}
         hydrateWebUi();
       }
-      if (mergedRaw !== cloudRaw && localUpdated > cloudUpdated) {
+      if (cloudDiffers) {
         pendingUploadAfterSync = true;
       }
       lastSyncAt = Date.now();
       syncStatus = "ok";
-      syncMsg = mergedChanged ? "Live synced with Firebase" : "Up to date with Firebase";
+      syncMsg = (localDiffers || mergedChanged) ? "Live synced with Firebase" : "Up to date with Firebase";
       setBtnVisual("ok", syncMsg);
     } catch (e) {
       syncStatus = "err";
@@ -779,12 +844,14 @@
         var cloudUpdated = Math.floor(Number(existing.clientUpdatedAt || 0));
         var cloudNewer = !!preferCloudOnly || cloudUpdated > localUpdated;
         var mergedRaw = mergeLocalStorageJson(localRaw, cloudRaw, cloudNewer);
+        var localDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, localRaw);
+        var cloudDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, cloudRaw);
         mergedChanged = applyLocalStorageJson(mergedRaw);
-        if (mergedChanged) {
-          try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
+        if (localDiffers || mergedChanged) {
+          try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated))); } catch (e) {}
           hydrateWebUi();
         }
-        if (!preferCloudOnly && (mergedRaw !== cloudRaw || localUpdated > cloudUpdated)) {
+        if (!preferCloudOnly && cloudDiffers) {
           setStage("Uploading merged progress...");
           var enc = await encodeForCloud(mergedRaw, MAX_LS_CHARS);
           await withTimeout(sdk.fsMod.updateDoc(ref, {

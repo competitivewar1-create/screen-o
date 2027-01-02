@@ -49,6 +49,21 @@ fun isQuestionNew(
         NEW_CORE_REGEX.containsMatchIn(chapterName)
 }
 
+fun isQuestionAttempted(
+    qid: String,
+    progress: SscProgressSnapshot,
+): Boolean = (progress.attempts[qid]?.attempts ?: 0) > 0
+
+fun isQuestionWrong(
+    qid: String,
+    progress: SscProgressSnapshot,
+): Boolean {
+    val a = progress.attempts[qid]
+    val m = progress.memory[qid]
+    if (m != null && m.wrong > 0 && m.box < 3 && qid !in progress.known) return true
+    return a != null && a.wrong > 0 && a.lastOk == 0 && !(m != null && m.box >= 3)
+}
+
 fun matchesStatusFilter(
     q: SscQuestion,
     filter: SafarQuestionStatusFilter,
@@ -59,14 +74,12 @@ fun matchesStatusFilter(
 ): Boolean {
     return when (filter) {
         SafarQuestionStatusFilter.ALL -> true
-        SafarQuestionStatusFilter.UNATTEMPTED -> (progress.attempts[q.id]?.attempts ?: 0) == 0
-        SafarQuestionStatusFilter.WRONG -> {
-            val st = progress.attempts[q.id]
-            st != null && st.wrong > 0 && st.lastOk == 0
-        }
+        SafarQuestionStatusFilter.UNATTEMPTED -> !isQuestionAttempted(q.id, progress)
+        SafarQuestionStatusFilter.WRONG -> isQuestionWrong(q.id, progress)
         SafarQuestionStatusFilter.NEW -> isQuestionNew(q, subjectName, chapterName, isPyqVault)
         SafarQuestionStatusFilter.SAVED -> q.id in progress.bookmarks
         SafarQuestionStatusFilter.MASTERED -> {
+            if (isQuestionWrong(q.id, progress)) return false
             val st = progress.attempts[q.id]
             q.id in progress.known || (st != null && st.correct > 0 && st.lastOk == 1)
         }

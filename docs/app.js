@@ -502,9 +502,14 @@
       NEW_CORE_RE.test(cName);
   }
 
+  function isAttemptedWeb(qid) {
+    const a = store.att[qid];
+    return !!(a && Math.max(a.a || 0, (a.c || 0) + (a.w || 0)) > 0);
+  }
+
   function qMatchesStatusWeb(q, status, subj, chName) {
     if (!status || status === "all") return true;
-    if (status === "fresh") return !store.att[q.id] && !store.mem[q.id];
+    if (status === "fresh") return !isAttemptedWeb(q.id);
     if (status === "wrong") return qStatus(q.id) === "wrong";
     if (status === "new") return isQuestionNewWeb(q, subj, chName);
     if (status === "saved") return !!store.bm[q.id];
@@ -1346,15 +1351,17 @@
       visibleCount++;
 
       const matchedQs = dedupQs(matchedLevels.flatMap((x) => x.matched));
+      const allWorldQs = dedupQs(w.levels.flatMap((l) => l.questions));
+      const allSolvedCnt = allWorldQs.filter((q) => isAttemptedWeb(q.id)).length;
+      const allSolvedPct = allWorldQs.length ? Math.round((allSolvedCnt * 100) / allWorldQs.length) : 0;
       const totalStars = matchedLevels.length * 3;
       const gotStars = matchedLevels.reduce((sum, x) => sum + derivedStars(x.lvl), 0);
-      const solvedCnt = matchedQs.filter((q) => !!store.att[q.id]).length;
       const pct = activeStatus === "all"
         ? (totalStars ? Math.round((gotStars * 100) / totalStars) : 0)
-        : (matchedQs.length ? Math.round((solvedCnt * 100) / matchedQs.length) : 0);
+        : allSolvedPct;
       const metaText = activeStatus === "all"
         ? (w.levels.length + ' levels · ' + w.totalQuestions + ' Qs')
-        : (matchedLevels.length + ' of ' + w.levels.length + ' levels · ' + matchedQs.length + ' ' + statusFilterLabel(activeStatus) + ' Qs');
+        : (matchedLevels.length + ' of ' + w.levels.length + ' levels · ' + matchedQs.length + ' ' + statusFilterLabel(activeStatus) + ' · ' + allSolvedCnt + '/' + allWorldQs.length + ' solved');
 
       html += '<section class="card tight clickable" onclick="MS.openWorld(\'' + esc(w.id) + '\')">' +
         '<div class="row between nowrap">' +
@@ -1362,7 +1369,7 @@
             '<strong style="font-size:1.05rem">' + esc(w.title) + '</strong>' +
             '<span class="muted">' + esc(metaText) + '</span>' +
           '</div>' +
-          '<span class="stars">' + (activeStatus === "all" ? ('★ ' + gotStars + '/' + totalStars) : (matchedQs.length + ' Q')) + '</span>' +
+          '<span class="stars">' + (activeStatus === "all" ? ('★ ' + gotStars + '/' + totalStars) : (matchedQs.length + ' Q (' + allSolvedPct + '%)')) + '</span>' +
         '</div>' +
         '<div class="pbar sm" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>' +
       '</section>';
@@ -1522,7 +1529,7 @@
     if (!items.length) return [];
     const makeGroup = (id, titleHi, titleEn, matched) => {
       const qs = dedupQs(matched.flatMap(qsOf));
-      const solved = qs.filter((q) => !!store.att[q.id]).length;
+      const solved = qs.filter((q) => isAttemptedWeb(q.id)).length;
       const pct = qs.length ? Math.round((solved * 100) / qs.length) : 0;
       return { id, titleHi, titleEn, items: matched, questions: qs, solved, pct };
     };
@@ -1592,7 +1599,7 @@
         setsMap.get(sn).push(q);
       });
       const sets = Array.from(setsMap.entries()).map(([k, v]) => ({ name: k, questions: v }));
-      const solved = dedup.filter((q) => !!store.att[q.id]).length;
+      const solved = dedup.filter((q) => isAttemptedWeb(q.id)).length;
       const pct = dedup.length ? Math.round((solved * 100) / dedup.length) : 0;
       out.push({ id: "comp_pyq_" + (idx++), titleHi: label, titleEn: enMap[label] || "", items: sets, questions: dedup, solved, pct });
     }
@@ -1655,12 +1662,15 @@
       return matched.length ? { lvl, matched } : null;
     }).filter(Boolean);
     const totalMatchedCount = dedupQs(filteredLevels.flatMap((x) => x.matched)).length;
+    const allWorldQs = dedupQs(w.levels.flatMap((l) => l.questions));
+    const allWorldSolved = allWorldQs.filter((q) => isAttemptedWeb(q.id)).length;
+    const allWorldPct = allWorldQs.length ? Math.round((allWorldSolved * 100) / allWorldQs.length) : 0;
 
     let html = '<div class="card tight">' +
       '<div class="row between"><div><strong style="font-size:1.2rem">' + esc(w.title) + '</strong>' +
       '<div class="muted">' + (activeStatus === "all"
-        ? (w.levels.length + ' levels · ' + w.totalQuestions + ' Qs')
-        : (filteredLevels.length + ' levels · ' + totalMatchedCount + ' ' + statusFilterLabel(activeStatus) + ' Qs')) +
+        ? (w.levels.length + ' levels · ' + allWorldSolved + '/' + w.totalQuestions + ' solved (' + allWorldPct + '%)')
+        : (filteredLevels.length + ' levels · ' + totalMatchedCount + ' ' + statusFilterLabel(activeStatus) + ' · ' + allWorldSolved + '/' + allWorldQs.length + ' solved (' + allWorldPct + '%)')) +
       '</div></div>' +
       '<button class="btn primary sm" onclick="MS.practiceWorld(\'' + esc(w.id) + '\')">Practice Mix' + (activeStatus === "all" ? "" : " (" + totalMatchedCount + ")") + '</button></div>' +
       '</div>' +
@@ -1675,6 +1685,15 @@
       '</div>';
     }
 
+    const fullGroupsById = Object.create(null);
+    resolveSubjectGroupsWeb(
+      subj,
+      w.levels.map((lvl) => ({ lvl, matched: lvl.questions })),
+      (entry) => entry.lvl.chapterIndex,
+      (entry) => entry.matched,
+      (entry) => entry.lvl.chapterTitle,
+    ).forEach((g) => { fullGroupsById[g.id] = g; });
+
     const groups = resolveSubjectGroupsWeb(
       subj,
       filteredLevels,
@@ -1688,15 +1707,20 @@
       const title = groupDisplayTitle(grp, lang);
       const sub = groupDisplaySub(grp, lang);
       const lvlLbl = grp.items.length === 1 ? "1 level" : grp.items.length + " levels";
+      const fullGrp = fullGroupsById[grp.id] || grp;
       const bodyHtml = grp.items.map(({ lvl, matched }) => {
         const st = derivedStars(lvl);
         const starStr = "★".repeat(st) + "☆".repeat(3 - st);
+        const lvlSolved = lvl.questions.filter((q) => isAttemptedWeb(q.id)).length;
+        const lvlSub = activeStatus === "all"
+          ? (lvlSolved + "/" + lvl.questions.length + " solved")
+          : (matched.length + " " + statusFilterLabel(activeStatus) + " · " + lvlSolved + "/" + lvl.questions.length + " solved");
         return '<section class="card tight">' +
           '<div class="row between nowrap">' +
             '<div class="col grow">' +
               '<span class="small bold" style="color:var(--accent)">Level ' + lvl.levelNumber + '</span>' +
               '<strong>' + esc(lvl.chapterTitle) + '</strong>' +
-              '<span class="muted">' + matched.length + (activeStatus === "all" ? " Qs" : " " + statusFilterLabel(activeStatus) + " Qs") + '</span>' +
+              '<span class="muted">' + esc(lvlSub) + '</span>' +
             '</div>' +
             '<span class="stars">' + starStr + '</span>' +
           '</div>' +
@@ -1711,10 +1735,10 @@
         orderNo: gIdx + 1,
         title,
         subtitle: sub,
-        countLabel: lvlLbl + " · " + grp.questions.length + " Q",
-        solved: grp.solved,
-        total: grp.questions.length,
-        pct: grp.pct,
+        countLabel: lvlLbl + " · " + grp.questions.length + (activeStatus === "all" ? " Q" : " " + statusFilterLabel(activeStatus)),
+        solved: fullGrp.solved,
+        total: fullGrp.questions.length,
+        pct: fullGrp.pct,
         open: openSet.has(grp.id),
         toggleJs: "MS.toggleMapGroup('" + esc(grp.id) + "')",
         practiceJs: "MS.practiceMapGroup('" + esc(w.id) + "','" + esc(grp.id) + "')",

@@ -566,11 +566,29 @@ fun SafarSeekheinScreen(
                 }
             }
 
+            val subjectAllQs = remember(selectedSubject, bank) {
+                bank.bySubject.getOrNull(selectedSubject.index).orEmpty().distinctBy { it.id }
+            }
             val subjectFilteredQs = remember(chaptersWithQs) {
                 chaptersWithQs.flatMap { it.third }.distinctBy { it.id }
             }
-            val subjectTotalSolved = remember(chaptersWithQs, progress.attempts) {
-                chaptersWithQs.sumOf { (_, _, fqs) -> fqs.count { it.id in progress.attempts } }
+            val subjectAllSolved = remember(subjectAllQs, progress.attempts) {
+                subjectAllQs.count { isQuestionAttempted(it.id, progress) }
+            }
+            val allSubjectChapters = remember(selectedSubject, bank) {
+                selectedSubject.chapters.mapNotNull { ch ->
+                    val allChQs = bank.byChapter.getOrNull(selectedSubject.index)?.getOrNull(ch.index).orEmpty()
+                    if (allChQs.isEmpty()) null else Triple(ch, allChQs, allChQs)
+                }
+            }
+            val fullGroupById = remember(selectedSubject, allSubjectChapters, progress.attempts) {
+                resolveSubjectGroups(
+                    subj = selectedSubject,
+                    items = allSubjectChapters,
+                    chapterOf = { it.first },
+                    questionsOf = { it.second },
+                    isSolved = { isQuestionAttempted(it.id, progress) },
+                ).associateBy { it.id }
             }
             val subjDisplayName = if (lang == "en" && selectedSubject.nameEn.isNotBlank()) {
                 selectedSubject.nameEn
@@ -738,7 +756,18 @@ fun SafarSeekheinScreen(
 
                     if (subjectFilteredQs.isNotEmpty()) {
                         item(key = "sk_ch_summary") {
-                            val subjPct = ((subjectTotalSolved * 100f) / subjectFilteredQs.size).roundToInt()
+                            val subjTotal = subjectAllQs.size.coerceAtLeast(1)
+                            val subjPct = ((subjectAllSolved * 100f) / subjTotal).roundToInt()
+                            val summaryLeft = if (activeStatus == SafarQuestionStatusFilter.ALL) {
+                                "${chaptersWithQs.size} chapters · ${subjectFilteredQs.size} Q"
+                            } else {
+                                "${chaptersWithQs.size} chapters · ${subjectFilteredQs.size} ${activeStatus.label}"
+                            }
+                            val summaryRight = if (activeStatus == SafarQuestionStatusFilter.ALL) {
+                                "$subjectAllSolved solved ($subjPct%)"
+                            } else {
+                                "$subjectAllSolved/${subjectAllQs.size} solved ($subjPct%)"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = SafarColors.Card,
@@ -755,13 +784,13 @@ fun SafarSeekheinScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "${chaptersWithQs.size} chapters · ${subjectFilteredQs.size} Q",
+                                            text = summaryLeft,
                                             color = SafarColors.Ink,
                                             fontSize = (15f * zoom).sp,
                                             fontWeight = FontWeight.ExtraBold,
                                         )
                                         Text(
-                                            text = "$subjectTotalSolved solved ($subjPct%)",
+                                            text = summaryRight,
                                             color = SafarColors.Accent,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
@@ -904,7 +933,7 @@ fun SafarSeekheinScreen(
                             items = chaptersWithQs,
                             chapterOf = { it.first },
                             questionsOf = { it.third },
-                            isSolved = { it.id in progress.attempts },
+                            isSolved = { isQuestionAttempted(it.id, progress) },
                         )
                         val visibleGroupIds = chapterGroups.mapTo(HashSet()) { it.id }
                         val firstGroupId = chapterGroups.firstOrNull()?.id
@@ -930,6 +959,15 @@ fun SafarSeekheinScreen(
                             val grpTitle = grp.displayTitle(lang)
                             val grpSub = grp.displaySubtitle(lang)
                             val chCountLbl = if (grp.items.size == 1) "1 chapter" else "${grp.items.size} chapters"
+                            val fullGrp = fullGroupById[grp.id]
+                            val grpSolved = fullGrp?.solvedCount ?: grp.solvedCount
+                            val grpTotal = fullGrp?.questions?.size ?: grp.questions.size
+                            val grpPct = fullGrp?.progressPct ?: grp.progressPct
+                            val grpCountLbl = if (activeStatus == SafarQuestionStatusFilter.ALL) {
+                                "$chCountLbl · ${grp.questions.size} Q"
+                            } else {
+                                "$chCountLbl · ${grp.questions.size} ${activeStatus.label}"
+                            }
                             val grpChIndices = grp.items.mapTo(HashSet()) { it.first.index }
                             val allGrpSelected = grpChIndices.isNotEmpty() && grpChIndices.all { it in selectedChapterIds }
                             val grpQuizLabel = buildString {
@@ -944,10 +982,10 @@ fun SafarSeekheinScreen(
                                 orderNo = gIdx + 1,
                                 title = grpTitle,
                                 subtitle = grpSub,
-                                countLabel = "$chCountLbl · ${grp.questions.size} Q",
-                                solvedCount = grp.solvedCount,
-                                totalQuestions = grp.questions.size,
-                                progressPct = grp.progressPct,
+                                countLabel = grpCountLbl,
+                                solvedCount = grpSolved,
+                                totalQuestions = grpTotal,
+                                progressPct = grpPct,
                                 expanded = isExpanded,
                                 zoom = zoom,
                                 onToggleExpand = {
@@ -1190,8 +1228,8 @@ private fun SeekheinSubjectCard(
 ) {
     val zoom = LocalSafarZoom.current
     val allQs = remember(subj.index, bank) { bank.bySubject.getOrNull(subj.index).orEmpty() }
-    val done = remember(filteredQs, progress.attempts) { filteredQs.count { it.id in progress.attempts } }
-    val pct = if (filteredQs.isNotEmpty()) ((done * 100f) / filteredQs.size).roundToInt() else 0
+    val done = remember(allQs, progress.attempts) { allQs.count { isQuestionAttempted(it.id, progress) } }
+    val pct = if (allQs.isNotEmpty()) ((done * 100f) / allQs.size).roundToInt() else 0
     val primaryName = if (lang == "en" && subj.nameEn.isNotBlank()) subj.nameEn else safarCleanName(subj.name)
     val secondaryName = when {
         lang == "bi" && subj.nameEn.isNotBlank() && !subj.nameEn.equals(primaryName, ignoreCase = true) -> subj.nameEn
@@ -1284,9 +1322,9 @@ private fun SeekheinSubjectCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val countLabel = if (filteredQs.size == allQs.size) {
-                    "${subj.chapters.size} अध्याय · $done / ${filteredQs.size} सवाल"
+                    "${subj.chapters.size} अध्याय · $done / ${allQs.size} सवाल"
                 } else {
-                    "${subj.chapters.size} अध्याय · ${filteredQs.size} matched (${allQs.size})"
+                    "${subj.chapters.size} अध्याय · ${filteredQs.size} match · $done/${allQs.size} solved"
                 }
                 Text(
                     text = countLabel,
@@ -1337,10 +1375,10 @@ private fun SeekheinChapterCard(
     onPyq: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
-    val done = remember(filteredQuestions, progress.attempts) {
-        filteredQuestions.count { it.id in progress.attempts }
+    val done = remember(allChapterQuestions, progress.attempts) {
+        allChapterQuestions.count { isQuestionAttempted(it.id, progress) }
     }
-    val pct = if (filteredQuestions.isNotEmpty()) ((done * 100f) / filteredQuestions.size).roundToInt() else 0
+    val pct = if (allChapterQuestions.isNotEmpty()) ((done * 100f) / allChapterQuestions.size).roundToInt() else 0
     val pyqCount = remember(subject.index, chapter.index, allChapterQuestions.size, statusFilter, progress.attempts, progress.bookmarks, progress.known) {
         findRelatedPyqsForChapter(bank, subject.index, chapter, allChapterQuestions)
             .count { matchesStatusFilter(it, statusFilter, progress, subject.name, chapter.name, isPyqVault = true) }
@@ -1411,8 +1449,8 @@ private fun SeekheinChapterCard(
                 }
                 Text(
                     text = if (filteredQuestions.size == allChapterQuestions.size) {
-                        "$done/${filteredQuestions.size}"
-                    } else "${filteredQuestions.size} match",
+                        "$done/${allChapterQuestions.size}"
+                    } else "${filteredQuestions.size} match · $done/${allChapterQuestions.size}",
                     color = SafarColors.Muted,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,

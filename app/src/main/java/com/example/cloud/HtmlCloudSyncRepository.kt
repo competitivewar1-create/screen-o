@@ -459,14 +459,10 @@ object HtmlCloudCodec {
         }
         ingest(a)
         ingest(b)
-        // Mirror latest day into legacy web {d, c} fields so both formats stay in sync
+        // Mirror latest day into legacy web {d, c} fields using normalized YYYY-MM-DD so Android & Web match
         val latestKey = merged.keys().asSequence().filter { dateRegex.matches(it) }.maxOrNull()
         if (latestKey != null) {
-            val parts = latestKey.split("-")
-            val unpadded = if (parts.size == 3) {
-                "${parts[0]}-${parts[1].toIntOrNull() ?: parts[1]}-${parts[2].toIntOrNull() ?: parts[2]}"
-            } else latestKey
-            merged.put("d", unpadded)
+            merged.put("d", latestKey)
             merged.put("c", merged.optInt(latestKey, 0))
         }
         return merged
@@ -536,6 +532,86 @@ object HtmlCloudCodec {
             )
         }
         return out
+    }
+
+    /**
+     * Compares two localStorage JSON payloads semantically (ignoring JSON key order and
+     * recursive stringified-JSON key order) so Android JSONObject and Web JSON.stringify
+     * never ping-pong uploads when both sides hold identical progress.
+     */
+    fun areScopedJsonSemanticallyEqual(
+        jsonA: String,
+        jsonB: String,
+        sourceUri: String?,
+    ): Boolean {
+        val scopedA = filterLocalStorageJson(jsonA, sourceUri)
+        val scopedB = filterLocalStorageJson(jsonB, sourceUri)
+        val objA = runCatching { JSONObject(scopedA) }.getOrNull() ?: return scopedA == scopedB
+        val objB = runCatching { JSONObject(scopedB) }.getOrNull() ?: return scopedA == scopedB
+        return jsonValuesEqual(parseNestedIfJson(objA), parseNestedIfJson(objB))
+    }
+
+    private fun parseNestedIfJson(value: Any?): Any? {
+        return when (value) {
+            is JSONObject -> {
+                val out = JSONObject()
+                val iter = value.keys()
+                while (iter.hasNext()) {
+                    val k = iter.next()
+                    out.put(k, parseNestedIfJson(value.opt(k)))
+                }
+                out
+            }
+            is org.json.JSONArray -> {
+                val out = org.json.JSONArray()
+                for (i in 0 until value.length()) {
+                    out.put(parseNestedIfJson(value.opt(i)))
+                }
+                out
+            }
+            is String -> {
+                val t = value.trim()
+                when {
+                    t.startsWith("{") && t.endsWith("}") ->
+                        runCatching { parseNestedIfJson(JSONObject(t)) }.getOrDefault(value)
+                    t.startsWith("[") && t.endsWith("]") ->
+                        runCatching { parseNestedIfJson(org.json.JSONArray(t)) }.getOrDefault(value)
+                    else -> value
+                }
+            }
+            else -> value
+        }
+    }
+
+    private fun jsonValuesEqual(a: Any?, b: Any?): Boolean {
+        if (a === b) return true
+        if (a == null || a == JSONObject.NULL) return b == null || b == JSONObject.NULL
+        if (b == null || b == JSONObject.NULL) return false
+        return when {
+            a is JSONObject && b is JSONObject -> {
+                if (a.length() != b.length()) return false
+                val iter = a.keys()
+                while (iter.hasNext()) {
+                    val k = iter.next()
+                    if (!b.has(k)) return false
+                    if (!jsonValuesEqual(a.opt(k), b.opt(k))) return false
+                }
+                true
+            }
+            a is org.json.JSONArray && b is org.json.JSONArray -> {
+                if (a.length() != b.length()) return false
+                for (i in 0 until a.length()) {
+                    if (!jsonValuesEqual(a.opt(i), b.opt(i))) return false
+                }
+                true
+            }
+            a is Number && b is Number -> {
+                val ad = a.toDouble()
+                val bd = b.toDouble()
+                ad == bd
+            }
+            else -> a.toString() == b.toString()
+        }
     }
 }
 
@@ -713,6 +789,7 @@ class HtmlCloudSyncRepository(
                 val cloudByKey = cloudRecords.associateBy { it.docKey.ifBlank { it.id } }
 
                 val localEntities = htmlDao.observeAll().first()
+                    .sortedByDescending { it.sourceUri?.trim() == "asset://ssc_master_workspace.html" }
                 var restored = 0
                 var uploaded = 0
                 val now = System.currentTimeMillis()
@@ -756,26 +833,40 @@ class HtmlCloudSyncRepository(
                             preferCloudScalars = cloudIsNewer
                         )
 
-                        val localUpdated = mergedLs != local.savedLocalStorageJson || cloudIsNewer
-                        if (localUpdated) {
+                        val lsDiffersFromLocal = !HtmlCloudCodec.areScopedJsonSemanticallyEqual(
+                            mergedLs,
+                            scopedLocalLs,
+                            local.sourceUri
+                        )
+                        val metaDiffers = cloudIsNewer && (
+                            (decodedCloudDom.isNotBlank() && decodedCloudDom != local.savedDomStateJson) ||
+                                (cloud.bookmarksJson.isNotBlank() && cloud.bookmarksJson != local.bookmarksJson) ||
+                                cloud.notesText != local.notesText
+                            )
+                        if (lsDiffersFromLocal || metaDiffers) {
                             htmlDao.updateProgress(
                                 id = local.id,
                                 scrollY = if (cloudIsNewer) cloud.lastScrollY.toInt().coerceAtLeast(0) else local.lastScrollY,
                                 scrollPercent = if (cloudIsNewer) cloud.scrollPercent.toFloat().coerceIn(0f, 100f) else local.scrollPercent,
-                                localStorageJson = mergedLs,
+                                localStorageJson = if (lsDiffersFromLocal) mergedLs else local.savedLocalStorageJson,
                                 domStateJson = if (cloudIsNewer && decodedCloudDom.isNotBlank()) decodedCloudDom else local.savedDomStateJson,
                                 bookmarksJson = if (cloudIsNewer && cloud.bookmarksJson.isNotBlank()) cloud.bookmarksJson else local.bookmarksJson,
                                 notesText = if (cloudIsNewer) cloud.notesText else local.notesText,
                                 readerTheme = if (cloudIsNewer && cloud.readerTheme.isNotBlank()) cloud.readerTheme else local.readerTheme,
                                 zoomPercent = if (cloudIsNewer) cloud.zoomPercent.toInt().coerceIn(60, 220) else local.zoomPercent,
                                 interactionCount = maxOf(local.interactionCount, cloud.interactionCount.toInt()),
-                                updatedAt = maxOf(local.updatedAt, cloud.clientUpdatedAt, now)
+                                updatedAt = maxOf(local.updatedAt, cloud.clientUpdatedAt)
                             )
                             restored++
                         }
 
                         val mergedEntity = htmlDao.getById(local.id) ?: local
-                        if (!preferCloudOnly && (mergedEntity.savedLocalStorageJson != decodedCloudLs || local.updatedAt > cloud.clientUpdatedAt)) {
+                        val cloudNeedsUpload = !preferCloudOnly && !HtmlCloudCodec.areScopedJsonSemanticallyEqual(
+                            mergedEntity.savedLocalStorageJson,
+                            decodedCloudLs,
+                            local.sourceUri
+                        )
+                        if (cloudNeedsUpload) {
                             uploadHtmlProgress(mergedEntity, knownExists = exactCloud != null).getOrThrow()
                             uploaded++
                         }
@@ -970,10 +1061,19 @@ class HtmlCloudSyncManager private constructor(
                                 cloudJson = cloudRaw,
                                 preferCloudScalars = cloudIsNewer
                             )
-                            val localChanged = mergedLs != local.savedLocalStorageJson
-                            if (localChanged || cloudIsNewer) {
-                                val now = System.currentTimeMillis()
+                            val localChanged = !HtmlCloudCodec.areScopedJsonSemanticallyEqual(
+                                mergedLs,
+                                scopedLocal,
+                                local.sourceUri
+                            )
+                            val cloudDiffers = !HtmlCloudCodec.areScopedJsonSemanticallyEqual(
+                                mergedLs,
+                                cloudRaw,
+                                local.sourceUri
+                            )
+                            if (localChanged) {
                                 val decodedDom = HtmlCloudCodec.decodeFromCloud(cloudRecord.domStateJson)
+                                val nextUpdatedAt = maxOf(local.updatedAt, cloudRecord.clientUpdatedAt)
                                 htmlDao.updateProgress(
                                     id = local.id,
                                     scrollY = if (cloudIsNewer) cloudRecord.lastScrollY.toInt().coerceAtLeast(0) else local.lastScrollY,
@@ -985,18 +1085,17 @@ class HtmlCloudSyncManager private constructor(
                                     readerTheme = if (cloudIsNewer && cloudRecord.readerTheme.isNotBlank()) cloudRecord.readerTheme else local.readerTheme,
                                     zoomPercent = if (cloudIsNewer) cloudRecord.zoomPercent.toInt().coerceIn(60, 220) else local.zoomPercent,
                                     interactionCount = maxOf(local.interactionCount, cloudRecord.interactionCount.toInt()),
-                                    updatedAt = maxOf(local.updatedAt, cloudRecord.clientUpdatedAt, now)
+                                    updatedAt = nextUpdatedAt
                                 )
                                 setOwnerUid(uid)
                                 val ts = System.currentTimeMillis()
                                 _lastCloudSyncAt.value = ts
                                 _syncState.value = CloudSyncUiState.Success("Live synced with Web", ts)
-
-                                // Only push back if local had unique progress missing from cloud
-                                if (mergedLs != cloudRaw) {
-                                    val latestLocal = htmlDao.getById(local.id) ?: local.copy(savedLocalStorageJson = mergedLs)
-                                    repository.uploadHtmlProgress(latestLocal, knownExists = true)
-                                }
+                            }
+                            // Only push back if local genuinely contributed data missing from cloud
+                            if (cloudDiffers) {
+                                val latestLocal = htmlDao.getById(local.id) ?: local.copy(savedLocalStorageJson = mergedLs)
+                                repository.uploadHtmlProgress(latestLocal, knownExists = true)
                             }
                         }
                     }
