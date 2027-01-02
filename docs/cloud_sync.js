@@ -44,6 +44,49 @@
   var unsubscribeSnapshot = null;
   var pendingUploadAfterSync = false;
   var pendingRemoteSnap = null;
+  var diagState = {
+    docKey: CFG.docKey,
+    matchedDocCount: 0,
+    localAttemptedCount: 0,
+    cloudAttemptedCount: 0,
+    cloudUpdatedAt: 0,
+    decodeStatus: "ok", // ok | error | unsupported
+    healthStatus: "signed_out", // signed_out | idle | syncing | synced | mismatch | error
+    lastError: ""
+  };
+
+  function countAttemptedEntries(rawJson) {
+    try {
+      var obj = typeof rawJson === "string" ? (JSON.parse(rawJson || "{}") || {}) : (rawJson || {});
+      var att = obj.p1_att;
+      if (typeof att === "string") att = JSON.parse(att || "{}") || {};
+      if (!att || typeof att !== "object") return 0;
+      var cnt = 0;
+      Object.keys(att).forEach(function(qid) {
+        var e = att[qid];
+        if (!e) return;
+        if (typeof e === "object") {
+          var a = Number(e.a || 0) || 0;
+          var c = Number(e.c || 0) || 0;
+          var w = Number(e.w || 0) || 0;
+          if (Math.max(a, c + w) > 0) cnt++;
+        } else if (typeof e === "number" && e > 0) {
+          cnt++;
+        } else if (e === true) {
+          cnt++;
+        }
+      });
+      return cnt;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function refreshLocalDiagCount() {
+    try {
+      diagState.localAttemptedCount = countAttemptedEntries(captureLocalStorageMap());
+    } catch (e) {}
+  }
 
   function withTimeout(promise, ms, label) {
     return new Promise(function(resolve, reject) {
@@ -648,32 +691,58 @@
   async function encodeForCloud(raw, maxChars) {
     var safe = (raw && raw.length) ? raw : "{}";
     if (safe.length <= 16000 && safe.length <= maxChars) return safe;
-    if (typeof CompressionStream === "function" && typeof Blob === "function") {
-      try {
-        var rawBytes = new TextEncoder().encode(safe);
-        var gzStream = new Blob([rawBytes]).stream().pipeThrough(new CompressionStream("gzip"));
-        var buf = await withTimeout(new Response(gzStream).arrayBuffer(), 8000, "Compress");
-        var gz = GZ_PREFIX + uint8ToBase64(new Uint8Array(buf));
-        if (gz.length < safe.length && gz.length <= maxChars) return gz;
-      } catch (e) {}
+    async function tryGz(str) {
+      if (typeof CompressionStream === "function" && typeof Blob === "function") {
+        try {
+          var rawBytes = new TextEncoder().encode(str);
+          var gzStream = new Blob([rawBytes]).stream().pipeThrough(new CompressionStream("gzip"));
+          var buf = await withTimeout(new Response(gzStream).arrayBuffer(), 8000, "Compress");
+          var gz = GZ_PREFIX + uint8ToBase64(new Uint8Array(buf));
+          if (gz.length < str.length && gz.length <= maxChars) return gz;
+        } catch (e) {}
+      }
+      return null;
     }
-    return safe.slice(0, maxChars);
+    var gz1 = await tryGz(safe);
+    if (gz1) return gz1;
+    if (safe.length <= maxChars) return safe;
+    // Never slice/truncate JSON mid-string. Prune disposable AI caches first.
+    var root = safeParseObj(safe);
+    if (root) {
+      var caches = ["p1_ai_exp", "p1_ai_trans", "p1_ai_chap", "p1_ai_chat", "p1_ai_report"];
+      for (var i = 0; i < caches.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(root, caches[i])) {
+          delete root[caches[i]];
+          var pruned = JSON.stringify(root);
+          var gzP = await tryGz(pruned);
+          if (gzP) return gzP;
+          if (pruned.length <= maxChars) return pruned;
+        }
+      }
+    }
+    throw new Error("Progress payload exceeds cloud limit (" + maxChars + " chars). Upload aborted to prevent corrupting cloud.");
   }
 
   async function decodeFromCloud(encoded) {
     if (!encoded || typeof encoded !== "string") return "{}";
     if (encoded.indexOf(GZ_PREFIX) !== 0) return encoded;
-    if (typeof DecompressionStream === "function" && typeof Blob === "function") {
-      try {
-        var bytes = base64ToUint8(encoded.slice(GZ_PREFIX.length));
-        var plainStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-        var txt = await withTimeout(new Response(plainStream).text(), 8000, "Decompress");
-        return txt || "{}";
-      } catch (e) {
-        return "{}";
-      }
+    if (typeof DecompressionStream !== "function" || typeof Blob !== "function") {
+      diagState.decodeStatus = "unsupported";
+      throw new Error("Browser does not support gzip decompression (DecompressionStream). Sync halted to protect cloud progress.");
     }
-    return "{}";
+    try {
+      var bytes = base64ToUint8(encoded.slice(GZ_PREFIX.length));
+      var plainStream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      var txt = await withTimeout(new Response(plainStream).text(), 8000, "Decompress");
+      if (!txt || !txt.trim()) {
+        throw new Error("Decompressed cloud payload was empty.");
+      }
+      diagState.decodeStatus = "ok";
+      return txt;
+    } catch (e) {
+      diagState.decodeStatus = "error";
+      throw new Error("Cloud decompress failed (" + ((e && e.message) || "corrupt gzip") + "). Sync halted to protect cloud progress.");
+    }
   }
 
   function currentThemeName() {
@@ -827,18 +896,28 @@
     if (!currentUser || currentUser.uid !== uid) return;
     if (snap && snap.metadata && snap.metadata.hasPendingWrites) return;
     if (!snap || !snap.exists()) return;
+    var owner = getOwnerUid();
+    if (owner && owner !== uid) {
+      diagState.healthStatus = "mismatch";
+      diagState.lastError = "Account mismatch — open Backup to Restore Cloud or sign back in.";
+      syncStatus = "err";
+      syncMsg = diagState.lastError;
+      setBtnVisual("err", syncMsg);
+      renderModal();
+      return;
+    }
     if (syncStatus === "syncing") {
       pendingRemoteSnap = snap;
       return;
     }
     syncStatus = "syncing";
+    diagState.healthStatus = "syncing";
     try {
       var existing = snap.data() || {};
       var cloudRaw = await decodeFromCloud(existing.localStorageJson || "{}");
       var localRaw = captureLocalStorageMap();
       var localUpdated = getLocalUpdatedAt();
       var cloudUpdated = Math.floor(Number(existing.clientUpdatedAt || 0));
-      var nowMs = Math.floor(Date.now());
       var cloudNewer = cloudUpdated > localUpdated;
       var mergedRaw = mergeLocalStorageJson(localRaw, cloudRaw, cloudNewer);
       var localDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, localRaw);
@@ -852,12 +931,21 @@
         pendingUploadAfterSync = true;
       }
       lastSyncAt = Date.now();
+      diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
+      diagState.cloudAttemptedCount = cloudDiffers ? diagState.localAttemptedCount : countAttemptedEntries(cloudRaw);
+      diagState.cloudUpdatedAt = Math.max(cloudUpdated, lastSyncAt);
+      diagState.matchedDocCount = Math.max(1, diagState.matchedDocCount);
+      diagState.decodeStatus = "ok";
+      diagState.healthStatus = "synced";
+      diagState.lastError = "";
       syncStatus = "ok";
       syncMsg = (localDiffers || mergedChanged) ? "Live synced with Firebase" : "Up to date with Firebase";
       setBtnVisual("ok", syncMsg);
     } catch (e) {
       syncStatus = "err";
-      syncMsg = (e && e.message) ? String(e.message) : "Live sync failed.";
+      diagState.healthStatus = "error";
+      diagState.lastError = (e && e.message) ? String(e.message) : "Live sync failed.";
+      syncMsg = diagState.lastError;
       setBtnVisual("err", syncMsg);
     } finally {
       renderModal();
@@ -886,59 +974,143 @@
 
   async function syncNow(preferCloudOnly, allowReload, forceReloadAfterSwitch) {
     if (!currentUser || !sdk || !db) return;
+    var uidCheck = currentUser.uid;
+    var ownerCheck = getOwnerUid();
+    if (ownerCheck && ownerCheck !== uidCheck && !preferCloudOnly) {
+      diagState.healthStatus = "mismatch";
+      diagState.lastError = "Account mismatch — tap Restore Cloud to load this account or sign back in.";
+      syncStatus = "err";
+      syncMsg = diagState.lastError;
+      setBtnVisual("err", syncMsg);
+      renderModal();
+      return;
+    }
     if (syncStatus === "syncing") {
       pendingUploadAfterSync = true;
       return;
     }
     syncStatus = "syncing";
+    diagState.healthStatus = "syncing";
+    diagState.lastError = "";
     setBtnVisual("syncing", "Syncing...");
     setStage("Reading cloud progress...");
     try {
       var uid = currentUser.uid;
       var ref = sdk.fsMod.doc(db, "users", uid, "html_progress", CFG.docKey);
-      var snap = await withTimeout(sdk.fsMod.getDoc(ref), 18000, "Cloud read");
+      var colRef = sdk.fsMod.collection(db, "users", uid, "html_progress");
+      var matchingDocs = [];
+      var exactDocData = null;
+      var exactDocExists = false;
+
+      if (typeof sdk.fsMod.getDocs === "function") {
+        var colSnap = await withTimeout(sdk.fsMod.getDocs(colRef), 18000, "Cloud read");
+        colSnap.forEach(function(dSnap) {
+          var d = dSnap.data() || {};
+          var rk = String(d.docKey || dSnap.id || "");
+          var src = String(d.sourceUri || "").trim();
+          if (rk === CFG.docKey || dSnap.id === CFG.docKey || src === CFG.sourceUri) {
+            matchingDocs.push({ id: dSnap.id, data: d });
+            if (dSnap.id === CFG.docKey) {
+              exactDocExists = true;
+              exactDocData = d;
+            }
+          }
+        });
+      } else {
+        var snap = await withTimeout(sdk.fsMod.getDoc(ref), 18000, "Cloud read");
+        if (snap.exists()) {
+          exactDocExists = true;
+          exactDocData = snap.data() || {};
+          matchingDocs.push({ id: snap.id, data: exactDocData });
+        }
+      }
+
       var localRaw = captureLocalStorageMap();
       var localUpdated = getLocalUpdatedAt();
       var nowMs = Math.floor(Date.now());
       var scr = currentScrollMetrics();
       var interactions = getInteractions();
       var mergedChanged = false;
+      diagState.matchedDocCount = matchingDocs.length;
 
-      if (snap.exists()) {
+      if (matchingDocs.length > 0) {
         setStage("Merging quiz progress...");
-        var existing = snap.data() || {};
-        var cloudRaw = await decodeFromCloud(existing.localStorageJson || "{}");
-        var cloudUpdated = Math.floor(Number(existing.clientUpdatedAt || 0));
-        var cloudNewer = !!preferCloudOnly || cloudUpdated > localUpdated;
-        var mergedRaw = mergeLocalStorageJson(localRaw, cloudRaw, cloudNewer);
+        matchingDocs.sort(function(a, b) {
+          return Math.floor(Number(a.data.clientUpdatedAt || 0)) - Math.floor(Number(b.data.clientUpdatedAt || 0));
+        });
+        var mergedCloudRaw = "{}";
+        var maxCloudUpdated = 0;
+        var maxInteractions = interactions;
+        var latestDoc = exactDocData || matchingDocs[matchingDocs.length - 1].data || {};
+        for (var i = 0; i < matchingDocs.length; i++) {
+          var rec = matchingDocs[i].data || {};
+          var decRaw = await decodeFromCloud(rec.localStorageJson || "{}");
+          mergedCloudRaw = mergeLocalStorageJson(mergedCloudRaw, decRaw, true);
+          var cu = Math.floor(Number(rec.clientUpdatedAt || 0));
+          if (cu > maxCloudUpdated) maxCloudUpdated = cu;
+          var ic = Math.floor(Number(rec.interactionCount || 0));
+          if (ic > maxInteractions) maxInteractions = ic;
+        }
+        var cloudNewer = !!preferCloudOnly || maxCloudUpdated > localUpdated;
+        var mergedRaw = mergeLocalStorageJson(localRaw, mergedCloudRaw, cloudNewer);
         var localDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, localRaw);
-        var cloudDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, cloudRaw);
+        var cloudDiffers = !areScopedJsonSemanticallyEqual(mergedRaw, mergedCloudRaw) || !exactDocExists;
         mergedChanged = applyLocalStorageJson(mergedRaw);
         if (localDiffers || mergedChanged) {
-          try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated))); } catch (e) {}
+          try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, maxCloudUpdated))); } catch (e) {}
           hydrateWebUi();
         }
         if (!preferCloudOnly && cloudDiffers) {
           setStage("Uploading merged progress...");
           var enc = await encodeForCloud(mergedRaw, MAX_LS_CHARS);
-          await withTimeout(sdk.fsMod.updateDoc(ref, {
-            title: CFG.title,
-            sourceUri: CFG.sourceUri,
-            lastScrollY: scr.y,
-            scrollPercent: scr.pct,
-            localStorageJson: enc,
-            domStateJson: (typeof existing.domStateJson === "string") ? existing.domStateJson : "{}",
-            bookmarksJson: (typeof existing.bookmarksJson === "string") ? existing.bookmarksJson : "[]",
-            notesText: (typeof existing.notesText === "string") ? existing.notesText : "",
-            readerTheme: currentThemeName(),
-            zoomPercent: currentZoomInt(),
-            interactionCount: Math.max(interactions, Math.floor(Number(existing.interactionCount || 0))),
-            clientUpdatedAt: Math.max(nowMs, cloudUpdated),
-            updatedAt: sdk.fsMod.serverTimestamp()
-          }), 18000, "Cloud upload");
+          if (exactDocExists) {
+            await withTimeout(sdk.fsMod.updateDoc(ref, {
+              title: CFG.title,
+              sourceUri: CFG.sourceUri,
+              lastScrollY: scr.y,
+              scrollPercent: scr.pct,
+              localStorageJson: enc,
+              domStateJson: (typeof latestDoc.domStateJson === "string") ? latestDoc.domStateJson : "{}",
+              bookmarksJson: (typeof latestDoc.bookmarksJson === "string") ? latestDoc.bookmarksJson : "[]",
+              notesText: (typeof latestDoc.notesText === "string") ? latestDoc.notesText : "",
+              readerTheme: currentThemeName(),
+              zoomPercent: currentZoomInt(),
+              interactionCount: maxInteractions,
+              clientUpdatedAt: Math.max(nowMs, maxCloudUpdated),
+              updatedAt: sdk.fsMod.serverTimestamp()
+            }), 18000, "Cloud upload");
+          } else {
+            await withTimeout(sdk.fsMod.setDoc(ref, {
+              userId: uid,
+              docKey: CFG.docKey,
+              title: CFG.title,
+              sourceUri: CFG.sourceUri,
+              lastScrollY: scr.y,
+              scrollPercent: scr.pct,
+              localStorageJson: enc,
+              domStateJson: (typeof latestDoc.domStateJson === "string") ? latestDoc.domStateJson : "{}",
+              bookmarksJson: (typeof latestDoc.bookmarksJson === "string") ? latestDoc.bookmarksJson : "[]",
+              notesText: (typeof latestDoc.notesText === "string") ? latestDoc.notesText : "",
+              readerTheme: currentThemeName(),
+              zoomPercent: currentZoomInt(),
+              interactionCount: maxInteractions,
+              clientUpdatedAt: Math.max(nowMs, maxCloudUpdated),
+              createdAt: sdk.fsMod.serverTimestamp(),
+              updatedAt: sdk.fsMod.serverTimestamp()
+            }), 18000, "Cloud upload");
+          }
           await updateUserProfile(uid, "Web synced " + CFG.docKey);
         }
+        setOwnerUid(uid);
         lastSyncAt = Date.now();
+        diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
+        diagState.cloudAttemptedCount = (!preferCloudOnly && cloudDiffers)
+          ? diagState.localAttemptedCount
+          : countAttemptedEntries(mergedCloudRaw);
+        diagState.cloudUpdatedAt = Math.max(maxCloudUpdated, (!preferCloudOnly && cloudDiffers) ? nowMs : 0);
+        diagState.decodeStatus = "ok";
+        diagState.healthStatus = "synced";
+        diagState.lastError = "";
         syncStatus = "ok";
         syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
         setBtnVisual("ok", syncMsg);
@@ -971,12 +1143,29 @@
           updatedAt: sdk.fsMod.serverTimestamp()
         }), 18000, "Cloud upload");
         await updateUserProfile(uid, "Uploaded from Web: " + CFG.docKey);
+        setOwnerUid(uid);
         lastSyncAt = Date.now();
+        var localCntCreate = countAttemptedEntries(localRaw);
+        diagState.matchedDocCount = 1;
+        diagState.localAttemptedCount = localCntCreate;
+        diagState.cloudAttemptedCount = localCntCreate;
+        diagState.cloudUpdatedAt = nowMs;
+        diagState.decodeStatus = "ok";
+        diagState.healthStatus = "synced";
+        diagState.lastError = "";
         syncStatus = "ok";
         syncMsg = "Uploaded progress to Firebase!";
         setBtnVisual("ok", syncMsg);
       } else {
+        setOwnerUid(uid);
         lastSyncAt = Date.now();
+        diagState.matchedDocCount = 0;
+        diagState.localAttemptedCount = countAttemptedEntries(localRaw);
+        diagState.cloudAttemptedCount = 0;
+        diagState.cloudUpdatedAt = 0;
+        diagState.decodeStatus = "ok";
+        diagState.healthStatus = "synced";
+        diagState.lastError = "";
         syncStatus = "ok";
         syncMsg = "Fresh account — no cloud backup yet for this quiz.";
         setBtnVisual("ok", syncMsg);
@@ -988,7 +1177,10 @@
     } catch (e) {
       syncStatus = "err";
       var code = (e && e.code) ? ("[" + e.code + "] ") : "";
-      syncMsg = code + ((e && e.message) ? String(e.message) : "Cloud sync failed.");
+      var errTxt = code + ((e && e.message) ? String(e.message) : "Cloud sync failed.");
+      diagState.healthStatus = "error";
+      diagState.lastError = errTxt;
+      syncMsg = errTxt;
       setBtnVisual("err", syncMsg);
     } finally {
       renderModal();
@@ -1080,12 +1272,61 @@
     userCard.appendChild(uInfo);
     body.appendChild(userCard);
 
+    refreshLocalDiagCount();
     var boxCls = "cloud-box" + (syncStatus === "ok" ? " ok" : (syncStatus === "err" ? " err" : ""));
     var stLine = syncMsg + (lastSyncAt ? (" • " + fmtTime(lastSyncAt)) : "");
     body.appendChild(el("div", boxCls, stLine));
 
+    var diagBox = el("div", "cloud-diag-card");
+    var diagHead = el("div", "cloud-diag-head");
+    diagHead.appendChild(el("span", "cloud-diag-title", "Cloud Sync Diagnostics"));
+    var badgeTxt = diagState.healthStatus === "synced"
+      ? (diagState.localAttemptedCount === diagState.cloudAttemptedCount ? "● Healthy" : "● Check Counts")
+      : (diagState.healthStatus === "mismatch" ? "▲ Mismatch" : (diagState.healthStatus === "error" ? "● Error" : "○ " + diagState.healthStatus));
+    var badgeCls = "cloud-diag-badge " + ((diagState.healthStatus === "synced" && diagState.localAttemptedCount === diagState.cloudAttemptedCount)
+      ? "ok" : ((diagState.healthStatus === "error" || diagState.healthStatus === "mismatch") ? "err" : "warn"));
+    diagHead.appendChild(el("span", badgeCls, badgeTxt));
+    diagBox.appendChild(diagHead);
+    var shortUid = currentUser.uid ? ("…" + currentUser.uid.slice(-6)) : "—";
+    var acctTxt = "Account: " + (currentUser.email || currentUser.displayName || "Google") + " · UID: " + shortUid;
+    diagBox.appendChild(el("div", "cloud-diag-row", acctTxt));
+    diagBox.appendChild(el("div", "cloud-diag-row", "Local Solved (p1_att): " + diagState.localAttemptedCount));
+    diagBox.appendChild(el("div", "cloud-diag-row", "Cloud Solved (p1_att): " + diagState.cloudAttemptedCount + (diagState.cloudUpdatedAt ? (" · " + fmtTime(diagState.cloudUpdatedAt)) : "")));
+    diagBox.appendChild(el("div", "cloud-diag-row", "Doc Key: " + diagState.docKey + " (" + diagState.matchedDocCount + " doc" + (diagState.matchedDocCount === 1 ? "" : "s") + ") · Decode: " + diagState.decodeStatus));
+    if (diagState.lastError) {
+      diagBox.appendChild(el("div", "cloud-diag-row err", diagState.lastError));
+    }
+    var diagCopyBtn = el("button", "cloud-link", "📋 Copy Diagnostics");
+    diagCopyBtn.type = "button";
+    diagCopyBtn.style.marginTop = "6px";
+    diagCopyBtn.onclick = function() {
+      var report = [
+        "Platform: Web",
+        acctTxt,
+        "Local p1_att: " + diagState.localAttemptedCount,
+        "Cloud p1_att: " + diagState.cloudAttemptedCount,
+        "Matched Docs: " + diagState.matchedDocCount,
+        "Doc Key: " + diagState.docKey,
+        "Decode: " + diagState.decodeStatus,
+        "Health: " + diagState.healthStatus,
+        "Last Sync: " + (lastSyncAt ? fmtTime(lastSyncAt) : "never"),
+        diagState.lastError ? ("Error: " + diagState.lastError) : ""
+      ].filter(Boolean).join("\n");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(report).then(function() {
+          if (typeof toast === "function") toast("📋 Diagnostics copied!");
+        }).catch(function() {
+          if (typeof toast === "function") toast("Copy failed");
+        });
+      } else {
+        if (typeof toast === "function") toast("Clipboard unavailable");
+      }
+    };
+    diagBox.appendChild(diagCopyBtn);
+    body.appendChild(diagBox);
+
     var acts = el("div", "cloud-acts");
-    var syncBtn = el("button", "cloud-btn-sec", "🔄 Sync Now");
+    var syncBtn = el("button", "cloud-btn-sec", "🔄 Force Merge & Sync");
     syncBtn.disabled = (syncStatus === "syncing");
     syncBtn.onclick = function() { syncNow(false, true, false); };
     var resBtn = el("button", "cloud-btn-sec", "⬇️ Restore Cloud");
@@ -1545,15 +1786,22 @@
   };
 
   window.__atelierGetCloudSummary = function() {
+    refreshLocalDiagCount();
     return {
       signedIn: !!currentUser,
       email: (currentUser && (currentUser.email || currentUser.displayName)) || "",
+      shortUid: (currentUser && currentUser.uid) ? currentUser.uid.slice(-6) : "",
       status: syncStatus,
       msg: syncMsg,
       authErr: authErr,
       lastSyncAt: lastSyncAt,
-      isHttp: IS_HTTP
+      isHttp: IS_HTTP,
+      diagnostics: Object.assign({}, diagState)
     };
+  };
+
+  window.__atelierForceCloudSync = function() {
+    return syncNow(false, true, false);
   };
 
   window.__atelierRefreshCloudUi = function() {

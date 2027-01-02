@@ -59,6 +59,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.ssc.ActiveQuizSession
 import com.example.data.ssc.AiExplainCard
 import com.example.data.ssc.AiGeneratedMcq
@@ -125,6 +128,7 @@ fun SafarQuizScreen(
     val swipeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
     var dragOffsetPx by remember(session.currentIndex) { mutableFloatStateOf(0f) }
     var isFullScreen by remember { mutableStateOf(false) }
+    var showAnalysisPopup by remember(session.currentIndex) { mutableStateOf(false) }
 
     // Real immersive full-screen system bar toggle while active inside Quiz
     DisposableEffect(isFullScreen, view) {
@@ -452,59 +456,203 @@ fun SafarQuizScreen(
                 }
             }
 
-            // Explanation shown immediately after answering
+            // Analysis stays hidden by default after answering; opens in a large-font popup on demand
             if (session.answered) {
                 val isOk = session.selectedOrigIdx == 0
+                val hasPreloadedExp = activeExplanation.isNotBlank() && !isStubExplanation(activeExplanation)
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = SafarColors.Card,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isOk) SafarColors.OkDark else SafarColors.BadDark,
                     border = BorderStroke(1.2.dp, if (isOk) SafarColors.OkOutline else SafarColors.BadOutline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Text(
+                        text = if (isOk) "✓ Correct!" else "✕ Correct Answer: ${activeOptions.firstOrNull().orEmpty()}",
+                        color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
+                        fontSize = (15.5f * zoom).sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SafarColors.Accent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.5.dp, SafarColors.Accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showAnalysisPopup = true }
+                        .testTag("safar_show_analysis_btn"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (isOk) "Correct!" else "Correct Answer: ${activeOptions.firstOrNull().orEmpty()}",
-                            color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
-                            fontSize = (16f * zoom).sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                        val hasPreloadedExp = activeExplanation.isNotBlank() && !isStubExplanation(activeExplanation)
-                        if (hasPreloadedExp) {
-                            Text(
-                                text = activeExplanation,
-                                color = SafarColors.Ink,
-                                fontSize = (15f * zoom).sp,
-                                lineHeight = (22.5f * zoom).sp,
-                            )
-                        }
-                        if (!secondaryExplanation.isNullOrBlank() && !isStubExplanation(secondaryExplanation)) {
-                            Text(
-                                text = secondaryExplanation,
-                                color = SafarColors.Muted,
-                                fontSize = (13.8f * zoom).sp,
-                                lineHeight = (20f * zoom).sp,
-                            )
-                        }
-                        SafarAiExplainCardView(
-                            aiCard = aiCard,
-                            isLoading = isAiLoading,
-                            error = aiError,
-                            onRequestExplain = { onAskAi(item, "simple", true) },
-                            onRequestDeep = { onAskAi(item, "deep", false) },
-                            tagPrefix = "quiz_ai_exp",
-                            hasPreloadedExplanation = hasPreloadedExp,
+                            text = if (isOk) "👁 Show Analysis" else "👁 Show Analysis (Wrong)",
+                            color = SafarColors.Ink,
+                            fontSize = (15.5f * zoom).sp,
+                            fontWeight = FontWeight.ExtraBold,
                         )
                     }
                 }
 
                 SafarWhitePillButton(
                     text = if (session.currentIndex + 1 >= session.items.size) "See Result" else "Next Question →",
-                    onClick = onNext,
+                    onClick = {
+                        showAnalysisPopup = false
+                        onNext()
+                    },
                     tag = "safar_quiz_next_btn",
                 )
+
+                if (showAnalysisPopup) {
+                    Dialog(
+                        onDismissRequest = { showAnalysisPopup = false },
+                        properties = DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = SafarColors.Card,
+                            border = BorderStroke(1.4.dp, SafarColors.Border),
+                            modifier = Modifier
+                                .fillMaxWidth(0.94f)
+                                .widthIn(max = 640.dp)
+                                .heightIn(max = 680.dp)
+                                .testTag("safar_analysis_popup"),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                // Popup header with inline Font Size controls + Close button
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SafarColors.Bg)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Analysis",
+                                        color = SafarColors.Ink,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Black,
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SafarToolPill(
+                                            label = "A-",
+                                            onClick = { onChangeZoom((zoom - 0.1f).coerceIn(0.85f, 1.55f)) },
+                                            tag = "safar_analysis_font_dec",
+                                        )
+                                        Text(
+                                            text = "${(zoom * 100).roundToInt()}%",
+                                            color = SafarColors.Accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        SafarToolPill(
+                                            label = "A+",
+                                            onClick = { onChangeZoom((zoom + 0.1f).coerceIn(0.85f, 1.55f)) },
+                                            tag = "safar_analysis_font_inc",
+                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(SafarColors.Pill)
+                                                .clickable { showAnalysisPopup = false }
+                                                .semantics { contentDescription = "Close analysis" }
+                                                .testTag("safar_analysis_close_btn"),
+                                        ) {
+                                            Text(
+                                                text = "✕",
+                                                color = SafarColors.Ink,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Black,
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = SafarColors.Border)
+
+                                // Spacious large-font scrollable analysis content
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = SafarColors.OkDark,
+                                        border = BorderStroke(1.dp, SafarColors.OkOutline.copy(alpha = 0.7f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "✓ Correct Answer: ${activeOptions.firstOrNull().orEmpty()}",
+                                            color = SafarColors.OkOutline,
+                                            fontSize = (18.5f * zoom).sp,
+                                            lineHeight = (26f * zoom).sp,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        )
+                                    }
+                                    if (hasPreloadedExp) {
+                                        Text(
+                                            text = activeExplanation,
+                                            color = SafarColors.Ink,
+                                            fontSize = (19.5f * zoom).sp,
+                                            lineHeight = (30f * zoom).sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                    if (!secondaryExplanation.isNullOrBlank() && !isStubExplanation(secondaryExplanation)) {
+                                        Text(
+                                            text = secondaryExplanation,
+                                            color = SafarColors.Muted,
+                                            fontSize = (17f * zoom).sp,
+                                            lineHeight = (26f * zoom).sp,
+                                        )
+                                    }
+                                    SafarAiExplainCardView(
+                                        aiCard = aiCard,
+                                        isLoading = isAiLoading,
+                                        error = aiError,
+                                        onRequestExplain = { onAskAi(item, "simple", true) },
+                                        onRequestDeep = { onAskAi(item, "deep", false) },
+                                        tagPrefix = "quiz_ai_exp",
+                                        hasPreloadedExplanation = hasPreloadedExp,
+                                    )
+                                }
+
+                                HorizontalDivider(color = SafarColors.Border)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SafarColors.Bg)
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    SafarWhitePillButton(
+                                        text = "Hide & Continue",
+                                        onClick = { showAnalysisPopup = false },
+                                        tag = "safar_hide_analysis_btn",
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 Row(
                     modifier = Modifier

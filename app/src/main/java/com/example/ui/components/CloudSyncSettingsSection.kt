@@ -55,6 +55,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.runtime.LaunchedEffect
+import com.example.cloud.CloudSyncDiagnostics
 import com.example.cloud.CloudSyncUiState
 import com.example.cloud.HtmlCloudSyncManager
 import com.example.cloud.HtmlCloudSyncRepository
@@ -279,7 +286,13 @@ fun CloudSyncSettingsSection() {
                     val recordsState by cloudVm.recordsState.collectAsStateWithLifecycle()
                     val syncState by syncManager.syncState.collectAsStateWithLifecycle()
                     val lastSyncAt by syncManager.lastCloudSyncAt.collectAsStateWithLifecycle()
+                    val diagnostics by syncManager.diagnostics.collectAsStateWithLifecycle()
                     val isSyncing = syncState is CloudSyncUiState.Syncing
+
+                    LaunchedEffect(signedInUid, lastSyncAt) {
+                        val dao = PanDrawDatabase.getInstance(appContext).htmlDocumentDao()
+                        syncManager.refreshLocalDiagnostics(dao)
+                    }
 
                     val user = currentUser
                     val displayName = user?.displayName?.takeIf { it.isNotBlank() }
@@ -334,7 +347,10 @@ fun CloudSyncSettingsSection() {
                                     signOutGoogle(
                                         credentialManager = credentialManager,
                                         scope = scope,
-                                        onBeforeSignOut = { syncManager.cancelPendingJobs() },
+                                        onBeforeSignOut = {
+                                            syncManager.cancelPendingJobs()
+                                            syncManager.clearOwnerUid()
+                                        },
                                         onSignOutComplete = { authError = null }
                                     )
                                 },
@@ -411,6 +427,18 @@ fun CloudSyncSettingsSection() {
                             )
                         }
                     }
+
+                    CloudSyncDiagnosticsCard(
+                        diagnostics = diagnostics,
+                        fallbackAccountLabel = email.ifBlank { displayName },
+                        fallbackShortUid = signedInUid.takeLast(6),
+                        lastSyncAtMillis = lastSyncAt,
+                        onCopy = { report ->
+                            val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Sync Diagnostics", report))
+                            Toast.makeText(appContext, "Diagnostics copied!", Toast.LENGTH_SHORT).show()
+                        }
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -560,6 +588,142 @@ private fun CloudRecordRow(record: HtmlProgressCloudRecord) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudSyncDiagnosticsCard(
+    diagnostics: CloudSyncDiagnostics,
+    fallbackAccountLabel: String,
+    fallbackShortUid: String,
+    lastSyncAtMillis: Long,
+    onCopy: (String) -> Unit,
+) {
+    val accountLabel = diagnostics.accountLabel.ifBlank { fallbackAccountLabel }
+    val shortUid = diagnostics.shortUid.ifBlank { fallbackShortUid }
+    val countsMatch = diagnostics.healthStatus == "synced" &&
+        diagnostics.localAttemptedCount == diagnostics.cloudAttemptedCount
+    val badgeText = when {
+        diagnostics.healthStatus == "error" || diagnostics.decodeStatus == "error" -> "Error"
+        diagnostics.healthStatus == "mismatch" -> "Mismatch"
+        diagnostics.healthStatus == "syncing" -> "Syncing"
+        countsMatch -> "Healthy"
+        diagnostics.healthStatus == "synced" -> "Check Counts"
+        else -> "Ready"
+    }
+    val badgeBg = when {
+        diagnostics.healthStatus == "error" || diagnostics.decodeStatus == "error" || diagnostics.healthStatus == "mismatch" ->
+            MaterialTheme.colorScheme.errorContainer
+        countsMatch -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val badgeFg = when {
+        diagnostics.healthStatus == "error" || diagnostics.decodeStatus == "error" || diagnostics.healthStatus == "mismatch" ->
+            MaterialTheme.colorScheme.onErrorContainer
+        countsMatch -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val report = buildString {
+        appendLine("Platform: Android")
+        appendLine("Account: $accountLabel · UID: …$shortUid")
+        appendLine("Local p1_att: ${diagnostics.localAttemptedCount}")
+        appendLine("Cloud p1_att: ${diagnostics.cloudAttemptedCount}")
+        appendLine("Matched Docs: ${diagnostics.matchedDocCount}")
+        appendLine("Doc Key: ${diagnostics.docKey}")
+        appendLine("Decode: ${diagnostics.decodeStatus}")
+        appendLine("Health: ${diagnostics.healthStatus}")
+        if (lastSyncAtMillis > 0L) appendLine("Last Sync: ${formatCloudTimestamp(lastSyncAtMillis)}")
+        if (diagnostics.lastError.isNotBlank()) appendLine("Error: ${diagnostics.lastError}")
+    }.trim()
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("cloud_diagnostics_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Cloud Sync Diagnostics",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeBg
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeFg,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = "Account: $accountLabel · UID: …$shortUid",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Local Solved (p1_att): ${diagnostics.localAttemptedCount}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = buildString {
+                    append("Cloud Solved (p1_att): ${diagnostics.cloudAttemptedCount}")
+                    if (diagnostics.cloudUpdatedAtMillis > 0L) {
+                        append(" · ${formatCloudTimestamp(diagnostics.cloudUpdatedAtMillis)}")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "Doc: ${diagnostics.docKey} (${diagnostics.matchedDocCount} doc${if (diagnostics.matchedDocCount == 1) "" else "s"}) · Decode: ${diagnostics.decodeStatus}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (diagnostics.lastError.isNotBlank()) {
+                Text(
+                    text = diagnostics.lastError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            TextButton(
+                onClick = { onCopy(report) },
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .heightIn(min = 48.dp)
+                    .testTag("cloud_copy_diagnostics_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "Copy diagnostics",
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Copy Diagnostics")
             }
         }
     }

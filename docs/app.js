@@ -1016,6 +1016,7 @@
     };
     state.quizResult = null;
     state.quizShowReview = false;
+    state.quizAnalysisOpen = false;
     store.unfinished = {
       title,
       levelId: o.levelId || null,
@@ -1101,6 +1102,7 @@
     clearTimers();
     const qz = state.quiz;
     if (!qz) return;
+    state.quizAnalysisOpen = false;
     if (qz.index + 1 >= qz.items.length) finishQuiz();
     else {
       qz.index++;
@@ -1113,6 +1115,7 @@
     clearTimers();
     const qz = state.quiz;
     if (!qz || qz.index <= 0) return;
+    state.quizAnalysisOpen = false;
     qz.index--;
     render();
     window.scrollTo(0, 0);
@@ -1308,12 +1311,28 @@
     );
   }
 
+  function getSubjectChapterEntries(subj, activeStatus) {
+    if (!subj || !Array.isArray(subj.chapters)) return [];
+    const out = [];
+    subj.chapters.forEach((ch) => {
+      const allQs = (bank.byChapter[subj.index] && bank.byChapter[subj.index][ch.index]) || [];
+      if (!allQs.length) return;
+      const matched = activeStatus === "all"
+        ? allQs
+        : allQs.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, ch.name));
+      const solved = allQs.filter((q) => isAttemptedWeb(q.id)).length;
+      const fresh = allQs.length - solved;
+      out.push({ ch, allQs, matched, solved, fresh });
+    });
+    return out;
+  }
+
   function renderLearn() {
     const coreWorlds = bank.worlds.filter((w) => !w.isPyqVault);
     const activeStatus = state.mapStatus || "all";
     let html = '<div class="col" style="margin-bottom:10px">' +
       '<strong style="font-size:1.3rem">Learn</strong>' +
-      '<span class="muted">Filter &amp; select a subject to carry your filter into levels</span>' +
+      '<span class="muted">Filter &amp; select a subject to browse Chapters (matches Android)</span>' +
       '</div>' +
       renderStatusFilterChipsHtml(activeStatus, "MS.setMapStatus") +
       renderQuizCountBar();
@@ -1321,27 +1340,20 @@
     let visibleCount = 0;
     coreWorlds.forEach((w) => {
       const subj = bank.subjects[w.subjectIndex];
-      const matchedLevels = w.levels.map((l) => {
-        const matched = activeStatus === "all"
-          ? l.questions
-          : l.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, l.chapterTitle));
-        return matched.length ? { lvl: l, matched } : null;
-      }).filter(Boolean);
-      if (!matchedLevels.length) return;
+      const allChEntries = getSubjectChapterEntries(subj, activeStatus);
+      const matchedChapters = allChEntries.filter((e) => e.matched.length > 0);
+      if (!matchedChapters.length) return;
       visibleCount++;
 
-      const matchedQs = dedupQs(matchedLevels.flatMap((x) => x.matched));
-      const allWorldQs = dedupQs(w.levels.flatMap((l) => l.questions));
+      const allWorldQs = dedupQs(allChEntries.flatMap((e) => e.allQs));
+      const matchedQs = dedupQs(matchedChapters.flatMap((e) => e.matched));
       const allSolvedCnt = allWorldQs.filter((q) => isAttemptedWeb(q.id)).length;
+      const freshCnt = Math.max(0, allWorldQs.length - allSolvedCnt);
       const allSolvedPct = allWorldQs.length ? Math.round((allSolvedCnt * 100) / allWorldQs.length) : 0;
-      const totalStars = matchedLevels.length * 3;
-      const gotStars = matchedLevels.reduce((sum, x) => sum + derivedStars(x.lvl), 0);
-      const pct = activeStatus === "all"
-        ? (totalStars ? Math.round((gotStars * 100) / totalStars) : 0)
-        : allSolvedPct;
+      const chWord = allChEntries.length === 1 ? "chapter" : "chapters";
       const metaText = activeStatus === "all"
-        ? (w.levels.length + ' levels · ' + w.totalQuestions + ' Qs')
-        : (matchedLevels.length + ' of ' + w.levels.length + ' levels · ' + matchedQs.length + ' ' + statusFilterLabel(activeStatus) + ' · ' + allSolvedCnt + '/' + allWorldQs.length + ' solved');
+        ? (allChEntries.length + ' ' + chWord + ' · ' + freshCnt + ' Fresh · ' + allSolvedCnt + '/' + allWorldQs.length + ' solved')
+        : (matchedChapters.length + ' of ' + allChEntries.length + ' ' + chWord + ' · ' + matchedQs.length + ' ' + statusFilterLabel(activeStatus) + ' · ' + allSolvedCnt + '/' + allWorldQs.length + ' solved');
 
       html += '<section class="card tight clickable" onclick="MS.openWorld(\'' + esc(w.id) + '\')">' +
         '<div class="row between nowrap">' +
@@ -1349,9 +1361,9 @@
             '<strong style="font-size:1.05rem">' + esc(w.title) + '</strong>' +
             '<span class="muted">' + esc(metaText) + '</span>' +
           '</div>' +
-          '<span class="stars">' + (activeStatus === "all" ? ('★ ' + gotStars + '/' + totalStars) : (matchedQs.length + ' Q (' + allSolvedPct + '%)')) + '</span>' +
+          '<span class="stars">' + (activeStatus === "all" ? (allSolvedPct + '%') : (matchedQs.length + ' Q (' + allSolvedPct + '%)')) + '</span>' +
         '</div>' +
-        '<div class="pbar sm" style="margin-top:10px"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="pbar sm" style="margin-top:10px"><i style="width:' + allSolvedPct + '%"></i></div>' +
       '</section>';
     });
 
@@ -1635,32 +1647,30 @@
     const lang = store.prefs.lang || "bi";
     const activeStatus = state.mapStatus || "all";
 
-    const filteredLevels = w.levels.map((lvl) => {
-      const matched = activeStatus === "all"
-        ? lvl.questions
-        : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
-      return matched.length ? { lvl, matched } : null;
-    }).filter(Boolean);
-    const totalMatchedCount = dedupQs(filteredLevels.flatMap((x) => x.matched)).length;
-    const allWorldQs = dedupQs(w.levels.flatMap((l) => l.questions));
+    const allChEntries = getSubjectChapterEntries(subj, activeStatus);
+    const filteredChapters = allChEntries.filter((e) => e.matched.length > 0);
+    const totalMatchedCount = dedupQs(filteredChapters.flatMap((e) => e.matched)).length;
+    const allWorldQs = dedupQs(allChEntries.flatMap((e) => e.allQs));
     const allWorldSolved = allWorldQs.filter((q) => isAttemptedWeb(q.id)).length;
+    const allWorldFresh = Math.max(0, allWorldQs.length - allWorldSolved);
     const allWorldPct = allWorldQs.length ? Math.round((allWorldSolved * 100) / allWorldQs.length) : 0;
+    const chWordAll = allChEntries.length === 1 ? "chapter" : "chapters";
 
     let html = '<div class="card tight">' +
       '<div class="row between"><div><strong style="font-size:1.2rem">' + esc(w.title) + '</strong>' +
       '<div class="muted">' + (activeStatus === "all"
-        ? (w.levels.length + ' levels · ' + allWorldSolved + '/' + w.totalQuestions + ' solved (' + allWorldPct + '%)')
-        : (filteredLevels.length + ' levels · ' + totalMatchedCount + ' ' + statusFilterLabel(activeStatus) + ' · ' + allWorldSolved + '/' + allWorldQs.length + ' solved (' + allWorldPct + '%)')) +
+        ? (allChEntries.length + ' ' + chWordAll + ' · ' + allWorldFresh + ' Fresh · ' + allWorldSolved + '/' + allWorldQs.length + ' solved (' + allWorldPct + '%)')
+        : (filteredChapters.length + ' of ' + allChEntries.length + ' ' + chWordAll + ' · ' + totalMatchedCount + ' ' + statusFilterLabel(activeStatus) + ' · ' + allWorldSolved + '/' + allWorldQs.length + ' solved (' + allWorldPct + '%)')) +
       '</div></div>' +
       '<button class="btn primary sm" onclick="MS.practiceWorld(\'' + esc(w.id) + '\')">Practice Mix' + (activeStatus === "all" ? "" : " (" + totalMatchedCount + ")") + '</button></div>' +
       '</div>' +
       renderStatusFilterChipsHtml(activeStatus, "MS.setMapStatus") +
       renderQuizCountBar();
 
-    if (!filteredLevels.length) {
+    if (!filteredChapters.length) {
       return html + '<div class="card" style="text-align:center;padding:28px">' +
-        '<strong>No levels match "' + esc(statusFilterLabel(activeStatus)) + '" filter</strong>' +
-        '<div class="muted" style="margin:6px 0 14px">Only levels with matching questions are shown.</div>' +
+        '<strong>No chapters match "' + esc(statusFilterLabel(activeStatus)) + '" filter</strong>' +
+        '<div class="muted" style="margin:6px 0 14px">Only chapters with matching questions are shown.</div>' +
         '<button class="btn primary sm" onclick="MS.setMapStatus(\'all\')">Reset to All</button>' +
       '</div>';
     }
@@ -1668,45 +1678,45 @@
     const fullGroupsById = Object.create(null);
     resolveSubjectGroupsWeb(
       subj,
-      w.levels.map((lvl) => ({ lvl, matched: lvl.questions })),
-      (entry) => entry.lvl.chapterIndex,
-      (entry) => entry.matched,
-      (entry) => entry.lvl.chapterTitle,
+      allChEntries,
+      (entry) => entry.ch.index,
+      (entry) => entry.allQs,
+      (entry) => entry.ch.name,
     ).forEach((g) => { fullGroupsById[g.id] = g; });
 
     const groups = resolveSubjectGroupsWeb(
       subj,
-      filteredLevels,
-      (entry) => entry.lvl.chapterIndex,
+      filteredChapters,
+      (entry) => entry.ch.index,
       (entry) => entry.matched,
-      (entry) => entry.lvl.chapterTitle,
+      (entry) => entry.ch.name,
     );
     const openSet = getActiveExpandedSet(state.expandedMapGroups, groups);
 
     groups.forEach((grp, gIdx) => {
       const title = groupDisplayTitle(grp, lang);
       const sub = groupDisplaySub(grp, lang);
-      const lvlLbl = grp.items.length === 1 ? "1 level" : grp.items.length + " levels";
+      const chLbl = grp.items.length === 1 ? "1 Chapter" : grp.items.length + " Chapters";
       const fullGrp = fullGroupsById[grp.id] || grp;
-      const bodyHtml = grp.items.map(({ lvl, matched }) => {
-        const st = derivedStars(lvl);
-        const starStr = "★".repeat(st) + "☆".repeat(3 - st);
-        const lvlSolved = lvl.questions.filter((q) => isAttemptedWeb(q.id)).length;
-        const lvlSub = activeStatus === "all"
-          ? (lvlSolved + "/" + lvl.questions.length + " solved")
-          : (matched.length + " " + statusFilterLabel(activeStatus) + " · " + lvlSolved + "/" + lvl.questions.length + " solved");
+      const bodyHtml = grp.items.map((entry) => {
+        const ch = entry.ch;
+        const chPct = entry.allQs.length ? Math.round((entry.solved * 100) / entry.allQs.length) : 0;
+        const chName = (lang === "en" && ch.nameEn) ? ch.nameEn : cleanName(ch.name);
+        const chSub = activeStatus === "all"
+          ? (entry.fresh + " Fresh · " + entry.solved + "/" + entry.allQs.length + " solved")
+          : (entry.matched.length + " " + statusFilterLabel(activeStatus) + " · " + entry.solved + "/" + entry.allQs.length + " solved");
         return '<section class="card tight">' +
           '<div class="row between nowrap">' +
             '<div class="col grow">' +
-              '<span class="small bold" style="color:var(--accent)">Level ' + lvl.levelNumber + '</span>' +
-              '<strong>' + esc(lvl.chapterTitle) + '</strong>' +
-              '<span class="muted">' + esc(lvlSub) + '</span>' +
+              '<strong>' + (ch.index + 1) + '. ' + esc(chName) + '</strong>' +
+              '<span class="muted">' + esc(chSub) + '</span>' +
             '</div>' +
-            '<span class="stars">' + starStr + '</span>' +
+            '<span class="small bold" style="color:var(--accent);font-variant-numeric:tabular-nums">' + chPct + '%</span>' +
           '</div>' +
+          '<div class="pbar sm" style="margin-top:8px"><i style="width:' + chPct + '%"></i></div>' +
           '<div class="row" style="margin-top:10px">' +
-            '<button class="btn sm grow" onclick="MS.openReader(' + w.subjectIndex + ',' + lvl.chapterIndex + ',true)">Read</button>' +
-            '<button class="btn primary sm grow" onclick="MS.startLevel(\'' + esc(w.id) + '\',' + lvl.levelNumber + ')">Quiz (' + matched.length + ')</button>' +
+            '<button class="btn sm grow" onclick="MS.openReader(' + w.subjectIndex + ',' + ch.index + ',true)">Read</button>' +
+            '<button class="btn primary sm grow" onclick="MS.practiceChapter(' + w.subjectIndex + ',' + ch.index + ')">Quiz (' + entry.matched.length + ')</button>' +
           '</div>' +
         '</section>';
       }).join("");
@@ -1715,7 +1725,7 @@
         orderNo: gIdx + 1,
         title,
         subtitle: sub,
-        countLabel: lvlLbl + " · " + grp.questions.length + (activeStatus === "all" ? " Q" : " " + statusFilterLabel(activeStatus)),
+        countLabel: chLbl + " · " + grp.questions.length + (activeStatus === "all" ? " Q" : " " + statusFilterLabel(activeStatus)),
         solved: fullGrp.solved,
         total: fullGrp.questions.length,
         pct: fullGrp.pct,
@@ -1832,13 +1842,13 @@
         chapters.push({
           chapter: ch,
           questions: chQs,
-          solved: chQs.filter((q) => store.att[q.id]).length,
+          solved: chQs.filter((q) => isAttemptedWeb(q.id)).length,
         });
       });
       cards.push({
         subject: subj,
         questions: filtered,
-        solved: filtered.filter((q) => store.att[q.id]).length,
+        solved: filtered.filter((q) => isAttemptedWeb(q.id)).length,
         chapters,
       });
     });
@@ -2197,6 +2207,13 @@
     const langLbl = lang === "en" ? "EN" : lang === "bi" ? "HI+EN" : "HI";
     const fsActive = isFullscreen();
     const shortOpts = item.options.length === 4 && item.options.every((o) => String(o || "").length <= 54);
+    const zoomPct = Math.round(store.zoom * 100);
+    const zoomBarHtml = '<div class="quiz-zoom-bar" aria-label="Font size controls">' +
+      '<button class="quiz-zoom-btn" type="button" ' + (store.zoom <= 0.86 ? "disabled" : "") + ' onclick="MS.adjustZoom(-0.1)" title="Smaller text">A-</button>' +
+      '<span class="quiz-zoom-pct">' + zoomPct + '%</span>' +
+      '<button class="quiz-zoom-btn" type="button" ' + (store.zoom >= 1.54 ? "disabled" : "") + ' onclick="MS.adjustZoom(0.1)" title="Larger text">A+</button>' +
+    '</div>';
+    const analysisOpen = item.answered && !!state.quizAnalysisOpen;
 
     let html = '<div class="fs-bar">' +
       '<div class="fs-row">' +
@@ -2217,8 +2234,11 @@
     '</div>' +
     '<div class="quiz-wrap">' +
       '<section class="card">' +
-        '<div class="row between"><span class="badge">' + esc(cleanName(item.q.subjectName)) + '</span>' +
-        (item.q.lvl ? '<span class="small muted bold">' + esc(item.q.lvl.toUpperCase()) + '</span>' : '') + '</div>' +
+        '<div class="row between" style="align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
+          '<div class="row" style="gap:6px;align-items:center"><span class="badge">' + esc(cleanName(item.q.subjectName)) + '</span>' +
+          (item.q.lvl ? '<span class="small muted bold">' + esc(item.q.lvl.toUpperCase()) + '</span>' : '') + '</div>' +
+          zoomBarHtml +
+        '</div>' +
         '<div class="q-prompt">' + renderPromptHtml(item.q) + '</div>' +
         '<div class="opt-grid ' + (shortOpts ? "two-col" : "") + '">' +
         item.options.map((opt, oi) => {
@@ -2231,7 +2251,13 @@
             '<span class="letter">' + String.fromCharCode(65 + oi) + '</span><span>' + esc(opt) + '</span></button>';
         }).join("") +
         '</div>' +
-        (item.answered ? '<div class="exp-box ' + (isWrong ? "bad" : "ok") + '">' + renderExpHtml(item.q) + '</div>' : '') +
+        (item.answered
+          ? '<div style="margin-top:14px">' +
+              '<button type="button" class="analysis-trigger-btn" onclick="MS.openQuizAnalysis()">' +
+                (isWrong ? "👁 Show Analysis (Wrong)" : "👁 Show Analysis") +
+              '</button>' +
+            '</div>'
+          : '') +
       '</section>' +
       '<div class="action-bar">' +
         '<button class="btn grow" ' + (qz.index === 0 ? "disabled" : "") + ' onclick="MS.prevQuiz()">‹ Prev</button>' +
@@ -2246,7 +2272,31 @@
         '<span><kbd>L</kbd> Lang</span>' +
         (canFullscreen() ? '<span><kbd>F</kbd> Fullscreen</span>' : '') +
       '</div>' +
-    '</div>';
+    '</div>' +
+    (analysisOpen
+      ? '<div class="analysis-modal-backdrop" onclick="if(event.target===this)MS.closeQuizAnalysis()">' +
+          '<div class="analysis-modal-card" role="dialog" aria-modal="true" aria-label="Question Analysis">' +
+            '<div class="analysis-modal-head">' +
+              '<span class="analysis-modal-title">Analysis</span>' +
+              '<div class="row" style="gap:8px;align-items:center">' +
+                zoomBarHtml +
+                '<button class="fs-btn" type="button" onclick="MS.closeQuizAnalysis()" aria-label="Close analysis">✕</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="analysis-modal-body" style="font-size:calc(1.22rem * var(--zoom, 1))">' +
+              '<div class="analysis-ans-banner" style="font-size:calc(1.12rem * var(--zoom, 1))">' +
+                (isWrong
+                  ? '✓ Correct Answer: ' + esc(item.options[item.correctIdx] || "")
+                  : '✓ Correct! ' + esc(item.options[item.correctIdx] || "")) +
+              '</div>' +
+              '<div class="exp-box ' + (isWrong ? "bad" : "ok") + '">' + renderExpHtml(item.q) + '</div>' +
+            '</div>' +
+            '<div class="analysis-modal-foot">' +
+              '<button type="button" class="btn primary" onclick="MS.closeQuizAnalysis()">Hide &amp; Continue</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      : '');
     return html;
   }
 
@@ -2926,11 +2976,8 @@
       if (!w) return;
       const subj = bank.subjects[w.subjectIndex];
       const activeStatus = state.mapStatus || "all";
-      const filteredLevels = w.levels.map((lvl) => {
-        const matched = activeStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
-        return matched.length ? { lvl, matched } : null;
-      }).filter(Boolean);
-      const groups = resolveSubjectGroupsWeb(subj, filteredLevels, (e) => e.lvl.chapterIndex, (e) => e.matched, (e) => e.lvl.chapterTitle);
+      const filteredChapters = getSubjectChapterEntries(subj, activeStatus).filter((e) => e.matched.length > 0);
+      const groups = resolveSubjectGroupsWeb(subj, filteredChapters, (e) => e.ch.index, (e) => e.matched, (e) => e.ch.name);
       const cur = getActiveExpandedSet(state.expandedMapGroups, groups);
       if (cur.has(gid)) cur.delete(gid); else cur.add(gid);
       state.expandedMapGroups = Array.from(cur);
@@ -2941,11 +2988,8 @@
       if (!w) return;
       const subj = bank.subjects[w.subjectIndex];
       const activeStatus = state.mapStatus || "all";
-      const filteredLevels = w.levels.map((lvl) => {
-        const matched = activeStatus === "all" ? lvl.questions : lvl.questions.filter((q) => qMatchesStatusWeb(q, activeStatus, subj, lvl.chapterTitle));
-        return matched.length ? { lvl, matched } : null;
-      }).filter(Boolean);
-      const groups = resolveSubjectGroupsWeb(subj, filteredLevels, (e) => e.lvl.chapterIndex, (e) => e.matched, (e) => e.lvl.chapterTitle);
+      const filteredChapters = getSubjectChapterEntries(subj, activeStatus).filter((e) => e.matched.length > 0);
+      const groups = resolveSubjectGroupsWeb(subj, filteredChapters, (e) => e.ch.index, (e) => e.matched, (e) => e.ch.name);
       const grp = groups.find((g) => g.id === gid);
       if (grp && grp.questions.length) {
         const sLbl = activeStatus === "all" ? "" : " · " + statusFilterLabel(activeStatus);
@@ -2955,6 +2999,8 @@
         toast("No matching questions in this filter");
       }
     },
+    openQuizAnalysis() { state.quizAnalysisOpen = true; render(); },
+    closeQuizAnalysis() { state.quizAnalysisOpen = false; render(); },
     setMapStatus(s) { state.mapStatus = s; render(); },
     setReaderStatus(s) { state.readerStatus = s; state.mapStatus = s; render(); },
     setQuizCount(n) { store.prefs.quizCount = n; savePref(); render(); },
@@ -3461,6 +3507,11 @@
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     const k = e.key ? e.key.toLowerCase() : "";
     if (e.key === "Escape") {
+      if (state.quizAnalysisOpen) {
+        state.quizAnalysisOpen = false;
+        render();
+        return;
+      }
       closeQuickControls();
       closeDialog();
       return;
