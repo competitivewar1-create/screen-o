@@ -631,6 +631,12 @@ private fun CloudSyncDiagnosticsCard(
         appendLine("Account: $accountLabel · UID: …$shortUid")
         appendLine("Local p1_att: ${diagnostics.localAttemptedCount}")
         appendLine("Cloud p1_att: ${diagnostics.cloudAttemptedCount}")
+        if (diagnostics.cloudUpdatedAtMillis > 0L) {
+            appendLine("Cloud Updated: ${formatCloudTimestamp(diagnostics.cloudUpdatedAtMillis)}")
+        }
+        if (diagnostics.source.isNotBlank()) appendLine("Source: ${diagnostics.source}")
+        appendLine("p1_att raw keys: ${diagnostics.rawAttKeys}")
+        appendLine("Payload chars: ${diagnostics.payloadChars}")
         appendLine("Matched Docs: ${diagnostics.matchedDocCount}")
         appendLine("Doc Key: ${diagnostics.docKey}")
         appendLine("Decode: ${diagnostics.decodeStatus}")
@@ -695,6 +701,16 @@ private fun CloudSyncDiagnosticsCard(
                 },
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = buildString {
+                    if (diagnostics.source.isNotBlank()) append("Source: ${diagnostics.source} · ")
+                    append("Raw keys: ${diagnostics.rawAttKeys} · Payload: ${diagnostics.payloadChars} chars")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "Doc: ${diagnostics.docKey} (${diagnostics.matchedDocCount} doc${if (diagnostics.matchedDocCount == 1) "" else "s"}) · Decode: ${diagnostics.decodeStatus}",

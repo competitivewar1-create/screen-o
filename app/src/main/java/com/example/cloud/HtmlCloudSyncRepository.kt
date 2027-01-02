@@ -21,6 +21,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +92,9 @@ data class CloudSyncDiagnostics(
     val matchedDocCount: Int = 0,
     val localAttemptedCount: Int = 0,
     val cloudAttemptedCount: Int = 0,
+    val rawAttKeys: Int = 0,
+    val payloadChars: Int = 0,
+    val source: String = "", // SERVER | CACHE
     val cloudUpdatedAtMillis: Long = 0L,
     val decodeStatus: String = "ok", // ok | error
     val healthStatus: String = "idle", // idle | syncing | synced | mismatch | error | signed_out
@@ -252,6 +256,12 @@ object HtmlCloudCodec {
         return count
     }
 
+    fun countRawAttKeys(rawLocalStorageJson: String): Int {
+        val root = runCatching { JSONObject(rawLocalStorageJson.ifBlank { "{}" }) }.getOrNull() ?: return 0
+        val attObj = asJsonObjectOrNull(root.opt("p1_att")) ?: return 0
+        return attObj.length()
+    }
+
     /**
      * Non-destructive, timestamp- and count-aware merge for localStorage JSON across devices:
      * preserves quiz attempts, memory boxes, spaced recall schedules, daily streaks,
@@ -354,7 +364,16 @@ object HtmlCloudCodec {
         val iter = b.keys()
         while (iter.hasNext()) {
             val qid = iter.next()
-            val bv = b.optJSONObject(qid) ?: continue
+            val bv = b.optJSONObject(qid)
+            if (bv == null) {
+                if (key == "p1_att" && !out.has(qid)) {
+                    val rawB = b.opt(qid)
+                    if (rawB is Number || rawB is Boolean) {
+                        out.put(qid, rawB)
+                    }
+                }
+                continue
+            }
             val av = out.optJSONObject(qid)
             if (av == null) {
                 out.put(qid, bv)
@@ -681,7 +700,10 @@ class HtmlCloudSyncRepository(
             ?: throw IllegalStateException("Please sign in with Google before syncing to cloud.")
     }
 
-    fun observeDocumentWithPendingState(uid: String, docKey: String): Flow<Pair<HtmlProgressCloudRecord?, Boolean>> = flow {
+    fun observeDocumentWithPendingState(
+        uid: String,
+        docKey: String
+    ): Flow<Triple<HtmlProgressCloudRecord?, Boolean, Boolean>> = flow {
         val path = "users/$uid/html_progress/$docKey"
         emitAll(
             db.collection("users").document(uid).collection("html_progress").document(docKey)
@@ -692,7 +714,7 @@ class HtmlCloudSyncRepository(
                     } else {
                         null
                     }
-                    record to snapshot.metadata.hasPendingWrites()
+                    Triple(record, snapshot.metadata.hasPendingWrites(), snapshot.metadata.isFromCache)
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -765,7 +787,7 @@ class HtmlCloudSyncRepository(
                 .take(HtmlCloudCodec.MAX_THEME_CHARS)
 
             val exists = knownExists ?: withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
-                docRef.get().await().exists()
+                docRef.get(Source.SERVER).await().exists()
             }
             val baseFields = linkedMapOf<String, Any?>(
                 "title" to safeTitle,
@@ -830,8 +852,9 @@ class HtmlCloudSyncRepository(
                     ?: uid
                 val colRef = db.collection("users").document(uid).collection("html_progress")
                 val cloudSnap = withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
-                    colRef.orderBy("updatedAt", Query.Direction.DESCENDING).get().await()
+                    colRef.get(Source.SERVER).await()
                 }
+                val snapSource = if (cloudSnap.metadata.isFromCache) "CACHE" else "SERVER"
                 val cloudRecords = cloudSnap.toObjects(
                     HtmlProgressCloudRecord::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -876,7 +899,10 @@ class HtmlCloudSyncRepository(
                                             matchedDocCount = matchingClouds.size,
                                             localAttemptedCount = HtmlCloudCodec.countAttemptedEntries(scopedLocalLs),
                                             cloudAttemptedCount = 0,
-                                            cloudUpdatedAtMillis = cloud.clientUpdatedAt,
+                                            rawAttKeys = HtmlCloudCodec.countRawAttKeys(scopedLocalLs),
+                                            payloadChars = rec.localStorageJson.length,
+                                            source = snapSource,
+                                            cloudUpdatedAtMillis = maxOf(cloud.clientUpdatedAt, cloud.updatedAt?.toDate()?.time ?: 0L),
                                             decodeStatus = "error",
                                             healthStatus = "error",
                                             lastError = "Cloud data decompress failed — sync halted to protect your progress."
@@ -942,14 +968,18 @@ class HtmlCloudSyncRepository(
                             uploaded++
                         }
                         if (isBundledGk) {
-                            val finalLocalCount = HtmlCloudCodec.countAttemptedEntries(
-                                HtmlCloudCodec.filterLocalStorageJson(mergedEntity.savedLocalStorageJson, local.sourceUri)
+                            val filteredFinalLocal = HtmlCloudCodec.filterLocalStorageJson(
+                                mergedEntity.savedLocalStorageJson,
+                                local.sourceUri
                             )
+                            val finalLocalCount = HtmlCloudCodec.countAttemptedEntries(filteredFinalLocal)
+                            val finalCloudPayload = if (cloudNeedsUpload) filteredFinalLocal else decodedCloudLs
                             val finalCloudCount = if (cloudNeedsUpload) {
                                 finalLocalCount
                             } else {
                                 HtmlCloudCodec.countAttemptedEntries(decodedCloudLs)
                             }
+                            val cloudServerTs = maxOf(cloud.clientUpdatedAt, cloud.updatedAt?.toDate()?.time ?: 0L)
                             sscDiag = CloudSyncDiagnostics(
                                 accountLabel = acctLabel,
                                 shortUid = uid.takeLast(6),
@@ -957,9 +987,12 @@ class HtmlCloudSyncRepository(
                                 matchedDocCount = matchingClouds.size,
                                 localAttemptedCount = finalLocalCount,
                                 cloudAttemptedCount = finalCloudCount,
-                                cloudUpdatedAtMillis = maxOf(cloud.clientUpdatedAt, now.takeIf { cloudNeedsUpload } ?: 0L),
+                                rawAttKeys = HtmlCloudCodec.countRawAttKeys(finalCloudPayload),
+                                payloadChars = finalCloudPayload.length,
+                                source = snapSource,
+                                cloudUpdatedAtMillis = if (cloudNeedsUpload) maxOf(cloudServerTs, now) else cloudServerTs,
                                 decodeStatus = "ok",
-                                healthStatus = "synced",
+                                healthStatus = if (snapSource == "CACHE") "idle" else "synced",
                                 lastError = ""
                             )
                         }
@@ -975,6 +1008,9 @@ class HtmlCloudSyncRepository(
                                 matchedDocCount = 1,
                                 localAttemptedCount = localCnt,
                                 cloudAttemptedCount = localCnt,
+                                rawAttKeys = HtmlCloudCodec.countRawAttKeys(scopedLocalLs),
+                                payloadChars = scopedLocalLs.length,
+                                source = snapSource,
                                 cloudUpdatedAtMillis = now,
                                 decodeStatus = "ok",
                                 healthStatus = "synced",
@@ -989,9 +1025,12 @@ class HtmlCloudSyncRepository(
                             matchedDocCount = 0,
                             localAttemptedCount = HtmlCloudCodec.countAttemptedEntries(scopedLocalLs),
                             cloudAttemptedCount = 0,
+                            rawAttKeys = HtmlCloudCodec.countRawAttKeys(scopedLocalLs),
+                            payloadChars = 0,
+                            source = snapSource,
                             cloudUpdatedAtMillis = 0L,
                             decodeStatus = "ok",
-                            healthStatus = "synced",
+                            healthStatus = if (snapSource == "CACHE") "idle" else "synced",
                             lastError = ""
                         )
                     }
@@ -1135,6 +1174,7 @@ class HtmlCloudSyncManager private constructor(
                 val ssc = htmlDao.getBySourceUri("asset://ssc_master_workspace.html")
                 val scoped = ssc?.let { HtmlCloudCodec.filterLocalStorageJson(it.savedLocalStorageJson, it.sourceUri) } ?: "{}"
                 val localCnt = HtmlCloudCodec.countAttemptedEntries(scoped)
+                val localRawKeys = HtmlCloudCodec.countRawAttKeys(scoped)
                 val prev = _diagnostics.value
                 _diagnostics.value = prev.copy(
                     accountLabel = u?.email?.takeIf { it.isNotBlank() }
@@ -1142,6 +1182,7 @@ class HtmlCloudSyncManager private constructor(
                         ?: prev.accountLabel,
                     shortUid = u?.uid?.takeLast(6).orEmpty(),
                     localAttemptedCount = localCnt,
+                    rawAttKeys = if (prev.rawAttKeys > 0) prev.rawAttKeys else localRawKeys,
                     healthStatus = if (u == null) "signed_out" else prev.healthStatus
                 )
             }
@@ -1229,8 +1270,14 @@ class HtmlCloudSyncManager private constructor(
         realtimeJob = scope.launch {
             runCatching {
                 repository.observeDocumentWithPendingState(uid, sscDocKey)
-                    .collect { (cloudRecord, hasPendingWrites) ->
+                    .collect { (cloudRecord, hasPendingWrites, isFromCache) ->
                         if (hasPendingWrites || cloudRecord == null) return@collect
+                        if (isFromCache) {
+                            if (_diagnostics.value.healthStatus != "synced") {
+                                _diagnostics.value = _diagnostics.value.copy(source = "CACHE")
+                            }
+                            return@collect
+                        }
                         val ownerUid = getOwnerUid()
                         if (ownerUid.isNotBlank() && ownerUid != uid) {
                             val mismatchMsg = "Account mismatch — open Backup to Restore Cloud or switch account."
@@ -1314,33 +1361,42 @@ class HtmlCloudSyncManager private constructor(
                             }
                             setOwnerUid(uid)
                             val ts = System.currentTimeMillis()
-                            _lastCloudSyncAt.value = ts
-                            val localCntAfter = HtmlCloudCodec.countAttemptedEntries(
-                                if (localChanged) mergedLs else scopedLocal
-                            )
+                            val finalLocalLs = if (localChanged) mergedLs else scopedLocal
+                            val localCntAfter = HtmlCloudCodec.countAttemptedEntries(finalLocalLs)
                             val cloudCnt = HtmlCloudCodec.countAttemptedEntries(cloudRaw)
+                            val cloudServerTs = maxOf(cloudRecord.clientUpdatedAt, cloudRecord.updatedAt?.toDate()?.time ?: 0L)
+                            var uploadSucceeded = false
+                            // Only push back if local genuinely contributed data missing from cloud
+                            if (cloudDiffers) {
+                                val latestLocal = htmlDao.getById(local.id) ?: local.copy(savedLocalStorageJson = mergedLs)
+                                uploadSucceeded = repository.uploadHtmlProgress(latestLocal, knownExists = true).isSuccess
+                            }
+                            val finalCloudPayload = if (uploadSucceeded) finalLocalLs else cloudRaw
+                            _lastCloudSyncAt.value = ts
                             _diagnostics.value = _diagnostics.value.copy(
                                 accountLabel = _signedInUserLabel.value.orEmpty(),
                                 shortUid = uid.takeLast(6),
                                 docKey = sscDocKey,
                                 matchedDocCount = maxOf(1, _diagnostics.value.matchedDocCount),
                                 localAttemptedCount = localCntAfter,
-                                cloudAttemptedCount = if (cloudDiffers) localCntAfter else cloudCnt,
-                                cloudUpdatedAtMillis = maxOf(cloudRecord.clientUpdatedAt, ts),
+                                cloudAttemptedCount = if (uploadSucceeded) localCntAfter else cloudCnt,
+                                rawAttKeys = HtmlCloudCodec.countRawAttKeys(finalCloudPayload),
+                                payloadChars = finalCloudPayload.length,
+                                source = "SERVER",
+                                cloudUpdatedAtMillis = if (uploadSucceeded) maxOf(cloudServerTs, ts) else cloudServerTs,
                                 decodeStatus = "ok",
-                                healthStatus = "synced",
-                                lastError = ""
+                                healthStatus = if (cloudDiffers && !uploadSucceeded) "error" else "synced",
+                                lastError = if (cloudDiffers && !uploadSucceeded) "Upload failed after merge. Tap Sync Now." else ""
                             )
                             if (_syncState.value !is CloudSyncUiState.Syncing) {
-                                _syncState.value = CloudSyncUiState.Success(
-                                    if (localChanged) "Live synced with Web" else "Up to date with Cloud",
-                                    ts
-                                )
-                            }
-                            // Only push back if local genuinely contributed data missing from cloud
-                            if (cloudDiffers) {
-                                val latestLocal = htmlDao.getById(local.id) ?: local.copy(savedLocalStorageJson = mergedLs)
-                                repository.uploadHtmlProgress(latestLocal, knownExists = true)
+                                _syncState.value = if (cloudDiffers && !uploadSucceeded) {
+                                    CloudSyncUiState.Error("Upload failed after merge. Tap Sync Now.")
+                                } else {
+                                    CloudSyncUiState.Success(
+                                        if (localChanged) "Live synced with Web" else "Up to date with Cloud",
+                                        ts
+                                    )
+                                }
                             }
                         }
                     }

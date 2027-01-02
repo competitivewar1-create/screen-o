@@ -49,6 +49,9 @@
     matchedDocCount: 0,
     localAttemptedCount: 0,
     cloudAttemptedCount: 0,
+    rawAttKeys: 0,
+    payloadChars: 0,
+    source: "", // SERVER | CACHE
     cloudUpdatedAt: 0,
     decodeStatus: "ok", // ok | error | unsupported
     healthStatus: "signed_out", // signed_out | idle | syncing | synced | mismatch | error
@@ -82,9 +85,23 @@
     }
   }
 
+  function countRawAttKeys(rawJson) {
+    try {
+      var obj = typeof rawJson === "string" ? (JSON.parse(rawJson || "{}") || {}) : (rawJson || {});
+      var att = obj.p1_att;
+      if (typeof att === "string") att = JSON.parse(att || "{}") || {};
+      if (!att || typeof att !== "object") return 0;
+      return Object.keys(att).length;
+    } catch (e) {
+      return 0;
+    }
+  }
+
   function refreshLocalDiagCount() {
     try {
-      diagState.localAttemptedCount = countAttemptedEntries(captureLocalStorageMap());
+      var localRaw = captureLocalStorageMap();
+      diagState.localAttemptedCount = countAttemptedEntries(localRaw);
+      if (!diagState.rawAttKeys) diagState.rawAttKeys = countRawAttKeys(localRaw);
     } catch (e) {}
   }
 
@@ -895,6 +912,10 @@
   async function applyRemoteSnapshot(uid, snap) {
     if (!currentUser || currentUser.uid !== uid) return;
     if (snap && snap.metadata && snap.metadata.hasPendingWrites) return;
+    if (snap && snap.metadata && snap.metadata.fromCache) {
+      if (diagState.healthStatus !== "synced") diagState.source = "CACHE";
+      return;
+    }
     if (!snap || !snap.exists()) return;
     var owner = getOwnerUid();
     if (owner && owner !== uid) {
@@ -931,9 +952,13 @@
         pendingUploadAfterSync = true;
       }
       lastSyncAt = Date.now();
+      var finalCloudPayload = cloudDiffers ? mergedRaw : cloudRaw;
       diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
       diagState.cloudAttemptedCount = cloudDiffers ? diagState.localAttemptedCount : countAttemptedEntries(cloudRaw);
-      diagState.cloudUpdatedAt = Math.max(cloudUpdated, lastSyncAt);
+      diagState.rawAttKeys = countRawAttKeys(finalCloudPayload);
+      diagState.payloadChars = finalCloudPayload.length;
+      diagState.source = (snap && snap.metadata && snap.metadata.fromCache) ? "CACHE" : "SERVER";
+      diagState.cloudUpdatedAt = cloudDiffers ? Math.max(cloudUpdated, lastSyncAt) : cloudUpdated;
       diagState.matchedDocCount = Math.max(1, diagState.matchedDocCount);
       diagState.decodeStatus = "ok";
       diagState.healthStatus = "synced";
@@ -963,6 +988,10 @@
     unsubscribeSnapshot = sdk.fsMod.onSnapshot(ref, function(snap) {
       if (!currentUser || currentUser.uid !== uid) return;
       if (snap && snap.metadata && snap.metadata.hasPendingWrites) return;
+      if (snap && snap.metadata && snap.metadata.fromCache) {
+        if (diagState.healthStatus !== "synced") diagState.source = "CACHE";
+        return;
+      }
       applyRemoteSnapshot(uid, snap);
     }, function(err) {
       console.warn("[AtelierCloud] Realtime snapshot error:", err && err.message);
@@ -1002,8 +1031,10 @@
       var exactDocData = null;
       var exactDocExists = false;
 
+      var snapSource = "SERVER";
       if (typeof sdk.fsMod.getDocs === "function") {
         var colSnap = await withTimeout(sdk.fsMod.getDocs(colRef), 18000, "Cloud read");
+        if (colSnap && colSnap.metadata && colSnap.metadata.fromCache) snapSource = "CACHE";
         colSnap.forEach(function(dSnap) {
           var d = dSnap.data() || {};
           var rk = String(d.docKey || dSnap.id || "");
@@ -1018,6 +1049,7 @@
         });
       } else {
         var snap = await withTimeout(sdk.fsMod.getDoc(ref), 18000, "Cloud read");
+        if (snap && snap.metadata && snap.metadata.fromCache) snapSource = "CACHE";
         if (snap.exists()) {
           exactDocExists = true;
           exactDocData = snap.data() || {};
@@ -1103,13 +1135,18 @@
         }
         setOwnerUid(uid);
         lastSyncAt = Date.now();
+        var didUpload = (!preferCloudOnly && cloudDiffers);
+        var finalCloudPayload = didUpload ? mergedRaw : mergedCloudRaw;
         diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
-        diagState.cloudAttemptedCount = (!preferCloudOnly && cloudDiffers)
+        diagState.cloudAttemptedCount = didUpload
           ? diagState.localAttemptedCount
           : countAttemptedEntries(mergedCloudRaw);
-        diagState.cloudUpdatedAt = Math.max(maxCloudUpdated, (!preferCloudOnly && cloudDiffers) ? nowMs : 0);
+        diagState.rawAttKeys = countRawAttKeys(finalCloudPayload);
+        diagState.payloadChars = finalCloudPayload.length;
+        diagState.source = snapSource;
+        diagState.cloudUpdatedAt = didUpload ? Math.max(maxCloudUpdated, nowMs) : maxCloudUpdated;
         diagState.decodeStatus = "ok";
-        diagState.healthStatus = "synced";
+        diagState.healthStatus = (snapSource === "CACHE") ? "idle" : "synced";
         diagState.lastError = "";
         syncStatus = "ok";
         syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
@@ -1149,6 +1186,9 @@
         diagState.matchedDocCount = 1;
         diagState.localAttemptedCount = localCntCreate;
         diagState.cloudAttemptedCount = localCntCreate;
+        diagState.rawAttKeys = countRawAttKeys(localRaw);
+        diagState.payloadChars = localRaw.length;
+        diagState.source = snapSource;
         diagState.cloudUpdatedAt = nowMs;
         diagState.decodeStatus = "ok";
         diagState.healthStatus = "synced";
@@ -1162,9 +1202,12 @@
         diagState.matchedDocCount = 0;
         diagState.localAttemptedCount = countAttemptedEntries(localRaw);
         diagState.cloudAttemptedCount = 0;
+        diagState.rawAttKeys = countRawAttKeys(localRaw);
+        diagState.payloadChars = 0;
+        diagState.source = snapSource;
         diagState.cloudUpdatedAt = 0;
         diagState.decodeStatus = "ok";
-        diagState.healthStatus = "synced";
+        diagState.healthStatus = (snapSource === "CACHE") ? "idle" : "synced";
         diagState.lastError = "";
         syncStatus = "ok";
         syncMsg = "Fresh account — no cloud backup yet for this quiz.";
@@ -1292,6 +1335,7 @@
     diagBox.appendChild(el("div", "cloud-diag-row", acctTxt));
     diagBox.appendChild(el("div", "cloud-diag-row", "Local Solved (p1_att): " + diagState.localAttemptedCount));
     diagBox.appendChild(el("div", "cloud-diag-row", "Cloud Solved (p1_att): " + diagState.cloudAttemptedCount + (diagState.cloudUpdatedAt ? (" · " + fmtTime(diagState.cloudUpdatedAt)) : "")));
+    diagBox.appendChild(el("div", "cloud-diag-row", (diagState.source ? ("Source: " + diagState.source + " · ") : "") + "Raw keys: " + diagState.rawAttKeys + " · Payload: " + diagState.payloadChars + " chars"));
     diagBox.appendChild(el("div", "cloud-diag-row", "Doc Key: " + diagState.docKey + " (" + diagState.matchedDocCount + " doc" + (diagState.matchedDocCount === 1 ? "" : "s") + ") · Decode: " + diagState.decodeStatus));
     if (diagState.lastError) {
       diagBox.appendChild(el("div", "cloud-diag-row err", diagState.lastError));
@@ -1305,6 +1349,10 @@
         acctTxt,
         "Local p1_att: " + diagState.localAttemptedCount,
         "Cloud p1_att: " + diagState.cloudAttemptedCount,
+        diagState.cloudUpdatedAt ? ("Cloud Updated: " + fmtTime(diagState.cloudUpdatedAt)) : "",
+        diagState.source ? ("Source: " + diagState.source) : "",
+        "p1_att raw keys: " + diagState.rawAttKeys,
+        "Payload chars: " + diagState.payloadChars,
         "Matched Docs: " + diagState.matchedDocCount,
         "Doc Key: " + diagState.docKey,
         "Decode: " + diagState.decodeStatus,
