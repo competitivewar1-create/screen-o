@@ -47,15 +47,19 @@
   var diagState = {
     docKey: CFG.docKey,
     docId: "",
+    uidMask: "",
     allDocCount: 0,
     matchedDocCount: 0,
+    allDocIds: "",
     localAttemptedCount: 0,
     cloudAttemptedCount: 0,
     rawAttKeys: 0,
     payloadChars: 0,
     encChars: 0,
     attHash: "",
-    source: "", // SERVER | CACHE
+    source: "", // SERVER | CACHE | PENDING
+    hasPendingWrites: false,
+    writeVerify: "", // ok | mismatch | unverified | ""
     dbTail: CFG.projectId + "/" + String(CFG.databaseId || "").slice(-12),
     clientUpdatedAtMs: 0,
     serverUpdatedAtMs: 0,
@@ -64,6 +68,50 @@
     healthStatus: "signed_out", // signed_out | idle | syncing | synced | mismatch | error
     lastError: ""
   };
+
+  function maskUid(uid) {
+    if (!uid) return "—";
+    var s = String(uid);
+    return s.length > 10 ? (s.slice(0, 4) + "…" + s.slice(-6)) : ("…" + s.slice(-6));
+  }
+
+  function getRealDbTail() {
+    try {
+      if (db && db._databaseId) {
+        var pid = String(db._databaseId.projectId || CFG.projectId || "");
+        var dbName = String(db._databaseId.database || CFG.databaseId || "");
+        var tail = dbName === "(default)" ? "(default)" : dbName.slice(-12);
+        if (pid || tail) return pid + "/" + tail;
+      }
+      if (db && db.app && db.app.options && db.app.options.projectId) {
+        return String(db.app.options.projectId) + "/" + String(CFG.databaseId || "").slice(-12);
+      }
+    } catch (e) {}
+    return CFG.projectId + "/" + String(CFG.databaseId || "").slice(-12);
+  }
+
+  function formatDocSummary(id, data, meta) {
+    var encLen = (data && typeof data.localStorageJson === "string") ? data.localStorageJson.length : 0;
+    var sTs = (data && data.updatedAt && typeof data.updatedAt.toMillis === "function") ? data.updatedAt.toMillis() : 0;
+    var flags = [];
+    if (meta && meta.hasPendingWrites) flags.push("P");
+    if (meta && meta.fromCache) flags.push("C");
+    return id + "(" + encLen + "c" + (sTs ? ("," + Math.floor(sTs / 1000)) : "") + (flags.length ? ("," + flags.join("")) : "") + ")";
+  }
+
+  async function readCollectionFromServer(colRef) {
+    if (typeof sdk.fsMod.getDocsFromServer === "function") {
+      return await withTimeout(sdk.fsMod.getDocsFromServer(colRef), 18000, "Cloud server read");
+    }
+    return await withTimeout(sdk.fsMod.getDocs(colRef), 18000, "Cloud read");
+  }
+
+  async function readDocFromServer(docRef) {
+    if (typeof sdk.fsMod.getDocFromServer === "function") {
+      return await withTimeout(sdk.fsMod.getDocFromServer(docRef), 18000, "Cloud server verify");
+    }
+    return await withTimeout(sdk.fsMod.getDoc(docRef), 18000, "Cloud verify");
+  }
 
   function countAttemptedEntries(rawJson) {
     try {
@@ -981,6 +1029,8 @@
       var finalCloudPayload = cloudDiffers ? mergedRaw : cloudRaw;
       var serverTs = (existing.updatedAt && typeof existing.updatedAt.toMillis === "function") ? existing.updatedAt.toMillis() : 0;
       diagState.docId = snap.id || CFG.docKey;
+      diagState.uidMask = maskUid(uid);
+      diagState.dbTail = getRealDbTail();
       diagState.allDocCount = Math.max(1, diagState.allDocCount);
       diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
       diagState.cloudAttemptedCount = cloudDiffers ? diagState.localAttemptedCount : countAttemptedEntries(cloudRaw);
@@ -990,11 +1040,12 @@
       diagState.attHash = computeAttKeysHash(finalCloudPayload);
       diagState.clientUpdatedAtMs = cloudUpdated;
       diagState.serverUpdatedAtMs = serverTs;
-      diagState.source = (snap && snap.metadata && snap.metadata.fromCache) ? "CACHE" : "SERVER";
-      diagState.cloudUpdatedAt = cloudDiffers ? Math.max(cloudUpdated, lastSyncAt) : Math.max(cloudUpdated, serverTs);
+      diagState.hasPendingWrites = !!(snap && snap.metadata && snap.metadata.hasPendingWrites);
+      diagState.source = diagState.hasPendingWrites ? "PENDING" : ((snap && snap.metadata && snap.metadata.fromCache) ? "CACHE" : "SERVER");
+      diagState.cloudUpdatedAt = serverTs || cloudUpdated;
       diagState.matchedDocCount = Math.max(1, diagState.matchedDocCount);
       diagState.decodeStatus = "ok";
-      diagState.healthStatus = "synced";
+      diagState.healthStatus = (diagState.source === "SERVER") ? "synced" : "idle";
       diagState.lastError = "";
       syncStatus = "ok";
       syncMsg = (localDiffers || mergedChanged) ? "Live synced with Firebase" : "Up to date with Firebase";
@@ -1065,17 +1116,34 @@
       var exactDocExists = false;
 
       var snapSource = "SERVER";
+      var hasPending = false;
       var allDocCount = 0;
-      if (typeof sdk.fsMod.getDocs === "function") {
-        var colSnap = await withTimeout(sdk.fsMod.getDocs(colRef), 18000, "Cloud read");
-        if (colSnap && colSnap.metadata && colSnap.metadata.fromCache) snapSource = "CACHE";
+      var allDocSummaries = [];
+      diagState.uidMask = maskUid(uid);
+      diagState.dbTail = getRealDbTail();
+      diagState.writeVerify = "";
+      if (typeof sdk.fsMod.getDocsFromServer === "function" || typeof sdk.fsMod.getDocs === "function") {
+        var colSnap = await readCollectionFromServer(colRef);
+        if (colSnap && colSnap.metadata && colSnap.metadata.hasPendingWrites) {
+          hasPending = true;
+          snapSource = "PENDING";
+        } else if (colSnap && colSnap.metadata && colSnap.metadata.fromCache) {
+          snapSource = "CACHE";
+        }
         colSnap.forEach(function(dSnap) {
           allDocCount++;
           var d = dSnap.data() || {};
+          if (dSnap.metadata && dSnap.metadata.hasPendingWrites) {
+            hasPending = true;
+            snapSource = "PENDING";
+          } else if (dSnap.metadata && dSnap.metadata.fromCache && snapSource === "SERVER") {
+            snapSource = "CACHE";
+          }
+          allDocSummaries.push(formatDocSummary(dSnap.id, d, dSnap.metadata));
           var rk = String(d.docKey || dSnap.id || "");
           var src = String(d.sourceUri || "").trim();
           if (rk === CFG.docKey || dSnap.id === CFG.docKey || src === CFG.sourceUri) {
-            matchingDocs.push({ id: dSnap.id, data: d });
+            matchingDocs.push({ id: dSnap.id, data: d, meta: dSnap.metadata });
             if (dSnap.id === CFG.docKey) {
               exactDocExists = true;
               exactDocData = d;
@@ -1083,13 +1151,19 @@
           }
         });
       } else {
-        var snap = await withTimeout(sdk.fsMod.getDoc(ref), 18000, "Cloud read");
-        if (snap && snap.metadata && snap.metadata.fromCache) snapSource = "CACHE";
+        var snap = await readDocFromServer(ref);
+        if (snap && snap.metadata && snap.metadata.hasPendingWrites) {
+          hasPending = true;
+          snapSource = "PENDING";
+        } else if (snap && snap.metadata && snap.metadata.fromCache) {
+          snapSource = "CACHE";
+        }
         if (snap.exists()) {
           allDocCount = 1;
           exactDocExists = true;
           exactDocData = snap.data() || {};
-          matchingDocs.push({ id: snap.id, data: exactDocData });
+          allDocSummaries.push(formatDocSummary(snap.id, exactDocData, snap.metadata));
+          matchingDocs.push({ id: snap.id, data: exactDocData, meta: snap.metadata });
         }
       }
 
@@ -1097,10 +1171,12 @@
       var localUpdated = getLocalUpdatedAt();
       var nowMs = Math.floor(Date.now());
       var scr = currentScrollMetrics();
-      var interactions = getInteractions();
+      var interactions = Math.max(0, Math.min(100000000, Math.floor(Number(getInteractions() || 0))));
       var mergedChanged = false;
       diagState.allDocCount = allDocCount;
       diagState.matchedDocCount = matchingDocs.length;
+      diagState.allDocIds = allDocSummaries.join(", ");
+      diagState.hasPendingWrites = hasPending;
 
       if (matchingDocs.length > 0) {
         setStage("Merging quiz progress...");
@@ -1117,7 +1193,7 @@
           mergedCloudRaw = mergeLocalStorageJson(mergedCloudRaw, decRaw, true);
           var cu = Math.floor(Number(rec.clientUpdatedAt || 0));
           if (cu > maxCloudUpdated) maxCloudUpdated = cu;
-          var ic = Math.floor(Number(rec.interactionCount || 0));
+          var ic = Math.max(0, Math.min(100000000, Math.floor(Number(rec.interactionCount || 0))));
           if (ic > maxInteractions) maxInteractions = ic;
         }
         var cloudNewer = !!preferCloudOnly || maxCloudUpdated > localUpdated;
@@ -1129,9 +1205,15 @@
           try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, maxCloudUpdated))); } catch (e) {}
           hydrateWebUi();
         }
-        if (!preferCloudOnly && cloudDiffers) {
+        var didUpload = (!preferCloudOnly && cloudDiffers);
+        var uploadedEncLen = 0;
+        var safeDom = ((typeof latestDoc.domStateJson === "string") ? latestDoc.domStateJson : "{}").slice(0, 120000);
+        var safeBookmarks = ((typeof latestDoc.bookmarksJson === "string") ? latestDoc.bookmarksJson : "[]").slice(0, 120000);
+        var safeNotes = ((typeof latestDoc.notesText === "string") ? latestDoc.notesText : "").slice(0, 60000);
+        if (didUpload) {
           setStage("Uploading merged progress...");
           var enc = await encodeForCloud(mergedRaw, MAX_LS_CHARS);
+          uploadedEncLen = enc.length;
           if (exactDocExists) {
             await withTimeout(sdk.fsMod.updateDoc(ref, {
               title: CFG.title,
@@ -1139,9 +1221,9 @@
               lastScrollY: scr.y,
               scrollPercent: scr.pct,
               localStorageJson: enc,
-              domStateJson: (typeof latestDoc.domStateJson === "string") ? latestDoc.domStateJson : "{}",
-              bookmarksJson: (typeof latestDoc.bookmarksJson === "string") ? latestDoc.bookmarksJson : "[]",
-              notesText: (typeof latestDoc.notesText === "string") ? latestDoc.notesText : "",
+              domStateJson: safeDom,
+              bookmarksJson: safeBookmarks,
+              notesText: safeNotes,
               readerTheme: currentThemeName(),
               zoomPercent: currentZoomInt(),
               interactionCount: maxInteractions,
@@ -1157,9 +1239,9 @@
               lastScrollY: scr.y,
               scrollPercent: scr.pct,
               localStorageJson: enc,
-              domStateJson: (typeof latestDoc.domStateJson === "string") ? latestDoc.domStateJson : "{}",
-              bookmarksJson: (typeof latestDoc.bookmarksJson === "string") ? latestDoc.bookmarksJson : "[]",
-              notesText: (typeof latestDoc.notesText === "string") ? latestDoc.notesText : "",
+              domStateJson: safeDom,
+              bookmarksJson: safeBookmarks,
+              notesText: safeNotes,
               readerTheme: currentThemeName(),
               zoomPercent: currentZoomInt(),
               interactionCount: maxInteractions,
@@ -1172,30 +1254,78 @@
         }
         setOwnerUid(uid);
         lastSyncAt = Date.now();
-        var didUpload = (!preferCloudOnly && cloudDiffers);
-        var finalCloudPayload = didUpload ? mergedRaw : mergedCloudRaw;
         var chosenDoc = matchingDocs.find(function(m) { return m.id === CFG.docKey; }) || matchingDocs[matchingDocs.length - 1];
         var chosenData = (chosenDoc && chosenDoc.data) || {};
-        var serverTsSync = (chosenData.updatedAt && typeof chosenData.updatedAt.toMillis === "function") ? chosenData.updatedAt.toMillis() : 0;
+        var verifyErr = "";
+        var finalCloudPayload = didUpload ? mergedRaw : mergedCloudRaw;
+        var verifiedEncLen = (typeof chosenData.localStorageJson === "string") ? chosenData.localStorageJson.length : 0;
+        var verifiedClientTs = maxCloudUpdated;
+        var verifiedServerTs = (chosenData.updatedAt && typeof chosenData.updatedAt.toMillis === "function") ? chosenData.updatedAt.toMillis() : 0;
+        var verifiedPending = hasPending;
+        var verifiedSource = snapSource;
+        var verifiedWriteState = "";
+        if (didUpload) {
+          setStage("Verifying server save...");
+          try {
+            var vSnap = await readDocFromServer(ref);
+            var vMeta = vSnap && vSnap.metadata;
+            verifiedPending = !!(vMeta && vMeta.hasPendingWrites);
+            verifiedSource = verifiedPending ? "PENDING" : ((vMeta && vMeta.fromCache) ? "CACHE" : "SERVER");
+            if (vSnap && vSnap.exists()) {
+              var vData = vSnap.data() || {};
+              verifiedEncLen = (typeof vData.localStorageJson === "string") ? vData.localStorageJson.length : 0;
+              verifiedClientTs = Math.floor(Number(vData.clientUpdatedAt || 0));
+              verifiedServerTs = (vData.updatedAt && typeof vData.updatedAt.toMillis === "function") ? vData.updatedAt.toMillis() : 0;
+              var vDec = await decodeFromCloud(vData.localStorageJson || "{}");
+              finalCloudPayload = vDec;
+              if (verifiedEncLen === uploadedEncLen && !verifiedPending && verifiedSource === "SERVER") {
+                verifiedWriteState = "ok";
+              } else {
+                verifiedWriteState = "mismatch";
+                verifyErr = "Server read-back mismatch: uploaded " + uploadedEncLen + " chars, server returned " + verifiedEncLen + " chars (source=" + verifiedSource + ", pending=" + verifiedPending + ")";
+              }
+            } else {
+              verifiedWriteState = "mismatch";
+              verifyErr = "Server read-back missing doc after upload.";
+            }
+          } catch (ve) {
+            verifiedWriteState = "unverified";
+            verifyErr = "Server verify failed: " + ((ve && ve.message) ? String(ve.message) : "unknown error");
+          }
+        }
         diagState.docId = (chosenDoc && chosenDoc.id) || CFG.docKey;
         diagState.localAttemptedCount = countAttemptedEntries(mergedRaw);
-        diagState.cloudAttemptedCount = didUpload
-          ? diagState.localAttemptedCount
-          : countAttemptedEntries(mergedCloudRaw);
+        diagState.cloudAttemptedCount = countAttemptedEntries(finalCloudPayload);
         diagState.rawAttKeys = countRawAttKeys(finalCloudPayload);
         diagState.payloadChars = finalCloudPayload.length;
-        diagState.encChars = (typeof chosenData.localStorageJson === "string") ? chosenData.localStorageJson.length : 0;
+        diagState.encChars = verifiedEncLen;
         diagState.attHash = computeAttKeysHash(finalCloudPayload);
-        diagState.clientUpdatedAtMs = maxCloudUpdated;
-        diagState.serverUpdatedAtMs = serverTsSync;
-        diagState.source = snapSource;
-        diagState.cloudUpdatedAt = didUpload ? Math.max(maxCloudUpdated, nowMs) : Math.max(maxCloudUpdated, serverTsSync);
+        diagState.clientUpdatedAtMs = verifiedClientTs;
+        diagState.serverUpdatedAtMs = verifiedServerTs;
+        diagState.hasPendingWrites = verifiedPending;
+        diagState.writeVerify = verifiedWriteState;
+        diagState.source = verifiedSource;
+        diagState.cloudUpdatedAt = verifiedServerTs || verifiedClientTs;
         diagState.decodeStatus = "ok";
-        diagState.healthStatus = (snapSource === "CACHE") ? "idle" : "synced";
-        diagState.lastError = "";
-        syncStatus = "ok";
-        syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
-        setBtnVisual("ok", syncMsg);
+        if (verifyErr) {
+          diagState.healthStatus = "error";
+          diagState.lastError = verifyErr;
+          syncStatus = "err";
+          syncMsg = verifyErr;
+          setBtnVisual("err", syncMsg);
+        } else if (verifiedPending || verifiedSource !== "SERVER") {
+          diagState.healthStatus = "mismatch";
+          diagState.lastError = "Read came from " + verifiedSource + " (pending=" + verifiedPending + ") — server not confirmed.";
+          syncStatus = "err";
+          syncMsg = diagState.lastError;
+          setBtnVisual("err", syncMsg);
+        } else {
+          diagState.healthStatus = "synced";
+          diagState.lastError = "";
+          syncStatus = "ok";
+          syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
+          setBtnVisual("ok", syncMsg);
+        }
         if (mergedChanged && allowReload && !forceReloadAfterSwitch) {
           if (typeof toast === "function") toast("☁️ Cloud stats updated live!");
         } else if (forceReloadAfterSwitch && allowReload && !reloadScheduled) {
@@ -1227,32 +1357,83 @@
         await updateUserProfile(uid, "Uploaded from Web: " + CFG.docKey);
         setOwnerUid(uid);
         lastSyncAt = Date.now();
-        var localCntCreate = countAttemptedEntries(localRaw);
+        var createVerifyErr = "";
+        var createPayload = localRaw;
+        var createEncLen = encCreate.length;
+        var createClientTs = nowMs;
+        var createServerTs = 0;
+        var createPending = false;
+        var createSource = snapSource;
+        var createVerifyState = "";
+        try {
+          var cvSnap = await readDocFromServer(ref);
+          var cvMeta = cvSnap && cvSnap.metadata;
+          createPending = !!(cvMeta && cvMeta.hasPendingWrites);
+          createSource = createPending ? "PENDING" : ((cvMeta && cvMeta.fromCache) ? "CACHE" : "SERVER");
+          if (cvSnap && cvSnap.exists()) {
+            var cvData = cvSnap.data() || {};
+            createEncLen = (typeof cvData.localStorageJson === "string") ? cvData.localStorageJson.length : 0;
+            createClientTs = Math.floor(Number(cvData.clientUpdatedAt || 0));
+            createServerTs = (cvData.updatedAt && typeof cvData.updatedAt.toMillis === "function") ? cvData.updatedAt.toMillis() : 0;
+            createPayload = await decodeFromCloud(cvData.localStorageJson || "{}");
+            createVerifyState = (createEncLen === encCreate.length && !createPending && createSource === "SERVER") ? "ok" : "mismatch";
+            if (createVerifyState === "mismatch") {
+              createVerifyErr = "Server read-back mismatch after create: uploaded " + encCreate.length + " chars, server returned " + createEncLen + " chars.";
+            }
+          } else {
+            createVerifyState = "mismatch";
+            createVerifyErr = "Server read-back missing doc after create.";
+          }
+        } catch (cve) {
+          createVerifyState = "unverified";
+          createVerifyErr = "Server verify failed: " + ((cve && cve.message) ? String(cve.message) : "unknown error");
+        }
+        diagState.docId = CFG.docKey;
+        diagState.allDocCount = Math.max(1, allDocCount);
         diagState.matchedDocCount = 1;
-        diagState.localAttemptedCount = localCntCreate;
-        diagState.cloudAttemptedCount = localCntCreate;
-        diagState.rawAttKeys = countRawAttKeys(localRaw);
-        diagState.payloadChars = localRaw.length;
-        diagState.source = snapSource;
-        diagState.cloudUpdatedAt = nowMs;
+        diagState.localAttemptedCount = countAttemptedEntries(localRaw);
+        diagState.cloudAttemptedCount = countAttemptedEntries(createPayload);
+        diagState.rawAttKeys = countRawAttKeys(createPayload);
+        diagState.payloadChars = createPayload.length;
+        diagState.encChars = createEncLen;
+        diagState.attHash = computeAttKeysHash(createPayload);
+        diagState.clientUpdatedAtMs = createClientTs;
+        diagState.serverUpdatedAtMs = createServerTs;
+        diagState.hasPendingWrites = createPending;
+        diagState.writeVerify = createVerifyState;
+        diagState.source = createSource;
+        diagState.cloudUpdatedAt = createServerTs || createClientTs;
         diagState.decodeStatus = "ok";
-        diagState.healthStatus = "synced";
-        diagState.lastError = "";
-        syncStatus = "ok";
-        syncMsg = "Uploaded progress to Firebase!";
-        setBtnVisual("ok", syncMsg);
+        if (createVerifyErr) {
+          diagState.healthStatus = "error";
+          diagState.lastError = createVerifyErr;
+          syncStatus = "err";
+          syncMsg = createVerifyErr;
+          setBtnVisual("err", syncMsg);
+        } else {
+          diagState.healthStatus = "synced";
+          diagState.lastError = "";
+          syncStatus = "ok";
+          syncMsg = "Uploaded progress to Firebase!";
+          setBtnVisual("ok", syncMsg);
+        }
       } else {
         setOwnerUid(uid);
         lastSyncAt = Date.now();
+        diagState.docId = "";
         diagState.matchedDocCount = 0;
         diagState.localAttemptedCount = countAttemptedEntries(localRaw);
         diagState.cloudAttemptedCount = 0;
         diagState.rawAttKeys = countRawAttKeys(localRaw);
         diagState.payloadChars = 0;
+        diagState.encChars = 0;
+        diagState.clientUpdatedAtMs = 0;
+        diagState.serverUpdatedAtMs = 0;
+        diagState.hasPendingWrites = hasPending;
         diagState.source = snapSource;
         diagState.cloudUpdatedAt = 0;
         diagState.decodeStatus = "ok";
-        diagState.healthStatus = (snapSource === "CACHE") ? "idle" : "synced";
+        diagState.healthStatus = (snapSource === "SERVER") ? "synced" : "idle";
         diagState.lastError = "";
         syncStatus = "ok";
         syncMsg = "Fresh account — no cloud backup yet for this quiz.";
@@ -1375,13 +1556,19 @@
       ? "ok" : ((diagState.healthStatus === "error" || diagState.healthStatus === "mismatch") ? "err" : "warn"));
     diagHead.appendChild(el("span", badgeCls, badgeTxt));
     diagBox.appendChild(diagHead);
-    var shortUid = currentUser.uid ? ("…" + currentUser.uid.slice(-6)) : "—";
-    var acctTxt = "Account: " + (currentUser.email || currentUser.displayName || "Google") + " · UID: " + shortUid;
+    var shownUid = diagState.uidMask || maskUid(currentUser.uid);
+    var acctTxt = "Account: " + (currentUser.email || currentUser.displayName || "Google") + " · UID: " + shownUid;
     diagBox.appendChild(el("div", "cloud-diag-row", acctTxt));
+    diagBox.appendChild(el("div", "cloud-diag-row", "DB: " + (diagState.dbTail || getRealDbTail())));
     diagBox.appendChild(el("div", "cloud-diag-row", "Local Solved (p1_att): " + diagState.localAttemptedCount));
     diagBox.appendChild(el("div", "cloud-diag-row", "Cloud Solved (p1_att): " + diagState.cloudAttemptedCount + (diagState.cloudUpdatedAt ? (" · " + fmtTime(diagState.cloudUpdatedAt)) : "")));
-    diagBox.appendChild(el("div", "cloud-diag-row", (diagState.source ? ("Source: " + diagState.source + " · ") : "") + "Raw: " + diagState.rawAttKeys + " · Hash: " + (diagState.attHash || "—")));
+    diagBox.appendChild(el("div", "cloud-diag-row", (diagState.source ? ("Source: " + diagState.source + " · ") : "") + "Pending: " + (diagState.hasPendingWrites ? "yes" : "no") + (diagState.writeVerify ? (" · Verify: " + diagState.writeVerify) : "")));
+    diagBox.appendChild(el("div", "cloud-diag-row", "cTs: " + (diagState.clientUpdatedAtMs || 0) + " · sTs: " + (diagState.serverUpdatedAtMs || 0)));
+    diagBox.appendChild(el("div", "cloud-diag-row", "Raw: " + diagState.rawAttKeys + " · Hash: " + (diagState.attHash || "—")));
     diagBox.appendChild(el("div", "cloud-diag-row", "Enc: " + diagState.encChars + " · Payload: " + diagState.payloadChars + " chars · Docs: " + diagState.matchedDocCount + "/" + diagState.allDocCount));
+    if (diagState.allDocIds) {
+      diagBox.appendChild(el("div", "cloud-diag-row", "All: " + diagState.allDocIds));
+    }
     diagBox.appendChild(el("div", "cloud-diag-row", "Doc: " + (diagState.docId || diagState.docKey) + " · Decode: " + diagState.decodeStatus));
     if (diagState.lastError) {
       diagBox.appendChild(el("div", "cloud-diag-row err", diagState.lastError));
@@ -1393,18 +1580,21 @@
       var report = [
         "Platform: Web",
         acctTxt,
-        diagState.dbTail ? ("DB: " + diagState.dbTail) : "",
+        "DB: " + (diagState.dbTail || getRealDbTail()),
         "Local p1_att: " + diagState.localAttemptedCount,
         "Cloud p1_att: " + diagState.cloudAttemptedCount,
         diagState.cloudUpdatedAt ? ("Cloud Updated: " + fmtTime(diagState.cloudUpdatedAt)) : "",
         diagState.clientUpdatedAtMs ? ("clientUpdatedAt: " + diagState.clientUpdatedAtMs) : "",
         diagState.serverUpdatedAtMs ? ("serverUpdatedAt: " + diagState.serverUpdatedAtMs) : "",
         diagState.source ? ("Source: " + diagState.source) : "",
+        "Pending: " + (diagState.hasPendingWrites ? "yes" : "no"),
+        diagState.writeVerify ? ("Verify: " + diagState.writeVerify) : "",
         "p1_att raw keys: " + diagState.rawAttKeys,
         diagState.attHash ? ("p1_att hash: " + diagState.attHash) : "",
         "Enc chars: " + diagState.encChars,
         "Payload chars: " + diagState.payloadChars,
         "All Docs: " + diagState.allDocCount,
+        diagState.allDocIds ? ("All Doc IDs: " + diagState.allDocIds) : "",
         "Matched Docs: " + diagState.matchedDocCount,
         diagState.docId ? ("Doc ID: " + diagState.docId) : "",
         "Doc Key: " + diagState.docKey,

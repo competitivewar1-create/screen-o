@@ -88,17 +88,21 @@ data class CloudSyncSummary(
 data class CloudSyncDiagnostics(
     val accountLabel: String = "",
     val shortUid: String = "",
+    val uidMask: String = "",
     val docKey: String = "asset_ssc_master_workspace_html",
     val docId: String = "",
     val allDocCount: Int = 0,
     val matchedDocCount: Int = 0,
+    val allDocIds: String = "",
     val localAttemptedCount: Int = 0,
     val cloudAttemptedCount: Int = 0,
     val rawAttKeys: Int = 0,
     val payloadChars: Int = 0,
     val encChars: Int = 0,
     val attHash: String = "",
-    val source: String = "", // SERVER | CACHE
+    val source: String = "", // SERVER | CACHE | PENDING
+    val hasPendingWrites: Boolean = false,
+    val writeVerify: String = "", // ok | mismatch | unverified | ""
     val dbTail: String = "",
     val clientUpdatedAtMs: Long = 0L,
     val serverUpdatedAtMs: Long = 0L,
@@ -107,6 +111,11 @@ data class CloudSyncDiagnostics(
     val healthStatus: String = "idle", // idle | syncing | synced | mismatch | error | signed_out
     val lastError: String = "",
 )
+
+private fun maskUid(uid: String): String {
+    if (uid.isBlank()) return ""
+    return if (uid.length > 10) "${uid.take(4)}…${uid.takeLast(6)}" else "…${uid.takeLast(6)}"
+}
 
 sealed class CloudSyncUiState {
     data object Idle : CloudSyncUiState()
@@ -875,7 +884,27 @@ class HtmlCloudSyncRepository(
                 val cloudSnap = withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
                     colRef.get(Source.SERVER).await()
                 }
-                val snapSource = if (cloudSnap.metadata.isFromCache) "CACHE" else "SERVER"
+                val hasPending = cloudSnap.metadata.hasPendingWrites() ||
+                    cloudSnap.documents.any { it.metadata.hasPendingWrites() }
+                val snapSource = when {
+                    hasPending -> "PENDING"
+                    cloudSnap.metadata.isFromCache -> "CACHE"
+                    else -> "SERVER"
+                }
+                val allDocIdsSummary = cloudSnap.documents.joinToString(", ") { d ->
+                    val encLen = d.getString("localStorageJson")?.length ?: 0
+                    val sSec = d.getTimestamp("updatedAt")?.toDate()?.time?.div(1000L) ?: 0L
+                    val flags = buildString {
+                        if (d.metadata.hasPendingWrites()) append("P")
+                        if (d.metadata.isFromCache) append("C")
+                    }
+                    buildString {
+                        append(d.id).append("(").append(encLen).append("c")
+                        if (sSec > 0L) append(",").append(sSec)
+                        if (flags.isNotEmpty()) append(",").append(flags)
+                        append(")")
+                    }
+                }
                 val cloudRecords = cloudSnap.toObjects(
                     HtmlProgressCloudRecord::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -889,6 +918,7 @@ class HtmlCloudSyncRepository(
                 val now = System.currentTimeMillis()
                 var sscDiag: CloudSyncDiagnostics? = null
 
+                val uidMasked = maskUid(uid)
                 val dbTail = runCatching {
                     db.app.options.projectId.orEmpty() + "/" + databaseName.takeLast(12)
                 }.getOrDefault("")
@@ -919,10 +949,12 @@ class HtmlCloudSyncRepository(
                                         CloudSyncDiagnostics(
                                             accountLabel = acctLabel,
                                             shortUid = uid.takeLast(6),
+                                            uidMask = uidMasked,
                                             docKey = key,
                                             docId = cloud.id,
                                             allDocCount = cloudRecords.size,
                                             matchedDocCount = matchingClouds.size,
+                                            allDocIds = allDocIdsSummary,
                                             localAttemptedCount = HtmlCloudCodec.countAttemptedEntries(scopedLocalLs),
                                             cloudAttemptedCount = 0,
                                             rawAttKeys = HtmlCloudCodec.countRawAttKeys(scopedLocalLs),
@@ -930,6 +962,7 @@ class HtmlCloudSyncRepository(
                                             encChars = rec.localStorageJson.length,
                                             attHash = HtmlCloudCodec.computeAttKeysHash(scopedLocalLs),
                                             source = snapSource,
+                                            hasPendingWrites = hasPending,
                                             dbTail = dbTail,
                                             clientUpdatedAtMs = cloud.clientUpdatedAt,
                                             serverUpdatedAtMs = cloud.updatedAt?.toDate()?.time ?: 0L,
@@ -1004,35 +1037,73 @@ class HtmlCloudSyncRepository(
                                 local.sourceUri
                             )
                             val finalLocalCount = HtmlCloudCodec.countAttemptedEntries(filteredFinalLocal)
-                            val finalCloudPayload = if (cloudNeedsUpload) filteredFinalLocal else decodedCloudLs
-                            val finalCloudCount = if (cloudNeedsUpload) {
-                                finalLocalCount
-                            } else {
-                                HtmlCloudCodec.countAttemptedEntries(decodedCloudLs)
+                            var finalCloudPayload = if (cloudNeedsUpload) filteredFinalLocal else decodedCloudLs
+                            var finalEncLen = cloud.localStorageJson.length
+                            var finalClientTs = cloud.clientUpdatedAt
+                            var finalServerTs = cloud.updatedAt?.toDate()?.time ?: 0L
+                            var finalPending = hasPending
+                            var finalSource = snapSource
+                            var finalVerify = ""
+                            var verifyErr = ""
+                            if (cloudNeedsUpload) {
+                                runCatching {
+                                    val vSnap = withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                                        colRef.document(key).get(Source.SERVER).await()
+                                    }
+                                    finalPending = vSnap.metadata.hasPendingWrites()
+                                    finalSource = when {
+                                        finalPending -> "PENDING"
+                                        vSnap.metadata.isFromCache -> "CACHE"
+                                        else -> "SERVER"
+                                    }
+                                    val vRec = vSnap.toObjectsCompatRecord()
+                                    if (vSnap.exists() && vRec != null) {
+                                        finalEncLen = vRec.localStorageJson.length
+                                        finalClientTs = vRec.clientUpdatedAt
+                                        finalServerTs = vRec.updatedAt?.toDate()?.time ?: 0L
+                                        val vDec = HtmlCloudCodec.decodeFromCloudStrict(vRec.localStorageJson).getOrThrow()
+                                        finalCloudPayload = HtmlCloudCodec.filterLocalStorageJson(vDec, local.sourceUri)
+                                        finalVerify = if (!finalPending && finalSource == "SERVER") "ok" else "mismatch"
+                                    } else {
+                                        finalVerify = "mismatch"
+                                        verifyErr = "Server read-back missing doc after upload."
+                                    }
+                                }.onFailure { ve ->
+                                    finalVerify = "unverified"
+                                    verifyErr = "Server verify failed: ${ve.localizedMessage ?: "error"}"
+                                }
                             }
-                            val serverTs = cloud.updatedAt?.toDate()?.time ?: 0L
-                            val cloudServerTs = maxOf(cloud.clientUpdatedAt, serverTs)
+                            val finalCloudCount = HtmlCloudCodec.countAttemptedEntries(finalCloudPayload)
+                            val cloudServerTs = if (finalServerTs > 0L) finalServerTs else finalClientTs
                             sscDiag = CloudSyncDiagnostics(
                                 accountLabel = acctLabel,
                                 shortUid = uid.takeLast(6),
+                                uidMask = uidMasked,
                                 docKey = key,
                                 docId = cloud.id,
                                 allDocCount = cloudRecords.size,
                                 matchedDocCount = matchingClouds.size,
+                                allDocIds = allDocIdsSummary,
                                 localAttemptedCount = finalLocalCount,
                                 cloudAttemptedCount = finalCloudCount,
                                 rawAttKeys = HtmlCloudCodec.countRawAttKeys(finalCloudPayload),
                                 payloadChars = finalCloudPayload.length,
-                                encChars = cloud.localStorageJson.length,
+                                encChars = finalEncLen,
                                 attHash = HtmlCloudCodec.computeAttKeysHash(finalCloudPayload),
-                                source = snapSource,
+                                source = finalSource,
+                                hasPendingWrites = finalPending,
+                                writeVerify = finalVerify,
                                 dbTail = dbTail,
-                                clientUpdatedAtMs = cloud.clientUpdatedAt,
-                                serverUpdatedAtMs = serverTs,
-                                cloudUpdatedAtMillis = if (cloudNeedsUpload) maxOf(cloudServerTs, now) else cloudServerTs,
+                                clientUpdatedAtMs = finalClientTs,
+                                serverUpdatedAtMs = finalServerTs,
+                                cloudUpdatedAtMillis = cloudServerTs,
                                 decodeStatus = "ok",
-                                healthStatus = if (snapSource == "CACHE") "idle" else "synced",
-                                lastError = ""
+                                healthStatus = when {
+                                    verifyErr.isNotBlank() -> "error"
+                                    finalPending || finalSource != "SERVER" -> "mismatch"
+                                    else -> "synced"
+                                },
+                                lastError = verifyErr
                             )
                         }
                     } else if (!preferCloudOnly) {
@@ -1040,37 +1111,77 @@ class HtmlCloudSyncRepository(
                         uploaded++
                         if (isBundledGk) {
                             val localCnt = HtmlCloudCodec.countAttemptedEntries(scopedLocalLs)
+                            var createPayload = scopedLocalLs
+                            var createEncLen = scopedLocalLs.length
+                            var createClientTs = now
+                            var createServerTs = 0L
+                            var createPending = false
+                            var createSource = snapSource
+                            var createVerify = ""
+                            var createVerifyErr = ""
+                            runCatching {
+                                val vSnap = withTimeout(FIRESTORE_OP_TIMEOUT_MS) {
+                                    colRef.document(key).get(Source.SERVER).await()
+                                }
+                                createPending = vSnap.metadata.hasPendingWrites()
+                                createSource = when {
+                                    createPending -> "PENDING"
+                                    vSnap.metadata.isFromCache -> "CACHE"
+                                    else -> "SERVER"
+                                }
+                                val vRec = vSnap.toObjectsCompatRecord()
+                                if (vSnap.exists() && vRec != null) {
+                                    createEncLen = vRec.localStorageJson.length
+                                    createClientTs = vRec.clientUpdatedAt
+                                    createServerTs = vRec.updatedAt?.toDate()?.time ?: 0L
+                                    val vDec = HtmlCloudCodec.decodeFromCloudStrict(vRec.localStorageJson).getOrThrow()
+                                    createPayload = HtmlCloudCodec.filterLocalStorageJson(vDec, local.sourceUri)
+                                    createVerify = if (!createPending && createSource == "SERVER") "ok" else "mismatch"
+                                } else {
+                                    createVerify = "mismatch"
+                                    createVerifyErr = "Server read-back missing doc after create."
+                                }
+                            }.onFailure { ve ->
+                                createVerify = "unverified"
+                                createVerifyErr = "Server verify failed: ${ve.localizedMessage ?: "error"}"
+                            }
                             sscDiag = CloudSyncDiagnostics(
                                 accountLabel = acctLabel,
                                 shortUid = uid.takeLast(6),
+                                uidMask = uidMasked,
                                 docKey = key,
                                 docId = key,
                                 allDocCount = maxOf(1, cloudRecords.size),
                                 matchedDocCount = 1,
+                                allDocIds = allDocIdsSummary,
                                 localAttemptedCount = localCnt,
-                                cloudAttemptedCount = localCnt,
-                                rawAttKeys = HtmlCloudCodec.countRawAttKeys(scopedLocalLs),
-                                payloadChars = scopedLocalLs.length,
-                                encChars = scopedLocalLs.length,
-                                attHash = HtmlCloudCodec.computeAttKeysHash(scopedLocalLs),
-                                source = snapSource,
+                                cloudAttemptedCount = HtmlCloudCodec.countAttemptedEntries(createPayload),
+                                rawAttKeys = HtmlCloudCodec.countRawAttKeys(createPayload),
+                                payloadChars = createPayload.length,
+                                encChars = createEncLen,
+                                attHash = HtmlCloudCodec.computeAttKeysHash(createPayload),
+                                source = createSource,
+                                hasPendingWrites = createPending,
+                                writeVerify = createVerify,
                                 dbTail = dbTail,
-                                clientUpdatedAtMs = now,
-                                serverUpdatedAtMs = now,
-                                cloudUpdatedAtMillis = now,
+                                clientUpdatedAtMs = createClientTs,
+                                serverUpdatedAtMs = createServerTs,
+                                cloudUpdatedAtMillis = if (createServerTs > 0L) createServerTs else createClientTs,
                                 decodeStatus = "ok",
-                                healthStatus = "synced",
-                                lastError = ""
+                                healthStatus = if (createVerifyErr.isNotBlank()) "error" else if (createSource == "SERVER" && !createPending) "synced" else "mismatch",
+                                lastError = createVerifyErr
                             )
                         }
                     } else if (isBundledGk) {
                         sscDiag = CloudSyncDiagnostics(
                             accountLabel = acctLabel,
                             shortUid = uid.takeLast(6),
+                            uidMask = uidMasked,
                             docKey = key,
                             docId = "",
                             allDocCount = cloudRecords.size,
                             matchedDocCount = 0,
+                            allDocIds = allDocIdsSummary,
                             localAttemptedCount = HtmlCloudCodec.countAttemptedEntries(scopedLocalLs),
                             cloudAttemptedCount = 0,
                             rawAttKeys = HtmlCloudCodec.countRawAttKeys(scopedLocalLs),
@@ -1078,12 +1189,13 @@ class HtmlCloudSyncRepository(
                             encChars = 0,
                             attHash = HtmlCloudCodec.computeAttKeysHash(scopedLocalLs),
                             source = snapSource,
+                            hasPendingWrites = hasPending,
                             dbTail = dbTail,
                             clientUpdatedAtMs = 0L,
                             serverUpdatedAtMs = 0L,
                             cloudUpdatedAtMillis = 0L,
                             decodeStatus = "ok",
-                            healthStatus = if (snapSource == "CACHE") "idle" else "synced",
+                            healthStatus = if (snapSource == "SERVER" && !hasPending) "synced" else "idle",
                             lastError = ""
                         )
                     }
@@ -1239,6 +1351,7 @@ class HtmlCloudSyncManager private constructor(
                         ?: u?.displayName?.takeIf { it.isNotBlank() }
                         ?: prev.accountLabel,
                     shortUid = u?.uid?.takeLast(6).orEmpty(),
+                    uidMask = u?.uid?.let { maskUid(it) }.orEmpty(),
                     localAttemptedCount = localCnt,
                     rawAttKeys = if (prev.rawAttKeys > 0) prev.rawAttKeys else localRawKeys,
                     attHash = prev.attHash.ifBlank { localHash },
@@ -1441,6 +1554,7 @@ class HtmlCloudSyncManager private constructor(
                             _diagnostics.value = _diagnostics.value.copy(
                                 accountLabel = _signedInUserLabel.value.orEmpty(),
                                 shortUid = uid.takeLast(6),
+                                uidMask = maskUid(uid),
                                 docKey = sscDocKey,
                                 docId = cloudRecord.id.ifBlank { sscDocKey },
                                 allDocCount = maxOf(1, _diagnostics.value.allDocCount),
@@ -1452,10 +1566,11 @@ class HtmlCloudSyncManager private constructor(
                                 encChars = cloudRecord.localStorageJson.length,
                                 attHash = HtmlCloudCodec.computeAttKeysHash(finalCloudPayload),
                                 source = "SERVER",
+                                hasPendingWrites = false,
                                 dbTail = dbTail,
                                 clientUpdatedAtMs = cloudRecord.clientUpdatedAt,
                                 serverUpdatedAtMs = serverTs,
-                                cloudUpdatedAtMillis = if (uploadSucceeded) maxOf(cloudServerTs, ts) else cloudServerTs,
+                                cloudUpdatedAtMillis = if (serverTs > 0L) serverTs else cloudRecord.clientUpdatedAt,
                                 decodeStatus = "ok",
                                 healthStatus = if (cloudDiffers && !uploadSucceeded) "error" else "synced",
                                 lastError = if (cloudDiffers && !uploadSucceeded) "Upload failed after merge. Tap Sync Now." else ""

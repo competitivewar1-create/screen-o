@@ -626,9 +626,10 @@ private fun CloudSyncDiagnosticsCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val shownUid = diagnostics.uidMask.ifBlank { "…$shortUid" }
     val report = buildString {
         appendLine("Platform: Android")
-        appendLine("Account: $accountLabel · UID: …$shortUid")
+        appendLine("Account: $accountLabel · UID: $shownUid")
         if (diagnostics.dbTail.isNotBlank()) appendLine("DB: ${diagnostics.dbTail}")
         appendLine("Local p1_att: ${diagnostics.localAttemptedCount}")
         appendLine("Cloud p1_att: ${diagnostics.cloudAttemptedCount}")
@@ -638,11 +639,14 @@ private fun CloudSyncDiagnosticsCard(
         if (diagnostics.clientUpdatedAtMs > 0L) appendLine("clientUpdatedAt: ${diagnostics.clientUpdatedAtMs}")
         if (diagnostics.serverUpdatedAtMs > 0L) appendLine("serverUpdatedAt: ${diagnostics.serverUpdatedAtMs}")
         if (diagnostics.source.isNotBlank()) appendLine("Source: ${diagnostics.source}")
+        appendLine("Pending: ${if (diagnostics.hasPendingWrites) "yes" else "no"}")
+        if (diagnostics.writeVerify.isNotBlank()) appendLine("Verify: ${diagnostics.writeVerify}")
         appendLine("p1_att raw keys: ${diagnostics.rawAttKeys}")
         if (diagnostics.attHash.isNotBlank()) appendLine("p1_att hash: ${diagnostics.attHash}")
         appendLine("Enc chars: ${diagnostics.encChars}")
         appendLine("Payload chars: ${diagnostics.payloadChars}")
         appendLine("All Docs: ${diagnostics.allDocCount}")
+        if (diagnostics.allDocIds.isNotBlank()) appendLine("All Doc IDs: ${diagnostics.allDocIds}")
         appendLine("Matched Docs: ${diagnostics.matchedDocCount}")
         if (diagnostics.docId.isNotBlank()) appendLine("Doc ID: ${diagnostics.docId}")
         appendLine("Doc Key: ${diagnostics.docKey}")
@@ -688,12 +692,21 @@ private fun CloudSyncDiagnosticsCard(
                 }
             }
             Text(
-                text = "Account: $accountLabel · UID: …$shortUid",
+                text = "Account: $accountLabel · UID: $shownUid",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (diagnostics.dbTail.isNotBlank()) {
+                Text(
+                    text = "DB: ${diagnostics.dbTail}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = "Local Solved (p1_att): ${diagnostics.localAttemptedCount}",
                 style = MaterialTheme.typography.bodySmall,
@@ -712,8 +725,23 @@ private fun CloudSyncDiagnosticsCard(
             Text(
                 text = buildString {
                     if (diagnostics.source.isNotBlank()) append("Source: ${diagnostics.source} · ")
-                    append("Raw: ${diagnostics.rawAttKeys} · Hash: ${diagnostics.attHash.ifBlank { "—" }}")
+                    append("Pending: ${if (diagnostics.hasPendingWrites) "yes" else "no"}")
+                    if (diagnostics.writeVerify.isNotBlank()) append(" · Verify: ${diagnostics.writeVerify}")
                 },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "cTs: ${diagnostics.clientUpdatedAtMs} · sTs: ${diagnostics.serverUpdatedAtMs}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Raw: ${diagnostics.rawAttKeys} · Hash: ${diagnostics.attHash.ifBlank { "—" }}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -726,6 +754,15 @@ private fun CloudSyncDiagnosticsCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (diagnostics.allDocIds.isNotBlank()) {
+                Text(
+                    text = "All: ${diagnostics.allDocIds}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = "Doc: ${diagnostics.docId.ifBlank { diagnostics.docKey }} · Decode: ${diagnostics.decodeStatus}",
                 style = MaterialTheme.typography.labelSmall,
