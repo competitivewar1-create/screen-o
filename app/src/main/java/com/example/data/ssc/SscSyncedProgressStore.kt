@@ -9,7 +9,13 @@ import com.example.data.local.HtmlDocumentDao
 import com.example.data.local.HtmlDocumentEntity
 import com.example.data.local.PanDrawDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -92,6 +98,36 @@ class SscSyncedProgressStore(context: Context) {
         }
     }
 
+    fun startRealtimeSync() {
+        syncManager.startRealtimeSync(htmlDao)
+    }
+
+    fun flushCloudSync() {
+        syncManager.flushPendingUploadsNow(htmlDao)
+    }
+
+    fun observeProgressSnapshots(): Flow<SscProgressSnapshot> = flow {
+        ensureEntity()
+        emitAll(
+            htmlDao.observeBySourceUri(SscQuestionBankRepository.BUNDLED_SOURCE_URI)
+                .filterNotNull()
+                .distinctUntilChangedBy { it.savedLocalStorageJson }
+                .map { entity ->
+                    val raw = entity.savedLocalStorageJson
+                    val prevJson = cachedJson
+                    val prevSnap = cachedSnapshot
+                    if (prevJson != null && prevSnap != null && raw == prevJson) {
+                        prevSnap
+                    } else {
+                        decodeSnapshot(raw).also {
+                            cachedJson = raw
+                            cachedSnapshot = it
+                        }
+                    }
+                }
+        )
+    }
+
     suspend fun syncNow(preferCloudOnly: Boolean = false): Result<CloudSyncSummary> = withContext(Dispatchers.IO) {
         ensureEntity()
         syncManager.syncAllNow(htmlDao, preferCloudOnly)
@@ -151,19 +187,22 @@ class SscSyncedProgressStore(context: Context) {
     ): Boolean {
         var newlyMastered = false
         val aItem = att.optJSONObject(entry.qid) ?: JSONObject()
-        val prevA = aItem.optInt("a", 0)
+        val prevA = maxOf(aItem.optInt("a", 0), aItem.optInt("c", 0) + aItem.optInt("w", 0))
         val prevC = aItem.optInt("c", 0)
         val prevW = aItem.optInt("w", 0)
         aItem.put("a", prevA + 1)
         if (entry.ok) {
             aItem.put("c", prevC + 1)
             aItem.put("l", 1)
+            aItem.put("lastOk", 1)
             autoClearFixInRoot(root, entry.qid, now)
         } else {
             aItem.put("w", prevW + 1)
             aItem.put("l", 0)
+            aItem.put("lastOk", 0)
         }
         aItem.put("t", now)
+        aItem.put("ts", now)
         if (entry.chapter.isNotBlank()) aItem.put("ch", entry.chapter)
         if (entry.chosenOption >= 0) aItem.put("opt", entry.chosenOption)
         if (entry.timeTakenMs > 0L) aItem.put("ms", entry.timeTakenMs)
@@ -171,24 +210,36 @@ class SscSyncedProgressStore(context: Context) {
         att.put(entry.qid, aItem)
 
         val mItem = mem.optJSONObject(entry.qid)
+        val prevBox = if (mItem != null) {
+            if (mItem.has("b")) mItem.optInt("b", 0) else mItem.optInt("box", 0)
+        } else 0
+        val prevMemWrong = if (mItem != null) {
+            if (mItem.has("w")) mItem.optInt("w", 0) else mItem.optInt("wrong", 0)
+        } else 0
         if (entry.ok) {
-            if (mItem != null && mItem.optInt("b", 0) < 3) {
-                val nb = mItem.optInt("b", 0) + 1
-                mItem.put("b", nb)
-                mItem.put("c", mItem.optInt("c", 0) + 1)
-                mItem.put("t", now)
-                mem.put(entry.qid, mItem)
-                if (nb >= 3) newlyMastered = true
-            } else if (mItem == null) {
-                val first = JSONObject().put("b", 1).put("w", 0).put("c", 1).put("t", now)
-                mem.put(entry.qid, first)
-            }
+            val nextBox = if (mItem != null) (prevBox + 1).coerceAtMost(5) else 1
+            val days = longArrayOf(1L, 2L, 4L, 7L, 15L, 30L).getOrElse(nextBox) { 1L }
+            val nextDue = now + days * 86_400_000L
+            val next = mItem ?: JSONObject()
+            next.put("b", nextBox)
+            next.put("box", nextBox)
+            next.put("w", prevMemWrong)
+            next.put("wrong", prevMemWrong)
+            next.put("c", next.optInt("c", 0) + 1)
+            next.put("t", now)
+            next.put("due", nextDue)
+            mem.put(entry.qid, next)
+            if (prevBox < 3 && nextBox >= 3) newlyMastered = true
         } else {
             val next = mItem ?: JSONObject()
+            val nextW = prevMemWrong + 1
             next.put("b", 0)
-            next.put("w", next.optInt("w", 0) + 1)
+            next.put("box", 0)
+            next.put("w", nextW)
+            next.put("wrong", nextW)
             next.put("c", next.optInt("c", 0))
             next.put("t", now)
+            next.put("due", now + 4L * 3_600_000L)
             mem.put(entry.qid, next)
         }
         return newlyMastered
@@ -282,8 +333,8 @@ class SscSyncedProgressStore(context: Context) {
             know.remove(qid)
         } else {
             know.put(qid, now)
-            mem.put(qid, JSONObject().put("b", 3).put("w", 0).put("c", 3).put("t", now))
             val due = now + 30L * 86_400_000L
+            mem.put(qid, JSONObject().put("b", 3).put("box", 3).put("w", 0).put("wrong", 0).put("c", 3).put("t", now).put("due", due))
             rbox.put(qid, JSONObject().put("b", 4).put("t", now).put("n", due).put("d", due))
             autoClearFixInRoot(root, qid, now)
         }
@@ -299,8 +350,9 @@ class SscSyncedProgressStore(context: Context) {
         val now = System.currentTimeMillis()
         know.remove(qid)
         val prev = mem.optJSONObject(qid) ?: JSONObject()
-        mem.put(qid, prev.put("b", 0).put("w", prev.optInt("w", 0) + 1).put("t", now))
+        val nextW = (if (prev.has("w")) prev.optInt("w", 0) else prev.optInt("wrong", 0)) + 1
         val due = now + 60_000L
+        mem.put(qid, prev.put("b", 0).put("box", 0).put("w", nextW).put("wrong", nextW).put("t", now).put("due", due))
         rbox.put(qid, JSONObject().put("b", 0).put("t", now).put("n", due).put("d", due))
         root.put(KEY_KNOW, know.toString())
         root.put(KEY_MEM, mem.toString())
@@ -334,16 +386,18 @@ class SscSyncedProgressStore(context: Context) {
         val due = now + intervalMs
         rbox.put(qid, JSONObject().put("b", nextBox).put("t", now).put("n", due).put("d", due))
         val prevM = mem.optJSONObject(qid) ?: JSONObject()
+        val prevW = if (prevM.has("w")) prevM.optInt("w", 0) else prevM.optInt("wrong", 0)
         if (grade == 0) {
-            prevM.put("b", 0).put("w", prevM.optInt("w", 0) + 1)
+            val nextW = prevW + 1
+            prevM.put("b", 0).put("box", 0).put("w", nextW).put("wrong", nextW)
             know.remove(qid)
         } else {
             val mb = if (grade >= 3) 3 else nextBox.coerceAtMost(3)
-            prevM.put("b", mb).put("c", prevM.optInt("c", 0) + 1)
+            prevM.put("b", mb).put("box", mb).put("w", prevW).put("wrong", prevW).put("c", prevM.optInt("c", 0) + 1)
             if (grade >= 3) know.put(qid, now)
             autoClearFixInRoot(root, qid, now)
         }
-        prevM.put("t", now)
+        prevM.put("t", now).put("due", due)
         mem.put(qid, prevM)
         bumpDailyCount(root)
         root.put(KEY_RBOX, rbox.toString())
@@ -389,6 +443,7 @@ class SscSyncedProgressStore(context: Context) {
         val safeLang = lang.takeIf { it in setOf("hi", "en", "bi") } ?: "hi"
         val prefs = getInnerObj(root, KEY_PREFS)
         prefs.put("optStyle", safeLang)
+        prefs.put("lang", safeLang)
         root.put(KEY_PREFS, prefs.toString())
     }
 
@@ -413,20 +468,14 @@ class SscSyncedProgressStore(context: Context) {
         }
     }
 
-    suspend fun saveSafarStar(levelId: String, stars: Int): Map<String, Int> {
-        var out = emptyMap<String, Int>()
-        mutateRawStorage { root ->
-            val obj = getInnerObj(root, KEY_MS_STARS)
-            val prev = obj.optInt(levelId, 0)
-            if (stars > prev) {
-                obj.put(levelId, stars.coerceIn(0, 3))
-                root.put(KEY_MS_STARS, obj.toString())
-            }
-            out = buildMap {
-                obj.keys().forEach { k -> put(k, obj.optInt(k, 0).coerceIn(0, 3)) }
-            }
+    suspend fun saveSafarStar(levelId: String, stars: Int): SscProgressSnapshot = mutateRawStorage { root ->
+        val obj = getInnerObj(root, KEY_MS_STARS)
+        val prev = obj.optInt(levelId, 0)
+        val clamped = stars.coerceIn(0, 3)
+        if (clamped > prev) {
+            obj.put(levelId, clamped)
+            root.put(KEY_MS_STARS, obj.toString())
         }
-        return out
     }
 
     suspend fun loadSafarExamDate(): String = withContext(Dispatchers.IO) {
@@ -436,10 +485,9 @@ class SscSyncedProgressStore(context: Context) {
         root.optString(KEY_MS_EXAM, "").trim().trim('"')
     }
 
-    suspend fun saveSafarExamDate(isoDate: String) {
-        mutateRawStorage { root ->
-            root.put(KEY_MS_EXAM, JSONObject.quote(isoDate.trim()))
-        }
+    suspend fun saveSafarExamDate(isoDate: String): SscProgressSnapshot = mutateRawStorage { root ->
+        val clean = isoDate.trim()
+        if (clean.isBlank()) root.remove(KEY_MS_EXAM) else root.put(KEY_MS_EXAM, clean)
     }
 
     suspend fun loadRawStorageJson(): String = withContext(Dispatchers.IO) {
@@ -880,12 +928,21 @@ class SscSyncedProgressStore(context: Context) {
         getInnerObjOrNull(root, KEY_ATT)?.let { obj ->
             obj.keys().forEach { k ->
                 obj.optJSONObject(k)?.let { v ->
+                    val cVal = v.optInt("c", 0)
+                    val wVal = v.optInt("w", 0)
+                    val aVal = maxOf(v.optInt("a", 0), cVal + wVal)
+                    val lastOkVal = when {
+                        v.has("l") -> v.optInt("l", 0)
+                        v.has("lastOk") -> v.optInt("lastOk", 0)
+                        else -> if (cVal > 0 && wVal == 0) 1 else 0
+                    }
+                    val tsVal = maxOf(v.optLong("t", 0L), v.optLong("ts", 0L))
                     attempts[k] = AttemptStat(
-                        attempts = v.optInt("a", 0),
-                        correct = v.optInt("c", 0),
-                        wrong = v.optInt("w", 0),
-                        lastOk = v.optInt("l", 0),
-                        timestamp = v.optLong("t", 0L),
+                        attempts = aVal,
+                        correct = cVal,
+                        wrong = wVal,
+                        lastOk = lastOkVal,
+                        timestamp = tsVal,
                         chapter = v.optString("ch", ""),
                         chosenOption = if (v.has("opt")) v.optInt("opt", -1) else -1,
                         timeTakenMs = v.optLong("ms", 0L),
@@ -896,19 +953,25 @@ class SscSyncedProgressStore(context: Context) {
         }
 
         val memory = HashMap<String, MemoryStat>()
+        val memDueMap = HashMap<String, Pair<Int, Long>>()
         getInnerObjOrNull(root, KEY_MEM)?.let { obj ->
             obj.keys().forEach { k ->
                 obj.optJSONObject(k)?.let { v ->
+                    val bVal = if (v.has("b")) v.optInt("b", 0) else v.optInt("box", 0)
+                    val wVal = if (v.has("w")) v.optInt("w", 0) else v.optInt("wrong", 0)
+                    val tsVal = maxOf(v.optLong("t", 0L), v.optLong("ts", 0L))
+                    val dueVal = v.optLong("due", 0L)
                     memory[k] = MemoryStat(
-                        box = v.optInt("b", 0),
-                        wrong = v.optInt("w", 0),
+                        box = bVal,
+                        wrong = wVal,
                         correct = v.optInt("c", 0),
-                        timestamp = v.optLong("t", 0L),
+                        timestamp = tsVal,
                     )
+                    if (dueVal > 0L) memDueMap[k] = bVal to dueVal
                 }
             }
         }
-        // Merge r_box SRS intervals explicitly (read both HTML "d" and native "n" due-date fields)
+        // Merge r_box SRS intervals explicitly (read both HTML "d" and native "n" due-date fields + web p1_mem.due)
         val srsBoxes = HashMap<String, SrsBoxStat>()
         getInnerObjOrNull(root, KEY_RBOX)?.let { obj ->
             obj.keys().forEach { k ->
@@ -932,6 +995,15 @@ class SscSyncedProgressStore(context: Context) {
                         timestamp = ts.takeIf { it > 0L } ?: (existing?.timestamp ?: 0L),
                     )
                 }
+            }
+        }
+        memDueMap.forEach { (k, pair) ->
+            if (k !in srsBoxes) {
+                srsBoxes[k] = SrsBoxStat(
+                    box = pair.first,
+                    lastTs = memory[k]?.timestamp ?: 0L,
+                    nextDueTs = pair.second,
+                )
             }
         }
 
@@ -1122,7 +1194,7 @@ class SscSyncedProgressStore(context: Context) {
         }
 
         val preferredLang = getInnerObjOrNull(root, KEY_PREFS)
-            ?.optString("optStyle", "")
+            ?.let { p -> p.optString("optStyle", "").ifBlank { p.optString("lang", "") } }
             ?.takeIf { it in setOf("hi", "en", "bi") }
             .orEmpty()
 
@@ -1133,6 +1205,16 @@ class SscSyncedProgressStore(context: Context) {
                 if (v.isNotBlank()) wrongReasons[k] = v
             }
         }
+
+        val safarStars = HashMap<String, Int>()
+        getInnerObjOrNull(root, KEY_MS_STARS)?.let { obj ->
+            obj.keys().forEach { k ->
+                val s = obj.optInt(k, 0).coerceIn(0, 3)
+                if (s > 0) safarStars[k] = s
+            }
+        }
+
+        val safarExamDate = root.optString(KEY_MS_EXAM, "").trim().trim('"')
 
         return SscProgressSnapshot(
             attempts = attempts,
@@ -1156,6 +1238,8 @@ class SscSyncedProgressStore(context: Context) {
             savedAiBank = savedAiBank,
             preferredLang = preferredLang,
             wrongReasons = wrongReasons,
+            safarStars = safarStars,
+            safarExamDate = safarExamDate,
         )
     }
 

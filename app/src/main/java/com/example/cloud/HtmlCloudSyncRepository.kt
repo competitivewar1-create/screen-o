@@ -11,6 +11,7 @@ import com.example.data.local.HtmlDocumentDao
 import com.example.data.local.HtmlDocumentEntity
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentSnapshot
@@ -261,13 +262,17 @@ object HtmlCloudCodec {
                 }
                 isJsonObjectString(winVal) && isJsonObjectString(baseVal) -> {
                     val mergedInner = mergeNestedStringMaps(baseVal as String, winVal as String)
-                    base.put(key, mergedInner)
+                    if (key == "p1_prefs") {
+                        base.put(key, alignPrefsObjectString(mergedInner))
+                    } else {
+                        base.put(key, mergedInner)
+                    }
                 }
                 winVal is JSONObject && baseVal is JSONObject -> {
                     base.put(key, mergeJsonObjects(baseVal, winVal))
                 }
                 winVal != null && !isEmptyPayload(winVal) -> {
-                    base.put(key, winVal)
+                    base.put(key, if (key == "p1_prefs" && isJsonObjectString(winVal)) alignPrefsObjectString(winVal as String) else winVal)
                 }
                 baseVal == null && winVal != null -> {
                     base.put(key, winVal)
@@ -310,25 +315,41 @@ object HtmlCloudCodec {
                 out.put(qid, bv)
                 continue
             }
-            val at = av.optLong("t", 0L)
-            val bt = bv.optLong("t", 0L)
+            val at = maxOf(av.optLong("t", 0L), av.optLong("ts", 0L))
+            val bt = maxOf(bv.optLong("t", 0L), bv.optLong("ts", 0L))
             when (key) {
                 "p1_att" -> {
-                    val aa = av.optInt("a", 0)
-                    val ba = bv.optInt("a", 0)
+                    val ac = av.optInt("c", 0)
+                    val aw = av.optInt("w", 0)
+                    val bc = bv.optInt("c", 0)
+                    val bw = bv.optInt("w", 0)
+                    val aa = maxOf(av.optInt("a", 0), ac + aw)
+                    val ba = maxOf(bv.optInt("a", 0), bc + bw)
                     val pick = when {
                         bt > at -> JSONObject(bv.toString())
                         at > bt -> JSONObject(av.toString())
                         ba >= aa -> JSONObject(bv.toString())
                         else -> JSONObject(av.toString())
                     }
-                    // Never let attempt totals shrink during merge
-                    pick.put("a", maxOf(aa, ba))
-                    pick.put("c", maxOf(av.optInt("c", 0), bv.optInt("c", 0)))
-                    pick.put("w", maxOf(av.optInt("w", 0), bv.optInt("w", 0)))
-                    pick.put("t", maxOf(at, bt))
+                    val mergedC = maxOf(ac, bc)
+                    val mergedW = maxOf(aw, bw)
+                    val mergedA = maxOf(aa, ba, mergedC + mergedW)
+                    val mergedT = maxOf(at, bt)
+                    val lastOk = when {
+                        pick.has("l") -> pick.optInt("l", 0)
+                        pick.has("lastOk") -> pick.optInt("lastOk", 0)
+                        else -> if (mergedC > 0 && mergedW == 0) 1 else 0
+                    }
+                    // Never let attempt totals shrink during merge, and emit both Android (l/t) and Web (lastOk/ts) keys
+                    pick.put("a", mergedA)
+                    pick.put("c", mergedC)
+                    pick.put("w", mergedW)
+                    pick.put("l", lastOk)
+                    pick.put("lastOk", lastOk)
+                    pick.put("t", mergedT)
+                    pick.put("ts", mergedT)
                     // Fill missing rich metadata from the other side if absent on winner
-                    val other = if (pick.optLong("t", 0L) == bt && bt >= at) av else bv
+                    val other = if (bt >= at && (bt > at || ba >= aa)) av else bv
                     if (pick.optString("ch", "").isBlank() && other.optString("ch", "").isNotBlank()) {
                         pick.put("ch", other.optString("ch"))
                     }
@@ -344,10 +365,28 @@ object HtmlCloudCodec {
                     out.put(qid, pick)
                 }
                 "p1_mem" -> {
-                    val pick = if (bt >= at) JSONObject(bv.toString()) else JSONObject(av.toString())
-                    pick.put("c", maxOf(av.optInt("c", 0), bv.optInt("c", 0)))
-                    pick.put("w", maxOf(av.optInt("w", 0), bv.optInt("w", 0)))
-                    pick.put("t", maxOf(at, bt))
+                    val aBox = if (av.has("b")) av.optInt("b", 0) else av.optInt("box", 0)
+                    val bBox = if (bv.has("b")) bv.optInt("b", 0) else bv.optInt("box", 0)
+                    val aWrong = if (av.has("w")) av.optInt("w", 0) else av.optInt("wrong", 0)
+                    val bWrong = if (bv.has("w")) bv.optInt("w", 0) else bv.optInt("wrong", 0)
+                    val pick = when {
+                        bt > at -> JSONObject(bv.toString())
+                        at > bt -> JSONObject(av.toString())
+                        bBox >= aBox -> JSONObject(bv.toString())
+                        else -> JSONObject(av.toString())
+                    }
+                    val chosenBox = if (bt > at || (bt == at && bBox >= aBox)) bBox else aBox
+                    val mergedC = maxOf(av.optInt("c", 0), bv.optInt("c", 0))
+                    val mergedW = maxOf(aWrong, bWrong)
+                    val mergedT = maxOf(at, bt)
+                    val mergedDue = maxOf(av.optLong("due", 0L), bv.optLong("due", 0L))
+                    pick.put("b", chosenBox)
+                    pick.put("box", chosenBox)
+                    pick.put("c", mergedC)
+                    pick.put("w", mergedW)
+                    pick.put("wrong", mergedW)
+                    if (mergedT > 0L) pick.put("t", mergedT)
+                    if (mergedDue > 0L) pick.put("due", mergedDue)
                     out.put(qid, pick)
                 }
                 else -> {
@@ -465,6 +504,16 @@ object HtmlCloudCodec {
         return trimmed.startsWith("{") && trimmed.endsWith("}")
     }
 
+    private fun alignPrefsObjectString(raw: String): String {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
+        val lang = obj.optString("lang", "").ifBlank { obj.optString("optStyle", "") }
+        if (lang in setOf("hi", "en", "bi")) {
+            obj.put("lang", lang)
+            obj.put("optStyle", lang)
+        }
+        return obj.toString()
+    }
+
     private fun mergeNestedStringMaps(baseStr: String, winStr: String): String {
         val baseObj = runCatching { JSONObject(baseStr) }.getOrNull() ?: return winStr
         val winObj = runCatching { JSONObject(winStr) }.getOrNull() ?: return baseStr
@@ -510,6 +559,41 @@ class HtmlCloudSyncRepository(
         return currentUserOrNull()?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Please sign in with Google before syncing to cloud.")
     }
+
+    fun observeDocumentWithPendingState(uid: String, docKey: String): Flow<Pair<HtmlProgressCloudRecord?, Boolean>> = flow {
+        val path = "users/$uid/html_progress/$docKey"
+        emitAll(
+            db.collection("users").document(uid).collection("html_progress").document(docKey)
+                .snapshots()
+                .map { snapshot ->
+                    val record = if (snapshot.exists()) {
+                        snapshot.toObjectsCompatRecord()
+                    } else {
+                        null
+                    }
+                    record to snapshot.metadata.hasPendingWrites()
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && currentUserOrNull()?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    private fun DocumentSnapshot.toObjectsCompatRecord(): HtmlProgressCloudRecord? =
+        runCatching {
+            toObject(
+                HtmlProgressCloudRecord::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+        }.getOrNull()
 
     fun observeSyncedProgress(): Flow<List<HtmlProgressCloudRecord>> = flow {
         val uid = requireUserId()
@@ -787,11 +871,20 @@ class HtmlCloudSyncManager private constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
     private val uploadJobs = mutableMapOf<Long, Job>()
+    private val dirtyEntityIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
     private val activeTokenGen = AtomicLong(0L)
     @Volatile
     private var activeSyncToken: Long = 0L
     @Volatile
     private var activeSyncTask: Deferred<Result<CloudSyncSummary>>? = null
+    @Volatile
+    private var realtimeJob: Job? = null
+    @Volatile
+    private var realtimeUid: String? = null
+    @Volatile
+    private var attachedHtmlDao: HtmlDocumentDao? = null
+    @Volatile
+    private var authListenerRegistered: Boolean = false
 
     private val _syncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Idle)
     val syncState: StateFlow<CloudSyncUiState> = _syncState.asStateFlow()
@@ -819,12 +912,109 @@ class HtmlCloudSyncManager private constructor(
         caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }.getOrDefault(true)
 
+    fun startRealtimeSync(htmlDao: HtmlDocumentDao) {
+        attachedHtmlDao = htmlDao
+        if (!authListenerRegistered) {
+            synchronized(this) {
+                if (!authListenerRegistered) {
+                    authListenerRegistered = true
+                    runCatching {
+                        Firebase.auth.addAuthStateListener { auth ->
+                            val uid = auth.currentUser?.uid.orEmpty()
+                            if (uid.isNotBlank()) {
+                                attachedHtmlDao?.let { dao -> attachRealtimeListenerForUid(uid, dao) }
+                            } else {
+                                detachRealtimeListener()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+        if (uid.isNotBlank()) {
+            attachRealtimeListenerForUid(uid, htmlDao)
+        }
+    }
+
+    private fun detachRealtimeListener() {
+        realtimeUid = null
+        realtimeJob?.cancel()
+        realtimeJob = null
+    }
+
+    private fun attachRealtimeListenerForUid(uid: String, htmlDao: HtmlDocumentDao) {
+        if (realtimeUid == uid && realtimeJob?.isActive == true) return
+        realtimeJob?.cancel()
+        realtimeUid = uid
+        val sscSourceUri = "asset://ssc_master_workspace.html"
+        val sscDocKey = HtmlCloudCodec.buildDocKey(sscSourceUri, "SSC + RRB NTPC 2026 Master Studio")
+        realtimeJob = scope.launch {
+            runCatching {
+                repository.observeDocumentWithPendingState(uid, sscDocKey)
+                    .collect { (cloudRecord, hasPendingWrites) ->
+                        if (hasPendingWrites || cloudRecord == null) return@collect
+                        val ownerUid = getOwnerUid()
+                        if (ownerUid.isNotBlank() && ownerUid != uid) return@collect
+
+                        syncMutex.withLock {
+                            val local = htmlDao.getBySourceUri(sscSourceUri) ?: return@withLock
+                            val scopedLocal = HtmlCloudCodec.filterLocalStorageJson(local.savedLocalStorageJson, local.sourceUri)
+                            val cloudRaw = HtmlCloudCodec.filterLocalStorageJson(
+                                HtmlCloudCodec.decodeFromCloud(cloudRecord.localStorageJson),
+                                local.sourceUri
+                            )
+                            val cloudIsNewer = cloudRecord.clientUpdatedAt > local.updatedAt
+                            val mergedLs = HtmlCloudCodec.mergeLocalStorageJson(
+                                localJson = scopedLocal,
+                                cloudJson = cloudRaw,
+                                preferCloudScalars = cloudIsNewer
+                            )
+                            val localChanged = mergedLs != local.savedLocalStorageJson
+                            if (localChanged || cloudIsNewer) {
+                                val now = System.currentTimeMillis()
+                                val decodedDom = HtmlCloudCodec.decodeFromCloud(cloudRecord.domStateJson)
+                                htmlDao.updateProgress(
+                                    id = local.id,
+                                    scrollY = if (cloudIsNewer) cloudRecord.lastScrollY.toInt().coerceAtLeast(0) else local.lastScrollY,
+                                    scrollPercent = if (cloudIsNewer) cloudRecord.scrollPercent.toFloat().coerceIn(0f, 100f) else local.scrollPercent,
+                                    localStorageJson = mergedLs,
+                                    domStateJson = if (cloudIsNewer && decodedDom.isNotBlank()) decodedDom else local.savedDomStateJson,
+                                    bookmarksJson = if (cloudIsNewer && cloudRecord.bookmarksJson.isNotBlank()) cloudRecord.bookmarksJson else local.bookmarksJson,
+                                    notesText = if (cloudIsNewer) cloudRecord.notesText else local.notesText,
+                                    readerTheme = if (cloudIsNewer && cloudRecord.readerTheme.isNotBlank()) cloudRecord.readerTheme else local.readerTheme,
+                                    zoomPercent = if (cloudIsNewer) cloudRecord.zoomPercent.toInt().coerceIn(60, 220) else local.zoomPercent,
+                                    interactionCount = maxOf(local.interactionCount, cloudRecord.interactionCount.toInt()),
+                                    updatedAt = maxOf(local.updatedAt, cloudRecord.clientUpdatedAt, now)
+                                )
+                                setOwnerUid(uid)
+                                val ts = System.currentTimeMillis()
+                                _lastCloudSyncAt.value = ts
+                                _syncState.value = CloudSyncUiState.Success("Live synced with Web", ts)
+
+                                // Only push back if local had unique progress missing from cloud
+                                if (mergedLs != cloudRaw) {
+                                    val latestLocal = htmlDao.getById(local.id) ?: local.copy(savedLocalStorageJson = mergedLs)
+                                    repository.uploadHtmlProgress(latestLocal, knownExists = true)
+                                }
+                            }
+                        }
+                    }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w("HtmlCloudSync", "Realtime snapshot listener ended: ${err.message}")
+            }
+        }
+    }
+
     fun cancelPendingJobs() {
         uploadJobs.values.forEach { it.cancel() }
         uploadJobs.clear()
+        dirtyEntityIds.clear()
         activeSyncTask?.cancel()
         activeSyncTask = null
         activeSyncToken = 0L
+        detachRealtimeListener()
         _syncState.value = CloudSyncUiState.Idle
     }
 
@@ -836,24 +1026,47 @@ class HtmlCloudSyncManager private constructor(
             Log.w("HtmlCloudSync", "Skipped auto-upload because local data belongs to a different account")
             return
         }
+        dirtyEntityIds.add(entity.id)
         uploadJobs[entity.id]?.cancel()
         val token = activeTokenGen.incrementAndGet()
         uploadJobs[entity.id] = scope.launch {
-            delay(2_500L)
-            val activeUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return@launch
-            if (activeUid != currentUid) return@launch
-            if (!hasInternetConnection()) return@launch
-            if (syncMutex.isLocked) return@launch
+            delay(800L)
+            executeUpload(entity, currentUid, token)
+        }
+    }
 
+    fun flushPendingUploadsNow(htmlDao: HtmlDocumentDao? = null) {
+        val dao = htmlDao ?: attachedHtmlDao ?: return
+        val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return
+        if (currentUid.isBlank() || !hasInternetConnection()) return
+        val ids = synchronized(dirtyEntityIds) { dirtyEntityIds.toList() }
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            uploadJobs[id]?.cancel()
+            val token = activeTokenGen.incrementAndGet()
+            uploadJobs[id] = scope.launch {
+                val latest = dao.getById(id) ?: return@launch
+                executeUpload(latest, currentUid, token)
+            }
+        }
+    }
+
+    private suspend fun executeUpload(fallbackEntity: HtmlDocumentEntity, expectedUid: String, token: Long) {
+        val activeUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: return
+        if (activeUid != expectedUid || !hasInternetConnection()) return
+
+        syncMutex.withLock {
+            val latestEntity = attachedHtmlDao?.getById(fallbackEntity.id) ?: fallbackEntity
             activeSyncToken = token
             _syncState.value = CloudSyncUiState.Syncing
             try {
-                repository.uploadHtmlProgress(entity)
+                repository.uploadHtmlProgress(latestEntity)
                     .onSuccess {
+                        dirtyEntityIds.remove(fallbackEntity.id)
                         setOwnerUid(activeUid)
                         val ts = System.currentTimeMillis()
                         _lastCloudSyncAt.value = ts
-                        _syncState.value = CloudSyncUiState.Success("Auto-synced \"${entity.title}\"", ts)
+                        _syncState.value = CloudSyncUiState.Success("Auto-synced \"${latestEntity.title}\"", ts)
                     }
                     .onFailure { err ->
                         _syncState.value = CloudSyncUiState.Error(err.localizedMessage ?: "Cloud auto-sync failed.")

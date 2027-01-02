@@ -41,6 +41,9 @@
   var uploadTimer = null;
   var initPromise = null;
   var reloadScheduled = false;
+  var unsubscribeSnapshot = null;
+  var pendingUploadAfterSync = false;
+  var pendingRemoteSnap = null;
 
   function withTimeout(promise, ms, label) {
     return new Promise(function(resolve, reject) {
@@ -184,6 +187,23 @@
     return t.length >= 2 && t[0] === "{" && t[t.length - 1] === "}";
   }
 
+  function safeParseObj(str) {
+    try {
+      var o = (typeof str === "string") ? JSON.parse(str) : str;
+      return (o && typeof o === "object" && !Array.isArray(o)) ? o : null;
+    } catch (e) { return null; }
+  }
+
+  function toInt(v, def) {
+    var n = Number(v);
+    return isFinite(n) ? Math.trunc(n) : (def || 0);
+  }
+
+  function toLong(v, def) {
+    var n = Number(v);
+    return isFinite(n) ? Math.floor(n) : (def || 0);
+  }
+
   function mergeObjects(base, winner) {
     var out = Object.assign({}, base);
     Object.keys(winner).forEach(function(k) {
@@ -198,36 +218,265 @@
     return out;
   }
 
+  function normalizeDailyDateKey(key) {
+    if (!key || typeof key !== "string") return "";
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key.trim());
+    if (!m) return "";
+    var mm = m[2].length === 1 ? ("0" + m[2]) : m[2];
+    var dd = m[3].length === 1 ? ("0" + m[3]) : m[3];
+    return m[1] + "-" + mm + "-" + dd;
+  }
+
+  function mergeAttemptMaps(baseStr, winStr) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var out = {};
+    var keys = Object.keys(b).concat(Object.keys(w));
+    var seen = {};
+    keys.forEach(function(qid) {
+      if (seen[qid]) return;
+      seen[qid] = true;
+      var bv = b[qid];
+      var wv = w[qid];
+      if (!bv || typeof bv !== "object") { out[qid] = wv; return; }
+      if (!wv || typeof wv !== "object") { out[qid] = bv; return; }
+      var bt = Math.max(toLong(bv.t), toLong(bv.ts));
+      var wt = Math.max(toLong(wv.t), toLong(wv.ts));
+      var newer = (wt > bt) ? wv : bv;
+      var mc = Math.max(toInt(bv.c), toInt(wv.c));
+      var mw = Math.max(toInt(bv.w), toInt(wv.w));
+      var ma = Math.max(toInt(bv.a), toInt(wv.a), mc + mw);
+      var mt = Math.max(bt, wt);
+      var ml = 0;
+      if (Object.prototype.hasOwnProperty.call(newer, "l")) ml = toInt(newer.l);
+      else if (Object.prototype.hasOwnProperty.call(newer, "lastOk")) ml = toInt(newer.lastOk);
+      else ml = (mc >= mw && mc > 0) ? 1 : 0;
+      var m = Object.assign({}, bv, wv, newer, {
+        a: ma,
+        c: mc,
+        w: mw,
+        l: ml,
+        lastOk: ml,
+        t: mt,
+        ts: mt
+      });
+      var ch = (newer.ch && String(newer.ch)) || (wv.ch && String(wv.ch)) || (bv.ch && String(bv.ch)) || "";
+      if (ch) m.ch = ch;
+      out[qid] = m;
+    });
+    return JSON.stringify(out);
+  }
+
+  function mergeMemoryMaps(baseStr, winStr) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var out = {};
+    var seen = {};
+    Object.keys(b).concat(Object.keys(w)).forEach(function(qid) {
+      if (seen[qid]) return;
+      seen[qid] = true;
+      var bv = b[qid];
+      var wv = w[qid];
+      if (!bv || typeof bv !== "object") { out[qid] = wv; return; }
+      if (!wv || typeof wv !== "object") { out[qid] = bv; return; }
+      var bt = Math.max(toLong(bv.t), toLong(bv.ts));
+      var wt = Math.max(toLong(wv.t), toLong(wv.ts));
+      var newer = (wt > bt) ? wv : bv;
+      var nb = Object.prototype.hasOwnProperty.call(newer, "b") ? toInt(newer.b) : toInt(newer.box);
+      var bw = Object.prototype.hasOwnProperty.call(bv, "w") ? toInt(bv.w) : toInt(bv.wrong);
+      var ww = Object.prototype.hasOwnProperty.call(wv, "w") ? toInt(wv.w) : toInt(wv.wrong);
+      var nw = Math.max(bw, ww);
+      var nc = Math.max(toInt(bv.c), toInt(wv.c));
+      var nt = Math.max(bt, wt);
+      var ndue = Math.max(toLong(bv.due), toLong(wv.due));
+      var m = Object.assign({}, bv, wv, newer, {
+        b: nb,
+        box: nb,
+        w: nw,
+        wrong: nw,
+        c: nc,
+        t: nt
+      });
+      if (ndue > 0) m.due = ndue;
+      out[qid] = m;
+    });
+    return JSON.stringify(out);
+  }
+
+  function mergeRecallBoxMaps(baseStr, winStr) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var out = {};
+    var seen = {};
+    Object.keys(b).concat(Object.keys(w)).forEach(function(qid) {
+      if (seen[qid]) return;
+      seen[qid] = true;
+      var bv = b[qid];
+      var wv = w[qid];
+      if (!bv || typeof bv !== "object") { out[qid] = wv; return; }
+      if (!wv || typeof wv !== "object") { out[qid] = bv; return; }
+      var bt = toLong(bv.t);
+      var wt = toLong(wv.t);
+      var newer = (wt > bt) ? wv : bv;
+      var due = Math.max(toLong(bv.n), toLong(bv.d), toLong(wv.n), toLong(wv.d));
+      var nb = toInt(newer.b);
+      var nt = Math.max(bt, wt);
+      var m = Object.assign({}, bv, wv, newer, { b: nb, t: nt });
+      if (due > 0) { m.n = due; m.d = due; }
+      out[qid] = m;
+    });
+    return JSON.stringify(out);
+  }
+
+  function mergeDailyMaps(baseStr, winStr) {
+    var b = safeParseObj(baseStr) || {};
+    var w = safeParseObj(winStr) || {};
+    var dates = {};
+    function ingest(obj) {
+      Object.keys(obj).forEach(function(k) {
+        if (k === "d" || k === "c") return;
+        var norm = normalizeDailyDateKey(k);
+        if (!norm) return;
+        var v = toInt(obj[k]);
+        if (v > (dates[norm] || 0)) dates[norm] = v;
+      });
+      if (typeof obj.d === "string") {
+        var normD = normalizeDailyDateKey(obj.d);
+        if (normD) {
+          var vc = toInt(obj.c);
+          if (vc > (dates[normD] || 0)) dates[normD] = vc;
+        }
+      }
+    }
+    ingest(b);
+    ingest(w);
+    var out = {};
+    var sortedKeys = Object.keys(dates).sort();
+    sortedKeys.forEach(function(k) {
+      out[k] = dates[k];
+    });
+    if (sortedKeys.length) {
+      var latestKey = sortedKeys[sortedKeys.length - 1];
+      out.d = latestKey;
+      out.c = dates[latestKey];
+    }
+    return JSON.stringify(out);
+  }
+
+  function mergeMaxCountMaps(baseStr, winStr) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var out = {};
+    Object.keys(b).concat(Object.keys(w)).forEach(function(k) {
+      var v = Math.max(toInt(b[k]), toInt(w[k]));
+      if (v > 0) out[k] = v;
+    });
+    return JSON.stringify(out);
+  }
+
+  function mergeUnionFlagMaps(baseStr, winStr) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var out = {};
+    Object.keys(b).concat(Object.keys(w)).forEach(function(k) {
+      var bv = b[k];
+      var wv = w[k];
+      if (!bv && !wv) return;
+      if (typeof bv === "number" || typeof wv === "number") {
+        out[k] = Math.max(toLong(bv, 0), toLong(wv, 0), 1);
+      } else {
+        out[k] = wv || bv;
+      }
+    });
+    return JSON.stringify(out);
+  }
+
+  function mergeBestScoreMaps(baseStr, winStr, preferWin) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var out = mergeObjects(preferWin ? b : w, preferWin ? w : b);
+    Object.keys(b).forEach(function(k) {
+      if (typeof b[k] === "number" && typeof w[k] === "number") {
+        out[k] = Math.max(b[k], w[k]);
+      }
+    });
+    return JSON.stringify(out);
+  }
+
+  function mergePrefsMaps(baseStr, winStr, preferWin) {
+    var b = safeParseObj(baseStr);
+    var w = safeParseObj(winStr);
+    if (!b || !w) return winStr || baseStr || "{}";
+    var first = preferWin ? b : w;
+    var second = preferWin ? w : b;
+    var out = mergeObjects(first, second);
+    var lang = second.lang || second.optStyle || first.lang || first.optStyle || "";
+    if (lang === "hi" || lang === "en" || lang === "bi") {
+      out.lang = lang;
+      out.optStyle = lang;
+    }
+    return JSON.stringify(out);
+  }
+
   function mergeNestedStrMaps(baseStr, winStr) {
     try {
-      var b = JSON.parse(baseStr);
-      var w = JSON.parse(winStr);
-      if (b && typeof b === "object" && !Array.isArray(b) && w && typeof w === "object" && !Array.isArray(w)) {
-        return JSON.stringify(mergeObjects(b, w));
-      }
+      var b = safeParseObj(baseStr);
+      var w = safeParseObj(winStr);
+      if (b && w) return JSON.stringify(mergeObjects(b, w));
     } catch (e) {}
     return winStr;
   }
 
   function mergeLocalStorageJson(localJson, cloudJson, preferCloudScalars) {
-    var lObj = {}, cObj = {};
-    try { lObj = JSON.parse(localJson || "{}") || {}; } catch (e) {}
-    try { cObj = JSON.parse(cloudJson || "{}") || {}; } catch (e) {}
+    var lObj = safeParseObj(localJson || "{}") || {};
+    var cObj = safeParseObj(cloudJson || "{}") || {};
     var cleanLocal = {}, cleanCloud = {};
     Object.keys(lObj).forEach(function(k) { if (isOwnQuizKey(k)) cleanLocal[k] = lObj[k]; });
     Object.keys(cObj).forEach(function(k) { if (isOwnQuizKey(k)) cleanCloud[k] = cObj[k]; });
-    var base = Object.assign({}, preferCloudScalars ? cleanLocal : cleanCloud);
-    var winner = preferCloudScalars ? cleanCloud : cleanLocal;
-    Object.keys(winner).forEach(function(k) {
-      var wv = winner[k];
-      var bv = base[k];
-      if (isJsonObjStr(wv) && isJsonObjStr(bv)) {
-        base[k] = mergeNestedStrMaps(bv, wv);
-      } else if (wv !== undefined) {
-        base[k] = wv;
+    var out = {};
+    var allKeys = {};
+    Object.keys(cleanLocal).forEach(function(k) { allKeys[k] = true; });
+    Object.keys(cleanCloud).forEach(function(k) { allKeys[k] = true; });
+    Object.keys(allKeys).forEach(function(k) {
+      var lv = cleanLocal[k];
+      var cv = cleanCloud[k];
+      if (lv === undefined) { out[k] = cv; return; }
+      if (cv === undefined) { out[k] = lv; return; }
+      var baseStr = (typeof lv === "string") ? lv : JSON.stringify(lv);
+      var cloudStr = (typeof cv === "string") ? cv : JSON.stringify(cv);
+      if (k === "p1_att") {
+        out[k] = mergeAttemptMaps(baseStr, cloudStr);
+      } else if (k === "p1_mem") {
+        out[k] = mergeMemoryMaps(baseStr, cloudStr);
+      } else if (k === "r_box") {
+        out[k] = mergeRecallBoxMaps(baseStr, cloudStr);
+      } else if (k === "p1_daily") {
+        out[k] = mergeDailyMaps(baseStr, cloudStr);
+      } else if (k === "p1_ms_stars") {
+        out[k] = mergeMaxCountMaps(baseStr, cloudStr);
+      } else if (k === "r_bm" || k === "r_read" || k === "p1_know") {
+        out[k] = mergeUnionFlagMaps(baseStr, cloudStr);
+      } else if (k === "p1_best") {
+        out[k] = mergeBestScoreMaps(baseStr, cloudStr, !!preferCloudScalars);
+      } else if (k === "p1_prefs") {
+        out[k] = mergePrefsMaps(baseStr, cloudStr, !!preferCloudScalars);
+      } else if (k === "p1_streak_best") {
+        out[k] = String(Math.max(toInt(baseStr), toInt(cloudStr)));
+      } else if (isJsonObjStr(baseStr) && isJsonObjStr(cloudStr)) {
+        out[k] = preferCloudScalars
+          ? mergeNestedStrMaps(baseStr, cloudStr)
+          : mergeNestedStrMaps(cloudStr, baseStr);
+      } else {
+        out[k] = preferCloudScalars ? cloudStr : baseStr;
       }
     });
-    return JSON.stringify(base);
+    return JSON.stringify(out);
   }
 
   function applyLocalStorageJson(mergedJson) {
@@ -361,6 +610,7 @@
         db = fsMod.getFirestore(app, CFG.databaseId);
       }
       authMod.onAuthStateChanged(auth, function(u) {
+        detachSnapshotListener();
         currentUser = u || null;
         if (currentUser) {
           authErr = "";
@@ -373,11 +623,15 @@
             setOwnerUid(currentUser.uid);
             setBtnVisual("syncing", "Loading your account progress...");
             if (typeof toast === "function") toast("🔒 Switched account — loading your own progress");
-            syncNow(true, true, true);
+            syncNow(true, true, true).then(function() {
+              if (currentUser) attachSnapshotListener(currentUser.uid);
+            });
           } else {
             setOwnerUid(currentUser.uid);
             setBtnVisual("ok", "Signed in: " + (currentUser.email || currentUser.displayName || "Google"));
-            syncNow(false, true, false);
+            syncNow(false, true, false).then(function() {
+              if (currentUser) attachSnapshotListener(currentUser.uid);
+            });
           }
         } else {
           clearTimeout(uploadTimer);
@@ -429,9 +683,81 @@
     } catch (e) {}
   }
 
+  function detachSnapshotListener() {
+    if (unsubscribeSnapshot) {
+      try { unsubscribeSnapshot(); } catch (e) {}
+      unsubscribeSnapshot = null;
+    }
+  }
+
+  function hydrateWebUi() {
+    if (typeof window.__atelierCloudHydrate === "function") {
+      try { window.__atelierCloudHydrate(); } catch (e) {}
+    }
+  }
+
+  async function applyRemoteSnapshot(uid, snap) {
+    if (!currentUser || currentUser.uid !== uid) return;
+    if (snap && snap.metadata && snap.metadata.hasPendingWrites) return;
+    if (!snap || !snap.exists()) return;
+    if (syncStatus === "syncing") {
+      pendingRemoteSnap = snap;
+      return;
+    }
+    syncStatus = "syncing";
+    try {
+      var existing = snap.data() || {};
+      var cloudRaw = await decodeFromCloud(existing.localStorageJson || "{}");
+      var localRaw = captureLocalStorageMap();
+      var localUpdated = getLocalUpdatedAt();
+      var cloudUpdated = Math.floor(Number(existing.clientUpdatedAt || 0));
+      var nowMs = Math.floor(Date.now());
+      var cloudNewer = cloudUpdated > localUpdated;
+      var mergedRaw = mergeLocalStorageJson(localRaw, cloudRaw, cloudNewer);
+      var mergedChanged = applyLocalStorageJson(mergedRaw);
+      if (mergedChanged) {
+        try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
+        hydrateWebUi();
+      }
+      if (mergedRaw !== cloudRaw && localUpdated > cloudUpdated) {
+        pendingUploadAfterSync = true;
+      }
+      lastSyncAt = Date.now();
+      syncStatus = "ok";
+      syncMsg = mergedChanged ? "Live synced with Firebase" : "Up to date with Firebase";
+      setBtnVisual("ok", syncMsg);
+    } catch (e) {
+      syncStatus = "err";
+      syncMsg = (e && e.message) ? String(e.message) : "Live sync failed.";
+      setBtnVisual("err", syncMsg);
+    } finally {
+      renderModal();
+      if (pendingUploadAfterSync) {
+        pendingUploadAfterSync = false;
+        syncNow(false, false, false);
+      }
+    }
+  }
+
+  function attachSnapshotListener(uid) {
+    detachSnapshotListener();
+    if (!uid || !sdk || !db || typeof sdk.fsMod.onSnapshot !== "function") return;
+    var ref = sdk.fsMod.doc(db, "users", uid, "html_progress", CFG.docKey);
+    unsubscribeSnapshot = sdk.fsMod.onSnapshot(ref, function(snap) {
+      if (!currentUser || currentUser.uid !== uid) return;
+      if (snap && snap.metadata && snap.metadata.hasPendingWrites) return;
+      applyRemoteSnapshot(uid, snap);
+    }, function(err) {
+      console.warn("[AtelierCloud] Realtime snapshot error:", err && err.message);
+    });
+  }
+
   async function syncNow(preferCloudOnly, allowReload, forceReloadAfterSwitch) {
     if (!currentUser || !sdk || !db) return;
-    if (syncStatus === "syncing") return;
+    if (syncStatus === "syncing") {
+      pendingUploadAfterSync = true;
+      return;
+    }
     syncStatus = "syncing";
     setBtnVisual("syncing", "Syncing...");
     setStage("Reading cloud progress...");
@@ -456,6 +782,7 @@
         mergedChanged = applyLocalStorageJson(mergedRaw);
         if (mergedChanged) {
           try { localStorage.setItem(META_UPDATED, String(Math.max(localUpdated, cloudUpdated, nowMs))); } catch (e) {}
+          hydrateWebUi();
         }
         if (!preferCloudOnly && (mergedRaw !== cloudRaw || localUpdated > cloudUpdated)) {
           setStage("Uploading merged progress...");
@@ -481,7 +808,9 @@
         syncStatus = "ok";
         syncMsg = mergedChanged ? "Cloud progress merged!" : "Up to date with Firebase";
         setBtnVisual("ok", syncMsg);
-        if ((mergedChanged || forceReloadAfterSwitch) && allowReload && !reloadScheduled) {
+        if (mergedChanged && allowReload && !forceReloadAfterSwitch) {
+          if (typeof toast === "function") toast("☁️ Cloud stats updated live!");
+        } else if (forceReloadAfterSwitch && allowReload && !reloadScheduled) {
           reloadScheduled = true;
           if (typeof toast === "function") toast("☁️ Synced! Refreshing...");
           setTimeout(function() { location.reload(); }, 650);
@@ -527,8 +856,18 @@
       var code = (e && e.code) ? ("[" + e.code + "] ") : "";
       syncMsg = code + ((e && e.message) ? String(e.message) : "Cloud sync failed.");
       setBtnVisual("err", syncMsg);
+    } finally {
+      renderModal();
+      if (pendingUploadAfterSync) {
+        pendingUploadAfterSync = false;
+        pendingRemoteSnap = null;
+        setTimeout(function() { syncNow(false, false, false); }, 50);
+      } else if (pendingRemoteSnap) {
+        var deferredSnap = pendingRemoteSnap;
+        pendingRemoteSnap = null;
+        if (currentUser) applyRemoteSnapshot(currentUser.uid, deferredSnap);
+      }
     }
-    renderModal();
   }
 
   async function doGoogleSignIn() {
@@ -548,6 +887,9 @@
 
   async function doSignOut(clearLocal) {
     clearTimeout(uploadTimer);
+    detachSnapshotListener();
+    pendingUploadAfterSync = false;
+    pendingRemoteSnap = null;
     if (clearLocal) {
       clearAllLocalQuizData(true);
     }
@@ -1057,8 +1399,35 @@
     if (!currentUser || !IS_HTTP) return;
     if (getOwnerUid() && getOwnerUid() !== currentUser.uid) return;
     clearTimeout(uploadTimer);
-    uploadTimer = setTimeout(function() { syncNow(false, false, false); }, 2500);
+    uploadTimer = setTimeout(function() { syncNow(false, false, false); }, 800);
   };
+
+  window.__atelierCloudFlush = function() {
+    if (!currentUser || !IS_HTTP) return;
+    if (getOwnerUid() && getOwnerUid() !== currentUser.uid) return;
+    clearTimeout(uploadTimer);
+    uploadTimer = null;
+    syncNow(false, false, false);
+  };
+
+  window.__atelierCloudInternal = {
+    mergeLocalStorageJson: mergeLocalStorageJson,
+    applyLocalStorageJson: applyLocalStorageJson,
+    captureLocalStorageMap: captureLocalStorageMap
+  };
+
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("visibilitychange", function() {
+      if (document.visibilityState === "hidden" && uploadTimer) {
+        window.__atelierCloudFlush();
+      }
+    });
+  }
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("pagehide", function() {
+      if (uploadTimer) window.__atelierCloudFlush();
+    });
+  }
 
   document.addEventListener("keydown", function(e) {
     if (e.key === "Escape") window.closeCloudModal();

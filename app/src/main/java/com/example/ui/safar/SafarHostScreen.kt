@@ -112,6 +112,13 @@ fun SafarHostScreen(
     var zoom by remember { mutableFloatStateOf(uiPrefs.getFloat("zoom", 1.08f).coerceIn(0.85f, 1.55f)) }
     var quizCount by remember { mutableIntStateOf(uiPrefs.getInt("quiz_count", 25).coerceIn(0, 2000)) }
     var examDateIso by remember { mutableStateOf(uiPrefs.getString("safar_exam_date_iso", "") ?: "") }
+    LaunchedEffect(state.progress.safarExamDate) {
+        val synced = state.progress.safarExamDate
+        if (synced.isNotBlank() && synced != examDateIso) {
+            examDateIso = synced
+            uiPrefs.edit().putString("safar_exam_date_iso", synced).apply()
+        }
+    }
 
     remember(themeMode, accentPreset) {
         SafarColors.applyTheme(themeMode, accentPreset)
@@ -762,6 +769,14 @@ fun SafarHostScreen(
                                 lang = state.lang,
                             )
                         }
+                        LaunchedEffect(aq?.title, lastQuizSourceLevelId, stars) {
+                            val lvlId = lastQuizSourceLevelId
+                            if (!lvlId.isNullOrBlank() && stars > 0) {
+                                viewModel.saveSafarStar(lvlId, stars)
+                            } else if (aq != null) {
+                                viewModel.flushCloudSync()
+                            }
+                        }
                         if (aq != null && aq.items.isNotEmpty()) {
                             SafarLevelEndScreen(
                                 title = aq.title.ifBlank { "Practice Complete" },
@@ -971,7 +986,7 @@ fun SafarHostScreen(
                             last7Days = state.last7Days,
                             worlds = coreWorlds.ifEmpty { allWorlds },
                             subjectStats = state.subjectStats,
-                            starsMap = emptyMap(),
+                            starsMap = state.progress.safarStars,
                             progress = state.progress,
                             wrongReasonCounts = state.wrongReasonCounts,
                             onOpenWorld = { w ->
@@ -1021,6 +1036,7 @@ fun SafarHostScreen(
                                 val trimmed = iso.trim()
                                 examDateIso = trimmed
                                 uiPrefs.edit().putString("safar_exam_date_iso", trimmed).apply()
+                                viewModel.saveSafarExamDate(trimmed)
                             },
                             onStartDueRevision = {
                                 if (dueQuestions.isNotEmpty()) {

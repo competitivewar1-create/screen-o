@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         pdfViewModel.persistCurrentPdf()
+        sscTutorViewModel.flushCloudSync()
         super.onStop()
     }
 }
@@ -136,6 +137,7 @@ private fun AtelierStudyRoot(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                sscTutorViewModel.autoSyncIfSignedIn(force = false)
                 val elapsed = System.currentTimeMillis() - settingsStore.settings.value.lastUpdateCheckAt
                 if (settingsStore.settings.value.autoCheckUpdates && elapsed >= 60 * 60 * 1000L) {
                     updateCheckTrigger += 1

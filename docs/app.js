@@ -382,6 +382,30 @@
     bank.worlds = worlds;
   }
 
+  function readExamDateStr() {
+    try {
+      return String(localStorage.getItem(KEYS.exam) || "").replace(/^"|"$/g, "").trim();
+    } catch (_) { return ""; }
+  }
+
+  function normalizePrefs(raw) {
+    const p = Object.assign({ lang: "bi", dailyTarget: 50, quizCount: 25, autoAdvance: false }, raw || {});
+    const cand = p.lang || p.optStyle || "bi";
+    p.lang = (cand === "hi" || cand === "en" || cand === "bi") ? cand : "bi";
+    p.optStyle = p.lang;
+    return p;
+  }
+
+  function dailyCountForKey(isoKey) {
+    if (!store.daily || !isoKey) return 0;
+    const parts = isoKey.split("-");
+    const unpadded = parts.length === 3 ? (parts[0] + "-" + Number(parts[1]) + "-" + Number(parts[2])) : isoKey;
+    const v1 = Number(store.daily[isoKey] || 0);
+    const v2 = Number(store.daily[unpadded] || 0);
+    const vLegacy = (store.daily.d === isoKey || store.daily.d === unpadded) ? Number(store.daily.c || 0) : 0;
+    return Math.max(v1, v2, vLegacy);
+  }
+
   // --- Progress Store ---
   const store = {
     att: readJson(KEYS.att, {}),
@@ -392,10 +416,10 @@
     daily: readJson(KEYS.daily, {}),
     lastRead: readJson(KEYS.lastRead, null),
     stars: readJson(KEYS.stars, {}),
-    exam: localStorage.getItem(KEYS.exam) || "",
+    exam: readExamDateStr(),
     wrongReasons: readJson(KEYS.wrongReasons, {}),
     diag: readJson(KEYS.diag, []),
-    prefs: Object.assign({ lang: "bi", dailyTarget: 50, quizCount: 25, autoAdvance: false }, readJson(KEYS.prefs, {})),
+    prefs: normalizePrefs(readJson(KEYS.prefs, {})),
     theme: localStorage.getItem(KEYS.theme) || "light",
     accent: localStorage.getItem(KEYS.accent) || "default",
     zoom: Math.min(1.55, Math.max(0.85, parseFloat(localStorage.getItem(KEYS.zoom) || "1.0") || 1.0)),
@@ -403,7 +427,10 @@
   };
   if (!Array.isArray(store.diag)) store.diag = [];
 
-  function savePref() { writeJson(KEYS.prefs, store.prefs); }
+  function savePref() {
+    store.prefs.optStyle = store.prefs.lang;
+    writeJson(KEYS.prefs, store.prefs);
+  }
 
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", store.theme);
@@ -446,10 +473,13 @@
   function qStatus(qid) {
     const m = store.mem[qid];
     const a = store.att[qid];
-    if ((m && m.wrong > 0 && (m.box || 0) < 3) || (a && a.w > 0 && a.lastOk === 0 && !(m && (m.box || 0) >= 3))) {
+    const box = m ? (m.box != null ? m.box : (m.b || 0)) : 0;
+    const wrong = m ? (m.wrong != null ? m.wrong : (m.w || 0)) : 0;
+    const lastOk = a ? (a.lastOk != null ? a.lastOk : a.l) : null;
+    if ((m && wrong > 0 && box < 3) || (a && a.w > 0 && lastOk === 0 && !(m && box >= 3))) {
       return "wrong";
     }
-    if (store.know[qid] || (a && a.c > 0 && a.lastOk === 1)) return "known";
+    if (store.know[qid] || (a && a.c > 0 && lastOk === 1)) return "known";
     if (a || m) return "seen";
     return "fresh";
   }
@@ -491,12 +521,14 @@
       const att = store.att[q.id];
       const mem = store.mem[q.id];
       if (store.know[q.id]) { touched++; ok++; }
-      else if (att && att.a > 0) {
+      else if (att && Math.max(att.a || 0, (att.c || 0) + (att.w || 0)) > 0) {
         touched++;
-        if (att.lastOk === 1 || (att.c > 0 && att.c >= att.w)) ok++;
+        const lastOk = att.lastOk != null ? att.lastOk : att.l;
+        if (lastOk === 1 || (att.c > 0 && att.c >= att.w)) ok++;
       } else if (mem) {
         touched++;
-        if ((mem.box || 0) >= 1) ok++;
+        const box = mem.box != null ? mem.box : (mem.b || 0);
+        if (box >= 1) ok++;
       }
     });
     if (touched / level.questions.length < 0.5) return saved;
@@ -507,28 +539,49 @@
 
   function recordAnswer(q, isCorrect) {
     const now = Date.now();
-    const prev = store.att[q.id] || { a: 0, c: 0, w: 0, lastOk: 0, ts: 0 };
-    prev.a = (prev.a || 0) + 1;
-    if (isCorrect) prev.c = (prev.c || 0) + 1;
-    else prev.w = (prev.w || 0) + 1;
-    prev.lastOk = isCorrect ? 1 : 0;
+    const prev = store.att[q.id] || {};
+    const nextC = (prev.c || 0) + (isCorrect ? 1 : 0);
+    const nextW = (prev.w || 0) + (isCorrect ? 0 : 1);
+    const nextA = Math.max((prev.a || 0) + 1, nextC + nextW);
+    const lastVal = isCorrect ? 1 : 0;
+    prev.a = nextA;
+    prev.c = nextC;
+    prev.w = nextW;
+    prev.lastOk = lastVal;
+    prev.l = lastVal;
     prev.ts = now;
+    prev.t = now;
+    if (!prev.ch && q && q.subjectIndex != null && q.chapterIndex != null) {
+      prev.ch = q.subjectIndex + ":" + q.chapterIndex;
+    }
     store.att[q.id] = prev;
     writeJson(KEYS.att, store.att);
 
-    const mem = store.mem[q.id] || { box: 0, wrong: 0, due: 0 };
+    const mem = store.mem[q.id] || {};
+    const curBox = mem.box != null ? mem.box : (mem.b || 0);
+    const curWrong = mem.wrong != null ? mem.wrong : (mem.w || 0);
     if (isCorrect) {
-      mem.box = Math.min(5, (mem.box || 0) + 1);
-      if (mem.box >= 3) {
-        store.know[q.id] = 1;
+      const nb = Math.min(5, curBox + 1);
+      mem.box = nb;
+      mem.b = nb;
+      mem.c = (mem.c || 0) + 1;
+      mem.wrong = curWrong;
+      mem.w = curWrong;
+      if (nb >= 3) {
+        store.know[q.id] = now;
         writeJson(KEYS.know, store.know);
       }
-      const days = [1, 2, 4, 7, 15, 30][mem.box] || 1;
+      const days = [1, 2, 4, 7, 15, 30][nb] || 1;
       mem.due = now + days * 86400000;
+      mem.t = now;
     } else {
+      const nw = curWrong + 1;
       mem.box = 0;
-      mem.wrong = (mem.wrong || 0) + 1;
+      mem.b = 0;
+      mem.wrong = nw;
+      mem.w = nw;
       mem.due = now + 4 * 3600000;
+      mem.t = now;
       delete store.know[q.id];
       writeJson(KEYS.know, store.know);
     }
@@ -536,14 +589,17 @@
     writeJson(KEYS.mem, store.mem);
 
     const tk = todayKey(0);
-    store.daily[tk] = (store.daily[tk] || 0) + 1;
+    const nextDaily = dailyCountForKey(tk) + 1;
+    store.daily[tk] = nextDaily;
+    store.daily.d = tk;
+    store.daily.c = nextDaily;
     writeJson(KEYS.daily, store.daily);
     updateStreakPill();
   }
 
   function toggleBookmark(qid) {
     if (store.bm[qid]) delete store.bm[qid];
-    else store.bm[qid] = 1;
+    else store.bm[qid] = Date.now();
     writeJson(KEYS.bm, store.bm);
     toast(store.bm[qid] ? "Saved ★" : "Removed from Saved");
   }
@@ -555,10 +611,10 @@
   }
 
   function computeStats() {
-    const todayDone = store.daily[todayKey(0)] || 0;
+    const todayDone = dailyCountForKey(todayKey(0));
     let streak = 0;
     for (let i = 0; i < 365; i++) {
-      const cnt = store.daily[todayKey(-i)] || 0;
+      const cnt = dailyCountForKey(todayKey(-i));
       if (cnt > 0) streak++;
       else if (i > 0) break;
     }
@@ -566,8 +622,8 @@
     let totalOk = 0;
     Object.keys(store.att).forEach((id) => {
       const a = store.att[id];
-      totalAtt += a.c || 0;
-      totalAtt += a.w || 0;
+      if (!a) return;
+      totalAtt += Math.max(a.a || 0, (a.c || 0) + (a.w || 0));
       totalOk += a.c || 0;
     });
     const accuracy = totalAtt > 0 ? Math.round((totalOk * 100) / totalAtt) : 0;
@@ -580,7 +636,9 @@
     allIds.forEach((id) => {
       const q = bank.byId[id];
       const m = store.mem[id];
-      if (m && m.wrong > 0 && (m.box || 0) < 3 && !store.know[id]) mistakes.push(q);
+      const box = m ? (m.box != null ? m.box : (m.b || 0)) : 0;
+      const wrong = m ? (m.wrong != null ? m.wrong : (m.w || 0)) : 0;
+      if (m && wrong > 0 && box < 3 && !store.know[id]) mistakes.push(q);
       if (store.bm[id]) saved.push(q);
       if (m && m.due && m.due <= now && !store.know[id]) due.push(q);
     });
@@ -1042,6 +1100,7 @@
     state.route = "quiz_end";
     render();
     window.scrollTo(0, 0);
+    if (typeof window.__atelierCloudFlush === "function") window.__atelierCloudFlush();
   }
 
   function nextQuizItem() {
@@ -1175,6 +1234,7 @@
     state.route = "mock_report";
     render();
     window.scrollTo(0, 0);
+    if (typeof window.__atelierCloudFlush === "function") window.__atelierCloudFlush();
   }
 
   // --- Screens ---
@@ -2675,7 +2735,7 @@
     let maxVal = 1;
     for (let i = 6; i >= 0; i--) {
       const k = todayKey(-i);
-      const v = store.daily[k] || 0;
+      const v = dailyCountForKey(k);
       if (v > maxVal) maxVal = v;
       days.push({ lbl: k.slice(5), val: v });
     }
@@ -3314,6 +3374,7 @@
     },
     setLang(l) {
       store.prefs.lang = l;
+      store.prefs.optStyle = l;
       savePref();
       render();
       if (document.getElementById("quickModal").classList.contains("open")) openQuickControls();
@@ -3343,6 +3404,9 @@
       }
       store.exam = v;
       if (v) localStorage.setItem(KEYS.exam, v); else localStorage.removeItem(KEYS.exam);
+      if (typeof window.__atelierCloudNotify === "function") {
+        window.__atelierCloudNotify(KEYS.exam);
+      }
       toast(v ? "Exam date saved ✓" : "Exam date cleared");
       render();
     },
@@ -3479,6 +3543,27 @@
       else if (k === "f") toggleFullscreen();
     }
   });
+
+  // --- Live Cloud Hydrate (no reload needed) ---
+  window.__atelierCloudHydrate = function () {
+    store.att = readJson(KEYS.att, {});
+    store.mem = readJson(KEYS.mem, {});
+    store.bm = readJson(KEYS.bm, {});
+    store.read = readJson(KEYS.read, {});
+    store.know = readJson(KEYS.know, {});
+    store.daily = readJson(KEYS.daily, {});
+    store.lastRead = readJson(KEYS.lastRead, null);
+    store.stars = readJson(KEYS.stars, {});
+    store.exam = readExamDateStr();
+    store.wrongReasons = readJson(KEYS.wrongReasons, {});
+    store.diag = readJson(KEYS.diag, []);
+    if (!Array.isArray(store.diag)) store.diag = [];
+    store.prefs = normalizePrefs(readJson(KEYS.prefs, {}));
+    updateStreakPill();
+    if (state.route !== "quiz" && state.route !== "mock_exam" && bank.subjects.length) {
+      render();
+    }
+  };
 
   // --- Boot ---
   function boot() {

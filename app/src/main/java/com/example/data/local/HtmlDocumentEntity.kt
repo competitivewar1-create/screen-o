@@ -41,6 +41,9 @@ interface HtmlDocumentDao {
     @Query("SELECT * FROM html_documents WHERE sourceUri = :sourceUri LIMIT 1")
     suspend fun getBySourceUri(sourceUri: String): HtmlDocumentEntity?
 
+    @Query("SELECT * FROM html_documents WHERE sourceUri = :sourceUri LIMIT 1")
+    fun observeBySourceUri(sourceUri: String): Flow<HtmlDocumentEntity?>
+
     @Query("UPDATE html_documents SET updatedAt = :updatedAt WHERE id = :id")
     suspend fun touchHtml(id: Long, updatedAt: Long)
 

@@ -162,6 +162,20 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             )
         }
         loadInitialData()
+        progressStore.startRealtimeSync()
+        viewModelScope.launch {
+            progressStore.observeProgressSnapshots().collect { snap ->
+                val cur = _uiState.value
+                if (cur.bank != null && snap != cur.progress) {
+                    val syncedLang = snap.preferredLang.takeIf { it in setOf("hi", "en", "bi") }
+                    if (syncedLang != null && syncedLang != cur.lang) {
+                        uiPrefs.edit().putString("ui_lang", syncedLang).apply()
+                        _uiState.update { it.copy(lang = syncedLang) }
+                    }
+                    updateSnapshot(snap)
+                }
+            }
+        }
     }
 
     private fun loadInitialData() {
@@ -630,6 +644,25 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             } finally {
                 _uiState.update { it.copy(isSyncingNow = false) }
             }
+        }
+    }
+
+    fun flushCloudSync() {
+        progressStore.flushCloudSync()
+    }
+
+    fun saveSafarStar(levelId: String, stars: Int) {
+        if (levelId.isBlank() || stars <= 0) return
+        viewModelScope.launch {
+            updateSnapshot(progressStore.saveSafarStar(levelId, stars))
+            progressStore.flushCloudSync()
+        }
+    }
+
+    fun saveSafarExamDate(isoDate: String) {
+        viewModelScope.launch {
+            updateSnapshot(progressStore.saveSafarExamDate(isoDate))
+            progressStore.flushCloudSync()
         }
     }
 
@@ -1816,6 +1849,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     )
                 )
             }
+            progressStore.flushCloudSync()
         } else {
             val nextIdx = qState.currentIndex + 1
             val prevAns = qState.answersByIndex[nextIdx]
@@ -1852,6 +1886,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val qState = _uiState.value.activeQuiz ?: return
         if (qState.currentIndex + 1 >= qState.items.size) {
             _uiState.update { it.copy(activeQuiz = qState.copy(isFinished = true)) }
+            progressStore.flushCloudSync()
         } else {
             val nextIdx = qState.currentIndex + 1
             val prevAns = qState.answersByIndex[nextIdx]
