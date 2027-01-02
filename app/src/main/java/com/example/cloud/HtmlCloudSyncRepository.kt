@@ -983,6 +983,15 @@ class HtmlCloudSyncManager private constructor(
     private val _lastCloudSyncAt = MutableStateFlow(0L)
     val lastCloudSyncAt: StateFlow<Long> = _lastCloudSyncAt.asStateFlow()
 
+    private val _signedInUserLabel = MutableStateFlow(
+        runCatching {
+            Firebase.auth.currentUser?.let { u ->
+                u.email?.takeIf { it.isNotBlank() } ?: u.displayName?.takeIf { it.isNotBlank() } ?: u.uid
+            }
+        }.getOrNull()
+    )
+    val signedInUserLabel: StateFlow<String?> = _signedInUserLabel.asStateFlow()
+
     private val metaPrefs by lazy {
         appContext.getSharedPreferences("atelier_cloud_sync_meta", Context.MODE_PRIVATE)
     }
@@ -993,6 +1002,10 @@ class HtmlCloudSyncManager private constructor(
 
     private fun setOwnerUid(uid: String) {
         metaPrefs.edit().putString("owner_uid", uid).apply()
+    }
+
+    fun clearOwnerUid() {
+        metaPrefs.edit().remove("owner_uid").apply()
     }
 
     private fun hasInternetConnection(): Boolean = runCatching {
@@ -1011,18 +1024,35 @@ class HtmlCloudSyncManager private constructor(
                     authListenerRegistered = true
                     runCatching {
                         Firebase.auth.addAuthStateListener { auth ->
-                            val uid = auth.currentUser?.uid.orEmpty()
+                            val user = auth.currentUser
+                            val uid = user?.uid.orEmpty()
+                            _signedInUserLabel.value = if (uid.isNotBlank()) {
+                                user?.email?.takeIf { it.isNotBlank() }
+                                    ?: user?.displayName?.takeIf { it.isNotBlank() }
+                                    ?: uid
+                            } else {
+                                null
+                            }
                             if (uid.isNotBlank()) {
                                 attachedHtmlDao?.let { dao -> attachRealtimeListenerForUid(uid, dao) }
                             } else {
                                 detachRealtimeListener()
+                                _syncState.value = CloudSyncUiState.Idle
                             }
                         }
                     }
                 }
             }
         }
-        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val uid = user?.uid.orEmpty()
+        _signedInUserLabel.value = if (uid.isNotBlank()) {
+            user?.email?.takeIf { it.isNotBlank() }
+                ?: user?.displayName?.takeIf { it.isNotBlank() }
+                ?: uid
+        } else {
+            null
+        }
         if (uid.isNotBlank()) {
             attachRealtimeListenerForUid(uid, htmlDao)
         }
@@ -1046,7 +1076,24 @@ class HtmlCloudSyncManager private constructor(
                     .collect { (cloudRecord, hasPendingWrites) ->
                         if (hasPendingWrites || cloudRecord == null) return@collect
                         val ownerUid = getOwnerUid()
-                        if (ownerUid.isNotBlank() && ownerUid != uid) return@collect
+                        if (ownerUid.isNotBlank() && ownerUid != uid) {
+                            if (_syncState.value !is CloudSyncUiState.Syncing) {
+                                _syncState.value = CloudSyncUiState.Error(
+                                    "Account mismatch — open Backup to Restore Cloud or switch account."
+                                )
+                            }
+                            return@collect
+                        }
+
+                        // Wait briefly if startup entity initialization is still completing
+                        var probeLocal = htmlDao.getBySourceUri(sscSourceUri)
+                        var waitSteps = 0
+                        while (probeLocal == null && waitSteps < 25) {
+                            delay(200L)
+                            probeLocal = htmlDao.getBySourceUri(sscSourceUri)
+                            waitSteps++
+                        }
+                        if (probeLocal == null) return@collect
 
                         syncMutex.withLock {
                             val local = htmlDao.getBySourceUri(sscSourceUri) ?: return@withLock
@@ -1087,10 +1134,15 @@ class HtmlCloudSyncManager private constructor(
                                     interactionCount = maxOf(local.interactionCount, cloudRecord.interactionCount.toInt()),
                                     updatedAt = nextUpdatedAt
                                 )
-                                setOwnerUid(uid)
-                                val ts = System.currentTimeMillis()
-                                _lastCloudSyncAt.value = ts
-                                _syncState.value = CloudSyncUiState.Success("Live synced with Web", ts)
+                            }
+                            setOwnerUid(uid)
+                            val ts = System.currentTimeMillis()
+                            _lastCloudSyncAt.value = ts
+                            if (_syncState.value !is CloudSyncUiState.Syncing) {
+                                _syncState.value = CloudSyncUiState.Success(
+                                    if (localChanged) "Live synced with Web" else "Up to date with Cloud",
+                                    ts
+                                )
                             }
                             // Only push back if local genuinely contributed data missing from cloud
                             if (cloudDiffers) {
@@ -1102,6 +1154,11 @@ class HtmlCloudSyncManager private constructor(
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 Log.w("HtmlCloudSync", "Realtime snapshot listener ended: ${err.message}")
+                if (_syncState.value !is CloudSyncUiState.Syncing) {
+                    _syncState.value = CloudSyncUiState.Error(
+                        err.localizedMessage ?: "Realtime cloud listener stopped. Tap Sync Now."
+                    )
+                }
             }
         }
     }

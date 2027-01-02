@@ -41,6 +41,7 @@ class SscSyncedProgressStore(context: Context) {
 
     val syncState: StateFlow<CloudSyncUiState> = syncManager.syncState
     val lastCloudSyncAt: StateFlow<Long> = syncManager.lastCloudSyncAt
+    val signedInUserLabel: StateFlow<String?> = syncManager.signedInUserLabel
 
     @Volatile
     private var cachedJson: String? = null

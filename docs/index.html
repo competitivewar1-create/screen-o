@@ -58,13 +58,13 @@
           <button id="backBtn" class="icon-btn hidden" onclick="MS.goBack()" aria-label="Back">‹</button>
           <div class="top-title-wrap">
             <div id="topTitle" class="top-title">Mera Safar</div>
-            <div id="topSub" class="top-sub">Offline Ready · Progress Saved</div>
+            <div id="topSub" class="top-sub">Local Only · Tap Backup to Sync</div>
           </div>
         </div>
         <div class="top-spacer"></div>
         <button id="langPillBtn" class="tool-pill active" onclick="MS.cycleLang()" aria-label="Switch language">HI+EN</button>
         <button id="themePillBtn" class="tool-pill" onclick="MS.openQuickControls()" aria-label="Theme and display settings">☀️ Theme</button>
-        <button class="backup-pill" onclick="MS.goRoute('settings')" aria-label="Backup and Sync">
+        <button id="backupPillBtn" class="backup-pill" onclick="MS.goRoute('settings')" aria-label="Backup and Sync">
           <svg class="pill-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67 2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
           <span class="backup-lbl">Backup</span>
         </button>

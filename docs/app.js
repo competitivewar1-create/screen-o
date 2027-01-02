@@ -2838,6 +2838,7 @@
 
       '<section class="card">' +
         '<strong style="display:block;margin-bottom:8px">Cloud Sync &amp; Backup</strong>' +
+        '<div id="webCloudStatusLine" class="cloud-status-inline">Checking Cloud Sync status…</div>' +
         '<div class="muted" style="margin-bottom:12px">Sign in with Google on HTTPS to sync progress with the Android app, or export/import JSON backups.</div>' +
         '<button class="btn primary full" style="margin-bottom:10px" onclick="MS.openCloudSync()">Google / Firebase Cloud Sync</button>' +
         '<div class="row">' +
@@ -2874,6 +2875,9 @@
       default: html = renderHome();
     }
     root.innerHTML = html;
+    if (typeof window.__atelierRefreshCloudUi === "function") {
+      window.__atelierRefreshCloudUi();
+    }
   }
 
   // --- Modals ---

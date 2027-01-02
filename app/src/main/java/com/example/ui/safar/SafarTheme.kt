@@ -2269,6 +2269,8 @@ fun SafarCleanTopBar(
     lang: String,
     themeMode: SafarThemeMode,
     isSyncing: Boolean = false,
+    syncStatusText: String? = null,
+    syncStatusColor: Color? = null,
     onToggleLang: () -> Unit,
     onCycleTheme: () -> Unit,
     onOpenBackup: () -> Unit,
@@ -2297,10 +2299,20 @@ fun SafarCleanTopBar(
                         modifier = Modifier.testTag("safar_brand_title"),
                     )
                     Text(
-                        text = if (isSyncing) "Syncing…" else "Offline Ready · Progress Saved",
-                        color = SafarColors.Muted,
+                        text = when {
+                            isSyncing -> "⏳ Syncing with Cloud…"
+                            !syncStatusText.isNullOrBlank() -> syncStatusText
+                            else -> "Offline Ready · Progress Saved"
+                        },
+                        color = when {
+                            isSyncing -> SafarColors.Accent
+                            syncStatusColor != null -> syncStatusColor
+                            else -> SafarColors.Muted
+                        },
                         fontSize = 11.5.sp,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("safar_sync_status"),
                     )
                 }
                 SafarToolPill(

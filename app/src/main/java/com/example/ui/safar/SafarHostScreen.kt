@@ -96,6 +96,9 @@ fun SafarHostScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val lastCloudSyncAt by viewModel.lastCloudSyncAt.collectAsStateWithLifecycle()
+    val cloudUserLabel by viewModel.cloudUserLabel.collectAsStateWithLifecycle()
     val uiPrefs = remember(context) {
         context.applicationContext.getSharedPreferences("safar_ui_prefs", Context.MODE_PRIVATE)
     }
@@ -531,6 +534,21 @@ fun SafarHostScreen(
                     }
                 }
 
+                val isCloudSyncing = state.isSyncingNow || cloudSyncState is com.example.cloud.CloudSyncUiState.Syncing
+                val topSyncText = when {
+                    isCloudSyncing -> "⏳ Syncing with Cloud…"
+                    cloudUserLabel.isNullOrBlank() -> "Local Only · Tap Backup to Sync"
+                    cloudSyncState is com.example.cloud.CloudSyncUiState.Error -> "⚠ Sync Error · Tap Backup"
+                    cloudSyncState is com.example.cloud.CloudSyncUiState.Success || lastCloudSyncAt > 0L -> "☁️ Cloud Synced"
+                    else -> "☁️ Cloud Connected · Ready"
+                }
+                val topSyncColor = when {
+                    isCloudSyncing -> activePalette.accent
+                    cloudUserLabel.isNullOrBlank() -> activePalette.gold
+                    cloudSyncState is com.example.cloud.CloudSyncUiState.Error -> activePalette.badOutline
+                    else -> activePalette.mint
+                }
+
                 Crossfade(
                     targetState = route,
                     animationSpec = tween(durationMillis = 180),
@@ -550,7 +568,9 @@ fun SafarHostScreen(
                                         title = topBarTitle,
                                         lang = state.lang,
                                         themeMode = themeMode,
-                                        isSyncing = state.isSyncingNow,
+                                        isSyncing = isCloudSyncing,
+                                        syncStatusText = topSyncText,
+                                        syncStatusColor = topSyncColor,
                                         onToggleLang = viewModel::toggleLanguage,
                                         onCycleTheme = ::openCustomizer,
                                         onOpenBackup = onOpenSettings,
@@ -564,7 +584,9 @@ fun SafarHostScreen(
                                     title = topBarTitle,
                                     lang = state.lang,
                                     themeMode = themeMode,
-                                    isSyncing = state.isSyncingNow,
+                                    isSyncing = isCloudSyncing,
+                                    syncStatusText = topSyncText,
+                                    syncStatusColor = topSyncColor,
                                     onToggleLang = viewModel::toggleLanguage,
                                     onCycleTheme = ::openCustomizer,
                                     onOpenBackup = onOpenSettings,

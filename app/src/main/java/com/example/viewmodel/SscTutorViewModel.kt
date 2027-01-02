@@ -134,6 +134,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
 
     val syncState: StateFlow<CloudSyncUiState> = progressStore.syncState
     val lastCloudSyncAt: StateFlow<Long> = progressStore.lastCloudSyncAt
+    val cloudUserLabel: StateFlow<String?> = progressStore.signedInUserLabel
 
     private var timerJob: Job? = null
     private var autoAdvanceJob: Job? = null

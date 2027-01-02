@@ -67,29 +67,93 @@
     });
   }
 
-  function setBtnVisual(state, label) {
-    if (!btn) return;
-    btn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
-    if (state === "syncing") {
-      btn.classList.add("cloud-syncing");
-      btn.textContent = "⏳ Sync...";
-    } else if (state === "ok") {
-      btn.classList.add("cloud-on");
-      btn.textContent = "☁️ Synced";
-    } else if (state === "err") {
-      btn.classList.add("cloud-err");
-      btn.textContent = "☁️ Retry";
-    } else if (currentUser) {
-      btn.classList.add("cloud-on");
-      btn.textContent = "☁️ Cloud";
-    } else {
-      btn.textContent = "☁️ Sync";
+  function computeTopSubText(state, label) {
+    if (state === "syncing") return "⏳ Syncing with Cloud…";
+    if (state === "ok") {
+      return (label && label.indexOf("Live") === 0) ? "☁️ Live Synced with App" : "☁️ Cloud Synced";
     }
-    if (label) btn.title = label;
+    if (state === "err") return "⚠️ Sync Error · Tap Backup";
+    if (currentUser) return "☁️ Cloud Connected · Ready";
+    return IS_HTTP ? "Local Only · Tap Backup to Sync" : "Offline Ready · Local Only";
+  }
+
+  function updateSettingsInlineStatus() {
+    var box = document.getElementById("webCloudStatusLine");
+    if (!box) return;
+    box.className = "cloud-status-inline";
+    if (currentUser) {
+      var who = currentUser.email || currentUser.displayName || "Google Account";
+      if (syncStatus === "err") {
+        box.classList.add("err");
+        box.textContent = "⚠️ " + who + ": " + syncMsg;
+      } else {
+        box.classList.add("ok");
+        box.textContent = "☁️ Signed in as " + who + " • " + syncMsg + (lastSyncAt ? (" (" + fmtTime(lastSyncAt) + ")") : "");
+      }
+    } else if (authErr) {
+      box.classList.add("err");
+      box.textContent = "⚠️ " + authErr;
+    } else {
+      box.classList.add("warn");
+      box.textContent = IS_HTTP
+        ? "⚠️ Not signed in — progress sirf is browser mein save ho raha hai. Android ke saath sync karne ke liye Google Sign-In karein."
+        : "Offline file mode — Cloud Sync ke liye HTTPS website par kholein.";
+    }
+  }
+
+  function setBtnVisual(state, label) {
+    if (btn) {
+      btn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
+      if (state === "syncing") {
+        btn.classList.add("cloud-syncing");
+        btn.textContent = "⏳ Sync...";
+      } else if (state === "ok") {
+        btn.classList.add("cloud-on");
+        btn.textContent = "☁️ Synced";
+      } else if (state === "err") {
+        btn.classList.add("cloud-err");
+        btn.textContent = "☁️ Retry";
+      } else if (currentUser) {
+        btn.classList.add("cloud-on");
+        btn.textContent = "☁️ Cloud";
+      } else {
+        btn.textContent = "☁️ Sync";
+      }
+      if (label) btn.title = label;
+    }
+    var backupBtn = document.getElementById("backupPillBtn") || document.querySelector(".backup-pill");
+    if (backupBtn) {
+      backupBtn.classList.remove("cloud-on", "cloud-syncing", "cloud-err");
+      var lblEl = backupBtn.querySelector(".backup-lbl");
+      if (state === "syncing") {
+        backupBtn.classList.add("cloud-syncing");
+        if (lblEl) lblEl.textContent = "Syncing";
+      } else if (state === "err") {
+        backupBtn.classList.add("cloud-err");
+        if (lblEl) lblEl.textContent = "Retry";
+      } else if (state === "ok" || currentUser) {
+        backupBtn.classList.add("cloud-on");
+        if (lblEl) lblEl.textContent = "Synced";
+      } else {
+        if (lblEl) lblEl.textContent = "Backup";
+      }
+      if (label) backupBtn.title = label;
+    }
+    var topSub = document.getElementById("topSub");
+    if (topSub) {
+      topSub.textContent = computeTopSubText(state, label);
+      topSub.style.color =
+        state === "syncing" ? "var(--accent)" :
+        state === "err" ? "var(--bad-line)" :
+        (state === "ok" || currentUser) ? "var(--ok-line)" :
+        IS_HTTP ? "var(--gold)" : "var(--muted)";
+    }
+    updateSettingsInlineStatus();
   }
 
   function setStage(msg) {
     syncMsg = msg;
+    updateSettingsInlineStatus();
     renderModal();
   }
 
@@ -814,6 +878,9 @@
       applyRemoteSnapshot(uid, snap);
     }, function(err) {
       console.warn("[AtelierCloud] Realtime snapshot error:", err && err.message);
+      syncStatus = "err";
+      syncMsg = (err && err.message) ? String(err.message) : "Realtime sync disconnected.";
+      setBtnVisual("err", syncMsg);
     });
   }
 
@@ -1475,6 +1542,22 @@
     clearTimeout(uploadTimer);
     uploadTimer = null;
     syncNow(false, false, false);
+  };
+
+  window.__atelierGetCloudSummary = function() {
+    return {
+      signedIn: !!currentUser,
+      email: (currentUser && (currentUser.email || currentUser.displayName)) || "",
+      status: syncStatus,
+      msg: syncMsg,
+      authErr: authErr,
+      lastSyncAt: lastSyncAt,
+      isHttp: IS_HTTP
+    };
+  };
+
+  window.__atelierRefreshCloudUi = function() {
+    setBtnVisual(syncStatus, syncMsg);
   };
 
   window.__atelierCloudInternal = {
