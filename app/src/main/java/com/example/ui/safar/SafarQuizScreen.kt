@@ -124,9 +124,11 @@ fun SafarQuizScreen(
     val effectiveSkipOrNext = onSkipOrNext ?: onNext
     val density = LocalDensity.current
     val view = LocalView.current
+    val speech = rememberSafarSpeechController()
     val swipeThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
     var dragOffsetPx by remember(session.currentIndex) { mutableFloatStateOf(0f) }
     var isFullScreen by remember { mutableStateOf(false) }
+    var autoReadAudio by remember { mutableStateOf(false) }
 
     // Real immersive full-screen system bar toggle while active inside Quiz
     DisposableEffect(isFullScreen, view) {
@@ -146,6 +148,26 @@ fun SafarQuizScreen(
     val activePrompt = displayPrompt?.takeIf(String::isNotBlank) ?: item.prompt
     val activeOptions = if (displayOptions != null && displayOptions.size == item.options.size) displayOptions else item.options
     val activeExplanation = displayExplanation?.takeIf(String::isNotBlank) ?: item.explanation
+
+    LaunchedEffect(item.id, autoReadAudio) {
+        if (autoReadAudio) {
+            speech.speak("quiz_q_${item.id}", activePrompt)
+        } else {
+            speech.stop()
+        }
+    }
+
+    LaunchedEffect(item.id, session.answered, autoReadAudio) {
+        if (autoReadAudio && session.answered) {
+            val expSpeak = listOf(
+                activeOptions.firstOrNull().orEmpty(),
+                activeExplanation.take(260),
+            ).filter { it.isNotBlank() }.joinToString(". ")
+            if (expSpeak.isNotBlank()) {
+                speech.speak("quiz_exp_${item.id}", expSpeak)
+            }
+        }
+    }
 
     // Automatically generate Hindi "why" + related facts for stub explanations once answered
     LaunchedEffect(item.id, session.answered) {
@@ -354,6 +376,16 @@ fun SafarQuizScreen(
                         }
                     }
                     SafarToolPill(
+                        label = if (autoReadAudio) "Auto 🔊" else "Audio Off",
+                        highlight = autoReadAudio,
+                        onClick = {
+                            val next = !autoReadAudio
+                            autoReadAudio = next
+                            if (!next) speech.stop()
+                        },
+                        tag = "safar_quiz_autoread_btn",
+                    )
+                    SafarToolPill(
                         label = if (session.autoAdvance) "Auto ON" else "Auto OFF",
                         highlight = session.autoAdvance,
                         onClick = onToggleAutoAdvance,
@@ -403,19 +435,33 @@ fun SafarQuizScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Question prompt (large bilingual font)
+            // Question prompt (large bilingual font) + Read Aloud button
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = activePrompt,
-                    color = SafarColors.Ink,
-                    fontSize = (22.5f * zoom).sp,
-                    lineHeight = (31.5f * zoom).sp,
-                    fontWeight = FontWeight.ExtraBold,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = activePrompt,
+                        color = SafarColors.Ink,
+                        fontSize = (22.5f * zoom).sp,
+                        lineHeight = (31.5f * zoom).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    val qSpeechId = "quiz_q_${item.id}"
+                    val speakingQ = speech.isSpeaking && speech.activeId == qSpeechId
+                    SafarToolPill(
+                        label = if (speakingQ) "⏹" else "🔊",
+                        highlight = speakingQ,
+                        onClick = { speech.speak(qSpeechId, activePrompt) },
+                        tag = "safar_quiz_listen_q_btn",
+                    )
+                }
                 if (!secondaryPrompt.isNullOrBlank()) {
                     Text(
                         text = secondaryPrompt,
@@ -467,12 +513,31 @@ fun SafarQuizScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = if (isOk) "Correct!" else "Correct Answer: ${activeOptions.firstOrNull().orEmpty()}",
-                            color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
-                            fontSize = (16f * zoom).sp,
-                            fontWeight = FontWeight.Black,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (isOk) "Correct!" else "Correct Answer: ${activeOptions.firstOrNull().orEmpty()}",
+                                color = if (isOk) SafarColors.OkOutline else SafarColors.BadOutline,
+                                fontSize = (16f * zoom).sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            val expSpeechId = "quiz_exp_${item.id}"
+                            val speakingExp = speech.isSpeaking && speech.activeId == expSpeechId
+                            val expAudioText = listOf(
+                                activeOptions.firstOrNull().orEmpty(),
+                                activeExplanation.take(260),
+                            ).filter { it.isNotBlank() }.joinToString(". ")
+                            SafarToolPill(
+                                label = if (speakingExp) "⏹ Stop" else "🔊 Explain",
+                                highlight = speakingExp,
+                                onClick = { speech.speak(expSpeechId, expAudioText) },
+                                tag = "safar_quiz_listen_exp_btn",
+                            )
+                        }
                         val hasPreloadedExp = activeExplanation.isNotBlank() && !isStubExplanation(activeExplanation)
                         if (hasPreloadedExp) {
                             Text(

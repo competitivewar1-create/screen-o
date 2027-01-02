@@ -666,6 +666,14 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setDailyTarget(target: Int) {
+        val safe = target.coerceIn(10, 250)
+        viewModelScope.launch {
+            updateSnapshot(progressStore.setDailyTarget(safe))
+            progressStore.flushCloudSync()
+        }
+    }
+
     // ---- Reading Helpers ----
 
     fun toggleBookmark(qid: String) {
@@ -2062,10 +2070,21 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         timerJob = null
     }
 
+    private fun accumulateDiagDwell(exam: ActiveDiag100Exam, now: Long = System.currentTimeMillis()): Map<Int, Long> {
+        val elapsed = (now - exam.questionStartedAt).coerceIn(0L, 600_000L)
+        val prev = exam.perQuestionMs[exam.currentIndex] ?: 0L
+        return exam.perQuestionMs + (exam.currentIndex to (prev + elapsed))
+    }
+
     fun selectDiagAnswer(index: Int, origOptIdx: Int) {
         _uiState.update { st ->
             val exam = st.activeDiagExam ?: return@update st
-            st.copy(activeDiagExam = exam.copy(answers = exam.answers + (index to origOptIdx)))
+            st.copy(
+                activeDiagExam = exam.copy(
+                    answers = exam.answers + (index to origOptIdx),
+                    visitedIndices = exam.visitedIndices + index,
+                )
+            )
         }
     }
 
@@ -2085,9 +2104,37 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun jumpToDiagQuestion(index: Int) {
+        val now = System.currentTimeMillis()
         _uiState.update { st ->
             val exam = st.activeDiagExam ?: return@update st
-            st.copy(activeDiagExam = exam.copy(currentIndex = index.coerceIn(0, exam.items.lastIndex)))
+            val nextIdx = index.coerceIn(0, exam.items.lastIndex)
+            val updatedMs = if (nextIdx != exam.currentIndex) accumulateDiagDwell(exam, now) else exam.perQuestionMs
+            st.copy(
+                activeDiagExam = exam.copy(
+                    currentIndex = nextIdx,
+                    visitedIndices = exam.visitedIndices + nextIdx,
+                    perQuestionMs = updatedMs,
+                    questionStartedAt = if (nextIdx != exam.currentIndex) now else exam.questionStartedAt,
+                )
+            )
+        }
+    }
+
+    fun markAndNextDiag(index: Int) {
+        val now = System.currentTimeMillis()
+        _uiState.update { st ->
+            val exam = st.activeDiagExam ?: return@update st
+            val nextIdx = (index + 1).coerceIn(0, exam.items.lastIndex)
+            val updatedMs = if (nextIdx != exam.currentIndex) accumulateDiagDwell(exam, now) else exam.perQuestionMs
+            st.copy(
+                activeDiagExam = exam.copy(
+                    markedReview = exam.markedReview + index,
+                    currentIndex = nextIdx,
+                    visitedIndices = exam.visitedIndices + index + nextIdx,
+                    perQuestionMs = updatedMs,
+                    questionStartedAt = if (nextIdx != exam.currentIndex) now else exam.questionStartedAt,
+                )
+            )
         }
     }
 
@@ -2095,6 +2142,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val exam = _uiState.value.activeDiagExam ?: return
         val bank = _uiState.value.bank ?: return
         stopDiagTimer()
+        val finalDwell = accumulateDiagDwell(exam, System.currentTimeMillis())
 
         var ok = 0
         var bad = 0
@@ -2154,6 +2202,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     isComp = item.isComp,
                     status = status,
                     selOrigIdx = sel ?: -1,
+                    timeMs = (finalDwell[idx] ?: 0L).coerceIn(0L, 600_000L),
                 )
             )
         }
@@ -2247,7 +2296,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     ok = r.status == "ok",
                     chapter = "${r.si}:${r.gi}",
                     chosenOption = r.selOrigIdx,
-                    timeTakenMs = avgMs,
+                    timeTakenMs = r.timeMs.takeIf { it > 0L } ?: avgMs,
                     mode = "mock",
                 )
             }

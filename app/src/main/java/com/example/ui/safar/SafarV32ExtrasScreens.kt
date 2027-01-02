@@ -415,6 +415,8 @@ fun SafarChapterReadScreen(
     initialSubjectIndex: Int = -1,
     initialChapterIndex: Int = -1,
     initialStatusFilter: SafarQuestionStatusFilter = SafarQuestionStatusFilter.ALL,
+    overrideQuestions: List<SscQuestion>? = null,
+    overrideTitle: String? = null,
     englishLookup: (String) -> SscEnglishEntry? = { bank.englishMap[it] },
     showTopHeader: Boolean = true,
     onToggleLang: () -> Unit = {},
@@ -426,21 +428,32 @@ fun SafarChapterReadScreen(
     onBack: () -> Unit,
 ) {
     val zoom = LocalSafarZoom.current
+    val speech = rememberSafarSpeechController()
     var selectedWorld by remember(initialSubjectIndex, worlds) {
         mutableStateOf(
             if (initialSubjectIndex >= 0) worlds.firstOrNull { it.subjectIndex == initialSubjectIndex } else null
         )
     }
-    var selectedChapter by remember(initialSubjectIndex, initialChapterIndex, bank) {
-        val initialCh = if (initialSubjectIndex >= 0 && initialChapterIndex >= 0) {
-            val chQs = bank.byChapter.getOrNull(initialSubjectIndex)?.getOrNull(initialChapterIndex).orEmpty()
-            if (chQs.isNotEmpty()) {
-                val chName = bank.subjects.getOrNull(initialSubjectIndex)
-                    ?.chapters?.getOrNull(initialChapterIndex)?.name
-                    ?: "Chapter ${initialChapterIndex + 1}"
-                Triple(initialChapterIndex, chName, chQs)
-            } else null
-        } else null
+    var selectedChapter by remember(initialSubjectIndex, initialChapterIndex, overrideQuestions, overrideTitle, bank) {
+        val initialCh = when {
+            !overrideQuestions.isNullOrEmpty() -> {
+                Triple(
+                    initialChapterIndex.coerceAtLeast(0),
+                    overrideTitle?.takeIf { it.isNotBlank() } ?: "Level Reading",
+                    overrideQuestions,
+                )
+            }
+            initialSubjectIndex >= 0 && initialChapterIndex >= 0 -> {
+                val chQs = bank.byChapter.getOrNull(initialSubjectIndex)?.getOrNull(initialChapterIndex).orEmpty()
+                if (chQs.isNotEmpty()) {
+                    val chName = bank.subjects.getOrNull(initialSubjectIndex)
+                        ?.chapters?.getOrNull(initialChapterIndex)?.name
+                        ?: "Chapter ${initialChapterIndex + 1}"
+                    Triple(initialChapterIndex, chName, chQs)
+                } else null
+            }
+            else -> null
+        }
         mutableStateOf<Triple<Int, String, List<SscQuestion>>?>(initialCh)
     }
     var statusFilter by remember(initialSubjectIndex, initialChapterIndex, initialStatusFilter) {
@@ -476,9 +489,11 @@ fun SafarChapterReadScreen(
         }
     }
 
+    val isDirectOpen = !overrideQuestions.isNullOrEmpty() || (initialSubjectIndex >= 0 && initialChapterIndex >= 0)
     val handleBack = {
+        speech.stop()
         when {
-            selectedChapter != null && !(initialSubjectIndex >= 0 && initialChapterIndex >= 0) -> selectedChapter = null
+            selectedChapter != null && !isDirectOpen -> selectedChapter = null
             selectedWorld != null && initialSubjectIndex < 0 -> selectedWorld = null
             else -> onBack()
         }
@@ -503,20 +518,20 @@ fun SafarChapterReadScreen(
         if (showTopHeader || selectedWorld != null || selectedChapter != null) {
             SafarStickyHeader(
                 title = headerTitle,
-                onBack = {
-                    if (selectedChapter != null && !(initialSubjectIndex >= 0 && initialChapterIndex >= 0)) {
-                        selectedChapter = null
-                    } else if (selectedWorld != null) {
-                        if (showTopHeader && initialSubjectIndex >= 0) onBack() else selectedWorld = null
-                    } else {
-                        onBack()
-                    }
-                },
+                onBack = handleBack,
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (speech.isSpeaking) {
+                            SafarToolPill(
+                                label = "⏹",
+                                highlight = true,
+                                tag = "chapter_read_stop_audio",
+                                onClick = { speech.stop() },
+                            )
+                        }
                         SafarToolPill(
                             label = when (lang) { "en" -> "EN"; "bi" -> "HI+EN"; else -> "HI" },
                             highlight = lang != "hi",
@@ -840,20 +855,34 @@ fun SafarChapterReadScreen(
                                             )
                                         }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onToggleBookmark(q.id) }
-                                            .padding(4.dp)
-                                            .testTag("read_save_${q.id}"),
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = if (isSaved) "★" else "☆",
-                                            color = if (isSaved) SafarColors.Accent else SafarColors.Muted,
-                                            fontSize = 21.sp,
+                                        val speechId = "read_${q.id}"
+                                        val speakingHere = speech.isSpeaking && speech.activeId == speechId
+                                        val speechBody = listOf(pText, "Answer: $aText", eText.take(240)).filter { it.isNotBlank() }.joinToString(". ")
+                                        SafarToolPill(
+                                            label = if (speakingHere) "⏹" else "🔊",
+                                            highlight = speakingHere,
+                                            tag = "read_audio_${q.id}",
+                                            onClick = { speech.speak(speechId, speechBody) },
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onToggleBookmark(q.id) }
+                                                .padding(4.dp)
+                                                .testTag("read_save_${q.id}"),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = if (isSaved) "★" else "☆",
+                                                color = if (isSaved) SafarColors.Accent else SafarColors.Muted,
+                                                fontSize = 21.sp,
+                                            )
+                                        }
                                     }
                                 }
                                 Text(

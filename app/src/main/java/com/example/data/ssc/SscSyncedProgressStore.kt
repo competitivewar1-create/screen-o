@@ -447,6 +447,13 @@ class SscSyncedProgressStore(context: Context) {
         root.put(KEY_PREFS, prefs.toString())
     }
 
+    suspend fun setDailyTarget(target: Int): SscProgressSnapshot = mutateRawStorage { root ->
+        val safeTarget = target.coerceIn(10, 250)
+        val prefs = getInnerObj(root, KEY_PREFS)
+        prefs.put("dailyTarget", safeTarget)
+        root.put(KEY_PREFS, prefs.toString())
+    }
+
     suspend fun setWrongReason(qid: String, reason: String): SscProgressSnapshot = mutateRawStorage { root ->
         val obj = getInnerObj(root, KEY_WRONG_REASONS)
         val normalized = reason.trim().lowercase(Locale.US)
@@ -1193,10 +1200,14 @@ class SscSyncedProgressStore(context: Context) {
             }
         }
 
-        val preferredLang = getInnerObjOrNull(root, KEY_PREFS)
+        val prefsObj = getInnerObjOrNull(root, KEY_PREFS)
+        val preferredLang = prefsObj
             ?.let { p -> p.optString("optStyle", "").ifBlank { p.optString("lang", "") } }
             ?.takeIf { it in setOf("hi", "en", "bi") }
             .orEmpty()
+        val dailyTarget = (prefsObj?.optInt("dailyTarget", 50) ?: 50).let {
+            if (it <= 0) 50 else it.coerceIn(10, 250)
+        }
 
         val wrongReasons = HashMap<String, String>()
         getInnerObjOrNull(root, KEY_WRONG_REASONS)?.let { obj ->
@@ -1240,6 +1251,7 @@ class SscSyncedProgressStore(context: Context) {
             wrongReasons = wrongReasons,
             safarStars = safarStars,
             safarExamDate = safarExamDate,
+            dailyTarget = dailyTarget,
         )
     }
 
@@ -1427,6 +1439,7 @@ class SscSyncedProgressStore(context: Context) {
                     put("isComp", v.isComp)
                     put("status", v.status)
                     put("selOrigIdx", v.selOrigIdx)
+                    if (v.timeMs > 0L) put("timeMs", v.timeMs)
                 })
             }
         })
@@ -1475,6 +1488,7 @@ class SscSyncedProgressStore(context: Context) {
                 isComp = v.optBoolean("isComp", false),
                 status = v.optString("status", "skip"),
                 selOrigIdx = v.optInt("selOrigIdx", -1),
+                timeMs = v.optLong("timeMs", 0L),
             ).takeIf { it.id.isNotBlank() }
         }
         return Diag100Report(

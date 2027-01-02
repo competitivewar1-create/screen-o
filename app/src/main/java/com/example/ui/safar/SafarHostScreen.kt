@@ -44,6 +44,7 @@ import com.example.R
 import com.example.data.ssc.SscQuestion
 import com.example.data.ssc.SscSubScreen
 import com.example.ui.ssc.naya.LocalNayaPalette
+import com.example.ui.ssc.naya.NayaAiTutorScreen
 import com.example.ui.ssc.naya.NayaDiag100ExamScreen
 import com.example.ui.ssc.naya.NayaDiag100ReportScreen
 import com.example.ui.ssc.naya.NayaFixesScreen
@@ -144,6 +145,8 @@ fun SafarHostScreen(
     var chapterReadChapterIndex by remember { mutableIntStateOf(-1) }
     var learnStatusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
     var chapterReadStatusFilter by remember { mutableStateOf(SafarQuestionStatusFilter.ALL) }
+    var chapterReadLevelQuestions by remember { mutableStateOf<List<SscQuestion>?>(null) }
+    var chapterReadLevelTitle by remember { mutableStateOf<String?>(null) }
     var revisionInitialTab by remember { mutableIntStateOf(0) }
     var lastQuizReplay by remember { mutableStateOf<Pair<String, List<SscQuestion>>?>(null) }
     var lastQuizSourceLevelId by remember { mutableStateOf<String?>(null) }
@@ -219,9 +222,27 @@ fun SafarHostScreen(
         if (subjectIndex >= 0 && chapterIndex >= 0) {
             viewModel.saveLastReadChapter(subjectIndex, chapterIndex)
         }
+        chapterReadLevelQuestions = null
+        chapterReadLevelTitle = null
         chapterReadSubjectIndex = subjectIndex
         chapterReadChapterIndex = chapterIndex
         chapterReadStatusFilter = statusFilter
+        pushRoute(SafarRoute.CHAPTER_READ)
+    }
+
+    fun openLevelRead(
+        level: SafarLevel,
+        statusFilter: SafarQuestionStatusFilter = SafarQuestionStatusFilter.ALL,
+    ) {
+        val subjIdx = level.questions.firstOrNull()?.subjectIndex ?: -1
+        if (subjIdx >= 0 && level.chapterIndex >= 0) {
+            viewModel.saveLastReadChapter(subjIdx, level.chapterIndex)
+        }
+        chapterReadSubjectIndex = subjIdx
+        chapterReadChapterIndex = level.chapterIndex
+        chapterReadStatusFilter = statusFilter
+        chapterReadLevelQuestions = level.questions
+        chapterReadLevelTitle = "Level ${level.levelNumber} · ${level.chapterTitle}"
         pushRoute(SafarRoute.CHAPTER_READ)
     }
 
@@ -412,7 +433,7 @@ fun SafarHostScreen(
                                             bank = bank,
                                             progress = state.progress,
                                             todayDone = state.overallStats.todayCount,
-                                            dailyTarget = 50,
+                                            dailyTarget = state.progress.dailyTarget,
                                             streakDays = state.studyStreakDays,
                                             accuracyPct = state.overallStats.accuracy,
                                             dueRevisionCount = dueQuestions.size,
@@ -458,6 +479,7 @@ fun SafarHostScreen(
                                             onPracticePyqForChapter = { title, qs ->
                                                 launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
                                             },
+                                            onReadLevel = { lvl, filter -> openLevelRead(lvl, filter) },
                                         )
                                     }
 
@@ -494,6 +516,11 @@ fun SafarHostScreen(
                                             lang = state.lang,
                                             initialTab = revisionInitialTab,
                                             quizCount = quizCount,
+                                            wrongReasons = state.progress.wrongReasons,
+                                            aiExplainCache = state.progress.aiExplainCache,
+                                            aiExplainLoadingIds = state.aiExplainLoadingIds,
+                                            onSetWrongReason = viewModel::setWrongReason,
+                                            onExplainOne = { rawQ -> viewModel.requestAiExplainForBankQuestion(rawQ, depth = "simple", forceRefresh = true) },
                                             onUpdateQuizCount = ::updateQuizCount,
                                             onPracticeList = { title, qs ->
                                                 launchQuizDirectly(title = title, questions = qs, maxCount = quizCount)
@@ -887,6 +914,8 @@ fun SafarHostScreen(
                             initialSubjectIndex = chapterReadSubjectIndex,
                             initialChapterIndex = chapterReadChapterIndex,
                             initialStatusFilter = chapterReadStatusFilter,
+                            overrideQuestions = chapterReadLevelQuestions,
+                            overrideTitle = chapterReadLevelTitle,
                             englishLookup = viewModel::getPairedEntry,
                             showTopHeader = true,
                             onToggleLang = viewModel::toggleLanguage,
@@ -901,6 +930,8 @@ fun SafarHostScreen(
                                 chapterReadSubjectIndex = -1
                                 chapterReadChapterIndex = -1
                                 chapterReadStatusFilter = SafarQuestionStatusFilter.ALL
+                                chapterReadLevelQuestions = null
+                                chapterReadLevelTitle = null
                                 popRoute()
                             },
                         )
@@ -963,6 +994,7 @@ fun SafarHostScreen(
                                     routeStack = emptyList()
                                     openChapterRead(si, gi)
                                 },
+                                onOpenAiCoach = { pushRoute(SafarRoute.AI_TUTOR) },
                             )
                         }
                     }
@@ -1019,15 +1051,25 @@ fun SafarHostScreen(
                                 .sortedBy { it.second }
                                 .take(5)
                         }
+                        val totalPendingCoreQs = remember(bank, state.progress.attempts) {
+                            bank.allQuestions.count { q ->
+                                val subj = bank.subjects.getOrNull(q.subjectIndex)
+                                subj != null && !subj.isPyqVault && q.id !in state.progress.attempts
+                            }
+                        }
                         SafarStudyPlanScreen(
                             examDateIso = examDateIso,
                             todayDone = state.overallStats.todayCount,
-                            dailyTarget = 50,
+                            dailyTarget = state.progress.dailyTarget,
                             dueRevisionCount = dueQuestions.size,
                             weakWorlds = weakWorlds,
+                            totalPendingCoreQs = totalPendingCoreQs,
+                            streakDays = state.studyStreakDays,
                             aiPlan = state.progress.aiPlan,
                             isGeneratingPlan = state.isGeneratingPlan,
                             aiPlanError = state.aiGlobalError,
+                            onUpdateDailyTarget = viewModel::setDailyTarget,
+                            onOpenAiCoach = { pushRoute(SafarRoute.AI_TUTOR) },
                             onGenerateAiPlan = viewModel::generateDailyPlan,
                             onOpenAiPlanBlock = { block ->
                                 openChapterRead(block.subjectIndex.coerceAtLeast(0), 0)
@@ -1048,6 +1090,12 @@ fun SafarHostScreen(
                             },
                             onBack = { popRoute() },
                         )
+                    }
+
+                    SafarRoute.AI_TUTOR -> {
+                        SafarSubWrapper("AI Study Coach", { popRoute() }) {
+                            NayaAiTutorScreen(state = state, viewModel = viewModel)
+                        }
                     }
 
                     else -> {

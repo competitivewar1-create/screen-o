@@ -210,6 +210,7 @@ data class Diag100ReviewItem(
     val isComp: Boolean,
     val status: String, // "ok" | "bad" | "skip"
     val selOrigIdx: Int,
+    val timeMs: Long = 0L,
 )
 
 data class Diag100PriorityItem(
@@ -430,6 +431,7 @@ data class SscProgressSnapshot(
     val wrongReasons: Map<String, String> = emptyMap(), // p1_wrong_reasons (qid -> concept|silly|guess|time)
     val safarStars: Map<String, Int> = emptyMap(), // p1_ms_stars (levelId -> 0..3)
     val safarExamDate: String = "", // p1_ms_exam (YYYY-MM-DD)
+    val dailyTarget: Int = 50, // p1_prefs.dailyTarget
 )
 
 enum class SscSubScreen {
@@ -524,6 +526,9 @@ data class ActiveDiag100Exam(
     val currentIndex: Int = 0,
     val answers: Map<Int, Int> = emptyMap(), // itemIndex -> origOptIdx
     val markedReview: Set<Int> = emptySet(),
+    val visitedIndices: Set<Int> = setOf(0),
+    val perQuestionMs: Map<Int, Long> = emptyMap(),
+    val questionStartedAt: Long = System.currentTimeMillis(),
     val startedAt: Long = System.currentTimeMillis(),
     val examStyle: String = "ntpc_2026",
 )

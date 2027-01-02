@@ -48,10 +48,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.Manifest
+import android.os.Build
 import com.example.data.GitHubUpdateChecker
 import com.example.data.ScreenInkSettingsStore
 import com.example.data.UpdateCheckResult
 import com.example.data.WorkspaceStorageStats
+import com.example.data.cgl.CglReminderScheduler
 import com.example.data.ssc.SscSyncedProgressStore
 import com.example.model.GitHubReleaseInfo
 import com.example.model.PdfDocumentSummary
@@ -329,6 +332,117 @@ fun SafarSettingsScreen(
                             fontWeight = FontWeight.Black,
                         )
                         CloudSyncSettingsSection()
+                    }
+                }
+            }
+
+            item {
+                val reminderPrefs = remember(context) {
+                    context.applicationContext.getSharedPreferences("safar_ui_prefs", android.content.Context.MODE_PRIVATE)
+                }
+                var reminderEnabled by remember { mutableStateOf(reminderPrefs.getBoolean("reminder_enabled", false)) }
+                var reminderHour by remember { mutableStateOf(reminderPrefs.getInt("reminder_hour", 9)) }
+                var reminderMsg by remember { mutableStateOf<String?>(null) }
+
+                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        reminderEnabled = true
+                        reminderPrefs.edit()
+                            .putBoolean("reminder_enabled", true)
+                            .putInt("reminder_hour", reminderHour)
+                            .apply()
+                        CglReminderScheduler.scheduleDailyReminder(context, true, reminderHour, 0)
+                        reminderMsg = "Daily study reminder scheduled ✓"
+                    } else {
+                        reminderEnabled = false
+                        reminderPrefs.edit().putBoolean("reminder_enabled", false).apply()
+                        CglReminderScheduler.scheduleDailyReminder(context, false, reminderHour, 0)
+                        reminderMsg = "Notification permission denied. Enable it in system settings to receive reminders."
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = SafarColors.Card,
+                    border = BorderStroke(1.dp, SafarColors.Border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("safar_settings_reminder_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "🔔 Daily Study Reminder",
+                                    color = SafarColors.Ink,
+                                    fontSize = (16f * zoom).sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text(
+                                    text = "Get a daily nudge to hit your target & keep your streak alive.",
+                                    color = SafarColors.Muted,
+                                    fontSize = (12.5f * zoom).sp,
+                                )
+                            }
+                            SafarToolPill(
+                                label = if (reminderEnabled) "ON ✓" else "OFF",
+                                highlight = reminderEnabled,
+                                onClick = {
+                                    val wantOn = !reminderEnabled
+                                    if (wantOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        !CglReminderScheduler.hasNotificationPermission(context)
+                                    ) {
+                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        reminderEnabled = wantOn
+                                        reminderPrefs.edit()
+                                            .putBoolean("reminder_enabled", wantOn)
+                                            .putInt("reminder_hour", reminderHour)
+                                            .apply()
+                                        CglReminderScheduler.scheduleDailyReminder(context, wantOn, reminderHour, 0)
+                                        reminderMsg = if (wantOn) "Daily reminder active ✓" else "Daily reminder turned off"
+                                    }
+                                },
+                                tag = "safar_settings_reminder_toggle",
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(7 to "7 AM", 9 to "9 AM", 18 to "6 PM", 21 to "9 PM").forEach { (h, lbl) ->
+                                SafarToolPill(
+                                    label = lbl,
+                                    highlight = reminderHour == h,
+                                    onClick = {
+                                        reminderHour = h
+                                        reminderPrefs.edit().putInt("reminder_hour", h).apply()
+                                        if (reminderEnabled) {
+                                            CglReminderScheduler.scheduleDailyReminder(context, true, h, 0)
+                                            reminderMsg = "Reminder updated to $lbl ✓"
+                                        }
+                                    },
+                                    tag = "safar_settings_reminder_hr_$h",
+                                )
+                            }
+                        }
+                        if (!reminderMsg.isNullOrBlank()) {
+                            Text(
+                                text = reminderMsg!!,
+                                color = if (reminderEnabled) SafarColors.Mint else SafarColors.Muted,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
