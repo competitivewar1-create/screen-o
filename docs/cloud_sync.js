@@ -1063,8 +1063,31 @@
     }
   }
 
+  var META_PROFILE_TS = "atelier_cloud_profile_ts_" + CFG.docKey;
+  var PROFILE_UPDATE_INTERVAL_MS = 10 * 60 * 1000;
+  var AUTO_UPLOAD_DEBOUNCE_MS = 15000;
+  var quotaBlockedUntil = 0;
+
+  function isQuotaErrorText(txt) {
+    var s = String(txt || "").toLowerCase();
+    return s.indexOf("(429)") >= 0 ||
+      s.indexOf("quota limit exceeded") >= 0 ||
+      s.indexOf("quota exceeded") >= 0 ||
+      s.indexOf("resource-exhausted") >= 0 ||
+      s.indexOf("resource_exhausted") >= 0;
+  }
+
+  function friendlyQuotaMessage() {
+    return "Cloud free daily write limit poori ho gayi (429). Quota roz ~1:30 PM IST par reset hota hai. Aapke saare solved is device par SAFE hain — abhi ke liye neeche Export/Import JSON use kar sakte hain.";
+  }
+
   async function updateUserProfile(uid, summaryText) {
     try {
+      var lastProfTs = 0;
+      try { lastProfTs = Math.floor(Number(localStorage.getItem(META_PROFILE_TS) || 0)); } catch (e) {}
+      if (lastProfTs > 0 && (Date.now() - lastProfTs) < PROFILE_UPDATE_INTERVAL_MS) {
+        return;
+      }
       var ref = sdk.fsMod.doc(db, "users", uid);
       var snap = await withTimeout(sdk.fsMod.getDoc(ref), 10000, "Profile read");
       var rawName = (currentUser && (currentUser.displayName || (currentUser.email || "").split("@")[0])) || "Student";
@@ -1092,6 +1115,7 @@
         if (email) create.email = email;
         await withTimeout(sdk.fsMod.setDoc(ref, create), 10000, "Profile create");
       }
+      try { localStorage.setItem(META_PROFILE_TS, String(Date.now())); } catch (e) {}
     } catch (e) {}
   }
 
@@ -1185,7 +1209,9 @@
       renderModal();
       if (pendingUploadAfterSync) {
         pendingUploadAfterSync = false;
-        syncNow(false, false, false);
+        if (syncStatus !== "err" && quotaBlockedUntil <= Date.now()) {
+          syncNow(false, false, false);
+        }
       }
     }
   }
@@ -1535,6 +1561,13 @@
         diagState.cloudUpdatedAt = verifiedServerTs || verifiedClientTs;
         diagState.decodeStatus = "ok";
         if (verifyErr) {
+          if (isQuotaErrorText(verifyErr)) {
+            quotaBlockedUntil = Date.now() + 10 * 60 * 1000;
+            clearTimeout(uploadTimer);
+            uploadTimer = null;
+            pendingUploadAfterSync = false;
+            verifyErr = friendlyQuotaMessage();
+          }
           diagState.healthStatus = "error";
           diagState.lastError = verifyErr;
           syncStatus = "err";
@@ -1674,6 +1707,13 @@
       syncStatus = "err";
       var code = (e && e.code) ? ("[" + e.code + "] ") : "";
       var errTxt = code + ((e && e.message) ? String(e.message) : "Cloud sync failed.");
+      if (isQuotaErrorText(errTxt)) {
+        quotaBlockedUntil = Date.now() + 10 * 60 * 1000;
+        clearTimeout(uploadTimer);
+        uploadTimer = null;
+        pendingUploadAfterSync = false;
+        errTxt = friendlyQuotaMessage();
+      }
       diagState.healthStatus = "error";
       diagState.lastError = errTxt;
       syncMsg = errTxt;
@@ -1683,11 +1723,13 @@
       if (pendingUploadAfterSync) {
         pendingUploadAfterSync = false;
         pendingRemoteSnap = null;
-        setTimeout(function() { syncNow(false, false, false); }, 50);
+        if (syncStatus !== "err" && quotaBlockedUntil <= Date.now()) {
+          setTimeout(function() { syncNow(false, false, false); }, 3000);
+        }
       } else if (pendingRemoteSnap) {
         var deferredSnap = pendingRemoteSnap;
         pendingRemoteSnap = null;
-        if (currentUser) applyRemoteSnapshot(currentUser.uid, deferredSnap);
+        if (currentUser && quotaBlockedUntil <= Date.now()) applyRemoteSnapshot(currentUser.uid, deferredSnap);
       }
     }
   }
@@ -2291,13 +2333,15 @@
     bumpInteractions();
     if (!currentUser || !IS_HTTP) return;
     if (getOwnerUid() && getOwnerUid() !== currentUser.uid) return;
+    if (quotaBlockedUntil > Date.now()) return;
     clearTimeout(uploadTimer);
-    uploadTimer = setTimeout(function() { syncNow(false, false, false); }, 800);
+    uploadTimer = setTimeout(function() { syncNow(false, false, false); }, AUTO_UPLOAD_DEBOUNCE_MS);
   };
 
   window.__atelierCloudFlush = function() {
     if (!currentUser || !IS_HTTP) return;
     if (getOwnerUid() && getOwnerUid() !== currentUser.uid) return;
+    if (quotaBlockedUntil > Date.now()) return;
     clearTimeout(uploadTimer);
     uploadTimer = null;
     syncNow(false, false, false);

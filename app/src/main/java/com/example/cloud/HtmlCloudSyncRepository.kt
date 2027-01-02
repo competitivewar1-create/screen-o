@@ -721,7 +721,11 @@ class HtmlCloudSyncRepository(
     companion object {
         private const val FIRESTORE_OP_TIMEOUT_MS = 12_000L
         private const val SYNC_ALL_TIMEOUT_MS = 25_000L
+        private const val PROFILE_UPDATE_INTERVAL_MS = 10 * 60 * 1000L
     }
+
+    @Volatile
+    private var lastProfileUpdateMs: Long = 0L
 
     private fun currentUserOrNull() = runCatching { Firebase.auth.currentUser }.getOrNull()
 
@@ -1203,11 +1207,14 @@ class HtmlCloudSyncRepository(
 
                 sscDiag?.let { onDiagnostics?.invoke(it) }
                 val totalDocs = maxOf(cloudRecords.size, uploaded + restored)
-                updateUserProfileSummary(
-                    uid = uid,
-                    totalItems = localEntities.size,
-                    summary = "Synced ${localEntities.size} HTML workspaces ($uploaded up, $restored merged)"
-                )
+                if (uploaded > 0 && (now - lastProfileUpdateMs) >= PROFILE_UPDATE_INTERVAL_MS) {
+                    lastProfileUpdateMs = now
+                    updateUserProfileSummary(
+                        uid = uid,
+                        totalItems = localEntities.size,
+                        summary = "Synced ${localEntities.size} HTML workspaces ($uploaded up, $restored merged)"
+                    )
+                }
                 Result.success(
                     CloudSyncSummary(
                         uploadedCount = uploaded,
@@ -1626,7 +1633,7 @@ class HtmlCloudSyncManager private constructor(
         uploadJobs[entity.id]?.cancel()
         val token = activeTokenGen.incrementAndGet()
         uploadJobs[entity.id] = scope.launch {
-            delay(800L)
+            delay(15_000L)
             executeUpload(entity, currentUid, token)
         }
     }
