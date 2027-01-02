@@ -103,7 +103,6 @@ data class SscTutorUiState(
     val mistakeQuestions: List<SscQuestion> = emptyList(),
     val savedQuestions: List<SscQuestion> = emptyList(),
     val dueQuestions: List<SscQuestion> = emptyList(),
-    val wrongReasonCounts: Map<String, Int> = emptyMap(),
     // Universal Bilingual Translation & NTPC 2026 Level Upgrade
     val translatingIds: Set<String> = emptySet(),
     val translationErrors: Map<String, String> = emptyMap(),
@@ -142,7 +141,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     private var searchJob: Job? = null
     private var batchAuditJob: Job? = null
     private var lastLoadedAtMs: Long = 0L
-    private var quizQuestionStartedAtMs: Long = 0L
 
     private val uiPrefs = application.getSharedPreferences("ssc_ui_prefs", android.content.Context.MODE_PRIVATE)
     private val mindMapPrefs = application.getSharedPreferences("ssc_ai_mindmaps", android.content.Context.MODE_PRIVATE)
@@ -263,7 +261,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     mistakeQuestions = computed.mistakes,
                     savedQuestions = computed.saved,
                     dueQuestions = computed.dueList,
-                    wrongReasonCounts = computed.reasonCounts,
                 )
             }
         }
@@ -291,7 +288,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     mistakeQuestions = computed.mistakes,
                     savedQuestions = computed.saved,
                     dueQuestions = computed.dueList,
-                    wrongReasonCounts = computed.reasonCounts,
                 )
             }
         }
@@ -324,12 +320,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                 dueList.add(q)
             }
         }
-        val reasonCounts = HashMap<String, Int>()
-        snap.wrongReasons.forEach { (qid, reason) ->
-            if (bank.byId.containsKey(qid) && reason.isNotBlank()) {
-                reasonCounts[reason] = (reasonCounts[reason] ?: 0) + 1
-            }
-        }
         val brief = SscSmartCoachEngine.buildBrief(
             bank = bank,
             snap = snap,
@@ -348,7 +338,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             mistakes = mistakes,
             saved = saved,
             dueList = dueList,
-            reasonCounts = reasonCounts,
         )
     }
 
@@ -362,7 +351,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val mistakes: List<SscQuestion>,
         val saved: List<SscQuestion>,
         val dueList: List<SscQuestion>,
-        val reasonCounts: Map<String, Int>,
     )
 
     private fun computeActivityAndStreak(daily: Map<String, Int>): Pair<List<DayActivityPoint>, Int> {
@@ -662,14 +650,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     fun saveSafarExamDate(isoDate: String) {
         viewModelScope.launch {
             updateSnapshot(progressStore.saveSafarExamDate(isoDate))
-            progressStore.flushCloudSync()
-        }
-    }
-
-    fun setDailyTarget(target: Int) {
-        val safe = target.coerceIn(10, 250)
-        viewModelScope.launch {
-            updateSnapshot(progressStore.setDailyTarget(safe))
             progressStore.flushCloudSync()
         }
     }
@@ -1742,7 +1722,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     ) {
         if (items.isEmpty()) return
         autoAdvanceJob?.cancel()
-        quizQuestionStartedAtMs = System.currentTimeMillis()
         _uiState.update {
             it.copy(
                 activeQuiz = ActiveQuizSession(
@@ -1766,13 +1745,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                 quizAutoAdvance = next,
                 activeQuiz = st.activeQuiz?.copy(autoAdvance = next),
             )
-        }
-    }
-
-    fun setWrongReason(qid: String, reason: String) {
-        viewModelScope.launch {
-            val snap = progressStore.setWrongReason(qid, reason)
-            updateSnapshot(snap)
         }
     }
 
@@ -1802,9 +1774,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch { updateSnapshot(progressStore.updateBestStreak(nextBest)) }
         }
         if (!qState.isCustomAiQuiz || _uiState.value.bank?.byId?.containsKey(item.id) == true) {
-            val elapsedMs = if (quizQuestionStartedAtMs > 0L) {
-                (System.currentTimeMillis() - quizQuestionStartedAtMs).coerceIn(100L, 600_000L)
-            } else 0L
             val chapterKey = "${item.si}:${item.gi}"
             viewModelScope.launch {
                 val (snap, newMast) = progressStore.recordAttempt(
@@ -1813,7 +1782,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     bumpDaily = true,
                     chapter = chapterKey,
                     chosenOption = origOptIdx,
-                    timeTakenMs = elapsedMs,
                     mode = "practice",
                 )
                 updateSnapshot(snap)
@@ -1861,7 +1829,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         } else {
             val nextIdx = qState.currentIndex + 1
             val prevAns = qState.answersByIndex[nextIdx]
-            quizQuestionStartedAtMs = System.currentTimeMillis()
             _uiState.update {
                 it.copy(
                     activeQuiz = qState.copy(
@@ -1898,7 +1865,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         } else {
             val nextIdx = qState.currentIndex + 1
             val prevAns = qState.answersByIndex[nextIdx]
-            quizQuestionStartedAtMs = System.currentTimeMillis()
             _uiState.update {
                 it.copy(
                     activeQuiz = qState.copy(
@@ -1917,7 +1883,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         if (qState.isFinished || qState.currentIndex <= 0) return
         val prevIdx = qState.currentIndex - 1
         val prevAns = qState.answersByIndex[prevIdx]
-        quizQuestionStartedAtMs = System.currentTimeMillis()
         _uiState.update {
             it.copy(
                 activeQuiz = qState.copy(
@@ -2070,21 +2035,10 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         timerJob = null
     }
 
-    private fun accumulateDiagDwell(exam: ActiveDiag100Exam, now: Long = System.currentTimeMillis()): Map<Int, Long> {
-        val elapsed = (now - exam.questionStartedAt).coerceIn(0L, 600_000L)
-        val prev = exam.perQuestionMs[exam.currentIndex] ?: 0L
-        return exam.perQuestionMs + (exam.currentIndex to (prev + elapsed))
-    }
-
     fun selectDiagAnswer(index: Int, origOptIdx: Int) {
         _uiState.update { st ->
             val exam = st.activeDiagExam ?: return@update st
-            st.copy(
-                activeDiagExam = exam.copy(
-                    answers = exam.answers + (index to origOptIdx),
-                    visitedIndices = exam.visitedIndices + index,
-                )
-            )
+            st.copy(activeDiagExam = exam.copy(answers = exam.answers + (index to origOptIdx)))
         }
     }
 
@@ -2104,37 +2058,9 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun jumpToDiagQuestion(index: Int) {
-        val now = System.currentTimeMillis()
         _uiState.update { st ->
             val exam = st.activeDiagExam ?: return@update st
-            val nextIdx = index.coerceIn(0, exam.items.lastIndex)
-            val updatedMs = if (nextIdx != exam.currentIndex) accumulateDiagDwell(exam, now) else exam.perQuestionMs
-            st.copy(
-                activeDiagExam = exam.copy(
-                    currentIndex = nextIdx,
-                    visitedIndices = exam.visitedIndices + nextIdx,
-                    perQuestionMs = updatedMs,
-                    questionStartedAt = if (nextIdx != exam.currentIndex) now else exam.questionStartedAt,
-                )
-            )
-        }
-    }
-
-    fun markAndNextDiag(index: Int) {
-        val now = System.currentTimeMillis()
-        _uiState.update { st ->
-            val exam = st.activeDiagExam ?: return@update st
-            val nextIdx = (index + 1).coerceIn(0, exam.items.lastIndex)
-            val updatedMs = if (nextIdx != exam.currentIndex) accumulateDiagDwell(exam, now) else exam.perQuestionMs
-            st.copy(
-                activeDiagExam = exam.copy(
-                    markedReview = exam.markedReview + index,
-                    currentIndex = nextIdx,
-                    visitedIndices = exam.visitedIndices + index + nextIdx,
-                    perQuestionMs = updatedMs,
-                    questionStartedAt = if (nextIdx != exam.currentIndex) now else exam.questionStartedAt,
-                )
-            )
+            st.copy(activeDiagExam = exam.copy(currentIndex = index.coerceIn(0, exam.items.lastIndex)))
         }
     }
 
@@ -2142,7 +2068,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
         val exam = _uiState.value.activeDiagExam ?: return
         val bank = _uiState.value.bank ?: return
         stopDiagTimer()
-        val finalDwell = accumulateDiagDwell(exam, System.currentTimeMillis())
 
         var ok = 0
         var bad = 0
@@ -2202,7 +2127,6 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     isComp = item.isComp,
                     status = status,
                     selOrigIdx = sel ?: -1,
-                    timeMs = (finalDwell[idx] ?: 0L).coerceIn(0L, 600_000L),
                 )
             )
         }
@@ -2296,7 +2220,7 @@ class SscTutorViewModel(application: Application) : AndroidViewModel(application
                     ok = r.status == "ok",
                     chapter = "${r.si}:${r.gi}",
                     chosenOption = r.selOrigIdx,
-                    timeTakenMs = r.timeMs.takeIf { it > 0L } ?: avgMs,
+                    timeTakenMs = avgMs,
                     mode = "mock",
                 )
             }

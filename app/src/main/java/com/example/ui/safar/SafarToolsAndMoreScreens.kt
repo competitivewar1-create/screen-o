@@ -148,13 +148,9 @@ fun SafarStudyPlanScreen(
     dailyTarget: Int,
     dueRevisionCount: Int,
     weakWorlds: List<Pair<SafarWorld, Int>>,
-    totalPendingCoreQs: Int = 0,
-    streakDays: Int = 0,
     aiPlan: AiTutorPlan? = null,
     isGeneratingPlan: Boolean = false,
     aiPlanError: String? = null,
-    onUpdateDailyTarget: (Int) -> Unit = {},
-    onOpenAiCoach: () -> Unit = {},
     onGenerateAiPlan: () -> Unit = {},
     onOpenAiPlanBlock: (AiPlanBlock) -> Unit = {},
     onSaveExamDate: (String) -> Unit,
@@ -175,11 +171,6 @@ fun SafarStudyPlanScreen(
             ceil(diff.toDouble() / 86_400_000.0).toInt().coerceAtLeast(0)
         }.getOrNull()
     }
-    val recommendedPace = remember(daysLeft, totalPendingCoreQs) {
-        if (daysLeft != null && daysLeft > 0 && totalPendingCoreQs > 0) {
-            ceil(totalPendingCoreQs.toDouble() / daysLeft.toDouble()).toInt().coerceIn(10, 250)
-        } else null
-    }
 
     Column(
         modifier = Modifier
@@ -188,7 +179,7 @@ fun SafarStudyPlanScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        SafarStickyHeader(title = "Study Plan", streakDays = streakDays, onBack = onBack)
+        SafarStickyHeader(title = "Study Plan", onBack = onBack)
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -198,27 +189,6 @@ fun SafarStudyPlanScreen(
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (streakDays > 0 && todayDone < dailyTarget) {
-                item(key = "plan_streak_risk") {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = SafarColors.BadDark,
-                        border = BorderStroke(1.dp, SafarColors.BadOutline.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("safar_plan_streak_alert"),
-                    ) {
-                        Text(
-                            text = "🔥 ${streakDays}-day streak at risk — solve ${(dailyTarget - todayDone).coerceAtLeast(1)} more Qs today to protect it!",
-                            color = SafarColors.Ink,
-                            fontSize = (13.5f * zoom).sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
-                    }
-                }
-            }
-
             item {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -251,26 +221,6 @@ fun SafarStudyPlanScreen(
                                     .background(SafarColors.Mint),
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Daily Goal:",
-                                color = SafarColors.Muted,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            listOf(25, 50, 100).forEach { preset ->
-                                SafarToolPill(
-                                    label = "$preset Qs",
-                                    highlight = dailyTarget == preset,
-                                    onClick = { onUpdateDailyTarget(preset) },
-                                    tag = "safar_plan_goal_$preset",
-                                )
-                            }
-                        }
                         if (daysLeft != null) {
                             Text(
                                 text = "परीक्षा में $daysLeft दिन बाकी ($examDateIso)",
@@ -279,34 +229,6 @@ fun SafarStudyPlanScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        if (recommendedPace != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "$totalPendingCoreQs core Qs left · ~$recommendedPace Qs/day pace",
-                                    color = SafarColors.Muted,
-                                    fontSize = 12.5.sp,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                )
-                                if (dailyTarget != recommendedPace) {
-                                    SafarToolPill(
-                                        label = "Set Goal $recommendedPace",
-                                        highlight = true,
-                                        onClick = { onUpdateDailyTarget(recommendedPace) },
-                                        tag = "safar_plan_apply_pace",
-                                    )
-                                }
-                            }
-                        }
-                        SafarToolPill(
-                            label = "✨ Ask AI Coach",
-                            highlight = true,
-                            onClick = onOpenAiCoach,
-                            tag = "safar_plan_open_ai_coach",
-                        )
                     }
                 }
             }
@@ -565,7 +487,6 @@ fun SafarProgressScreen(
     subjectStats: Map<Int, SubjectProgressStats>,
     starsMap: Map<String, Int>,
     progress: SscProgressSnapshot? = null,
-    wrongReasonCounts: Map<String, Int> = emptyMap(),
     onOpenWorld: (SafarWorld) -> Unit = {},
     onPracticeWeakLevel: ((SafarWorld, SafarLevel) -> Unit)? = null,
     onOpenWeakHub: () -> Unit = {},
@@ -712,130 +633,6 @@ fun SafarProgressScreen(
                                 tag = "progress_fix_weak_btn",
                                 onClick = onOpenWeakHub,
                             )
-                        }
-                    }
-                }
-            }
-
-            item {
-                val timed = remember(progress) {
-                    progress?.attempts?.values?.filter { it.timeTakenMs > 0L }.orEmpty()
-                }
-                val fastCnt = timed.count { it.timeTakenMs <= 8_000L }
-                val steadyCnt = timed.count { it.timeTakenMs in 8_001L..35_000L }
-                val slowCnt = timed.count { it.timeTakenMs > 35_000L }
-                val avgSec = if (timed.isNotEmpty()) {
-                    ((timed.sumOf { it.timeTakenMs }.toDouble() / timed.size.toDouble()) / 1000.0).toInt()
-                } else 0
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = SafarColors.Card,
-                    border = BorderStroke(1.dp, SafarColors.Border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("progress_speed_card"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "⏱ Speed & Pace Diagnostics",
-                                color = SafarColors.Ink,
-                                fontSize = (15.5f * zoom).sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                            Text(
-                                text = if (timed.isNotEmpty()) "Avg ~${avgSec}s / Q" else "No timing yet",
-                                color = SafarColors.Cyan,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                        }
-                        if (timed.isEmpty()) {
-                            Text(
-                                text = "Practice a quiz or mock test to measure per-question solving speed.",
-                                color = SafarColors.Muted,
-                                fontSize = 12.5.sp,
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                StatBubble("$fastCnt", "Fast ≤8s", SafarColors.Mint, Modifier.weight(1f))
-                                StatBubble("$steadyCnt", "Steady", SafarColors.Cyan, Modifier.weight(1f))
-                                StatBubble("$slowCnt", "Slow >35s", SafarColors.BadOutline, Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (wrongReasonCounts.isNotEmpty()) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = SafarColors.Card,
-                        border = BorderStroke(1.dp, SafarColors.Border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "Mistake Pattern Breakdown",
-                                color = SafarColors.Ink,
-                                fontSize = (15.5f * zoom).sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                            val labels = listOf(
-                                "concept" to "Concept Gap",
-                                "silly" to "Silly Error",
-                                "guess" to "Wild Guess",
-                                "time" to "Time Pressure",
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                labels.forEach { (key, title) ->
-                                    val cnt = wrongReasonCounts[key] ?: 0
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = SafarColors.Pill,
-                                        border = BorderStroke(1.dp, if (cnt > 0) SafarColors.Accent.copy(alpha = 0.4f) else SafarColors.Border),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            Text(
-                                                text = "$cnt",
-                                                color = if (cnt > 0) SafarColors.Accent else SafarColors.Muted,
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.Black,
-                                            )
-                                            Text(
-                                                text = title,
-                                                color = SafarColors.Muted,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }

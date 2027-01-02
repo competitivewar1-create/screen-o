@@ -507,10 +507,6 @@ object HtmlCloudCodec {
             obj.put("lang", lang)
             obj.put("optStyle", lang)
         }
-        val dt = obj.optInt("dailyTarget", 0)
-        if (dt > 0) {
-            obj.put("dailyTarget", dt.coerceIn(10, 250))
-        }
         return obj.toString()
     }
 

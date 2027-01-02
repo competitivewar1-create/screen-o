@@ -83,11 +83,9 @@ fun SafarSeekheinScreen(
     onReadChapter: (subjectIndex: Int, chapterIndex: Int, statusFilter: SafarQuestionStatusFilter) -> Unit,
     onPracticeChapter: (title: String, questions: List<SscQuestion>) -> Unit,
     onPracticePyqForChapter: (title: String, questions: List<SscQuestion>) -> Unit,
-    onReadLevel: ((SafarLevel, SafarQuestionStatusFilter) -> Unit)? = null,
 ) {
     val zoom = LocalSafarZoom.current
     var selectedSubjectIndex by remember(initialSubjectIndex) { mutableIntStateOf(initialSubjectIndex) }
-    var viewMode by remember(selectedSubjectIndex) { mutableIntStateOf(0) } // 0 = Chapters, 1 = Levels
     var searchQuery by remember { mutableStateOf("") }
     var localStatusFilter by remember { mutableStateOf(statusFilter) }
     val activeStatus = if (onStatusFilterChange != null) statusFilter else localStatusFilter
@@ -568,28 +566,6 @@ fun SafarSeekheinScreen(
                 }
             }
 
-            val subjectWorlds = remember(selectedSubject.index, bank) {
-                buildSafarWorlds(bank).filter { it.subjectIndex == selectedSubject.index }
-            }
-            val filteredLevelsByWorld = remember(
-                subjectWorlds, q, activeStatus, progress.attempts, progress.bookmarks, progress.known,
-            ) {
-                subjectWorlds.mapNotNull { w ->
-                    val lvls = w.levels.mapNotNull { lvl ->
-                        if (q.isNotEmpty()) {
-                            val hay = "${lvl.chapterTitle} level ${lvl.levelNumber} l${lvl.levelNumber}".lowercase()
-                            if (!hay.contains(q)) return@mapNotNull null
-                        }
-                        val filteredQs = lvl.questions.filter { qItem ->
-                            matchesStatusFilter(qItem, activeStatus, progress, selectedSubject.name, lvl.chapterTitle, selectedSubject.isPyqVault)
-                        }
-                        if (filteredQs.isEmpty()) return@mapNotNull null
-                        lvl to filteredQs
-                    }
-                    if (lvls.isEmpty()) null else w to lvls
-                }
-            }
-
             val subjectAllQs = remember(selectedSubject, bank) {
                 bank.bySubject.getOrNull(selectedSubject.index).orEmpty().distinctBy { it.id }
             }
@@ -724,83 +700,41 @@ fun SafarSeekheinScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(key = "sk_ch_mode_switch") {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = SafarColors.Card,
-                            border = BorderStroke(1.dp, SafarColors.Border),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                listOf(0 to "Chapters", 1 to "Levels").forEach { (idx, label) ->
-                                    val selected = viewMode == idx
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (selected) SafarColors.Accent else SafarColors.Card)
-                                            .clickable {
-                                                viewMode = idx
-                                                if (idx == 1) {
-                                                    multiSelectChaptersMode = false
-                                                    selectedChapterIds = emptySet()
-                                                }
-                                            }
-                                            .padding(vertical = 8.dp)
-                                            .testTag(if (idx == 0) "seekhein_mode_chapters" else "seekhein_mode_levels"),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (selected) SafarColors.AccentInk else SafarColors.Ink,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
+                    if (selectedSubject.chapters.size > 6) {
+                        item(key = "sk_ch_search") {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("अध्याय खोजें…", color = SafarColors.Muted, fontSize = 14.sp) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = SafarColors.Muted)
+                                },
+                                trailingIcon = if (searchQuery.isNotEmpty()) {
+                                    {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "Clear",
+                                            tint = SafarColors.Muted,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clickable { searchQuery = "" },
                                         )
                                     }
-                                }
-                            }
+                                } else null,
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = SafarColors.Card,
+                                    unfocusedContainerColor = SafarColors.Card,
+                                    focusedBorderColor = SafarColors.Accent,
+                                    unfocusedBorderColor = SafarColors.Border,
+                                    focusedTextColor = SafarColors.Ink,
+                                    unfocusedTextColor = SafarColors.Ink,
+                                    cursorColor = SafarColors.Accent,
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("seekhein_ch_search_input"),
+                            )
                         }
-                    }
-
-                    item(key = "sk_ch_search") {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search chapters or levels…", color = SafarColors.Muted, fontSize = 14.sp) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = SafarColors.Muted)
-                            },
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = "Clear",
-                                        tint = SafarColors.Muted,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clickable { searchQuery = "" },
-                                    )
-                                }
-                            } else null,
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SafarColors.Card,
-                                unfocusedContainerColor = SafarColors.Card,
-                                focusedBorderColor = SafarColors.Accent,
-                                unfocusedBorderColor = SafarColors.Border,
-                                focusedTextColor = SafarColors.Ink,
-                                unfocusedTextColor = SafarColors.Ink,
-                                cursorColor = SafarColors.Accent,
-                            ),
-                            modifier = Modifier.fillMaxWidth().testTag("seekhein_ch_search_input"),
-                        )
                     }
 
                     item(key = "sk_ch_filters") {
@@ -964,128 +898,7 @@ fun SafarSeekheinScreen(
                         }
                     }
 
-                    if (viewMode == 1) {
-                        if (filteredLevelsByWorld.isEmpty()) {
-                            item(key = "sk_lvl_empty") {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = SafarColors.Card,
-                                    border = BorderStroke(1.dp, SafarColors.Border),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(20.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Text(
-                                            text = "No levels match '${activeStatus.label}' filter yet.",
-                                            color = SafarColors.Muted,
-                                            fontSize = (14.5f * zoom).sp,
-                                        )
-                                        if (activeStatus != SafarQuestionStatusFilter.ALL) {
-                                            SafarToolPill(
-                                                label = "Reset to All",
-                                                highlight = true,
-                                                tag = "seekhein_lvl_reset_all",
-                                                onClick = { setStatus(SafarQuestionStatusFilter.ALL) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            filteredLevelsByWorld.forEach { (w, lvlPairs) ->
-                                if (subjectWorlds.size > 1) {
-                                    item(key = "sk_lvl_w_${w.id}") {
-                                        SectionHeading(title = "${w.title} (${lvlPairs.size} levels)")
-                                    }
-                                }
-                                itemsIndexed(lvlPairs, key = { _, pair -> "sk_lvl_${pair.first.id}" }) { _, (lvl, filteredQs) ->
-                                    val stars = maxOf(
-                                        progress.safarStars[lvl.id] ?: 0,
-                                        safarDerivedStars(lvl, progress),
-                                    )
-                                    val starsStr = "★".repeat(stars) + "☆".repeat((3 - stars).coerceAtLeast(0))
-                                    val quizTitle = if (activeStatus == SafarQuestionStatusFilter.ALL) {
-                                        lvl.chapterTitle
-                                    } else {
-                                        "${lvl.chapterTitle} · ${activeStatus.label}"
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = SafarColors.Card,
-                                        border = BorderStroke(1.dp, SafarColors.Border),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("seekhein_lvl_card_${lvl.id}"),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = "Level ${lvl.levelNumber} · ${lvl.chapterTitle}",
-                                                    color = SafarColors.Ink,
-                                                    fontSize = (15f * zoom).sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                                )
-                                                Text(
-                                                    text = starsStr,
-                                                    color = if (stars > 0) SafarColors.Gold else SafarColors.Muted,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                )
-                                            }
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = if (activeStatus == SafarQuestionStatusFilter.ALL) {
-                                                        "${lvl.questions.size} Qs"
-                                                    } else {
-                                                        "${filteredQs.size} of ${lvl.questions.size} Qs (${activeStatus.label})"
-                                                    },
-                                                    color = SafarColors.Muted,
-                                                    fontSize = 12.5.sp,
-                                                )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    SafarToolPill(
-                                                        label = "Read (${filteredQs.size})",
-                                                        highlight = false,
-                                                        onClick = {
-                                                            if (onReadLevel != null) {
-                                                                onReadLevel(lvl, activeStatus)
-                                                            } else {
-                                                                onReadChapter(selectedSubject.index, lvl.chapterIndex, activeStatus)
-                                                            }
-                                                        },
-                                                        tag = "seekhein_lvl_read_${lvl.id}",
-                                                    )
-                                                    SafarToolPill(
-                                                        label = "Quiz (${filteredQs.size})",
-                                                        highlight = true,
-                                                        onClick = { onPracticeChapter(quizTitle, filteredQs) },
-                                                        tag = "seekhein_lvl_quiz_${lvl.id}",
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else if (chaptersWithQs.isEmpty()) {
+                    if (chaptersWithQs.isEmpty()) {
                         item(key = "sk_ch_empty") {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),

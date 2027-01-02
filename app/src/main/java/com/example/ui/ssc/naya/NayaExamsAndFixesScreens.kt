@@ -20,12 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -236,30 +234,17 @@ fun NayaDiag100ExamScreen(
 
         if (showPalette) {
             var paletteFilter by remember { mutableStateOf("all") }
-            var paletteSubjFilter by remember { mutableStateOf(-1) }
-            val distinctSubjs = remember(exam.items) {
-                exam.items.map { it.si to it.sectionLabel.substringBefore(" · ").trim() }.distinctBy { it.first }
-            }
             val answeredCnt = exam.answers.size
-            val ansMarkedCnt = exam.items.indices.count { exam.answers.containsKey(it) && it in exam.markedReview }
-            val onlyMarkedCnt = exam.items.indices.count { !exam.answers.containsKey(it) && it in exam.markedReview }
-            val visitedLeftCnt = exam.items.indices.count { it in exam.visitedIndices && !exam.answers.containsKey(it) && it !in exam.markedReview }
-            val unseenCnt = exam.items.indices.count { it !in exam.visitedIndices && !exam.answers.containsKey(it) && it !in exam.markedReview }
-            val filteredIndices = remember(paletteFilter, paletteSubjFilter, exam.items.size, exam.answers, exam.markedReview, exam.visitedIndices) {
+            val markedCnt = exam.markedReview.size
+            val unansweredCnt = (exam.items.size - answeredCnt).coerceAtLeast(0)
+            val filteredIndices = remember(paletteFilter, exam.items.size, exam.answers, exam.markedReview) {
                 exam.items.indices.filter { qIdx ->
-                    val subjOk = paletteSubjFilter < 0 || exam.items[qIdx].si == paletteSubjFilter
-                    val ans = exam.answers.containsKey(qIdx)
-                    val mark = qIdx in exam.markedReview
-                    val vis = qIdx in exam.visitedIndices
-                    val stateOk = when (paletteFilter) {
-                        "answered" -> ans && !mark
-                        "ans_marked" -> ans && mark
-                        "marked" -> !ans && mark
-                        "visited_left" -> vis && !ans && !mark
-                        "unseen" -> !vis && !ans && !mark
+                    when (paletteFilter) {
+                        "answered" -> exam.answers.containsKey(qIdx)
+                        "marked" -> qIdx in exam.markedReview
+                        "unanswered" -> !exam.answers.containsKey(qIdx)
                         else -> true
                     }
-                    subjOk && stateOk
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -267,34 +252,13 @@ fun NayaDiag100ExamScreen(
                     options = listOf(
                         "all" to (if (isEn) "All (${exam.items.size})" else "सभी (${exam.items.size})"),
                         "answered" to (if (isEn) "Ans ($answeredCnt)" else "हल ($answeredCnt)"),
-                        "ans_marked" to (if (isEn) "A+M ($ansMarkedCnt)" else "ह+चि ($ansMarkedCnt)"),
-                        "marked" to (if (isEn) "Mark ($onlyMarkedCnt)" else "चिह्न ($onlyMarkedCnt)"),
-                        "visited_left" to (if (isEn) "Left ($visitedLeftCnt)" else "बाकी ($visitedLeftCnt)"),
-                        "unseen" to (if (isEn) "New ($unseenCnt)" else "नए ($unseenCnt)"),
+                        "marked" to (if (isEn) "Mark ($markedCnt)" else "चिह्न ($markedCnt)"),
+                        "unanswered" to (if (isEn) "Left ($unansweredCnt)" else "बाकी ($unansweredCnt)"),
                     ),
                     selectedKey = paletteFilter,
                     onSelect = { paletteFilter = it },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
-                if (distinctSubjs.size > 1) {
-                    NayaFilterStrip(
-                        options = listOf("-1" to (if (isEn) "All Subjects" else "सभी विषय")) +
-                            distinctSubjs.map { (si, lbl) -> si.toString() to lbl.take(16) },
-                        selectedKey = paletteSubjFilter.toString(),
-                        onSelect = { paletteSubjFilter = it.toIntOrNull() ?: -1 },
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-                    )
-                }
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("● Ans", color = NayaTokens.Sage, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("● A+M", color = Color(0xFF8B5CF6), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("● Mark", color = NayaTokens.Saffron, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("● Left", color = NayaTokens.Danger, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("○ New", color = NayaTokens.InkMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 48.dp),
                     modifier = Modifier
@@ -307,23 +271,17 @@ fun NayaDiag100ExamScreen(
                         val qIdx = filteredIndices[pos]
                         val ans = exam.answers.containsKey(qIdx)
                         val mark = qIdx in exam.markedReview
-                        val vis = qIdx in exam.visitedIndices
                         val cur = qIdx == idx
-                        val purple = Color(0xFF8B5CF6)
                         val bgColor = when {
                             cur -> NayaTokens.Saffron
-                            ans && mark -> purple.copy(alpha = 0.22f)
                             mark -> NayaTokens.SaffronTint
                             ans -> NayaTokens.SageTint
-                            vis -> NayaTokens.DangerTint
                             else -> NayaTokens.Surface
                         }
                         val borderColor = when {
                             cur -> NayaTokens.Saffron
-                            ans && mark -> purple
                             mark -> NayaTokens.Saffron
                             ans -> NayaTokens.Sage
-                            vis -> NayaTokens.Danger
                             else -> NayaTokens.Hairline
                         }
                         Box(
@@ -346,16 +304,6 @@ fun NayaDiag100ExamScreen(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             )
-                            if (ans && mark && !cur) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(3.dp)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(NayaTokens.Sage)
-                                )
-                            }
                         }
                     }
                 }
@@ -482,22 +430,17 @@ fun NayaDiag100ExamScreen(
                 .fillMaxWidth()
                 .background(NayaTokens.Bg)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             NayaGhostButton(
-                text = "←",
+                text = if (isEn) "Prev" else "पिछला",
                 onClick = { viewModel.jumpToDiagQuestion(idx - 1) },
                 enabled = idx > 0,
             )
-            NayaGhostButton(
-                text = if (isEn) "Mark+Next" else "चिह्न+आगे",
-                onClick = { viewModel.markAndNextDiag(idx) },
-                accent = true,
-            )
             if (idx < exam.items.lastIndex) {
                 NayaPrimaryButton(
-                    text = if (isEn) "Save & Next →" else "सेव व आगे →",
+                    text = if (isEn) "Next →" else "अगला →",
                     onClick = { viewModel.jumpToDiagQuestion(idx + 1) },
                     modifier = Modifier.weight(1f),
                 )
@@ -519,61 +462,11 @@ fun NayaDiag100ExamScreen(
     }
 }
 
-private data class CutoffPredictionUi(
-    val ur: Double,
-    val obc: Double,
-    val sc: Double,
-    val st: Double,
-    val maxMarks: Double,
-    val verdict: String,
-    val verdictHi: String,
-    val percentileBand: String,
-    val isSafe: Boolean,
-    val isBorderline: Boolean,
-)
-
-private fun computeCutoffPredictionUi(report: com.example.data.ssc.Diag100Report): CutoffPredictionUi {
-    val maxMarks = (report.count.coerceAtLeast(1) * report.perQ).coerceAtLeast(1.0)
-    val baseUrRatio = if (!report.hasNeg) 0.78 else if (report.examStyle == "ntpc_2026") 0.72 else 0.74
-    val ur = ((maxMarks * baseUrRatio) * 10.0).roundToInt() / 10.0
-    val obc = ((maxMarks * (baseUrRatio - 0.05)) * 10.0).roundToInt() / 10.0
-    val sc = ((maxMarks * (baseUrRatio - 0.12)) * 10.0).roundToInt() / 10.0
-    val st = ((maxMarks * (baseUrRatio - 0.18)) * 10.0).roundToInt() / 10.0
-    val pct = (report.score / maxMarks) * 100.0
-    val (verdict, verdictHi, isSafe, isBorder) = when {
-        report.score >= ur -> listOf("Safe Zone (Above UR Cutoff)", "सेफ ज़ोन (UR कटऑफ से ऊपर)", true, false)
-        report.score >= obc -> listOf("Borderline (OBC/EWS Range)", "बॉर्डरलाइन (OBC/EWS रेंज)", false, true)
-        report.score >= sc -> listOf("Near SC Cutoff — Push +6%", "SC कटऑफ के पास — और अभ्यास करें", false, true)
-        else -> listOf("Needs Push — Target Basics", "सुधार ज़रूरी — बेसिक्स मज़बूत करें", false, false)
-    }
-    val pBand = when {
-        pct >= 85 -> "96–99 %ile"
-        pct >= 75 -> "88–95 %ile"
-        pct >= 65 -> "74–87 %ile"
-        pct >= 52 -> "55–73 %ile"
-        pct >= 38 -> "35–54 %ile"
-        else -> "<35 %ile"
-    }
-    return CutoffPredictionUi(
-        ur = ur,
-        obc = obc,
-        sc = sc,
-        st = st,
-        maxMarks = maxMarks,
-        verdict = verdict as String,
-        verdictHi = verdictHi as String,
-        percentileBand = pBand,
-        isSafe = isSafe as Boolean,
-        isBorderline = isBorder as Boolean,
-    )
-}
-
 @Composable
 fun NayaDiag100ReportScreen(
     state: SscTutorUiState,
     viewModel: SscTutorViewModel,
     onReadWeakChapter: ((subjectIndex: Int, chapterIndex: Int) -> Unit)? = null,
-    onOpenAiCoach: (() -> Unit)? = null,
 ) {
     val isEn = state.lang == "en"
     val report = state.progress.diagReports.firstOrNull { it.id == state.viewedReportId }
@@ -587,29 +480,6 @@ fun NayaDiag100ReportScreen(
     }
     val scoreInt = if (report.score.isFinite()) report.score.roundToInt() else 0
     val isAnalyzing = state.isAnalyzingDiagId == report.id
-    val cutoff = remember(report) { computeCutoffPredictionUi(report) }
-    val speedMatrix = remember(report) {
-        var fastOk = 0
-        var steadyOk = 0
-        var hastyBad = 0
-        var timeSink = 0
-        val avgMs = ((report.timeSec.coerceAtLeast(1) * 1000L) / report.count.coerceAtLeast(1))
-        report.review.forEach { r ->
-            val ms = if (r.timeMs > 0L) r.timeMs else avgMs
-            when {
-                r.status == "ok" && ms <= 8_000L -> fastOk++
-                r.status == "ok" -> steadyOk++
-                r.status == "bad" && ms <= 8_000L -> hastyBad++
-                ms > 35_000L -> timeSink++
-            }
-        }
-        listOf(
-            listOf(fastOk, hastyBad),
-            listOf(steadyOk, timeSink),
-        )
-    }
-    var reviewFilter by remember(report.id) { mutableStateOf("wrong") }
-    var showReviewList by remember(report.id) { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -664,85 +534,6 @@ fun NayaDiag100ReportScreen(
             NayaRule()
         }
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(NayaTokens.Surface)
-                    .border(
-                        1.dp,
-                        when {
-                            cutoff.isSafe -> NayaTokens.Sage
-                            cutoff.isBorderline -> NayaTokens.Gold
-                            else -> NayaTokens.Danger
-                        }.copy(alpha = 0.55f),
-                        RoundedCornerShape(14.dp),
-                    )
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NayaSectionLabel(if (isEn) "Cutoff & Percentile Predictor" else "संभावित कटऑफ व परसेंटाइल")
-                    Text(
-                        text = cutoff.percentileBand,
-                        color = NayaTokens.Saffron,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Text(
-                    text = if (isEn) cutoff.verdict else cutoff.verdictHi,
-                    color = when {
-                        cutoff.isSafe -> NayaTokens.Sage
-                        cutoff.isBorderline -> NayaTokens.Gold
-                        else -> NayaTokens.Danger
-                    },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                NayaStatLine(
-                    items = listOf(
-                        "${cutoff.ur}" to "UR",
-                        "${cutoff.obc}" to "OBC/EWS",
-                        "${cutoff.sc}" to "SC",
-                        "${cutoff.st}" to "ST",
-                    )
-                )
-                Text(
-                    text = if (isEn) "Estimated bands out of ${cutoff.maxMarks.roundToInt()} marks (${if (report.examStyle == "ntpc_2026") "RRB NTPC -1/3" else "SSC Pattern"})"
-                    else "${cutoff.maxMarks.roundToInt()} अंकों में से अनुमानित कटऑफ (${if (report.examStyle == "ntpc_2026") "RRB NTPC -1/3" else "SSC पैटर्न"})",
-                    color = NayaTokens.InkMuted,
-                    fontSize = 11.5.sp,
-                )
-            }
-        }
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(NayaTokens.Surface)
-                    .border(1.dp, NayaTokens.Hairline, RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                NayaSectionLabel(if (isEn) "Speed & Accuracy Matrix" else "स्पीड बनाम सटीकता मैट्रिक्स")
-                NayaStatLine(
-                    items = listOf(
-                        "${speedMatrix[0][0]}" to (if (isEn) "Fast ≤8s ✓" else "तेज़ ≤8s ✓"),
-                        "${speedMatrix[1][0]}" to (if (isEn) "Steady ✓" else "सटीक ✓"),
-                        "${speedMatrix[0][1]}" to (if (isEn) "Hasty ≤8s ✕" else "जल्दबाज़ी ✕"),
-                        "${speedMatrix[1][1]}" to (if (isEn) "Slow >35s" else "धीमा >35s"),
-                    )
-                )
-            }
-        }
-        item {
             val topWeak = report.weakChaps.firstOrNull()
             if (topWeak != null && onReadWeakChapter != null) {
                 Column(
@@ -791,15 +582,6 @@ fun NayaDiag100ReportScreen(
                 accent = true,
             )
             Spacer(Modifier.height(10.dp))
-            if (onOpenAiCoach != null) {
-                NayaGhostButton(
-                    text = if (isEn) "Ask AI Study Coach →" else "AI स्टडी कोच से पूछें →",
-                    onClick = onOpenAiCoach,
-                    modifier = Modifier.fillMaxWidth().testTag("diag_ai_coach_button"),
-                    accent = true,
-                )
-                Spacer(Modifier.height(10.dp))
-            }
             NayaGhostButton(
                 text = when {
                     isAnalyzing -> if (isEn) "Analyzing..." else "विश्लेषण जारी..."
@@ -1004,114 +786,6 @@ fun NayaDiag100ReportScreen(
                     )
                 }
                 NayaRule()
-            }
-        }
-        if (report.review.isNotEmpty()) {
-            item {
-                NayaGhostButton(
-                    text = if (showReviewList) {
-                        if (isEn) "Hide Question Review ▲" else "प्रश्न समीक्षा छुपाएँ ▲"
-                    } else {
-                        if (isEn) "Review All Questions (${report.review.size}) ▼" else "सभी प्रश्न देखें (${report.review.size}) ▼"
-                    },
-                    onClick = { showReviewList = !showReviewList },
-                    modifier = Modifier.fillMaxWidth().testTag("diag_report_toggle_review_btn"),
-                    accent = true,
-                )
-            }
-            if (showReviewList) {
-                item {
-                    NayaFilterStrip(
-                        options = listOf(
-                            "all" to (if (isEn) "All (${report.review.size})" else "सभी (${report.review.size})"),
-                            "wrong" to (if (isEn) "Wrong (${report.wrong})" else "गलत (${report.wrong})"),
-                            "skip" to (if (isEn) "Skip (${report.skipped})" else "छोड़े (${report.skipped})"),
-                            "ok" to (if (isEn) "Correct (${report.correct})" else "सही (${report.correct})"),
-                        ),
-                        selectedKey = reviewFilter,
-                        onSelect = { reviewFilter = it },
-                    )
-                }
-                val filteredRev = report.review.withIndex().filter { (_, r) ->
-                    when (reviewFilter) {
-                        "wrong" -> r.status == "bad"
-                        "skip" -> r.status == "skip"
-                        "ok" -> r.status == "ok"
-                        else -> true
-                    }
-                }.take(100)
-                itemsIndexed(filteredRev, key = { i, p -> "naya_rev_${i}_${p.value.id}" }) { _, indexed ->
-                    val qNum = indexed.index + 1
-                    val rev = indexed.value
-                    val rawQ = state.bank?.byId?.get(rev.id) ?: return@itemsIndexed
-                    val dq = viewModel.getDisplayQuestion(rawQ)
-                    val secSpent = (rev.timeMs / 1000.0)
-                    val paceLbl = if (rev.timeMs > 0L) " • ${"%.0f".format(secSpent)}s" else ""
-                    val statusLbl = when (rev.status) {
-                        "ok" -> if (isEn) "✓ Correct" else "✓ सही"
-                        "bad" -> if (isEn) "✕ Wrong" else "✕ गलत"
-                        else -> if (isEn) "Skipped" else "छोड़ा"
-                    }
-                    val statusCol = when (rev.status) {
-                        "ok" -> NayaTokens.Sage
-                        "bad" -> NayaTokens.Danger
-                        else -> NayaTokens.InkMuted
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(NayaTokens.Surface)
-                            .border(1.dp, statusCol.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Q$qNum$paceLbl",
-                                color = NayaTokens.InkMuted,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = statusLbl,
-                                color = statusCol,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Text(dq.prompt, color = NayaTokens.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        if (rev.status == "bad" && rev.selOrigIdx >= 0) {
-                            val chosenText = dq.options.getOrNull(rev.selOrigIdx).orEmpty()
-                            if (chosenText.isNotBlank()) {
-                                Text(
-                                    text = (if (isEn) "Your answer: " else "आपका उत्तर: ") + chosenText,
-                                    color = NayaTokens.Danger,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
-                        Text(
-                            text = (if (isEn) "Correct: " else "सही उत्तर: ") + dq.correctAnswer,
-                            color = NayaTokens.Sage,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (dq.explanation.isNotBlank()) {
-                            Text(
-                                text = dq.explanation,
-                                color = NayaTokens.InkMuted,
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp,
-                            )
-                        }
-                    }
-                }
             }
         }
     }
